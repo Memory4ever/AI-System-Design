@@ -1,0 +1,878 @@
+Progress-Think: Semantic Progress Reasoning for Vision-Language Navigation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 VLN with Large Pretrained Models
+2.2 Progress Estimation in Embodied Navigation
+3 Method
+3.1 Self-Aligned Progress Pretraining
+3.2 Progress-Guided Policy Pretraining
+3.3 Progress-Policy Co-Finetuning
+4 Implementation Details
+4.1 Dataset
+4.2 Model Training
+4.3 Action Design
+5 Experiments
+5.1 Experiment Setup
+5.1.1 Experimental environments
+5.1.2 Metrics
+5.2 Comparison on VLN-CE Benchmarks
+5.3 Comparison on Progress Variants
+5.4 Ablation Study
+5.4.1 Impact of Self-Aligned Progress Pretraining
+5.4.2 Impact of Rewards in Co-Finetuning
+5.4.3 Impact of Different Executed Action Steps
+5.5 Model Size and Efficiency
+6 Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2511.17097v1 [cs.RO] 21 Nov 2025
+Progress-Think: Semantic Progress Reasoning for Vision-Language Navigation
+Shuo Wang
+††thanks: This work was done while Shuo Wang was a Research Intern with Horizon Robotics.
+Affiliation: Horizon Robotics
+†Project leader
+‡Corresponding authorshttps://horizonrobotics.github.io/robot_lab/progress-think
+Yucheng Wang
+Affiliation: Horizon Robotics
+†Project leader
+‡Corresponding authorshttps://horizonrobotics.github.io/robot_lab/progress-think
+Guoxin Lian
+Affiliation: Horizon Robotics
+†Project leader
+‡Corresponding authorshttps://horizonrobotics.github.io/robot_lab/progress-think
+Yongcai Wang
+Maiyue Chen
+Affiliation: Horizon Robotics
+†Project leader
+‡Corresponding authorshttps://horizonrobotics.github.io/robot_lab/progress-think
+Kaihui Wang
+Affiliation: Horizon Robotics
+†Project leader
+‡Corresponding authorshttps://horizonrobotics.github.io/robot_lab/progress-think
+Bo Zhang
+Affiliation: Horizon Robotics
+†Project leader
+‡Corresponding authorshttps://horizonrobotics.github.io/robot_lab/progress-think
+Zhizhong Su
+Affiliation: Horizon Robotics
+†Project leader
+‡Corresponding authorshttps://horizonrobotics.github.io/robot_lab/progress-think
+Yutian Zhou
+Wanting Li
+Deying Li
+Zhaoxin Fan
+Affiliation: Beijing Advanced Innovation Center for Future Blockchain and Privacy Computing
+[2mm]
+Renmin University of China
+Affiliation:
+Affiliation:
+Abstract
+Vision-Language Navigation requires agents to act coherently over long horizons by understanding not only local visual context but also how far they have advanced within a multi-step instruction.
+However, recent Vision-Language-Action models focus on direct action prediction and earlier progress methods predict numeric achievements; both overlook the monotonic co-progression property of the observation and instruction sequences.
+Building on this insight, Progress-Think introduces semantic progress reasoning, predicting instruction-style progress from visual observations to enable more accurate navigation.
+To achieve this without expensive annotations, we propose a three-stage framework.
+In the initial stage, Self-Aligned Progress Pretraining bootstraps a reasoning module via a novel differentiable alignment between visual history and instruction prefixes.
+Then, Progress-Guided Policy Pretraining injects learned progress states into the navigation context, guiding the policy toward consistent actions.
+Finally, Progress-Policy Co-Finetuning jointly optimizes both modules with tailored progress-aware reinforcement objectives.
+Experiments on R2R-CE and RxR-CE show state-of-the-art success and efficiency, demonstrating that semantic progress yields a more consistent representation of navigation advancement.
+1 Introduction
+Vision-Language Navigation (VLN) in continuous environments [34, 4, 11] is a long-horizon multimodal reasoning task requiring agents to interpret instructions and act coherently in complex scenes. VLN demands consistent reasoning over extended visual observations, stepwise linguistic goals, and actions. This requires not only understanding local visual context but also recognizing how far the agent has advanced semantically by aligning accumulated observations with the instruction structure. However, existing VLN approaches show a clear gap in stepwise semantic progress alignment, leading agents to lack awareness of their semantic advancement within the instruction.
+Figure 1: Our key structural insight in VLN: visual observations and instruction semantics exhibit monotonic co-progression. As observations accumulate (top), the aligned instruction prefix extends monotonically over time (bottom), with later progress (red) consistently building on earlier progress (blue).
+Nevertheless, current VLN systems still lack a practical mechanism to model semantic progress.
+Modern Vision-Language-Action (VLA) navigation frameworks [14, 8, 32] typically rely on end-to-end policy learning, where any notion of progress is implicitly buried within action prediction without an explicit representation.
+Traditional approaches [38, 38], in contrast, approximate progress using numeric measures such as geometric ratios or remaining distance.
+However, these spatial proxies quantify movement but provide no reliable signal about the agent’s current position within the instruction, limiting their usefulness for decision making.
+As a result, agents lack reliable semantic cues to connect past observations with task advancement, ultimately hindering coherent long-horizon behavior and interpretability.
+Figure 2: Overview of the Progress-Think framework and annotation-free training pipeline.
+Compared with the vanilla Vision-Language-Action (VLA) model, Progress-Think introduces a Progress Reasoning Module to infer task progress and guide action generation. The model is trained in three stages: (1) Self-Aligned Progress Pretraining for progress pretraining with ℒSAPP=ℒprefix+ℒmono\mathcal{L}_{\mathrm{SAPP}}=\mathcal{L}_{\mathrm{prefix}}+\mathcal{L}_{\mathrm{mono}}, (2) Progress-Guided Policy Pretraining with frozen progress reasoning and supervised policy loss ℒPolicy\mathcal{L}_{\mathrm{Policy}}, and (3) Progress-Policy Co-Finetuning, which jointly optimizes reasoning and policy through GRPO over groups of NN rollouts, using the objective ℒPPCF\mathcal{L}_{\mathrm{PPCF}}.
+In this work, we present Progress-Think, a new perspective that models navigation progress through semantic progress reasoning.
+Rather than estimating numeric completion, Progress-Think infers progress by leveraging the monotonic co-progression structure between accumulated observations and evolving instruction semantics, as shown in Fig. 1, a critical property overlooked by prior methods.
+The key idea is that progress emerges from how well the agent’s visual experience aligns with the instruction portion expected so far, revealing the agent’s true position in the task rather than its spatial displacement.
+This semantic formulation enables the agent to track fulfilled and remaining instruction segments, supporting coherent behavior and yielding interpretable traces of instruction fulfillment.
+Specifically, annotating semantic progress is prohibitively expensive, and no public datasets provide such supervision despite the input sequences’ inherent monotonic co-progression.
+To achieve annotation-free semantic progress learning, Progress-Think proposes a three-stage formulation.
+Self-Aligned Progress Pretraining first bootstraps a progress reasoning module through differentiable alignment between visual observations and instruction prefixes, enabling semantic progress inference without explicit labels.
+Progress-Guided Policy Pretraining then uses the learned progress representation to supervise policy learning, aligning actions with the remaining instruction semantics for consistent long-horizon behavior.
+Finally, Progress-Policy Co-Finetuning jointly refines the progress reasoning and navigation policy modules via reinforcement learning with a progress-aware reward, improving progress estimation and decision reliability.
+Our main contributions are threefold:
+•
+We first introduce semantic progress reasoning for VLN, reformulating progress estimation as stepwise visual–semantic alignment within VLA models.
+•
+We present an annotation-free three-stage framework that couples progress reasoning with policy learning through self-aligned progress pretraining, progress-guided policy adaptation, and progress–policy co-refinement.
+•
+We achieve state-of-the-art performance on R2R-CE and RxR-CE, with consistent improvements in success rate, path efficiency, and reasoning interpretability.
+2 Related Work
+Vision-language navigation [19, 25, 33, 22] lies at the intersection of vision, language, and action learning. To position our work within this context, we review two highly relevant research directions as follows.
+2.1 VLN with Large Pretrained Models
+Large-scale pretrained vision-language models (VLMs) [5, 17] have recently transformed the VLN landscape by providing stronger visual grounding and language understanding capabilities, and have further evolved into VLA models that couple perception, language, and control for embodied reasoning.
+Recent VLA-based VLN systems [14, 36, 8, 32] adopt monocular RGB inputs and perform supervised fine-tuning on pretrained multimodal backbones, yielding substantial gains in generalization and transferability.
+To further enhance reasoning capabilities, several works incorporate Chain-of-Thought (CoT) reasoning supervision, including auxiliary reasoning tasks [26] and slow-thinking pipelines [15].
+However, achieving truly task-grounded reasoning remains challenging.
+Progress reasoning, in contrast to CoT reasoning, better aligns the reasoning process with measurable task dynamics and advancement rather than linguistic plausibility, thereby establishing a tighter connection between reasoning and navigation.
+Moreover, existing approaches depend heavily on external reasoning annotations, either generated by large VLMs [5, 1, 9] or produced by human annotators, which are costly to obtain and may suffer from inconsistencies or biases, resulting in unreliable supervision in visually ambiguous or diverse navigation environments.
+In contrast, our approach learns such progress-aware reasoning in a self-supervised manner directly from navigation interactions and integrates it with policy optimization, enabling coherent long-horizon decision-making without external reasoning labels.
+2.2 Progress Estimation in Embodied Navigation
+Progress estimation has been widely studied to mitigate error accumulation in long-horizon navigation.
+Recent VLA-based navigation systems typically encode historical visual observations as context [37, 8, 36, 27, 28], allowing the model to implicitly ground the current state to previously seen scenes.
+Although this design helps the agent localize itself within the trajectory, the progress signal remains entangled with visual context rather than explicitly aligned with instruction semantics.
+Other approaches add auxiliary objectives that regress a global completion ratio or related signals to assist policy learning [38, 18].
+Milestone-based methods [24] aim for finer-grained control by identifying intermediate subgoals, but they typically require additional structure or supervision to produce step-level signals.
+Despite these advances, prior progress representations are often either implicit, coarse, or learned independently from the action policy, which limits their ability to provide step-level semantic alignment between observations and instructions.
+In contrast, we propose a progress reasoning mechanism that infers detailed semantics from instruction–observation interactions and is explicitly coupled with policy optimization, improving accuracy and robustness.
+3 Method
+Overview.
+We study monocular Vision-and-Language Navigation in Continuous Environments (VLN-CE), where an agent navigates in realistic spaces based on natural language instructions.
+At each step tt, the agent receives three types of inputs: the natural language instruction ℐ\mathcal{I}, the current egocentric RGB observation oto_{t}, and a sampled history of past observations 𝒪t\mathcal{O}_{t}.
+The primary objective is to predict the next navigation action ata_{t} based on these multimodal inputs.
+We propose Progress-Think, a progress-aware reasoning framework that decouples VLN into two complementary components, as illustrated in Fig. 2.
+The Progress Reasoning Module reasons the agent’s executed progress. To learn this capability without sub-goal annotations, we introduce Self-Aligned Progress Pretraining, a self-supervised alignment objective that captures fine-grained progress semantics from partially matched trajectory segments. The predicted progress acts as a semantic anchor, dynamically guiding the Progress-Guided VLA Module to focus on the currently relevant subgoal. Finally, we design Progress-Policy Co-Finetuning, a reinforcement learning scheme that jointly improves progress reasoning and navigation policy learning.
+3.1 Self-Aligned Progress Pretraining
+A key challenge in progress reasoning is the lack of explicit supervision: existing VLN datasets provide only high-level instructions and final goals, without fine-grained step-level or sub-instruction annotations.
+This makes it difficult for the agent to infer how much of the instruction has been completed from visual observations.
+Moreover, acquiring large-scale progress annotations is prohibitively expensive, and labels generated by human or large foundation models tend to introduce noise, bias, and inconsistency.
+To address this, we introduce Self-Aligned Progress Pretraining (SAPP), a self-supervised stage that bootstraps progress reasoning by deriving explicit supervision directly from the instruction itself through its inherent sequential structure.
+We design a Progress Reasoning Module (PRM) FPF_{P} to estimate the agent’s finished progress given the observed sequence of visual experiences.
+At each step, with the current and historical visual observations as input, PRM predicts the portion of the instruction the agent has completed so far.
+Formally, given the observation history 𝒪t={o0,…,ot−1}\mathcal{O}_{t}=\{o_{0},\dots,o_{t-1}\}, the module predicts the progress for step tt:
+ℐ^t=𝐅P​(𝒪t,ot),\hat{\mathcal{I}}_{t}=\mathbf{F}_{P}(\mathcal{O}_{t},o_{t}),
+(1)
+where ℐ^t\hat{\mathcal{I}}_{t} denotes the predicted semantic language span representing completed progress, which is fed as input to the VLA policy for subsequent action prediction.
+Instead of relying on unavailable step-level annotations, SAPP derives explicit self-supervision directly from the instruction by leveraging two natural properties:
+(1) a well-followed observation sequence should correspond to a prefix of the instruction executed so far, and
+(2) progress should grow monotonically along the evolving visual observations.
+Based on this, we propose Prefix-Subset Soft Cross-Entropy Loss and Monotonic Ordering Loss to achieve self-supervised progress learning.
+We treat instruction prefixes as latent progress states and estimate a soft distribution over how much of the instruction has been completed.
+We convert the decoder logits into a soft alignment distribution over prefix lengths k∈[1,|ℐ|]k\in[1,|\mathcal{I}|] for step tt:
+pθ(k∣𝒪t,ℐ)∝exp(−CE(ℐ^t, 1:k,ℐ1:k)τ),p_{\theta}(k\mid\mathcal{O}_{t},\mathcal{I})\propto\exp\!\left(-\frac{\mathrm{CE}(\hat{\mathcal{I}}_{t,\,1:k},\mathcal{I}_{1:k})}{\tau}\right),
+(2)
+where τ\tau is a temperature parameter, and CE is the cross-entropy function.
+A differentiable progress prefix length is defined as the distribution expectation:
+k^t=𝔼pθ​[k]\hat{k}_{t}=\mathbb{E}_{p_{\theta}}[k].
+This converts execution progress into a continuous and learnable semantic representation.
+The Prefix-Subset Soft Cross-Entropy Loss is defined as:
+ℒprefix=𝔼t[−τlog∑kexp(−CE(ℐ^t, 1:k,ℐ1:k)τ)].\mathcal{L}_{\mathrm{prefix}}=\mathbb{E}_{t}\Bigg[-\tau\log\sum_{k}\exp\!\left(-\frac{\mathrm{CE}(\hat{\mathcal{I}}_{t,\,1:k},\mathcal{I}_{1:k})}{\tau}\right)\Bigg].
+(3)
+Since progress should evolve monotonically with the visual observation sequence, an earlier timestep should correspond to a prefix of a later one.
+Formally, for two states sampled from the same episode where ti<tjt_{i}<t_{j}, the predicted progress positions should satisfy k^tj≥k^ti\hat{k}_{t_{j}}\geq\hat{k}_{t_{i}}.
+To enforce this structural property, we introduce a Monotonic Ordering Loss:
+ℒmono=𝔼(i,j):ti<tj[max(0,k^ti−k^tj)],\mathcal{L}_{\mathrm{mono}}=\mathbb{E}_{(i,j):\,t_{i}<t_{j}}\left[\max(0,\,\hat{k}_{t_{i}}-\hat{k}_{t_{j}})\right],
+(4)
+The full training objective of Self-Aligned Progress Pretraining for the Progress Reasoning Module is:
+ℒSAPP=ℒprefix+ℒmono.\mathcal{L}_{\mathrm{SAPP}}=\mathcal{L}_{\mathrm{prefix}}+\mathcal{L}_{\mathrm{mono}}.
+(5)
+3.2 Progress-Guided Policy Pretraining
+We design a Progress-Guided VLA (PG-VLA) policy that conditions action prediction on the estimated progress, as the Progress Reasoning Module infers semantic task completion progress that serves as an explicit conditioning cue for policy optimization, enabling coherent long-horizon decision making.
+Given the predicted navigation progress from the PRM, PG-VLA πθ\pi_{\theta} generates navigation actions.
+At step tt, the inputs include the instruction ℐ\mathcal{I}, the current observation oto_{t}, the sampled history 𝒪t\mathcal{O}_{t}, and the navigation progress ℐ^t\hat{\mathcal{I}}_{t} from PRM. Progress-Guided VLA Module πθ\pi_{\theta} predicts the navigation steps:
+at:t+K−1=πθ(𝒪t,ot,ℐ,ℐ^t)a_{t:t+K-1}=\mathbf{\pi}_{\theta}(\mathcal{O}_{t},o_{t},\mathcal{I},\hat{\mathcal{I}}_{t})
+(6)
+where at:t+K−1a_{t:t+K-1} denotes the predicted KK action steps.
+During Progress-Guided Policy Pretraining, the PRM is frozen to ensure stable guidance. We train the PG-VLA with a standard cross-entropy objective:
+ℒpolicy=−logπθ(at:t+K−1∗|𝒪t,ot,ℐ,ℐ^t)\mathcal{L}_{\mathrm{policy}}=-\log\mathbf{\pi}_{\theta}(a_{t:t+K-1}^{*}|\mathcal{O}_{t},o_{t},\mathcal{I},\hat{\mathcal{I}}_{t})
+(7)
+where at:t+K−1∗a_{t:t+K-1}^{*} denotes the ground-truth next KK steps.
+3.3 Progress-Policy Co-Finetuning
+Building upon the above two stages, we further enhance decision quality by jointly refining progress reasoning and policy.
+The progress estimates, initially learned from self-supervised alignment signals, benefit from being calibrated against task-level navigation objectives, leading to more coherent behaviors.
+To jointly optimize the PRM and PG-VLA,
+we introduce Progress-Policy Co-Finetuning (PPCF), where progress reasoning and policy learning are optimized together through the reward signals derived from navigation outcomes. We adopt the Group Relative Policy Optimization (GRPO) framework [23].
+Given the predicted progress ℐ^t\hat{\mathcal{I}}_{t} and the action sequence at:t+K−1a_{t:t+K-1}, we define three complementary reward terms and sum them as the final reward in PPCF. Specifically, the action reward enforces stepwise correctness, the format reward guarantees syntactically valid action outputs, and the progress-length reward regularizes the predicted progress to avoid premature or over-extended completion.
+Action Reward.
+We reward only the longest correct prefix of the predicted action sequence:
+ract=∑i=0K−1∏j=0i𝟙[at+j=at+j∗],r_{\mathrm{act}}=\sum_{i=0}^{K-1}\prod_{j=0}^{i}\mathds{1}\big[a_{t+j}=a^{*}_{t+j}\big],
+(8)
+where 𝟙​[⋅]\mathds{1}[\cdot] is the indicator function.
+The reward takes values in {0,1,2,…,K}\{0,1,2,...,K\}: once the first incorrect action appears, all following steps receive no credit.
+Format Reward.
+We validate whether the predicted action sequence satisfies the required action syntax defined in Sec. 4.3:
+rfmt={1,if at:t+K−1 is in valid format,0,otherwise.r_{\mathrm{fmt}}=\begin{cases}1,&\text{if }a_{t:t+K-1}\text{ is in valid format},\\
+0,&\text{otherwise}.\end{cases}
+(9)
+Progress-Length Reward.
+Since the predicted progress text is a partial sub-instruction, its length should naturally be shorter than or equal to the full instruction. To prevent premature or over-optimistic progress predictions, we apply a length constraint to penalize over-generation:
+rlen={1,if ​|ℐ^t|≤|ℐ|,−β⁡(|ℐ^t|−|ℐ|),otherwise,r_{\mathrm{len}}=\begin{cases}1,&\text{if }|\hat{\mathcal{I}}_{t}|\leq|\mathcal{I}|,\\[3.0pt]
+-\beta\big(|\hat{\mathcal{I}}_{t}|-|\mathcal{I}|\big),&\text{otherwise,}\end{cases}
+(10)
+where β>0\beta>0 is a penalty factor.
+Final reward.
+The three terms are directly summed to form the final reward:
+rt=ract+rfmt+rlen.r_{t}=r_{\mathrm{act}}+r_{\mathrm{fmt}}+r_{\mathrm{len}}.
+(11)
+This design simultaneously enforces stepwise action correctness, valid action structure, and well-calibrated progress estimation.
+Co-Refinement Optimization.
+During each rollout, the Progress Reasoning Module samples NN progress hypotheses
+{ℐ^t(1),…,ℐ^t(N)}\{\hat{\mathcal{I}}_{t}^{(1)},\dots,\hat{\mathcal{I}}_{t}^{(N)}\},
+each of which conditions the Action Module to produce
+{at:t+K−1(1),…,at:t+K−1(N)}\{a_{t:t+K-1}^{(1)},...,a_{t:t+K-1}^{(N)}\}.
+The advantage of each rollout nn is computed as:
+A(n)=r(n)−mean⁡(rt)std⁡(rt).A^{(n)}=\frac{r^{(n)}-\mathrm{mean}(r_{t})}{\mathrm{std}(r_{t})}.
+(12)
+Both modules are updated together by maximizing the following GRPO-like objective:
+ℒPPCF=−𝔼n​[min⁡(ρ(n)​A(n),clip⁡(ρ(n),1−ϵ,1+ϵ)​A(n))],\mathcal{L}_{\mathrm{PPCF}}=-\mathbb{E}_{n}\left[\min\left(\rho^{(n)}A^{(n)},\mathrm{clip}(\rho^{(n)},1-\epsilon,1+\epsilon)A^{(n)}\right)\right],
+(13)
+where
+ρ(n)=πθ​(at(n)∣𝒪t,ot,ℐ^t(n))πθold​(at(n)∣𝒪t,ot,ℐ^t(n))⋅𝐅p​(ℐ^t(n)∣𝒪t,ot)𝐅pold​(ℐ^t(n)∣𝒪t,ot).\rho^{(n)}=\frac{\mathbf{\pi}_{\theta}(a_{t}^{(n)}\mid\mathcal{O}_{t},o_{t},\hat{\mathcal{I}}_{t}^{(n)})}{\mathbf{\pi}_{\theta_{\mathrm{old}}}(a_{t}^{(n)}\mid\mathcal{O}_{t},o_{t},\hat{\mathcal{I}}_{t}^{(n)})}\cdot\frac{\mathbf{F}_{p}(\hat{\mathcal{I}}_{t}^{(n)}\mid\mathcal{O}_{t},o_{t})}{\mathbf{F}_{p_{\mathrm{old}}}(\hat{\mathcal{I}}_{t}^{(n)}\mid\mathcal{O}_{t},o_{t})}.
+(14)
+PPCF allows progress estimation and policy learning to mutually reinforce each other:
+the PRM learns to produce progress representations that better match navigation objectives,
+while the PG-VLA becomes more sensitive to progress-aware guidance, enabling coherent long-horizon navigation.
+4 Implementation Details
+4.1 Dataset
+We construct training data using continuous VLN simulators from the training splits of R2R-CE [12], RxR-CE [13], and ScaleVLN [31, 32].
+Their annotated trajectories are converted into step-level samples, yielding 1200K state–action pairs respectively.
+To support progress reasoning, we additionally generate partial-trajectory samples by pairing trajectory prefixes with full instructions, providing weak progress supervision without subgoal labels.
+Following the DAgger strategy [21], we further collect 500K non-oracle samples by executing exploratory rollouts in training scenes, improving robustness to off-distribution states.
+4.2 Model Training
+We train Progress-Think in three stages, as illustrated in Fig. 2.
+All training experiments are conducted on 8 NVIDIA H20 GPUs.
+Stage 1 takes approximately 8 hours, while stages 2 and 3 each take about 60 hours.
+In the Self-Aligned Progress Pretraining, we initialize the Progress Reasoning Module from the pretrained NVILA-2B [17] weights and perform self-supervised progress learning. For each trajectory, the full instruction is used as the supervision target, enabling the model to acquire coarse semantic progress understanding from instruction–trajectory alignment before interacting with action supervision. This stage is trained for one epoch with a learning rate of 1×10−51\times 10^{-5}.
+In the Progress-Guided Policy Pretraining, the PRM is frozen to provide stable progress guidance, and we train the PG-VLA, also initialized from NVILA-2B [17]. The policy is trained using expert oracle trajectories together with DAgger-generated trajectories, optimized using cross-entropy loss over the next three action steps. This stage also runs for one epoch with a learning rate of 1×10−51\times 10^{-5}.
+The third stage performs Progress–Policy Co-Finetuning, where PRM and PG-VLA are jointly optimized via reinforcement learning. We adopt a GRPO-style optimization scheme with a rollout size of 4, a KL coefficient of 0.0, and a clipping parameter of 0.28. This stage is trained for 3,000 steps with a learning rate of 1×10−61\times 10^{-6}, enabling progress reasoning and policy learning to co-adapt and improve long-horizon consistency.
+Table 1: Comparison of different methods on the R2R-CE Val-Unseen split. Observations used include single RGB camera (S.RGB), depth sensor (Depth) and panoramic view (Pano.). †\dagger indicates methods without using LLMs. External data refers to sources beyond the navigation simulator, such as real-world web data, general VQA datasets, and other similar resources.
+Method
+Observation
+R2R-CE Val-Unseen
+Training
+S.RGB
+Depth
+Pano.
+NE ↓\downarrow
+OSR ↑\uparrow
+SR ↑\uparrow
+SPL ↑\uparrow
+External Data
+BEVBert†[2]
+✓\checkmark
+✓\checkmark
+4.57
+67.0
+59.0
+50.0
+-
+ETPNav†[3]
+✓\checkmark
+✓\checkmark
+4.71
+65.0
+57.0
+49.0
+-
+ENP-ETPNav†[16]
+✓\checkmark
+✓\checkmark
+4.69
+65
+58
+50
+-
+Seq2Seq†[12]
+✓\checkmark
+✓\checkmark
+7.77
+37.0
+25.0
+22.0
+-
+CMA†[12]
+✓\checkmark
+✓\checkmark
+7.37
+40.0
+32.0
+30.0
+-
+LAW†[20]
+✓\checkmark
+✓\checkmark
+6.83
+44.0
+35.0
+31.0
+-
+CM2†[10]
+✓\checkmark
+✓\checkmark
+7.02
+41.0
+34.0
+27.0
+-
+WS-MGMap†[6]
+✓\checkmark
+✓\checkmark
+6.28
+47.0
+38.0
+34.0
+-
+sim2real†[30]
+✓\checkmark
+✓\checkmark
+5.95
+55.8
+44.9
+30.4
+-
+NavMorph†[35]
+✓\checkmark
+✓\checkmark
+5.75
+56.9
+47.9
+33.2
+-
+NaVid-4D [14]
+✓\checkmark
+✓\checkmark
+5.99
+55.7
+43.8
+37.1
+1500K
+Uni-NaVid[36]
+✓\checkmark
+5.58
+53.3
+47.0
+42.7
+2300K
+NaVILA[8]
+✓\checkmark
+5.22
+62.5
+54.0
+49.0
+2215K
+Aux-Think [27]
+✓\checkmark
+6.08
+60.0
+54.8
+46.9
+1600K
+NaVid [37]
+✓\checkmark
+5.47
+49.1
+37.4
+35.9
+0K
+ActiveVLN [29]
+✓\checkmark
+5.34
+62.1
+52.9
+45.7
+0K
+MonoDream[28]
+✓\checkmark
+5.45
+61.5
+55.8
+49.1
+0K
+Progress-Think (ours)
+✓\checkmark
+4.68
+63.6
+60.1
+53.6
+0K
+4.3 Action Design
+We follow the continuous VLN-CE setting and formulate navigation as a sequence of discrete actions.
+At each step, the predefined action space consists of move forward, turn left, turn right}, and stop.
+The forward action includes step sizes of 25 cm, 50 cm, and 75 cm, while the turn actions are parameterized by rotation angles of 15∘, 30∘, and 45∘.
+Our Progress-Guided Action Module predicts next three action steps (K=3K=3), following the multi-step prediction design in prior VLN works [36, 26].
+5 Experiments
+5.1 Experiment Setup
+5.1.1 Experimental environments
+We evaluate our method on the VLN-CE benchmarks R2R-CE [12] and RxR-CE [13] following the standard VLN-CE settings.
+All the methods are evaluated on the R2R-CE val-unseen split and RxR-CE val-unseen split.
+5.1.2 Metrics
+We follow the standard VLN evaluation protocol [12, 13] to evaluate navigation performance for all methods, including success rate (SR), oracle success rate (OSR), success weighted by path length (SPL), and the navigation error from the goal (NE). Among them, SR and SPL are widely regarded as the primary metrics, reflecting the task completion and path efficiency respectively.
+5.2 Comparison on VLN-CE Benchmarks
+We evaluate our method on standard VLN-CE benchmarks, including R2R-CE and RxR-CE, which provide continuous navigation environments in photorealistic 3D indoor scenes.
+We first report results on the R2R-CE val-unseen split in Tab. 1. To ensure fair comparison, methods are grouped based on sensor modality, and approaches that do not rely on large language models are marked with (†\dagger).
+As shown in Tab. 1, Progress-Think achieves strong performance without using any external data beyond standard simulator supervision. This confirms the data efficiency of our approach, which stems from explicitly modeling navigation progress rather than relying on external reasoning labels.
+Remarkably, Progress-Think outperforms depth- and panorama-based methods while using only monocular RGB.
+We attribute the performance gains to two key factors:
+(1) Self-Aligned Progress Pretraining, which provides fine-grained alignment between partial trajectories and language instructions, enabling the agent to maintain an accurate sense of task completion;
+(2) Progress-policy Co-Refinement Learning, where decision making is directly conditioned on structured progress representations, reducing ambiguity and mitigating error accumulation during navigation. Notably, these gains are achieved without increasing model scale or introducing external supervision, highlighting the effectiveness of progress reasoning.
+Unseen-Dataset Generalization.
+We assess the generalization capability of our method on the RxR-CE Val-Unseen split. Notably, all the methods are trained without any RxR-CE training data and our method achieves the state-of-the-art performance. This demonstrates the strong transferability of our framework.
+Table 2: Unseen-Dataset generalization performance on the RxR-CE Val-Unseen split. All results are obtained only training on the R2R-CE training set.
+Method
+RxR-CE Val-Unseen
+NE ↓\downarrow
+OSR ↑\uparrow
+SR ↑\uparrow
+SPL ↑\uparrow
+Seq2Seq[12]
+11.8
+5.02
+3.51
+3.43
+CMA[12]
+11.7
+10.7
+4.41
+2.47
+LAW[20]
+10.87
+21.0
+8.0
+8.0
+CM2[10]
+8.98
+25.3
+14.4
+9.2
+WS-MGMap[6]
+9.83
+29.8
+15.0
+12.1
+A2NAV[7]
+-
+-
+16.8
+6.3
+NaVid[37]
+8.41
+34.5
+23.8
+21.2
+MonoDream[28]
+8.57
+35.9
+25.1
+21.6
+Progress-Think (ours)
+8.30
+38.3
+27.5
+22.7
+Qualitative comparison of progress reasoning.
+As shown in Fig. 3, GPT-4o and NVILA [17] often produce instruction-agnostic descriptions that are weakly aligned in the visual trajectory, offering limited cues for understanding navigation progress. Removing monotonic orderding constraints or RL coupling yields partially correct but less structured and less stage-aware reasoning. In contrast, Progress-Think generates concise, step-aligned, and stage-aware reasoning that closely follows the instruction and reflects the agent’s actual progress.
+5.3 Comparison on Progress Variants
+To understand the impact of different progress representations, we compare two variants on the R2R-CE benchmark in Table 3.
+Numeric Progress Regression predicts the completion percentage of the trajectory, following traditional scalar progress estimation used in prior VLN work [38].
+Instruction Reasoning trains the model to reconstruct the full instruction from the complete trajectory, following [37, 26].
+Semantic progress achieves the strongest performance among all variants. Numeric progress regression remains a scalar signal and lacks semantics, and instruction reasoning captures only a global summary of the trajectory. Our semantic progress formulation, by contrast, provides stepwise, instruction-style alignment that directly supports actionable decision-making in long-horizon navigation.
+Table 3: Comparison of different progress variants.
+Method
+NE↓\downarrow
+OSR↑\uparrow
+SR↑\uparrow
+SPL↑\uparrow
+Numeric Progress Regression
+8.25
+37.7
+33.4
+26.2
+Instruction Reasoning
+7.67
+45.8
+37.7
+32.1
+Progress-Think (ours)
+6.84
+50.4
+43.8
+38.5
+5.4 Ablation Study
+To enable fast and efficient validation of our proposed components, we conduct all ablation experiments on the R2R-CE benchmark.
+Tab. 4 presents the results of our ablation study on the proposed Self-Aligned Progress Pretraining (SAPP) and Progress-Policy Co-Finetuning (PPCF). We observe that introducing SAPP alone already leads to consistent improvements across all metrics compared to the baseline, indicating that explicitly reasoning about progress helps the agent better interpret the instruction and track navigation progress. Adding PPCF on top of SAPP further boosts the SR and SPL metrics, demonstrating that coordinating policy optimization with progress reasoning enables more accurate navigation. These results confirm that both components contribute positively.
+Figure 3: Qualitative comparison of progress reasoning quality.
+Across two representative scenes, we compare how different models infer navigation progress from historical observations. GPT-4o and NVILA[17] often produce generic or instruction-misaligned descriptions and occasionally exhibit hallucinations, limiting their usefulness for tracking progress and making it difficult for the agent to align its behavior with the intended navigation steps. Our ablated variants (without monotonic loss or without Progress-Policy Co-Finetuning) capture partial progress but tend to be less consistent and concrete, leading to incomplete guidance. In contrast, the full Progress-Think model produces concise, instruction-style reasoning that adheres closely to the task and accurately reflects the agent’s evolving progress, enabling more coherent and reliable navigation.
+5.4.1 Impact of Self-Aligned Progress Pretraining
+Tab. 4 shows that incorporating the Prefix-Subset Soft Cross-Entropy Loss improves NE, SR, and SPL, suggesting that soft supervision over instruction prefixes provides finer-grained guidance for estimating partial task completion. Adding the Monotonic Ordering Loss further boosts all metrics, indicating that enforcing temporal consistency across predicted progress prevents regressions and stabilizes learning. Together, these components enable the PRM to generate more accurate and reliable progress estimates, which translates into more efficient navigation.
+Table 4: Unified ablation study on SAPP and PPCF.
+SAPP: Self-Aligned Progress Pretraining (Prefix: prefix-soft CE loss, Mono: monotonic ordering loss).
+PPCF uses two reward configurations: AR+FR (Action Reward + Format Reward) and PLR (Progress-Length Reward).
+SAPP Losses
+PPCF Rewards
+Metrics
+Prefix
+Mono
+AR+FR
+PLR
+NE↓\downarrow
+OSR↑\uparrow
+SR↑\uparrow
+SPL↑\uparrow
+8.16
+44.1
+33.0
+28.3
+✓
+7.26
+45.8
+39.4
+34.6
+✓
+✓
+6.94
+48.4
+41.4
+36.5
+✓
+✓
+✓
+7.16
+46.2
+40.0
+35.0
+✓
+✓
+✓
+✓
+6.84
+50.4
+43.8
+38.5
+5.4.2 Impact of Rewards in Co-Finetuning
+The results in Tab. 4 also demonstrate the effectiveness of the Progress-Length Reward in Progress-Policy Co-Finetuning.
+Introducing this reward brings consistent improvements across all metrics, most notably reducing NE and increasing SR and SPL.
+This indicates that constraining progress predictions to realistic instruction lengths prevents over-estimation of task completion, yielding more reliable progress supervision and more accurate long-horizon decision-making.
+The overall gains confirm that explicitly regularizing progress not only stabilizes learning but also enhances navigation efficiency and goal attainment.
+5.4.3 Impact of Different Executed Action Steps
+To assess how many actions should be executed per prediction, we compare different execution lengths while keeping the PG-VLA prediction horizon fixed to three actions. As shown in Table 5, executing only one action leads to short-sighted behavior and frequent re-planning, resulting in higher navigation errors. Executing two actions provides moderate improvement, but still underutilizes the predicted action sequence. Executing all three predicted actions achieves the best performance across all metrics, suggesting that longer execution enables more stable decision-making and better use of progress-aware guidance.
+Table 5: Ablation on executed action steps.
+#Steps
+NE↓\downarrow
+OSR↑\uparrow
+SR↑\uparrow
+SPL↑\uparrow
+1
+4.73
+62.1
+58.0
+51.1
+2
+4.80
+62.2
+58.9
+52.3
+3
+4.68
+63.6
+60.1
+53.6
+5.5 Model Size and Efficiency
+To assess the computational footprint of Progress-Think, we compare its parameter scale and inference efficiency with representative VLN approaches. All methods are evaluated under the same hardware setting using Nvidia 4090 GPU to ensure fairness. The efficiency is compared as the average time required to complete one successful episode on the R2R-CE. As shown in Tab. 6, Progress-Think achieves less inference speed while maintaining a moderate model size, demonstrating that its progress reasoning and policy refinement mechanisms introduce minimal overhead. This balance of accuracy and efficiency makes Progress-Think suitable for long-horizon navigation scenarios.
+Table 6: Comparison of model size and inference efficiency on R2R-CE val-unseen.
+Method
+Params↓\downarrow
+Time / Episode↓\downarrow
+SR↑\uparrow
+NaVILA [8]
+8B
+56.84s
+54.0
+Aux-Think [26]
+8B
+58.04s
+54.8
+Progress-Think (ours)
+2B+2B
+36.60s
+60.1
+6 Conclusion
+In this paper, we presented Progress-Think, a semantic progress reasoning framework for Vision-Language Navigation in continuous environments.
+Progress-Think is driven by the insight that VLN inputs exhibit an inherent monotonic co-progression, where accumulating visual inputs advance the aligned instruction prefix, a structural property overlooked by existing methods.
+Through a three-stage optimization pipeline, our method enables annotation-free progress reasoning and more consistent decisions.
+Experiments on R2R-CE and RxR-CE demonstrate clear gains in navigation performance, temporal coherence, and interpretability.
+We hope this work encourages tighter integration of progress reasoning and policy learning in embodied agents, making semantic progress a central element of robust long-horizon navigation.
+Limitations. Progress-Think assumes that navigation instructions follow a clear step-by-step temporal order that can be aligned with trajectory prefixes. This limits its ability to handle ambiguous, condensed, or non-sequential instructions, and future work will explore progress modeling that generalizes to unstructured or order-agnostic tasks.
+References
+[1]
+J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, et al. (2023)
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774.
+Cited by: §2.1.
+[2]
+D. An, Y. Qi, Y. Li, Y. Huang, L. Wang, T. Tan, and J. Shao (2022)
+Bevbert: multimodal map pre-training for language-guided navigation.
+arXiv preprint arXiv:2212.04385.
+Cited by: Table 1.
+[3]
+D. An, H. Wang, W. Wang, Z. Wang, Y. Huang, K. He, and L. Wang (2024)
+Etpnav: evolving topological planning for vision-language navigation in continuous environments.
+IEEE Transactions on Pattern Analysis and Machine Intelligence.
+Cited by: Table 1.
+[4]
+P. Anderson, Q. Wu, D. Teney, J. Bruce, M. Johnson, N. Sünderhauf, I. Reid, S. Gould, and A. Van Den Hengel (2018)
+Vision-and-language navigation: interpreting visually-grounded navigation instructions in real environments.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 3674–3683.
+Cited by: §1.
+[5]
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, et al. (2025)
+Qwen2. 5-vl technical report.
+arXiv preprint arXiv:2502.13923.
+Cited by: §2.1,
+§2.1.
+[6]
+P. Chen, D. Ji, K. Lin, R. Zeng, T. Li, M. Tan, and C. Gan (2022)
+Weakly-supervised multi-granularity map learning for vision-and-language navigation.
+Advances in Neural Information Processing Systems 35, pp. 38149–38161.
+Cited by: Table 1,
+Table 2.
+[7]
+P. Chen, X. Sun, H. Zhi, R. Zeng, T. H. Li, G. Liu, M. Tan, and C. Gan (2023)
+A2 nav: action-aware zero-shot robot navigation by exploiting vision-and-language ability of foundation models.
+arXiv preprint arXiv:2308.07997.
+Cited by: Table 2.
+[8]
+A. Cheng, Y. Ji, Z. Yang, Z. Gongye, X. Zou, J. Kautz, E. Bıyık, H. Yin, S. Liu, and X. Wang (2024)
+Navila: legged robot vision-language-action model for navigation.
+arXiv preprint arXiv:2412.04453.
+Cited by: §1,
+§2.1,
+§2.2,
+Table 1,
+Table 6.
+[9]
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen, et al. (2025)
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261.
+Cited by: §2.1.
+[10]
+G. Georgakis, K. Schmeckpeper, K. Wanchoo, S. Dan, E. Miltsakaki, D. Roth, and K. Daniilidis (2022)
+Cross-modal map learning for vision and language navigation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 15460–15470.
+Cited by: Table 1,
+Table 2.
+[11]
+J. Gu, E. Stefani, Q. Wu, J. Thomason, and X. E. Wang (2022)
+Vision-and-language navigation: a survey of tasks, methods, and future directions.
+arXiv preprint arXiv:2203.12667.
+Cited by: §1.
+[12]
+J. Krantz, E. Wijmans, A. Majumdar, D. Batra, and S. Lee (2020)
+Beyond the nav-graph: vision-and-language navigation in continuous environments.
+In Computer Vision–ECCV 2020: 16th European Conference, Glasgow, UK, August 23–28, 2020, Proceedings, Part XXVIII 16,
+pp. 104–120.
+Cited by: §4.1,
+Table 1,
+Table 1,
+§5.1.1,
+§5.1.2,
+Table 2,
+Table 2.
+[13]
+A. Ku, P. Anderson, R. Patel, E. Ie, and J. Baldridge (2020)
+Room-across-room: multilingual vision-and-language navigation with dense spatiotemporal grounding.
+arXiv preprint arXiv:2010.07954.
+Cited by: §4.1,
+§5.1.1,
+§5.1.2.
+[14]
+H. Liu, W. Wan, X. Yu, M. Li, J. Zhang, B. Zhao, Z. Chen, Z. Wang, Z. Zhang, and H. Wang
+NaVid-4d: unleashing spatial intelligence in egocentric rgb-d videos for vision-and-language navigation.
+Cited by: §1,
+§2.1,
+Table 1.
+[15]
+Q. Liu, T. Huang, Z. Zhang, and H. Tang (2025)
+Nav-r1: reasoning and navigation in embodied scenes.
+arXiv preprint arXiv:2509.10884.
+Cited by: §2.1.
+[16]
+R. Liu, W. Wang, and Y. Yang (2024)
+Vision-language navigation with energy-based policy.
+arXiv preprint arXiv:2410.14250.
+Cited by: Table 1.
+[17]
+Z. Liu, L. Zhu, B. Shi, Z. Zhang, Y. Lou, S. Yang, H. Xi, S. Cao, Y. Gu, D. Li, et al. (2024)
+NVILA: efficient frontier visual language models.
+arXiv preprint arXiv:2412.04468.
+Cited by: §2.1,
+§4.2,
+§4.2,
+Figure 3,
+Figure 3,
+§5.2.
+[18]
+C. Ma, Z. Wu, G. AlRegib, C. Xiong, and Z. Kira (2019)
+The regretful agent: heuristic-aided navigation through progress estimation.
+In Proceedings of the IEEE/CVF conference on Computer Vision and Pattern Recognition,
+pp. 6732–6740.
+Cited by: §2.2.
+[19]
+K. Nguyen, D. Dey, C. Brockett, and B. Dolan (2019)
+Vision-based navigation with language-based assistance via imitation learning with indirect intervention.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 12527–12537.
+Cited by: §2.
+[20]
+S. Raychaudhuri, S. Wani, S. Patel, U. Jain, and A. Chang (2021)
+Language-aligned waypoint (LAW) supervision for vision-and-language navigation in continuous environments.
+In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing, M. Moens, X. Huang, L. Specia, and S. W. Yih (Eds.),
+Online and Punta Cana, Dominican Republic, pp. 4018–4028.
+External Links: Link,
+Document
+Cited by: Table 1,
+Table 2.
+[21]
+S. Ross, G. Gordon, and D. Bagnell (2011)
+A reduction of imitation learning and structured prediction to no-regret online learning.
+In Proceedings of the fourteenth international conference on artificial intelligence and statistics,
+pp. 627–635.
+Cited by: §4.1.
+[22]
+R. Schumann, W. Zhu, W. Feng, T. Fu, S. Riezler, and W. Y. Wang (2024)
+Velma: verbalization embodiment of llm agents for vision and language navigation in street view.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 38, pp. 18924–18933.
+Cited by: §2.
+[23]
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al. (2024)
+Deepseekmath: pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300.
+Cited by: §3.3.
+[24]
+C. H. Song, J. Kil, T. Pan, B. M. Sadler, W. Chao, and Y. Su (2022)
+One step at a time: long-horizon vision-and-language navigation with milestones.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 15482–15491.
+Cited by: §2.2.
+[25]
+H. Wang, W. Liang, L. V. Gool, and W. Wang (2022)
+Towards versatile embodied navigation.
+Advances in neural information processing systems 35, pp. 36858–36874.
+Cited by: §2.
+[26]
+S. Wang, Y. Wang, W. Li, X. Cai, Y. Wang, M. Chen, K. Wang, Z. Su, D. Li, and Z. Fan (2025)
+Aux-think: exploring reasoning strategies for data-efficient vision-language navigation.
+Advances in Neural Information Processing Systems.
+Cited by: §2.1,
+§4.3,
+§5.3,
+Table 6.
+[27]
+S. Wang, Y. Wang, W. Li, X. Cai, Y. Wang, M. Chen, K. Wang, Z. Su, D. Li, and Z. Fan (2025)
+Aux-think: exploring reasoning strategies for data-efficient vision-language navigation.
+arXiv preprint arXiv:2505.11886.
+Cited by: §2.2,
+Table 1.
+[28]
+S. Wang, Y. Wang, W. Li, Y. Wang, M. Chen, K. Wang, Z. Su, X. Cai, Y. Jin, D. Li, et al. (2025)
+Monodream: monocular vision-language navigation with panoramic dreaming.
+arXiv preprint arXiv:2508.02549.
+Cited by: §2.2,
+Table 1,
+Table 2.
+[29]
+Z. Wang, S. Lee, and G. H. Lee (2025)
+Dynam3D: dynamic layered 3d tokens empower vlm for vision-and-language navigation.
+arXiv preprint arXiv:2505.11383.
+Cited by: Table 1.
+[30]
+Z. Wang, X. Li, J. Yang, Y. Liu, and S. Jiang (2024)
+Sim-to-real transfer via 3d feature fields for vision-and-language navigation.
+arXiv preprint arXiv:2406.09798.
+Cited by: Table 1.
+[31]
+Z. Wang, J. Li, Y. Hong, Y. Wang, Q. Wu, M. Bansal, S. Gould, H. Tan, and Y. Qiao (2023)
+Scaling data generation in vision-and-language navigation.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 12009–12020.
+Cited by: §4.1.
+[32]
+M. Wei, C. Wan, X. Yu, T. Wang, Y. Yang, X. Mao, C. Zhu, W. Cai, H. Wang, Y. Chen, et al. (2025)
+StreamVLN: streaming vision-and-language navigation via slowfast context modeling.
+arXiv preprint arXiv:2507.05240.
+Cited by: §1,
+§2.1,
+§4.1.
+[33]
+Q. Wu, X. Gong, K. Xu, D. Manocha, J. Dong, and J. Wang (2020)
+Towards target-driven visual navigation in indoor scenes via generative imitation learning.
+IEEE Robotics and Automation Letters 6 (1), pp. 175–182.
+Cited by: §2.
+[34]
+W. Wu, T. Chang, X. Li, Q. Yin, and Y. Hu (2024)
+Vision-language navigation: a survey and taxonomy.
+Neural Computing and Applications 36 (7), pp. 3291–3316.
+Cited by: §1.
+[35]
+X. Yao, J. Gao, and C. Xu (2025)
+NavMorph: a self-evolving world model for vision-and-language navigation in continuous environments.
+arXiv preprint arXiv:2506.23468.
+Cited by: Table 1.
+[36]
+J. Zhang, K. Wang, S. Wang, M. Li, H. Liu, S. Wei, Z. Wang, Z. Zhang, and H. Wang (2024)
+Uni-navid: a video-based vision-language-action model for unifying embodied navigation tasks.
+arXiv preprint arXiv:2412.06224.
+Cited by: §2.1,
+§2.2,
+§4.3,
+Table 1.
+[37]
+J. Zhang, K. Wang, R. Xu, G. Zhou, Y. Hong, X. Fang, Q. Wu, Z. Zhang, and H. Wang (2024)
+Navid: video-based vlm plans the next step for vision-and-language navigation.
+arXiv preprint arXiv:2402.15852.
+Cited by: §2.2,
+Table 1,
+§5.3,
+Table 2.
+[38]
+F. Zhu, Y. Zhu, X. Chang, and X. Liang (2020)
+Vision-language navigation with self-supervised auxiliary reasoning tasks.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10012–10022.
+Cited by: §1,
+§2.2,
+§5.3.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

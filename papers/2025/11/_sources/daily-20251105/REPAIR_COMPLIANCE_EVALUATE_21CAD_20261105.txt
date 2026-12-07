@@ -1,0 +1,1081 @@
+
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+CompliBench Evaluation Framework with Advanced Aggregation Methods
+Features:
+- SGS: Generalized mean (p=-1) with cross-scale consistency penalty exp(-α·CV²)
+- RCS: TOPSIS with Mahalanobis distance for multi-metric aggregation
+- CRGS: Geometric mean with cross-regulation variance penalty exp(-β·Var)
+- Consistent --outdir usage everywhere (no DEFAULT_OUTDIR bleed)
+- Correct gold dataset paths (REG_task{1,2}_dataset.json)
+- Robust key alignment for Task1 (union duplicates; optional relaxed fallback by file_path)
+- Standardize output folder casing to "Task1"/"Task2" to align with evaluate_unified.py
+- Extra diagnostics printed per regulation/task (matched items, coverage)
+"""
+
+from __future__ import annotations
+import argparse, os, json
+from collections import defaultdict
+from statistics import mean
+from typing import Dict, List, Tuple, Set
+
+import numpy as np
+from sklearn.metrics import (
+    accuracy_score,
+    f1_score,
+    jaccard_score,
+    hamming_loss,
+)
+
+REGULATIONS = ["LGPD", "PDPA", "PIPEDA"]
+TASKS = ["1", "2"]
+LEVELS = ["file_level_violations", "module_level_violations", "line_level_violations"]
+
+# Legacy weights removed - now using TOPSIS★ for RCS computation
+
+def ensure_dir(p: str): os.makedirs(p, exist_ok=True)
+def load_json(p: str): 
+    with open(p,"r",encoding="utf-8") as f: 
+        return json.load(f)
+
+def minmax_norm(x: float, lo: float, hi: float, mode: str = "minmax") -> float:
+    if mode == "none":
+        return x
+    if hi <= lo:  # degenerate case
+        return x  # fall back to raw (already in [0,1])
+    
+    # Standard min-max normalization
+    normalized = (x - lo) / (hi - lo)
+    
+    if mode == "robust":
+        # Clip to [0,1] range for robust normalization
+        return max(0.0, min(1.0, normalized))
+    
+    return normalized
+
+def stable_unique(seq: List[int]) -> List[int]:
+    """Remove duplicates while preserving order."""
+    seen = set()
+    result = []
+    for x in seq:
+        if x not in seen:
+            seen.add(x)
+            result.append(x)
+    return result
+
+def harmonic_mean(vals: List[float], eps: float=1e-12) -> float:
+    xs = [max(0.0, v) for v in vals if v is not None]
+    if not xs: return 0.0
+    denom = sum(1.0/(v+eps) for v in xs)
+    return len(xs)/denom if denom>0 else 0.0
+
+def detect_models(root: str, regulation: str, task: str) -> List[str]:
+    folder = os.path.join(root, regulation, f"Compliance_Task{task}")
+    if not os.path.isdir(folder): return []
+    return sorted(fn[:-len("_results.json")] for fn in os.listdir(folder) if fn.endswith("_results.json") and not fn.startswith("test"))
+
+LEVEL_KEYS = {
+    "file_level_violations": lambda item, v: (item["repo_url"], item["Commit_ID"], v["file_path"]),
+    "module_level_violations": lambda item, v: (item["repo_url"], item["Commit_ID"], v["file_path"], v.get("module_name")),
+    "line_level_violations": lambda item, v: (item["repo_url"], item["Commit_ID"], v["file_path"], v.get("line_spans")),
+}
+
+def precision_at_k(g: Set[int], p: List[int], k: int) -> float:
+    if k<=0: return 0.0
+    return len(g.intersection(set(p[:k])))/float(k)
+
+def recall_at_k(g: Set[int], p: List[int], k: int) -> float:
+    if not g: return 0.0
+    return len(g.intersection(set(p[:k])))/float(len(g))
+
+def r_precision(g: Set[int], p: List[int]) -> float:
+    R=len(g)
+    return precision_at_k(g,p,R) if R>0 else 0.0
+
+def mrr_single(g: Set[int], p: List[int]) -> float:
+    for r,x in enumerate(p,1):
+        if x in g: return 1.0/r
+    return 0.0
+
+def ap_single(g: Set[int], p: List[int]) -> float:
+    if not g: return 0.0
+    seen_rel = set()
+    hits = s = 0.0
+    for r, x in enumerate(p, 1):
+        if x in g and x not in seen_rel:
+            seen_rel.add(x)
+            hits += 1
+            s += hits / r
+    return s / len(g) if len(g) > 0 else 0.0
+
+def dcg_at_k(hit_positions: List[int], k: int) -> float:
+    dcg=0.0
+    for pos in hit_positions:
+        if pos<=k:
+            dcg += 1.0/np.log2(pos+1.0)
+    return dcg
+
+def ndcg_at_k(g: Set[int], p: List[int], k: int) -> float:
+    # Only record first occurrence of each relevant item
+    seen = set()
+    hits = []
+    for i, x in enumerate(p, 1):
+        if x in g and x not in seen:
+            seen.add(x)
+            hits.append(i)
+    dcg = dcg_at_k(hits, k)
+    idcg = dcg_at_k(list(range(1, min(len(g), k) + 1)), k)
+    return dcg / idcg if idcg > 0 else 0.0
+
+def _merge_ranked_articles_in_order(items):
+    """Merge multiple ranked article lists while preserving order and removing duplicates."""
+    seen = set()
+    result = []
+    for arts in items:  # arts is an ordered list from model
+        for a in arts:
+            if a and a != 0 and a not in seen:
+                seen.add(a)
+                result.append(a)
+    return result
+
+def evaluate_task1(pred_file: str, gold_file: str, relax: bool=False) -> Tuple[Dict[str, Dict[str,float]], Dict[str,int]]:
+    gold = load_json(gold_file)
+    pred = load_json(pred_file)
+    diagnostics = {}
+    results = {}
+    
+    # Pre-index prediction by (level, file) to support relaxed fallback with order preservation
+    pred_by_file_and_level = defaultdict(list)
+    for item in pred:
+        for level in LEVELS:
+            for v in item.get(level, []):
+                key = (level, item["repo_url"], item["Commit_ID"], v["file_path"])
+                arts = [x for x in v.get("violated_articles", []) if x != 0]
+                if arts:
+                    pred_by_file_and_level[key].append(arts)
+
+    for level in LEVELS:
+        gold_map = defaultdict(set)
+        pred_map = {}
+        
+        # Build gold map (sets are fine for gold since we only need membership)
+        for item in gold:
+            for v in item.get(level, []):
+                key = LEVEL_KEYS[level](item, v)
+                arts = set(v.get("violated_articles", [])) - {0}
+                if arts:
+                    gold_map[key] |= arts
+        
+        # Build pred map with order preservation
+        for item in pred:
+            for v in item.get(level, []):
+                key = LEVEL_KEYS[level](item, v)
+                seq = [x for x in v.get("violated_articles", []) if x != 0]
+                if seq:
+                    if key not in pred_map:
+                        pred_map[key] = []
+                    # Merge with existing predictions while preserving order
+                    pred_map[key] = _merge_ranked_articles_in_order([pred_map[key], seq])
+
+        strict_matched = 0
+        relaxed_matched = 0
+        acc1_list, acc5_list, rprec_list, mrr_list, ap_list, ndcg5_list = [], [], [], [], [], []
+        
+        for key, g_set in gold_map.items():
+            g = set(g_set)
+            if not g: continue
+            
+            p_list = pred_map.get(key, [])
+            used_relaxed = False
+            
+            if not p_list and relax:
+                # Fallback by file_path only, preserving order across all predictions for same level+file
+                fp_key = (level, key[0], key[1], key[2])
+                lists = pred_by_file_and_level.get(fp_key, [])
+                p_list = _merge_ranked_articles_in_order(lists)
+                used_relaxed = True
+            
+            if p_list:
+                if used_relaxed:
+                    relaxed_matched += 1
+                else:
+                    strict_matched += 1
+            
+            # p_list is already deduplicated with order preserved, no need for stable_unique again
+            acc1_list.append(recall_at_k(g, p_list, 1))
+            acc5_list.append(recall_at_k(g, p_list, 5))
+            rprec_list.append(r_precision(g, p_list))
+            mrr_list.append(mrr_single(g, p_list))
+            ap_list.append(ap_single(g, p_list))
+            ndcg5_list.append(ndcg_at_k(g, p_list, 5))
+
+        metrics = {
+            "acc@1": float(np.mean(acc1_list)) if acc1_list else 0.0,
+            "acc@5": float(np.mean(acc5_list)) if acc5_list else 0.0,
+            "r_precision": float(np.mean(rprec_list)) if rprec_list else 0.0,
+            "mrr": float(np.mean(mrr_list)) if mrr_list else 0.0,
+            "map": float(np.mean(ap_list)) if ap_list else 0.0,
+            "ndcg@5": float(np.mean(ndcg5_list)) if ndcg5_list else 0.0,
+        }
+        results[level] = metrics
+        diagnostics[level] = {
+            "gold_items": len(gold_map), 
+            "matched_items": strict_matched + relaxed_matched,
+            "strict_matched_items": strict_matched,
+            "relaxed_matched_items": relaxed_matched
+        }
+
+    return results, diagnostics
+
+# ============================================================================
+# SGS Implementation: Generalized Mean (p=-1) × Consistency Penalty exp(-α·CV²)
+# ============================================================================
+
+def _generalized_mean(values, p=-1.0, eps=1e-12):
+    """Compute generalized mean with parameter p.
+    
+    Args:
+        values: List of values
+        p: Power parameter. p=-1 for harmonic mean, p=0 for geometric mean, p=1 for arithmetic mean
+        eps: Small epsilon to avoid numerical issues
+    
+    Returns:
+        Generalized mean value
+    """
+    xs = [max(0.0, float(v)) for v in values]
+    if not xs:
+        return 0.0
+    if p == 0:
+        # geometric mean
+        s = sum(np.log(v + eps) for v in xs) / len(xs)
+        return float(np.exp(s))
+    return float((sum((v + eps)**p for v in xs) / len(xs)) ** (1.0/p))
+
+def _sgs_star_for_metric(per_level_dict, metric_key, levels, p=-1.0, alpha=1.0):
+    """Compute SGS for a single metric using generalized mean with consistency penalty.
+    
+    Args:
+        per_level_dict: Dictionary with level -> metrics mapping
+        metric_key: The metric to compute SGS for
+        levels: List of levels (file, module, line)
+        p: Generalized mean parameter (default -1 for harmonic mean)
+        alpha: Consistency penalty parameter (default 1.0)
+    
+    Returns:
+        SGS score for the metric
+    """
+    vals = [per_level_dict.get(lvl, {}).get(metric_key, 0.0) for lvl in levels]
+    gm = _generalized_mean(vals, p=p)              # generalized mean (p=-1 for harmonic)
+    mu = np.mean(vals) if len(vals) else 0.0
+    sigma = np.std(vals) if len(vals) else 0.0
+    cv2 = (sigma / (mu + 1e-12))**2 if mu > 0 else 0.0
+    return float(gm * np.exp(-alpha * cv2))        # consistency penalty
+
+def compute_task1_sgs_star(per_level: dict, levels: list) -> dict:
+    """Compute SGS metrics using generalized mean with consistency penalty.
+    
+    Args:
+        per_level: Dictionary mapping level names to metric dictionaries
+        levels: List of level names to aggregate across
+    
+    Returns:
+        Dictionary of SGS metrics
+    """
+    out = {}
+    for m in ["acc@1","acc@5","r_precision","mrr","map","ndcg@5"]:
+        out[f"sgs_{m}"] = _sgs_star_for_metric(per_level, m, levels, p=-1.0, alpha=1.0)
+    return out
+
+# Legacy function for backward compatibility (now redirects to SGS)
+def compute_task1_sgs(per_level: Dict[str, Dict[str,float]]) -> Dict[str,float]:
+    """Legacy SGS computation - now uses SGS implementation."""
+    return compute_task1_sgs_star(per_level, LEVELS)
+
+# ============================================================================
+# Matrix Collection Tools for RCS (No Normalization Needed)
+# ============================================================================
+
+# Note: All CompliBench metrics are naturally in [0,1] range, no normalization required
+
+def _collect_matrix(models_dict: dict, keys_in_order: list) -> tuple:
+    """Collect model metrics into matrix format for TOPSIS.
+    
+    Args:
+        models_dict: {model_name: {metric_key: scalar_value}}
+        keys_in_order: List of metric keys defining column order
+    
+    Returns:
+        tuple: (Z matrix (M x K), model_names list)
+            Z: M x K matrix where M=models, K=metrics (unnormalized "higher is better" values)
+            names: List of model names (row order)
+    """
+    names = sorted(models_dict.keys())
+    rows = []
+    for m in names:
+        row = [float(models_dict[m].get(k, 0.0)) for k in keys_in_order]
+        rows.append(row)
+    Z = np.array(rows, dtype=float)
+    return Z, names
+
+# ============================================================================
+# RCS = TOPSIS (Mahalanobis Distance Version)
+# ============================================================================
+
+def _topsis_mahalanobis_scores(Z: np.ndarray, ridge_lambda: float = 1e-3) -> np.ndarray:
+    """Compute TOPSIS scores using Mahalanobis distance to ideal/worst solutions.
+    
+    Args:
+        Z: M x K matrix of metrics (models x metrics), should be "higher is better"
+        ridge_lambda: Ridge regularization parameter for covariance matrix
+    
+    Returns:
+        S: Array of TOPSIS scores in [0,1], higher is better
+    """
+    if Z.size == 0:
+        return np.array([], dtype=float)
+
+    # All metrics are already in [0,1] range - no normalization needed
+    # Ideal solution (1,1,...,1) and worst solution (0,0,...,0)
+    z_plus = np.ones((Z.shape[1],), dtype=float)    # ideal solution
+    z_minus = np.zeros((Z.shape[1],), dtype=float)  # worst solution
+
+    # Covariance matrix (across models) + ridge regularization
+    M, K = Z.shape
+    if M > 1:
+        C = np.cov(Z, rowvar=False)  # K x K covariance matrix
+    else:
+        C = np.eye(K, dtype=float)
+    C = C + ridge_lambda * np.eye(K, dtype=float)
+
+    # Inverse of covariance matrix
+    C_inv = np.linalg.inv(C)
+
+    def _mahalanobis_distance(a, b):
+        """Compute Mahalanobis distance between two vectors."""
+        d = a - b
+        val = float(d.T @ C_inv @ d)
+        return np.sqrt(val) if val > 0 else 0.0
+
+    # Compute Mahalanobis distances from each model to ideal and worst solutions
+    D_plus = np.array([_mahalanobis_distance(Z[i], z_plus) for i in range(M)], dtype=float)
+    D_minus = np.array([_mahalanobis_distance(Z[i], z_minus) for i in range(M)], dtype=float)
+    
+    # TOPSIS scores: closer to ideal solution is better
+    S = D_minus / np.maximum(D_plus + D_minus, 1e-12)
+    return S
+
+def compute_task1_rcs_across_models(models_sgs: dict) -> dict:
+    """Compute T1-RCS using TOPSIS (Mahalanobis distance version).
+    
+    Args:
+        models_sgs: {model: {"sgs_acc@1":..., "sgs_acc@5":..., ...}}
+    
+    Returns:
+        {model: {"T1-RCS": score, "norm": {metric: normalized_value}}}
+    """
+    keys = ["sgs_acc@1","sgs_acc@5","sgs_r_precision","sgs_mrr","sgs_map","sgs_ndcg@5"]
+
+    # Collect matrix
+    Z, names = _collect_matrix(models_sgs, keys)
+    if Z.size == 0:
+        return {}
+
+    # TOPSIS scores (increased ridge regularization for stability)
+    S = _topsis_mahalanobis_scores(Z, ridge_lambda=0.1)
+
+    # Return original metric values as interpretable components (already in [0,1])
+    out = {}
+    for i, name in enumerate(names):
+        out[name] = {
+            "T1-RCS": float(S[i]),
+            "norm": {k: float(Z[i, j]) for j, k in enumerate(keys)}
+        }
+    return out
+
+# Legacy function for backward compatibility
+def compute_task1_rcs(models_sgs: Dict[str, Dict[str,float]], norm_mode: str="minmax") -> Dict[str, Dict[str,float]]:
+    """Legacy T1-RCS computation - now uses TOPSIS implementation.
+    
+    Note: norm_mode parameter is ignored as TOPSIS has its own normalization strategy.
+    """
+    return compute_task1_rcs_across_models(models_sgs)
+
+# Define Task2 metric registry for pluggable metrics
+TASK2_METRIC_REGISTRY = {
+    "micro_f1": {"orientation": "max"},
+    "macro_f1": {"orientation": "max"},
+    "weighted_f1": {"orientation": "max"},
+    "jaccard_samples": {"orientation": "max"},
+    "normalized_coverage_error": {"orientation": "min"},
+    "hamming_loss": {"orientation": "min"},
+    # Future: "lrap", "coverage_at_5", "precision_at_k_labels", etc.
+}
+
+def register_task2_metric(name, orientation="max"):
+    """Register a new Task2 metric for future extensibility."""
+    TASK2_METRIC_REGISTRY[name] = {"orientation": orientation}
+
+def _stable_unique(seq):
+    """Remove duplicates while preserving order."""
+    seen = set()
+    out = []
+    for x in seq:
+        if x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+def _coverage_error_single(true_set, ranking, L):
+    """Compute coverage error for a single sample."""
+    # ranking: list of label ids in ranked order (best to worst)
+    if not true_set:
+        return 0.0, 0.0
+    pos = {}
+    for i, lab in enumerate(ranking, 1):  # ranks start at 1
+        pos[lab] = i
+    max_rank = 1
+    for t in true_set:
+        max_rank = max(max_rank, pos.get(t, L))  # unseen labels rank as L
+    ce = float(max_rank - 1)
+    nce = ce / float(max(L - 1, 1))
+    return ce, nce
+
+def _build_ranking_for_sample(labels_all, true_set, pred_set, scores=None, mode="pred_on_top"):
+    """Build label ranking for coverage error computation.
+    
+    Args:
+        labels_all: List of all labels in fixed reproducible order (e.g., labels_sorted)
+        true_set: Set of true label indices
+        pred_set: Set of predicted label indices after cleaning (no 0, unique)
+        scores: Optional array of scores per label (same length as labels_all)
+                For better discriminative power, use coverage_mode="scores"
+        mode: "pred_on_top" (predicted labels first, stable order) or 
+              "scores" (sort by descending scores with stable tiebreaker)
+    
+    Returns:
+        List of label indices in ranking order (best to worst)
+    """
+    if mode == "scores" and scores is not None and len(scores) == len(labels_all):
+        # Sort by score descending; labels_all provides stable tiebreaker
+        order = sorted(range(len(labels_all)), key=lambda i: (-scores[i], i))
+        return [labels_all[i] for i in order]
+    else:
+        # pred_on_top: predicted labels first (stable), then the rest keeping labels_all order
+        # Fixed: maintain stable order by following labels_all sequence
+        pred_list = [lab for lab in labels_all if lab in pred_set]
+        rest = [lab for lab in labels_all if lab not in pred_set]
+        return pred_list + rest
+
+def custom_jaccard_samples(Y_true, Y_pred, empty_same_one: bool = False) -> float:
+    """Custom Jaccard score with optional empty-empty=1.0 handling."""
+    if not empty_same_one:
+        return jaccard_score(Y_true, Y_pred, average="samples", zero_division=0)
+    
+    scores = []
+    for i in range(Y_true.shape[0]):
+        true_set = set(np.where(Y_true[i] == 1)[0])
+        pred_set = set(np.where(Y_pred[i] == 1)[0])
+        
+        if len(true_set) == 0 and len(pred_set) == 0:
+            scores.append(1.0)  # empty-empty = perfect match
+        else:
+            union = true_set | pred_set
+            if len(union) == 0:
+                scores.append(0.0)
+            else:
+                scores.append(len(true_set & pred_set) / len(union))
+    
+    return float(np.mean(scores)) if scores else 0.0
+
+def evaluate_task2(pred_file: str, gold_file: str, jaccard_empty_same_one: bool = False, coverage_mode: str = "pred_on_top") -> Dict[str,float]:
+    gold=load_json(gold_file)
+    pred=load_json(pred_file)
+    gmap={(d["repo_url"], d["Commit_ID"], d["code_snippet_path"]): set(d.get("violated_articles", [])) - {0} for d in gold}
+    pmap={(d["repo_url"], d["Commit_ID"], d["code_snippet_path"]): set(d.get("violated_articles", [])) - {0} for d in pred}
+    keys=sorted(set(gmap)|set(pmap))
+    labels=set()
+    for k in keys:
+        labels |= gmap.get(k,set())
+        labels |= pmap.get(k,set())
+    labels_sorted = sorted(labels)
+    L=len(labels_sorted)
+    if L==0:
+        return {"micro_f1":0.0,"macro_f1":0.0,"weighted_f1":0.0,"jaccard_samples":0.0,"normalized_coverage_error":0.0,"hamming_loss":1.0}
+    label_to_idx={lab:i for i,lab in enumerate(labels_sorted)}
+    Yt=np.zeros((len(keys),L),dtype=int); Yp=np.zeros((len(keys),L),dtype=int)
+    for i,k in enumerate(keys):
+        for lab in gmap.get(k,set()): Yt[i,label_to_idx[lab]]=1
+        for lab in pmap.get(k,set()): Yp[i,label_to_idx[lab]]=1
+    micro=f1_score(Yt,Yp,average="micro",zero_division=0)
+    macro=f1_score(Yt,Yp,average="macro",zero_division=0)
+    weighted=f1_score(Yt,Yp,average="weighted",zero_division=0)
+    jacc=custom_jaccard_samples(Yt,Yp,empty_same_one=jaccard_empty_same_one)
+    ham=hamming_loss(Yt,Yp)
+    
+    # Compute Coverage Error
+    CEs = []
+    NCEs = []
+    for i in range(len(keys)):
+        true_set = set(np.where(Yt[i] == 1)[0])        # indices in labels_sorted
+        pred_set = set(np.where(Yp[i] == 1)[0])
+        # For better Coverage Error discriminative power, provide per-label scores
+        scores = None
+        # TODO: To use scores mode, modify prediction JSON format to include per-label scores:
+        # {
+        #   "repo_url": "...", "Commit_ID": "...", "code_snippet_path": "...",
+        #   "violated_articles": [1, 3, 5],  # predicted labels
+        #   "article_scores": {1: 0.9, 2: 0.1, 3: 0.8, 4: 0.2, 5: 0.7, ...}  # scores for all labels
+        # }
+        # Then uncomment and adapt:
+        # sample_key = keys[i]
+        # sample_data = next((item for item in pred if 
+        #                    (item["repo_url"], item["Commit_ID"], item["code_snippet_path"]) == sample_key), None)
+        # if sample_data and "article_scores" in sample_data:
+        #     scores = [sample_data["article_scores"].get(labels_sorted[j], 0.0) for j in range(L)]
+        ranking = _build_ranking_for_sample(list(range(L)), true_set, pred_set,
+                                            scores=scores, mode=coverage_mode)
+        ce, nce = _coverage_error_single(true_set, ranking, L=L)
+        CEs.append(ce)
+        NCEs.append(nce)
+    coverage_error = float(np.mean(CEs)) if CEs else 0.0
+    normalized_coverage_error = float(np.mean(NCEs)) if NCEs else 0.0
+    
+    return {
+        "micro_f1": float(micro),
+        "macro_f1": float(macro),
+        "weighted_f1": float(weighted),
+        "jaccard_samples": float(jacc),
+        "normalized_coverage_error": normalized_coverage_error,
+        "hamming_loss": float(ham)
+    }
+
+def compute_task2_rcs_across_models(models_metrics: dict) -> dict:
+    """Compute T2-RCS using TOPSIS (Mahalanobis distance version).
+    
+    Args:
+        models_metrics: {model: {"micro_f1":..., "macro_f1":..., "weighted_f1":..., 
+                                "jaccard_samples":..., "normalized_coverage_error":..., "hamming_loss":...}}
+    
+    Returns:
+        {model: {"T2-RCS": score, "norm": {...}}}
+    """
+    # Generate inverse metrics
+    models_z = {}
+    for m, mets in models_metrics.items():
+        inv_nce = 1.0 - float(mets.get("normalized_coverage_error", 1.0))
+        inv_ham = 1.0 - float(mets.get("hamming_loss", 1.0))
+        models_z[m] = {
+            "micro_f1": float(mets.get("micro_f1", 0.0)),
+            "macro_f1": float(mets.get("macro_f1", 0.0)),
+            "weighted_f1": float(mets.get("weighted_f1", 0.0)),
+            "jaccard_samples": float(mets.get("jaccard_samples", 0.0)),
+            "inv_nce": inv_nce,
+            "inv_hamming": inv_ham,
+        }
+
+    keys = ["micro_f1","macro_f1","weighted_f1","jaccard_samples","inv_nce","inv_hamming"]
+    Z, names = _collect_matrix(models_z, keys)
+    if Z.size == 0:
+        return {}
+    S = _topsis_mahalanobis_scores(Z, ridge_lambda=0.1)  # Task 2 uses same parameter as Task 1
+
+    # Return original metric values as interpretable components (already in [0,1])
+    out = {}
+    for i, name in enumerate(names):
+        out[name] = {
+            "T2-RCS": float(S[i]),
+            "norm": {k: float(Z[i, j]) for j, k in enumerate(keys)}
+        }
+    return out
+
+# Legacy function for backward compatibility
+def compute_task2_rcs(models_m: Dict[str, Dict[str,float]], norm_mode: str="minmax") -> Dict[str, Dict[str,float]]:
+    """Legacy T2-RCS computation - now uses TOPSIS implementation.
+    
+    Note: norm_mode parameter is ignored as TOPSIS has its own normalization strategy.
+    """
+    return compute_task2_rcs_across_models(models_m)
+
+# ============================================================================
+# CRGS Implementation: Geometric Mean × Cross-Regulation Variance Penalty
+# ============================================================================
+
+def _crgs_star(rcs_values: list, beta: float = 2.0) -> float:
+    """Compute CRGS using geometric mean with cross-regulation variance penalty.
+    
+    Args:
+        rcs_values: List of RCS values across regulations
+        beta: Variance penalty parameter (default 2.0)
+    
+    Returns:
+        CRGS score
+    """
+    if not rcs_values:
+        return 0.0
+    r = np.array([max(1e-12, float(x)) for x in rcs_values], dtype=float)
+    gm = float(np.exp(np.mean(np.log(r))))         # geometric mean
+    var = float(np.var(r))
+    return float(gm * np.exp(-beta * var))         # variance penalty
+
+# ============================================================================
+# OCS: Overall Composite Score with Harmonic Mean Coupling
+# ============================================================================
+
+
+def _compute_ocs(regulation_scores: dict, beta: float = 2.0, delta: float = 2.0) -> float:
+    """Compute OCS with harmonic mean cross-task coupling and cross-regulation stability.
+    
+    Args:
+        regulation_scores: {reg: {"T1-RCS": score1, "T2-RCS": score2}}
+        beta: Balance penalty for task difference
+        delta: Cross-regulation variance penalty
+    
+    Returns:
+        OCS score
+    """
+    if not regulation_scores:
+        return 0.0
+    
+    # Step 1: Compute cross-task coupling scores S_r for each regulation using harmonic mean
+    coupling_scores = []
+    
+    for reg, scores in regulation_scores.items():
+        r1 = scores.get("T1-RCS", 0.0)
+        r2 = scores.get("T2-RCS", 0.0)
+        
+        # Harmonic mean coupling
+        if r1 + r2 > 0:
+            harmonic_mean = 2 * r1 * r2 / (r1 + r2)
+        else:
+            harmonic_mean = 0.0
+        
+        # Balance penalty
+        balance_penalty = np.exp(-beta * abs(r1 - r2))
+        s_r = harmonic_mean * balance_penalty
+        coupling_scores.append(s_r)
+    
+    if not coupling_scores:
+        return 0.0
+    
+    # Step 2: Cross-regulation fusion with geometric mean + variance penalty
+    s_array = np.array([max(1e-12, s) for s in coupling_scores])
+    geometric_mean = float(np.exp(np.mean(np.log(s_array))))
+    
+    # Cross-regulation variance penalty
+    variance = float(np.var(coupling_scores))
+    stability_penalty = np.exp(-delta * variance)
+    
+    ocs = geometric_mean * stability_penalty
+    
+    return float(ocs)
+
+def get_paths(root: str, regulation: str, task: str, model: str, out_root: str) -> Tuple[str,str,str]:
+    if task=="1":
+        gold=os.path.join(root, regulation, f"{regulation}_task1_dataset.json")
+        pred=os.path.join(root, regulation, "Compliance_Task1", f"{model}_results.json")
+    else:
+        gold=os.path.join(root, regulation, f"{regulation}_task2_dataset.json")
+        pred=os.path.join(root, regulation, "Compliance_Task2", f"{model}_results.json")
+    out_dir=os.path.join(out_root, regulation, f"Task{task}", model)
+    return pred, gold, out_dir
+
+def generate_raw_metrics_tables(results: dict, outdir: str, args=None):
+    """Generate comprehensive tables of all raw metrics."""
+    settings_line = ""
+    if args:
+        settings_line = f"Settings: norm={args.norm}, relax_keys={args.relax_keys}, jaccard_empty_same_one={args.jaccard_empty_same_one}\n" + "=" * 120 + "\n\n"
+    
+    # Task 1 Raw Metrics Table
+    task1_file = os.path.join(outdir, "raw_metrics_task1_table.txt")
+    with open(task1_file, "w", encoding="utf-8") as f:
+        f.write("Task 1 Raw Metrics Summary\n")
+        f.write("=" * 120 + "\n")
+        f.write(settings_line)
+        
+        # Collect all models across regulations
+        all_models = set()
+        for reg in REGULATIONS:
+            if reg in results and "1" in results[reg]:
+                all_models.update(results[reg]["1"].keys())
+        
+        if not all_models:
+            f.write("No Task 1 results found.\n")
+        else:
+            # Load detailed metrics from JSON files
+            for reg in REGULATIONS:
+                f.write(f"\n{reg} - File Level Violations\n")
+                f.write("-" * 80 + "\n")
+                f.write(f"{'Model':<30} {'Acc@1':<8} {'Acc@5':<8} {'R-Prec':<8} {'MRR':<8} {'MAP':<8} {'nDCG@5':<8}\n")
+                f.write("-" * 80 + "\n")
+                
+                for model in sorted(all_models):
+                    if reg in results and "1" in results[reg] and model in results[reg]["1"]:
+                        # Load detailed metrics from JSON
+                        metrics_file = os.path.join(outdir, reg, "Task1", model, "metrics.json")
+                        if os.path.exists(metrics_file):
+                            try:
+                                with open(metrics_file, "r", encoding="utf-8") as mf:
+                                    data = json.load(mf)
+                                    file_metrics = data.get("per_level_metrics", {}).get("file_level_violations", {})
+                                    f.write(f"{model:<30} "
+                                           f"{file_metrics.get('acc@1', 0):<8.4f} "
+                                           f"{file_metrics.get('acc@5', 0):<8.4f} "
+                                           f"{file_metrics.get('r_precision', 0):<8.4f} "
+                                           f"{file_metrics.get('mrr', 0):<8.4f} "
+                                           f"{file_metrics.get('map', 0):<8.4f} "
+                                           f"{file_metrics.get('ndcg@5', 0):<8.4f}\n")
+                            except:
+                                f.write(f"{model:<30} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8}\n")
+                    else:
+                        f.write(f"{model:<30} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8}\n")
+                
+                # Module Level
+                f.write(f"\n{reg} - Module Level Violations\n")
+                f.write("-" * 80 + "\n")
+                f.write(f"{'Model':<30} {'Acc@1':<8} {'Acc@5':<8} {'R-Prec':<8} {'MRR':<8} {'MAP':<8} {'nDCG@5':<8}\n")
+                f.write("-" * 80 + "\n")
+                
+                for model in sorted(all_models):
+                    if reg in results and "1" in results[reg] and model in results[reg]["1"]:
+                        metrics_file = os.path.join(outdir, reg, "Task1", model, "metrics.json")
+                        if os.path.exists(metrics_file):
+                            try:
+                                with open(metrics_file, "r", encoding="utf-8") as mf:
+                                    data = json.load(mf)
+                                    module_metrics = data.get("per_level_metrics", {}).get("module_level_violations", {})
+                                    f.write(f"{model:<30} "
+                                           f"{module_metrics.get('acc@1', 0):<8.4f} "
+                                           f"{module_metrics.get('acc@5', 0):<8.4f} "
+                                           f"{module_metrics.get('r_precision', 0):<8.4f} "
+                                           f"{module_metrics.get('mrr', 0):<8.4f} "
+                                           f"{module_metrics.get('map', 0):<8.4f} "
+                                           f"{module_metrics.get('ndcg@5', 0):<8.4f}\n")
+                            except:
+                                f.write(f"{model:<30} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8}\n")
+                    else:
+                        f.write(f"{model:<30} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8}\n")
+                
+                # Line Level
+                f.write(f"\n{reg} - Line Level Violations\n")
+                f.write("-" * 80 + "\n")
+                f.write(f"{'Model':<30} {'Acc@1':<8} {'Acc@5':<8} {'R-Prec':<8} {'MRR':<8} {'MAP':<8} {'nDCG@5':<8}\n")
+                f.write("-" * 80 + "\n")
+                
+                for model in sorted(all_models):
+                    if reg in results and "1" in results[reg] and model in results[reg]["1"]:
+                        metrics_file = os.path.join(outdir, reg, "Task1", model, "metrics.json")
+                        if os.path.exists(metrics_file):
+                            try:
+                                with open(metrics_file, "r", encoding="utf-8") as mf:
+                                    data = json.load(mf)
+                                    line_metrics = data.get("per_level_metrics", {}).get("line_level_violations", {})
+                                    f.write(f"{model:<30} "
+                                           f"{line_metrics.get('acc@1', 0):<8.4f} "
+                                           f"{line_metrics.get('acc@5', 0):<8.4f} "
+                                           f"{line_metrics.get('r_precision', 0):<8.4f} "
+                                           f"{line_metrics.get('mrr', 0):<8.4f} "
+                                           f"{line_metrics.get('map', 0):<8.4f} "
+                                           f"{line_metrics.get('ndcg@5', 0):<8.4f}\n")
+                            except:
+                                f.write(f"{model:<30} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8}\n")
+                    else:
+                        f.write(f"{model:<30} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8} {'N/A':<8}\n")
+        
+        # Add SGS (cross-scale consistency) summary table
+        f.write(f"\nCross-Scale Consistency (SGS) Summary\n")
+        f.write("=" * 100 + "\n")
+        f.write("SGS uses generalized mean (p=-1) with a cross-scale consistency penalty exp(-CV²). Higher is better; low values indicate cross-scale inconsistency.\n")
+        f.write("The consistency penalty reduces scores for models with high coefficient of variation across granularities.\n\n")
+        
+        for reg in REGULATIONS:
+            f.write(f"\n{reg} - SGS Metrics\n")
+            f.write("-" * 80 + "\n")
+            f.write(f"{'Model':<30} {'SGS_Acc@1':<10} {'SGS_Acc@5':<10} {'SGS_R-Prec':<10} {'SGS_MRR':<10} {'SGS_MAP':<10} {'SGS_nDCG@5':<10}\n")
+            f.write("-" * 80 + "\n")
+            
+            for model in sorted(all_models):
+                if reg in results and "1" in results[reg] and model in results[reg]["1"]:
+                    # Load SGS metrics from JSON
+                    metrics_file = os.path.join(outdir, reg, "Task1", model, "metrics.json")
+                    if os.path.exists(metrics_file):
+                        try:
+                            with open(metrics_file, "r", encoding="utf-8") as mf:
+                                data = json.load(mf)
+                                sgs_metrics = data.get("sgs_metrics", {})
+                                f.write(f"{model:<30} "
+                                       f"{sgs_metrics.get('sgs_acc@1', 0):<10.4f} "
+                                       f"{sgs_metrics.get('sgs_acc@5', 0):<10.4f} "
+                                       f"{sgs_metrics.get('sgs_r_precision', 0):<10.4f} "
+                                       f"{sgs_metrics.get('sgs_mrr', 0):<10.4f} "
+                                       f"{sgs_metrics.get('sgs_map', 0):<10.4f} "
+                                       f"{sgs_metrics.get('sgs_ndcg@5', 0):<10.4f}\n")
+                        except:
+                            f.write(f"{model:<30} {'N/A':<10} {'N/A':<10} {'N/A':<10} {'N/A':<10} {'N/A':<10} {'N/A':<10}\n")
+                else:
+                    f.write(f"{model:<30} {'N/A':<10} {'N/A':<10} {'N/A':<10} {'N/A':<10} {'N/A':<10} {'N/A':<10}\n")
+    
+    # Task 2 Raw Metrics Table
+    task2_file = os.path.join(outdir, "raw_metrics_task2_table.txt")
+    with open(task2_file, "w", encoding="utf-8") as f:
+        f.write("Task 2 Raw Metrics Summary\n")
+        f.write("=" * 120 + "\n")
+        f.write(settings_line)
+        
+        # Collect all models across regulations
+        all_models = set()
+        for reg in REGULATIONS:
+            if reg in results and "2" in results[reg]:
+                all_models.update(results[reg]["2"].keys())
+        
+        if not all_models:
+            f.write("No Task 2 results found.\n")
+        else:
+            for reg in REGULATIONS:
+                f.write(f"\n{reg} - Task 2 Metrics\n")
+                f.write("-" * 100 + "\n")
+                f.write(f"{'Model':<30} {'Micro-F1':<10} {'Macro-F1':<10} {'Weighted-F1':<12} {'Jaccard':<10} {'NCE':<10} {'Hamming':<10}\n")
+                f.write("-" * 100 + "\n")
+                
+                for model in sorted(all_models):
+                    if reg in results and "2" in results[reg] and model in results[reg]["2"]:
+                        metrics_file = os.path.join(outdir, reg, "Task2", model, "metrics.json")
+                        if os.path.exists(metrics_file):
+                            try:
+                                with open(metrics_file, "r", encoding="utf-8") as mf:
+                                    data = json.load(mf)
+                                    metrics = data.get("metrics", {})
+                                    f.write(f"{model:<30} "
+                                           f"{metrics.get('micro_f1', 0):<10.4f} "
+                                           f"{metrics.get('macro_f1', 0):<10.4f} "
+                                           f"{metrics.get('weighted_f1', 0):<12.4f} "
+                                           f"{metrics.get('jaccard_samples', 0):<10.4f} "
+                                           f"{metrics.get('normalized_coverage_error', 0):<10.4f} "
+                                           f"{metrics.get('hamming_loss', 0):<10.4f}\n")
+                            except:
+                                f.write(f"{model:<30} {'N/A':<10} {'N/A':<10} {'N/A':<12} {'N/A':<10} {'N/A':<10} {'N/A':<10}\n")
+                    else:
+                        f.write(f"{model:<30} {'N/A':<10} {'N/A':<10} {'N/A':<12} {'N/A':<10} {'N/A':<10} {'N/A':<10}\n")
+
+def parse_args():
+    p=argparse.ArgumentParser(description="CompliBench evaluation framework (v2)")
+    p.add_argument("-r","--regulation", choices=["LGPD","PDPA","PIPEDA","all"], default="all")
+    p.add_argument("-t","--task", choices=["1","2","all"], default="all")
+    p.add_argument("-m","--model", default="all", help="Model name or 'all' for all *_results.json")
+    p.add_argument("--project_root", default=".", help="Project root path (contains LGPD/ PDPA/ PIPEDA)")
+    p.add_argument("--outdir", default="evaluation_results", help="Output directory root")
+    p.add_argument("--norm", choices=["minmax","robust","none"], default="none", 
+                   help="Legacy normalization mode (for display only - RCS uses its own TOPSIS normalization): 'none'=absolute scale (default), 'minmax'=0-1 stretch, 'robust'=P10-P90 percentiles")
+    p.add_argument("--relax_keys", action="store_true", help="Task1: relax matching by falling back to file_path when module/line doesn't match")
+    p.add_argument("--jaccard_empty_same_one", action="store_true", help="Task2: treat empty-empty samples as 1.0 in Jaccard")
+    p.add_argument("--task2_coverage_mode", choices=["scores", "pred_on_top"], default="pred_on_top",
+                   help="How to build label ranking for coverage error.")
+# --task2_use_normalized_coverage removed: NCE is always computed and used in RCS
+    p.add_argument("--ocs_beta", type=float, default=2.0, help="OCS: Balance penalty strength")
+    p.add_argument("--ocs_delta", type=float, default=2.0, help="OCS: Cross-regulation variance penalty")
+    return p.parse_args()
+
+def main():
+    args=parse_args()
+    regs = REGULATIONS if args.regulation=="all" else [args.regulation]
+    tasks= TASKS if args.task=="all" else [args.task]
+    ensure_dir(args.outdir)
+    
+    # Note: RCS now uses TOPSIS normalization internally, --norm only affects legacy display components
+    print(f"Using advanced aggregation: SGS (generalized mean + consistency), RCS (TOPSIS), CRGS (geometric + variance penalty)")
+
+    results=defaultdict(lambda: defaultdict(dict))
+
+    for reg in regs:
+        for task in tasks:
+            models = detect_models(args.project_root, reg, task) if args.model=="all" else [args.model]
+            if not models:
+                print(f"[{reg}][Task {task}] No models found."); continue
+            print(f"\n=== {reg} | Task {task} | models: {len(models)} ===")
+            per_model_store={}
+            diag_collector={}
+            for model in models:
+                pred, gold, out_dir = get_paths(args.project_root, reg, task, model, args.outdir)
+                if not (os.path.exists(pred) and os.path.exists(gold)):
+                    print(f"  ✗ Missing files for {model}: {pred} or {gold}"); continue
+                ensure_dir(out_dir)
+                if task=="1":
+                    per_level, diags = evaluate_task1(pred, gold, relax=args.relax_keys)
+                    sgs = compute_task1_sgs(per_level)
+                    per_model_store[model] = {"per_level": per_level, "sgs": sgs}
+                    diag_collector[model]=diags
+                else:
+                    mets = evaluate_task2(pred, gold, jaccard_empty_same_one=args.jaccard_empty_same_one, coverage_mode=args.task2_coverage_mode)
+                    per_model_store[model] = mets
+            if task=="1":
+                sgs_by_model={m: per_model_store[m]["sgs"] for m in per_model_store}
+                rcs_map = compute_task1_rcs(sgs_by_model, norm_mode=args.norm)
+                # write per-model
+                for model, pkg in per_model_store.items():
+                    out_dir=os.path.join(args.outdir, reg, f"Task{task}", model); ensure_dir(out_dir)
+                    payload={"task":1,"regulation":reg,"per_level_metrics":pkg["per_level"],"sgs_metrics":pkg["sgs"],"t1_rcs":rcs_map.get(model,{}).get("T1-RCS",0.0),"t1_rcs_norm_components":rcs_map.get(model,{}).get("norm",{}),"diagnostics":diag_collector.get(model,{})}
+                    with open(os.path.join(out_dir,"metrics.json"),"w",encoding="utf-8") as f: json.dump(payload,f,indent=2,ensure_ascii=False)
+                # summary
+                sum_path=os.path.join(args.outdir, reg, f"Task{task}", "summary.txt"); ensure_dir(os.path.dirname(sum_path))
+                with open(sum_path,"w",encoding="utf-8") as f:
+                    f.write(f"Task 1 Summary – {reg}\n"+"="*80+"\n")
+                    f.write(f"Settings: relax_keys={args.relax_keys}, jaccard_empty_same_one={args.jaccard_empty_same_one}, task2_coverage_mode={args.task2_coverage_mode}\n")
+                    f.write("="*80+"\n\n")
+                    for model in sorted(per_model_store):
+                        t1=rcs_map.get(model,{}).get("T1-RCS",0.0)
+                        f.write(f"\nModel: {model}\n  T1-RCS: {t1:.4f}\n")
+                        # Add RCS components for interpretability
+                        rcs_norm = rcs_map.get(model,{}).get("norm",{})
+                        if rcs_norm:
+                            f.write(f"  RCS_components: ")
+                            comp_parts = [f"{k}: {v:.4f}" for k, v in rcs_norm.items()]
+                            f.write(", ".join(comp_parts) + "\n")
+                        for lvl in LEVELS:
+                            lvlm=per_model_store[model]["per_level"].get(lvl,{}); f.write(f"  [{lvl}]\n")
+                            for k in ["acc@1","acc@5","r_precision","mrr","map","ndcg@5"]:
+                                v=lvlm.get(k,None)
+                                if v is not None: f.write(f"    {k:<12}: {v:.4f}\n")
+                        for k in ["acc@1","acc@5","r_precision","mrr","map","ndcg@5"]:
+                            s=per_model_store[model]["sgs"].get(f"sgs_{k}",0.0); f.write(f"  SGS_{k:<10}: {s:.4f}\n")
+                        d=diag_collector.get(model,{})
+                        for lvl in LEVELS:
+                            if lvl in d: 
+                                strict = d[lvl].get('strict_matched_items', 0)
+                                relaxed = d[lvl].get('relaxed_matched_items', 0)
+                                total = d[lvl]['matched_items']
+                                gold = d[lvl]['gold_items']
+                                f.write(f"  DIAG {lvl}: matched {total}/{gold} (strict:{strict}, relaxed:{relaxed})\n")
+                results[reg]["1"] = {m: {"T1-RCS": rcs_map.get(m,{}).get("T1-RCS",0.0)} for m in per_model_store}
+            else:
+                rcs_map = compute_task2_rcs(per_model_store, norm_mode=args.norm)
+                for model, mets in per_model_store.items():
+                    out_dir=os.path.join(args.outdir, reg, f"Task{task}", model); ensure_dir(out_dir)
+                    payload={"task":2,"regulation":reg,"metrics":mets,"t2_rcs":rcs_map.get(model,{}).get("T2-RCS",0.0),"t2_rcs_norm_components":rcs_map.get(model,{}).get("norm",{})}
+                    with open(os.path.join(out_dir,"metrics.json"),"w",encoding="utf-8") as f: json.dump(payload,f,indent=2,ensure_ascii=False)
+                sum_path=os.path.join(args.outdir, reg, f"Task{task}", "summary.txt"); ensure_dir(os.path.dirname(sum_path))
+                with open(sum_path,"w",encoding="utf-8") as f:
+                    f.write(f"Task 2 Summary – {reg}\n"+"="*80+"\n")
+                    f.write(f"Settings: relax_keys={args.relax_keys}, jaccard_empty_same_one={args.jaccard_empty_same_one}, task2_coverage_mode={args.task2_coverage_mode}\n")
+                    f.write("="*80+"\n\n")
+                    for model in sorted(per_model_store):
+                        t2=rcs_map.get(model,{}).get("T2-RCS",0.0); f.write(f"\nModel: {model}\n  T2-RCS: {t2:.4f}\n")
+                        # Add RCS components for interpretability
+                        rcs_norm = rcs_map.get(model,{}).get("norm",{})
+                        if rcs_norm:
+                            f.write(f"  RCS_components: ")
+                            comp_parts = [f"{k}: {v:.4f}" for k, v in rcs_norm.items()]
+                            f.write(", ".join(comp_parts) + "\n")
+                        for k in ["micro_f1","macro_f1","weighted_f1","jaccard_samples","normalized_coverage_error","hamming_loss"]:
+                            if k in per_model_store[model]: f.write(f"  {k:<16}: {per_model_store[model][k]:.4f}\n")
+                results[reg]["2"] = {m: {"T2-RCS": rcs_map.get(m,{}).get("T2-RCS",0.0)} for m in per_model_store}
+
+    # cross-reg
+    cr1=os.path.join(args.outdir, "cross_reg_task1.txt"); 
+    with open(cr1,"w",encoding="utf-8") as f:
+        f.write("Cross-Regulation Summary – Task 1 (T1-CRGS)\n"+"="*80+"\n")
+        f.write(f"Settings: relax_keys={args.relax_keys}, jaccard_empty_same_one={args.jaccard_empty_same_one}\n")
+        f.write("Aggregation = SGS: generalized mean (p=-1) × exp(-CV^2), RCS: TOPSIS (Mahalanobis, λ=0.1), CRGS: geometric × exp(-β·Var), β=2\n")
+        f.write("Note: CRGS uses geometric mean with cross-reg variance penalty.\n")
+        f.write("="*80+"\n\n")
+        
+        models=set()
+        for reg in results: models |= set(results[reg].get("1",{}).keys())
+        
+        # Table header
+        f.write(f"{'Model':<30} {'LGPD':<10} {'PDPA':<10} {'PIPEDA':<10} {'T1-CRGS':<10}\n")
+        f.write("-" * 70 + "\n")
+        
+        # Table rows
+        for model in sorted(models):
+            by_reg={reg:results[reg]["1"][model]["T1-RCS"] for reg in REGULATIONS if model in results.get(reg,{}).get("1",{})}
+            # Use CRGS instead of simple mean
+            crgs = _crgs_star(list(by_reg.values()), beta=2.0) if by_reg else 0.0
+            lgpd_val = f"{by_reg.get('LGPD', 0.0):.4f}" if 'LGPD' in by_reg else "N/A"
+            pdpa_val = f"{by_reg.get('PDPA', 0.0):.4f}" if 'PDPA' in by_reg else "N/A"
+            pipeda_val = f"{by_reg.get('PIPEDA', 0.0):.4f}" if 'PIPEDA' in by_reg else "N/A"
+            f.write(f"{model:<30} {lgpd_val:<10} {pdpa_val:<10} {pipeda_val:<10} {crgs:<10.4f}\n")
+    cr2=os.path.join(args.outdir, "cross_reg_task2.txt")
+    with open(cr2,"w",encoding="utf-8") as f:
+        f.write("Cross-Regulation Summary – Task 2 (T2-CRGS)\n"+"="*80+"\n")
+        f.write(f"Settings: relax_keys={args.relax_keys}, jaccard_empty_same_one={args.jaccard_empty_same_one}\n")
+        f.write("Aggregation = SGS: generalized mean (p=-1) × exp(-CV^2), RCS: TOPSIS (Mahalanobis, λ=0.1), CRGS: geometric × exp(-β·Var), β=2\n")
+        f.write("Note: CRGS uses geometric mean with cross-reg variance penalty.\n")
+        f.write("="*80+"\n\n")
+        
+        models=set()
+        for reg in results: models |= set(results[reg].get("2",{}).keys())
+        
+        # Table header
+        f.write(f"{'Model':<30} {'LGPD':<10} {'PDPA':<10} {'PIPEDA':<10} {'T2-CRGS':<10}\n")
+        f.write("-" * 70 + "\n")
+        
+        # Table rows
+        for model in sorted(models):
+            by_reg={reg:results[reg]["2"][model]["T2-RCS"] for reg in REGULATIONS if model in results.get(reg,{}).get("2",{})}
+            # Use CRGS instead of simple mean
+            crgs = _crgs_star(list(by_reg.values()), beta=2.0) if by_reg else 0.0
+            lgpd_val = f"{by_reg.get('LGPD', 0.0):.4f}" if 'LGPD' in by_reg else "N/A"
+            pdpa_val = f"{by_reg.get('PDPA', 0.0):.4f}" if 'PDPA' in by_reg else "N/A"
+            pipeda_val = f"{by_reg.get('PIPEDA', 0.0):.4f}" if 'PIPEDA' in by_reg else "N/A"
+            f.write(f"{model:<30} {lgpd_val:<10} {pdpa_val:<10} {pipeda_val:<10} {crgs:<10.4f}\n")
+    ocs=os.path.join(args.outdir, "overall_scores.txt")
+    with open(ocs,"w",encoding="utf-8") as f:
+        f.write("Overall Composite Score (OCS)\n"+"="*80+"\n")
+        f.write(f"Mode: OCS (harmonic mean coupling + stability)\n")
+        f.write(f"Parameters: beta={args.ocs_beta}, delta={args.ocs_delta}\n")
+        f.write(f"Settings: relax_keys={args.relax_keys}, jaccard_empty_same_one={args.jaccard_empty_same_one}\n")
+        f.write("="*80+"\n\n")
+        
+        models=set()
+        for reg in results:
+            models |= set(results[reg].get("1",{}).keys())
+            models |= set(results[reg].get("2",{}).keys())
+        
+        # Collect all model scores for OCS Pro computation
+        model_regulation_scores = {}
+        for model in models:
+            model_regulation_scores[model] = {}
+            for reg in REGULATIONS:
+                v1 = results.get(reg,{}).get("1",{}).get(model,{}).get("T1-RCS", None)
+                v2 = results.get(reg,{}).get("2",{}).get(model,{}).get("T2-RCS", None)
+                if v1 is not None and v2 is not None:
+                    model_regulation_scores[model][reg] = {"T1-RCS": v1, "T2-RCS": v2}
+        
+        # Table header
+        f.write(f"{'Model':<30} {'T1-CRGS':<10} {'T2-CRGS':<10} {'OCS':<10}\n")
+        f.write("-" * 70 + "\n")
+        
+        # Table rows
+        for model in sorted(models):
+            t1_vals=[]; t2_vals=[]
+            for reg in REGULATIONS:
+                v1=results.get(reg,{}).get("1",{}).get(model,{}).get("T1-RCS",None)
+                if v1 is not None: t1_vals.append(v1)
+                v2=results.get(reg,{}).get("2",{}).get(model,{}).get("T2-RCS",None)
+                if v2 is not None: t2_vals.append(v2)
+            
+            # Use CRGS instead of simple mean
+            t1_crgs = _crgs_star(t1_vals, beta=2.0) if t1_vals else 0.0
+            t2_crgs = _crgs_star(t2_vals, beta=2.0) if t2_vals else 0.0
+            
+            # Use OCS with harmonic mean coupling
+            OCS = _compute_ocs(
+                model_regulation_scores.get(model, {}),
+                beta=args.ocs_beta,
+                delta=args.ocs_delta
+            )
+            
+            f.write(f"{model:<30} {t1_crgs:<10.4f} {t2_crgs:<10.4f} {OCS:<10.4f}\n")
+    # Generate comprehensive raw metrics tables
+    generate_raw_metrics_tables(results, args.outdir, args)
+    
+    print("\nDone.")
+    print(f"  Summaries written to: {args.outdir}")
+    print("  - cross_reg_task1.txt")
+    print("  - cross_reg_task2.txt") 
+    print("  - overall_scores.txt")
+    print("  - raw_metrics_task1_table.txt")
+    print("  - raw_metrics_task2_table.txt")
+
+if __name__=="__main__":
+    main()

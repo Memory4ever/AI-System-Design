@@ -1,0 +1,397 @@
+0001 CoPRIS: Efficient and Stable Reinforcement Learning via Concurrency-Controlled Partial Rollout with Importance Sampling Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Related Work
+
+0009 2.1 Synchronous RL
+
+0010 2.2 Asynchronous RL
+
+0011 3 Background
+
+0012 3.1 Preliminary about RL Training
+
+0013 3.2 Long-tail Problem of RL Post-Training
+
+0014 4 Methodology
+
+0015 5 Experiments
+
+0016 5.1 Experimental Setup
+
+0017 5.2 End-to-End Comparison
+
+0018 5.3 Scalability Analysis of CoPRIS
+
+0019 5.4 Ablation Study
+
+0020 5.4.1 Ablation on Concurrency-Controlled Generation
+
+0021 5.4.2 Ablation on Cross-stage Importance Sampling Correction
+
+0022 6 Conclusion
+
+0023 References
+
+0024 A Implementation Details
+
+0025 A.1 GRPO Details
+
+0026 A.2 Experimental Environment
+
+0027 License: arXiv.org perpetual non-exclusive license arXiv:2511.05589v1 [cs.LG] 05 Nov 2025
+
+0028 CoPRIS: Efficient and Stable Reinforcement Learning via Concurrency-Controlled Partial Rollout with Importance Sampling
+
+0029 Zekai Qu Affiliation: OpenBMB Yinxu Pan Affiliation: OpenBMB Ao Sun Affiliation: OpenBMB Chaojun Xiao ††thanks: ˜Corresponding authors. Affiliation: Tsinghua University{zekaiqu23}@gmail.com, {xcj,han-xu}@tsinghua.edu.cn Xu Han Abstract
+
+0030 Reinforcement learning (RL) post-training has become a trending paradigm for enhancing the capabilities of large language models (LLMs). Most existing RL systems for LLMs operate in a fully synchronous manner, where training must wait for the rollout of an entire batch to complete. This design leads to severe inefficiencies, as extremely long trajectories can stall the entire rollout process and leave many GPUs idle. To address this issue, we propose Concurrency-Controlled Partial Rollout with Importance Sampling (CoPRIS), which mitigates long-tail inefficiencies by maintaining a fixed number of concurrent rollouts, early-terminating once sufficient samples are collected, and reusing unfinished trajectories in subsequent rollouts. To mitigate the impact of off-policy trajectories, we introduce Cross-stage Importance Sampling Correction, which concatenates buffered log probabilities from the previous policy with those recomputed under the current policy for importance sampling correction. Experiments on challenging mathematical reasoning benchmarks show that CoPRIS achieves up to 1.94× faster training while maintaining comparable or superior performance to synchronous RL systems. The code of CoPRIS is available at https://github.com/777pomingzi/CoPRIS.
+
+0031 1 Introduction
+
+0032 Reinforcement learning (RL) has emerged as a new scaling paradigm for enhancing large language models’ (LLMs) reasoning capabilities on complex tasks. Advanced models such as DeepSeek-R1 (Guo et al., 2025) and o1 (OpenAI, 2024) have demonstrated the remarkable effectiveness of RL in improving LLM performance across diverse domains, including mathematical reasoning (Hendrycks et al., 2021; Luo et al., 2025b), code generation (Jain et al., 2025; Luo et al., 2025a), scientific problem-solving (Rein et al., 2023; Phan et al., 2025; Zhou et al., 2025), and tool use (Yao et al., 2024). The RL post-training workflow typically comprises three key stages: rollout, reward, and training. In the rollout stage, the actor LLM generates responses to a batch of input prompts. During the reward stage, these responses are evaluated through various reward mechanisms. Finally, during training, the obtained rewards are used to compute the loss, providing optimization signals for updating the model parameters.
+
+0033 Due to the inherent temporal dependencies in the RL post-training pipeline, most large-scale RL systems adopt a fully synchronous design (von Werra et al., 2020; Sheng et al., 2025; Wang et al., 2025; Hu et al., 2025). In such a synchronous setup, the training stage must wait until all batch trajectories are completed before starting. However, this design introduces significant computational bubbles. During rollout, response lengths exhibit significant variance across prompts, resulting in a pronounced long-tail distribution. As a result, some GPUs that complete their assigned rollout tasks early are forced to idle while waiting for a few exceptionally long responses to finish, causing inefficient utilization of computational resources.
+
+0034 To improve training efficiency, asynchronous RL training systems have received increasing attention (Fu et al., 2025; He et al., 2025). These systems can be broadly categorized into two paradigms. In the rollout-training separation paradigm, computational resources are allocated to rollout and training workers: rollout workers continuously generate trajectories into a shared buffer, where training workers retrieve trajectories for updates. This design eliminates idle time but introduces a critical challenge in balancing generation and consumption rates: when rollout workers generate trajectories too quickly, the buffer accumulates stale off-policy data; conversely, when generation is too slow, training workers are starved of samples. Alternatively, the rollout-training integration paradigm, exemplified by Kimi-K1.5 (Team et al., 2025b), employs partial rollout strategies. It over-generates trajectories in parallel and halts generation once a full batch is collected, caching incomplete responses for subsequent reuse. While this approach eliminates computational idle time, it faces two critical challenges: (1) Efficiency and Stability degradation from uncontrolled concurrency. Without proper concurrency control, the system may allocate excessive prompts to a single GPU, exceeding its memory capacity. This triggers the key-value recomputation mechanism, introducing substantial computational overhead that degrades overall throughput. Furthermore, excessive concurrency also increases off-policy trajectories, amplifying distributional drift and training instability. (2) Training instability from off-policy trajectories. The asynchronous nature inevitably produces trajectories partially generated by earlier policy. Directly training on these off-policy trajectories leads to a distribution mismatch that degrades training stability and ultimately impairs model performance.
+
+0035 To address these challenges, we propose Concurrency-Controlled Partial Rollout with Importance Sampling (CoPRIS) — a computationally efficient framework designed to accelerate RL training without compromising model performance. Building upon the naive partial rollout paradigm, CoPRIS introduces two key mechanisms to overcome the aforementioned limitations. First, we introduce Concurrency-Controlled Generation to regulate the number of concurrent rollouts. This mechanism prevents memory overflow and the associated recomputation overhead, while simultaneously mitigating excessive off-policy trajectories by limiting excessive trajectory generation. Second, we incorporate Cross-stage Importance Sampling Correction to mitigate the distribution mismatch introduced by off-policy trajectories. When training with buffered trajectories, each token preserves the log-probability computed under the policy model corresponding to the rollout stage in which the token is generated. These stored log probabilities are subsequently concatenated with those computed under the current policy to perform importance sampling correction. Through these mechanisms, CoPRIS eliminates the computational idle time caused by the long-tail problem during rollout and prevents off-policy trajectories from adversely affecting training stability.
+
+0036 To verify the effectiveness of CoPRIS, we deploy it in a widely-used open-sourced RL framework, veRL (Sheng et al., 2025), and evaluate it on [TEX: 5] 55 challenging mathematical benchmarks using models of three different parameter scales. Under strictly controlled and comparable conditions, CoPRIS achieves an end-to-end speedup of [TEX: 1.58\times] 1.58×1.58\times– [TEX: 1.94\times] 1.94×1.94\times while maintaining comparable or even superior performance to the fully synchronous RL method. Furthermore, our comprehensive ablation studies demonstrate that, compared to the naive partial rollout approach, CoPRIS consistently delivers stable improvements in both training efficiency and model performance through its concurrency control and importance sampling mechanisms.
+
+0037 2 Related Work
+
+0038 2.1 Synchronous RL
+
+0039 In a synchronous RL framework, a batch of prompts is sent to the inference engine to generate trajectories, and only after all trajectories are completed is it passed to the training engine. This paradigm arises from the inherent on-policy nature of RL and is widely adopted in many RL training frameworks (von Werra et al., 2020; Sheng et al., 2025; Hu et al., 2025; Wang et al., 2025). It ensures that all trajectories are directly sampled from the current policy model, thereby guaranteeing training stability and facilitating convergence. However, this approach suffers from the long-tail problem, as it requires waiting for a few exceptionally long trajectories to finish (Team et al., 2025a), leading to idle computation and resource waste.
+
+0040 2.2 Asynchronous RL
+
+0041 To address the inefficiencies of synchronous RL, researchers have begun exploring asynchronous RL systems. In an asynchronous RL framework, the inference engine continuously generates trajectories and places completed ones into a buffer, while the training engine independently retrieves training data from this buffer for parameter updates. This decoupling maximizes hardware utilization and markedly improves throughput (Bartoldson et al., 2025; Noukhovitch et al., 2024; Roux et al., 2025). These systems typically adopt rollout-training separation paradigm (Fu et al., 2025; Han et al., 2025; Zhong et al., 2025; Wu et al., 2025), where GPU devices are divided into rollout and training workers. Rollout workers generate trajectories into a shared buffer for training workers to retrieve asynchronously. While maximizing hardware utilization, this design faces challenges in balancing generation and consumption rates. An alternative approach employs rollout-training integration via partial rollout (Team et al., 2025b): over-generating trajectories in parallel and caching incomplete responses for reuse. However, uncontrolled concurrency can cause memory pressure and recomputation overhead, while excessive off-policy trajectories introduce distribution mismatch affecting training stability. To address these issues, we introduce Concurrency-Controlled Generation and Cross-stage Importance Sampling Correction, which regulate off-policy trajectories and mitigate off-policy bias by applying importance sampling correction over concatenated log probabilities, ensuring stable and efficient training.
+
+0042 3 Background
+
+0043 3.1 Preliminary about RL Training
+
+0044 We cast reinforcement learning (RL) training process into the Markov Decision Process (MDP) framework (Puterman, 1994), characterized by the tuple [TEX: \langle S,A,r,P,\gamma,H\rangle] ⟨S,A,r,P,γ,H⟩\langle S,A,r,P,\gamma,H\rangle. Here, [TEX: S] SS denotes the state space, [TEX: A] AA the action space, [TEX: P] PP the transition model, [TEX: r:S\times A\to\mathbb{R}] r:S×A→ℝr:S\times A\to\mathbb{R} the reward function, [TEX: \gamma] γ\gamma the discount factor, and [TEX: H] HH the horizon. The LLM adopts a parameterized policy [TEX: \pi_{\theta}:S\to A] πθ:S→A\pi_{\theta}:S\to A, where each action [TEX: a_{t}\in A] at∈Aa_{t}\in A corresponds to a token in the vocabulary. The state [TEX: s_{t}\in S] st∈Ss_{t}\in S is defined as a question [TEX: s_{1}=q] s1=qs_{1}=q concatenated with the sequence of previously generated tokens [TEX: (a_{1},\dots,a_{t-1})] (a1,…,at−1)(a_{1},\dots,a_{t-1}), with deterministic updates [TEX: s_{t+1}=\text{concat}(s_{t},a_{t})] st+1=concat​(st,at)s_{t+1}=\text{concat}(s_{t},a_{t}). Given a question distribution [TEX: D] DD, our goal is to maximize the objective:
+
+0045 [TEX: J(\theta)=\mathbb{E}_{q\sim D,\,a_{t}\sim\pi_{\theta}(\cdot\mid q,a_{<t})}\left[\sum_{t=1}^{H}\gamma^{t-1}r(s_{t},a_{t})\right].] J(θ)=𝔼q∼D,at∼πθ(⋅∣q,a<t)[∑t=1Hγt−1r(st,at)].J(\theta)=\mathbb{E}_{q\sim D,\,a_{t}\sim\pi_{\theta}(\cdot\mid q,a_{<t})}\left[\sum_{t=1}^{H}\gamma^{t-1}r(s_{t},a_{t})\right]. (1)
+
+0046 Following Guo et al. (2025), we employ a rule-based reward function that only provides reward on the final action, and set [TEX: \gamma=1] γ=1\gamma=1. We optimize this objective using Group Relative Policy Optimization (GRPO) (Shao et al., 2024), which computes advantages by intra-group comparison:
+
+0047 [TEX: \displaystyle J_{\mathrm{GRPO}}(\theta)] JGRPO​(θ)\displaystyle J_{\mathrm{GRPO}}(\theta) [TEX: \displaystyle=\mathbb{E}_{\,q\sim D,\;a_{t}\sim\pi_{\theta_{\mathrm{old}}}(\cdot\mid q,a_{<t})}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_{i}|}\sum_{t=1}^{|o_{i}|}\mathcal{L}_{i,t}(\theta)-\beta\,D_{\mathrm{KL}}\!\left(\pi_{\theta}\,\|\,\pi_{\mathrm{ref}}\right)\right],] =𝔼q∼D,at∼πθold(⋅∣q,a<t)[1G∑i=1G1|oi|∑t=1|oi|ℒi,t(θ)−βDKL(πθ∥πref)],\displaystyle=\mathbb{E}_{\,q\sim D,\;a_{t}\sim\pi_{\theta_{\mathrm{old}}}(\cdot\mid q,a_{<t})}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_{i}|}\sum_{t=1}^{|o_{i}|}\mathcal{L}_{i,t}(\theta)-\beta\,D_{\mathrm{KL}}\!\left(\pi_{\theta}\,\|\,\pi_{\mathrm{ref}}\right)\right], (2)
+
+0048 [TEX: \displaystyle\mathcal{L}_{i,t}(\theta)=] ℒi,t​(θ)=\displaystyle\mathcal{L}_{i,t}(\theta)= [TEX: \displaystyle\;\min\Big(r_{i,t}(\theta)\,\hat{A}_{i,t},\operatorname{clip}\!\big(r_{i,t}(\theta),\,1-\epsilon,\,1+\epsilon\big)\,\hat{A}_{i,t}\Big),] min⁡(ri,t​(θ)​A^i,t,clip⁡(ri,t​(θ), 1−ϵ, 1+ϵ)​A^i,t),\displaystyle\;\min\Big(r_{i,t}(\theta)\,\hat{A}_{i,t},\operatorname{clip}\!\big(r_{i,t}(\theta),\,1-\epsilon,\,1+\epsilon\big)\,\hat{A}_{i,t}\Big), (3)
+
+0049 where
+
+0050 [TEX: r_{i,t}(\theta)=\frac{\pi_{\theta}(o_{i,t}\mid q,o_{i,<t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,<t})},] ri,t​(θ)=πθ​(oi,t∣q,oi,<t)πθold​(oi,t∣q,oi,<t),r_{i,t}(\theta)=\frac{\pi_{\theta}(o_{i,t}\mid q,o_{i,<t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,<t})}, (4)
+
+0051 [TEX: \hat{A}_{i,t}=\frac{R_{i}-\operatorname{mean}\!\left(\{R_{j}\}_{j=1}^{G}\right)}{\operatorname{std}\!\left(\{R_{j}\}_{j=1}^{G}\right)}.] A^i,t=Ri−mean⁡({Rj}j=1G)std⁡({Rj}j=1G).\hat{A}_{i,t}=\frac{R_{i}-\operatorname{mean}\!\left(\{R_{j}\}_{j=1}^{G}\right)}{\operatorname{std}\!\left(\{R_{j}\}_{j=1}^{G}\right)}. (5)
+
+0052 where [TEX: \beta] β\beta is a hyperparameter that controls the KL regularization strength, [TEX: G] GG denotes the number of rollouts per question, and [TEX: o_{i,t}] oi,to_{i,t} is the [TEX: t] tt-th token in the [TEX: i] ii-th output sequence [TEX: o_{i}] oio_{i} within the group.
+
+0053 3.2 Long-tail Problem of RL Post-Training
+
+0054 (a) Response length distribution
+
+0055 (b) GPU utilization
+
+0056 Figure 1: RL training traces for a single training step of DeepSeek-R1-Distill-Qwen-7B. Experiments are conducted on DeepScaleR using 32 NVIDIA H800 GPUs with a maximum context length of 16k tokens. The wall-clock GPU utilization trajectories of 8 GPUs are visualized.
+
+0057 In RL post-training, the rollout stage remains the dominant bottleneck. Response lengths vary substantially across inputs, yielding a long-tailed distribution: within a batch, most samples must wait for a small minority of trajectories with exceptionally long responses to finish. This induces computation bubbles and leaves some workers idle. The within-batch long-tail is evident in Figure 1(a), where response lengths differ widely across trajectories. Consequently, some rollout workers finish early and sit idle until stragglers complete, producing pronounced utilization dips (Figure 1(b)).
+
+0058 4 Methodology
+
+0059 Figure 2: Illustration of rollout management in CoPRIS. The number of concurrent generations remains constant and is independent of the training batch size. The buffer stores incomplete trajectories together with their corresponding log probabilities under the policy, enabling subsequent continuation and importance sampling correction.
+
+0060 To address the long-tail problem discussed in Section 3.2, we draw inspiration from the partial rollout mechanism introduced in Kimi-K1.5 (Team et al., 2025b). Building upon this foundation, we propose Concurrency-Controlled Generation and Cross-stage Importance Sampling Correction to mitigate the adverse effects of off-policy trajectories and enhance computational efficiency. We integrate these components into our framework, termed CoPRIS, as illustrated in Figure 2. Its detailed workflow is described as follows:
+
+0061 Concurrency-Controlled Generation. During rollout, CoPRIS maintains a fixed number of rollout requests [TEX: N^{\prime}] N′N^{\prime} within the inference engines. Each request corresponds to an input–trajectory pair. Whenever a trajectory finishes generation, a new request is immediately dispatched, ensuring that [TEX: N^{\prime}] N′N^{\prime} requests remain active and that computational resources are fully utilized. Moreover, by adjusting the concurrency level, we can control the number of off-policy trajectories and reduce the additional recomputation overhead that may arise under excessively high concurrency.
+
+0062 Early Termination. The rollout process continues until the required batch size [TEX: B] BB for a single training step is reached. Once [TEX: N] NN trajectories have been collected for each of the [TEX: B] BB inputs (where [TEX: N] NN denotes the number of rollouts per input), the inference engines immediately halt generation.
+
+0063 Buffering of Partial Trajectories. The trajectories that are partially generated when early termination occurs are not discarded. Instead, CoPRIS stores them in a buffer, along with their log probabilities computed under corresponding policy models. Formally, for a trajectory [TEX: \tau_{i}=\{o_{i,1},o_{i,2},\dots,o_{i,t}\}] τi={oi,1,oi,2,…,oi,t}\tau_{i}=\{o_{i,1},o_{i,2},\dots,o_{i,t}\} conditioned on the input query [TEX: q] qq, the corresponding log-probability is given as
+
+0064 [TEX: \mathbf{L}_{i}=\operatorname{concat}\!\big(\mathbf{L}_{i}^{(1)},\,\mathbf{L}_{i}^{(2)},\,\dots,\,\mathbf{L}_{i}^{(K)}\big),] 𝐋i=concat⁡(𝐋i(1),𝐋i(2),…,𝐋i(K)),\mathbf{L}_{i}=\operatorname{concat}\!\big(\mathbf{L}_{i}^{(1)},\,\mathbf{L}_{i}^{(2)},\,\dots,\,\mathbf{L}_{i}^{(K)}\big), (6)
+
+0065 where [TEX: \mathbf{L}_{i}^{(k)}] 𝐋i(k)\mathbf{L}_{i}^{(k)} represents the log probabilities of the subsequence generated by policy [TEX: \pi_{\theta^{(k)}}] πθ(k)\pi_{\theta^{(k)}} at stage [TEX: k] kk. The operator [TEX: \operatorname{concat}(\cdot)] concat⁡(⋅)\operatorname{concat}(\cdot) denotes the concatenation along the token dimension.
+
+0066 Besides, the buffer [TEX: \mathcal{B}] ℬ\mathcal{B} stores not only unfinished trajectories but also completed ones whose corresponding input groups have not yet finished generation. Formally,
+
+0067 [TEX: \mathcal{B}=\left\{\left(\tau_{i},\mathbf{L}_{i}\right)\,\middle|\,i\in\mathcal{I}_{\text{active}}\right\},] ℬ={(τi,𝐋i)|i∈ℐactive},\mathcal{B}=\left\{\left(\tau_{i},\mathbf{L}_{i}\right)\,\middle|\,i\in\mathcal{I}_{\text{active}}\right\}, (7)
+
+0068 where [TEX: \mathcal{I}_{\text{active}}] ℐactive\mathcal{I}_{\text{active}} indexes all trajectories that are still associated with active rollout groups. Both unfinished trajectories and those already completed but belonging to still-active groups retain their log-probability sequences in the buffer. Unfinished trajectories have their sequences extended in subsequent rollouts, while completed trajectories remain unchanged; both are used for importance sampling correction in future training steps.
+
+0069 Cross-stage Importance Sampling Correction. During training, CoPRIS performs importance sampling correction using the cached log-probabilities stored in the buffer [TEX: \mathcal{B}] ℬ\mathcal{B}. For each buffered trajectory [TEX: \tau_{i}=\{o_{i,1},o_{i,2},\dots,o_{i,t}\}] τi={oi,1,oi,2,…,oi,t}\tau_{i}=\{o_{i,1},o_{i,2},\dots,o_{i,t}\} with stored log-probabilities [TEX: \mathbf{L}_{i}] 𝐋i\mathbf{L}_{i}, CoPRIS recomputes the corresponding log-probabilities under the current policy [TEX: \pi_{\theta}] πθ\pi_{\theta} and applies importance correction.
+
+0070 Following the definition in Eq. equation 4, the importance ratio for each token is given by:
+
+0071 [TEX: r_{i,t}(\theta)=\frac{\pi_{\theta}(o_{i,t}\mid q,o_{i,<t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,<t})}=\exp\!\big(\mathbf{L}_{i,t}^{(\theta)}-\mathbf{L}_{i,t}\big),\quad] ri,t​(θ)=πθ​(oi,t∣q,oi,<t)πθold​(oi,t∣q,oi,<t)=exp⁡(𝐋i,t(θ)−𝐋i,t),r_{i,t}(\theta)=\frac{\pi_{\theta}(o_{i,t}\mid q,o_{i,<t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,<t})}=\exp\!\big(\mathbf{L}_{i,t}^{(\theta)}-\mathbf{L}_{i,t}\big),\quad (8)
+
+0072 These per-token ratios [TEX: \{r_{i,t}(\theta)\}] {ri,t​(θ)}\{r_{i,t}(\theta)\} are used to reweight objectives during policy optimization, allowing CoPRIS to effectively utilize off-policy trajectories.
+
+0073 Prioritized Resumption. In the next rollout stage, the inference engine prioritizes retrieving the buffered partial trajectories and continues their generation.
+
+0074 By buffering partially generated responses of long trajectories and reusing them in subsequent rollouts while maintaining a fixed number of concurrent requests, CoPRIS fully utilizes computational resources, thereby improving system throughput and accelerating training. Moreover, by appropriately controlling the concurrency level, CoPRIS achieves a balance between training effectiveness and efficiency—since excessive concurrency not only reduces computational efficiency due to redundant inference recomputation, but also increases the number of off-policy trajectories and the cost of log-probability calculations. Finally, through Cross-stage Importance Sampling Correction, CoPRIS ensures both the stability and effectiveness of training across stages.
+
+0075 5 Experiments
+
+0076 To verify the effectiveness of CoPRIS, our experiments cover: (1) Performance of CoPRIS when applied to state-of-the-art open-source frameworks across different models. (2) The acceleration achieved by CoPRIS under varying model sizes and context lengths. (3) Ablation studies on the proposed Concurrency-Controlled Generation and Cross-stage Importance Sampling Correction.
+
+0077 5.1 Experimental Setup
+
+0078 We evaluate CoPRIS on a suite of challenging mathematical tasks, including AIME 2024 (MAA, 2024), AIME 2025, AMC (Li et al., 2024), Minerva Math (Lewkowycz et al., 2022), and OlympiadBench (He et al., 2024). We use DeepSeek-R1-Distill-Qwen (1.5B and 7B) (Yang et al., 2024; Guo et al., 2025) and Qwen3-8B (Team, 2025) as the base models.
+
+0079 For training, we use Group Relative Policy Optimization (GRPO) (Shao et al., 2024) as the reinforcement learning algorithm and the DeepScaleR-Preview-Dataset (Luo et al., 2025b) as the training dataset, with detailed hyperparameter settings listed in Table 3. All models are trained for 1,000 steps, with DeepSeek-R1-Distill-Qwen-1.5B using 16 A800 GPUs, and DeepSeek-R1-Distill-Qwen-7B and Qwen3-8B using 32 H800 GPUs.
+
+0080 To ensure a rigorous evaluation of CoPRIS in terms of both training efficiency and effectiveness, we implement it on the latest release of the veRL repository (main branch, August 18, 2025) (Sheng et al., 2025). Furthermore, to guarantee fairness in comparison, asynchronous rewards are applied to both the baseline and CoPRIS, thereby enabling a reliable assessment of CoPRIS’s effectiveness.
+
+0081 Model AIME24 AIME25 AMC MinervaMath OlympiadBench Average Training Hours [TEX: \downarrow] ↓\downarrow
+
+0082 Distill-Qwen-1.5B
+
+0083 Basemodel 29.38 23.96 58.92 22.73 39.41 34.88 -
+
+0084 veRL 32.60 25.31 63.97 23.81 43.07 37.75 54.05
+
+0085 CoPRIS 34.48 28.33 65.89 24.43 43.60 39.36 34.20 (1.58 [TEX: \times] ×\times)
+
+0086 Distill-Qwen-7B
+
+0087 Basemodel 52.29 36.77 78.13 30.57 51.30 49.81 -
+
+0088 veRL 54.37 42.40 82.34 31.00 53.19 52.66 43.57
+
+0089 CoPRIS 55.73 43.85 82.00 32.49 54.34 53.68 22.44 (1.94 [TEX: \times] ×\times)
+
+0090 Qwen3-8B
+
+0091 Basemodel 59.06 47.50 78.13 35.86 55.16 55.14 -
+
+0092 veRL 69.79 57.41 84.45 36.12 58.64 61.28 54.42
+
+0093 CoPRIS 67.71 55.52 85.54 35.95 59.65 60.87 31.16 (1.75 [TEX: \times] ×\times)
+
+0094 Table 1: End-to-End Performance Comparison. Our evaluation is conducted using the official evaluation interface provided by veRL, reporting the average pass@1 accuracy.
+
+0095 5.2 End-to-End Comparison
+
+0096 We evaluate the end-to-end performance of CoPRIS across three model scales using the experimental setup described in Section 5.1. Table 1 presents our experimental findings. The results demonstrate that CoPRIS consistently achieves substantial speedups across all three model scales, reducing wall-clock training time by 1.58 [TEX: \times] ×\times–1.94 [TEX: \times] ×\times. Beyond efficiency gains, CoPRIS maintains comparable or superior performance relative to the baseline, demonstrating notable improvements on Distill-Qwen-1.5B and Distill-Qwen-7B with average score increases of 1.61 and 1.02 points, respectively. On Qwen3-8B, CoPRIS exhibits marginally lower performance, though this minor trade-off is accompanied by substantial training acceleration of 1.75 [TEX: \times] ×\times. These results underscore the effectiveness of our asynchronous training paradigm in substantially reducing training duration without compromising model performance.
+
+0097 We hypothesize that the performance variations across models—improvements on Distill-Qwen-1.5B and 7B versus marginal degradation on Qwen3-8B—arise from the interaction between off-policy exploration and initial model entropy. Our observations reveal that Qwen3-8B exhibits lower initial entropy than Distill-Qwen-1.5B and 7B, indicating varying degrees of policy confidence at initialization. Models with higher initial entropy naturally explore more broadly, making them more compatible with CoPRIS’s off-policy trajectories, while lower-entropy models may experience excessive exploration that induces distributional shift. This is corroborated by entropy dynamics throughout training: CoPRIS consistently maintains higher entropy than the baseline across all models. Notably, Distill-Qwen-1.5B and 7B exhibit characteristic rise-then-fall entropy trajectories, successfully leveraging off-policy exploration before converging to stable policies. In contrast, Qwen3-8B demonstrates monotonically increasing entropy without convergence stabilization, resulting in sustained exploration and marginal performance degradation.
+
+0098 These findings suggest that CoPRIS requires calibration of the off-policy trajectory proportion based on initial model entropy. For higher-entropy models, CoPRIS yields both substantial speedup and enhanced performance. For lower-entropy models, while significant acceleration remains achievable, more conservative tuning of the off-policy ratio is advisable to balance exploration benefits against potential instability.
+
+0099 (a) Scaling with context length.
+
+0100 (b) Scaling with model size.
+
+0101 Figure 3: Scalability of CoPRIS. Throughput and speedup comparison with veRL under different context lengths and model sizes.
+
+0102 5.3 Scalability Analysis of CoPRIS
+
+0103 We evaluate the scalability of CoPRIS against veRL across two dimensions: context length and model size. Experiments are conducted on 32 H800 GPUs using the DeepScaleR-Preview Dataset for 50 steps. We report the average effective throughput over these 50 steps, defined as the rate at which generated training samples are consumed during updates, with all other configurations remaining consistent with Section 5.1. For the context-length scaling experiments, we employ Qwen3-8B as the base model due to its extended context window. For the model-size scaling experiments, we utilize the DeepSeek-R1-Distill-Qwen family with parameter sizes of 1.5B, 7B, and 14B.
+
+0104 The results are presented in Figure 3. From the experimental results, we observe that: (1) Context length scaling: As context length increases from 8K to 40K, CoPRIS consistently outperforms veRL with progressively larger speedups. Specifically, the speedup increases from 1.27 [TEX: \times] ×\times at 8K tokens to 2.26 [TEX: \times] ×\times at 40K tokens, demonstrating a near-linear growth trend. This substantial improvement validates the effectiveness of our trajectory reuse strategy in mitigating the long-tail problem during the rollout stage. The results highlight the significant potential of CoPRIS in long chain-of-thoughts RL training scenarios where rollout completion times become increasingly heterogeneous. (2) Model size scaling: Across different model sizes (1.5B, 7B, and 14B parameters), CoPRIS consistently achieves higher throughput than veRL, with speedups ranging from 1.57 [TEX: \times] ×\times to 1.85 [TEX: \times] ×\times. Notably, these results were obtained using a fixed concurrency and computational resource configuration across all model sizes, which may not be optimal. For larger models, a lower concurrency level can already fully saturate the available computational resources. Maintaining the same concurrency level can trigger memory-induced recomputation overhead and generate redundant off-policy trajectories that require re-prefilling and log-probability calculation for importance sampling correction. These combined effects limit the full potential of CoPRIS at larger scales. Therefore, dynamically adjusting the concurrency limit based on model size and computational resources would likely yield even greater performance improvements for CoPRIS.
+
+0105 Concurrency AIME24 [TEX: \uparrow] ↑\uparrow AIME25 [TEX: \uparrow] ↑\uparrow Step/s [TEX: \downarrow] ↓\downarrow Rollout/s [TEX: \downarrow] ↓\downarrow Cal logprob/s [TEX: \downarrow] ↓\downarrow
+
+0106 Naive Partial Rollout (1536) 34.38 28.23 126.81 77.09 23.79
+
+0107 512 34.06 27.83 139.08 97.44 15.96
+
+0108 1024 34.48 28.33 123.12 75.43 22.15
+
+0109 1536 32.50 26.25 144.00 88.15 29.21
+
+0110 2048 33.23 25.83 161.06 95.44 37.30
+
+0111 Table 2: Impact of different concurrency levels on CoPRIS’s performance and efficiency.
+
+0112 Figure 4: Ablation results of the Cross-stage Importance Sampling Correction across two model scales. The top row corresponds to Distill-Qwen-1.5B and the bottom row to Distill-Qwen-7B, showing model performance on AIME24 (left) and AIME25 (right).
+
+0113 5.4 Ablation Study
+
+0114 To present the contribution of our proposed Concurrency-Controlled Generation and Cross-stage Importance Sampling Correction, we conduct ablation studies on these two methods.
+
+0115 5.4.1 Ablation on Concurrency-Controlled Generation
+
+0116 In CoPRIS, we maintain a fixed number of concurrent rollouts during the rollout stage to ensure full utilization of computational resources. This avoids the load imbalance problem in naive partial rollout, where submitting a fixed batch of requests at once causes some GPUs to handle disproportionately more short-response rollouts, leading to reduced concurrency and lower utilization in the later stage of rollout. For inference engines, increasing concurrent requests typically improves throughput. However, excessive concurrency triggers recomputation overheads and increases off-policy trajectories requiring re-prefilling and log probability calculation for importance sampling correction. Let the concurrency level be [TEX: N^{\prime}] N′N^{\prime}. When collecting enough rollouts for a training batch, [TEX: N^{\prime}-1] N′−1N^{\prime}-1 partially generated trajectories remain in the buffer. As [TEX: N^{\prime}] N′N^{\prime} grows, these off-policy trajectories accumulate, degrading training stability and throughput. Therefore, controlling concurrency is crucial for balancing efficiency and stability.
+
+0117 To validate Concurrency-Controlled Generation, we trained DeepSeek-R1-Distill-Qwen-1.5B on the DeepScaleR-Preview Dataset for 1000 steps under different concurrency settings and naive partial rollout with initial concurrency 1536 (matching the off-policy level of concurrency 1024 in CoPRIS). As shown in Table 2: (1) CoPRIS achieves superior resource utilization at equivalent off-policy levels. With concurrency 1024, CoPRIS delivers a 3% end-to-end training speedup over naive partial rollout (initial concurrency 1536) while maintaining comparable performance, demonstrating effective mitigation of load imbalance from varying rollout lengths. (2) Moderate concurrency optimizes both efficiency and performance. Increasing concurrency from 512 to 1024 significantly reduces training and rollout time. However, further increases raise average runtime and cause noticeable performance degradation, indicating that excessive off-policy trajectories harm training quality.
+
+0118 5.4.2 Ablation on Cross-stage Importance Sampling Correction
+
+0119 To verify the effectiveness of our proposed Cross-stage Importance Sampling Correction in CoPRIS training, we conducted ablation studies on both DeepSeek-R1-Distill-Qwen-1.5B and DeepSeek-R1-Distill-Qwen-7B. Each model is trained for 1000 steps on the DeepScaleR-Preview dataset, with results presented in Figure 4. In these experiments, w/ IS denotes our CoPRIS, which applies importance sampling correction using concatenated log probabilities. In contrast, w/o IS refers to pseudo on-policy training that directly uses the current policy model’s log probabilities without correction. From the experimental results, we observe that: (1) Overall effectiveness: Models trained with Cross-stage Importance Sampling Correction consistently achieve superior performance across both model scales, demonstrating the effectiveness of our proposed correction mechanism. (2) Scale-dependent impact: The importance of IS correction becomes more pronounced for larger models. Specifically, the 7B model exhibits stable improvements with IS correction, while the w/o IS variant demonstrates volatile training dynamics with unstable convergence. In contrast, the 1.5B model shows relatively smaller stability and performance gaps between the two variants, though it still benefits from IS correction. We attribute this phenomenon to the inherent characteristics of model scaling: compared to the 1.5B model, the 7B model tends to produce more concentrated output distributions and exhibits larger discrepancies in log-probability distributions between policy versions across different training steps. Without proper importance sampling correction, these distributional shifts prevent the model from receiving accurate gradient signals, leading to optimization instability. These results validate the critical role of Cross-stage Importance Sampling Correction in enabling stable and efficient RL training under the CoPRIS framework, with its importance scaling with model size.
+
+0120 6 Conclusion
+
+0121 In this paper, we introduce CoPRIS, a simple yet effective method that mitigates the long-tail issue in RL training and enhances efficiency. By early terminating rollouts and reusing unfinished trajectories, CoPRIS eliminates idle computation and substantially boosts training throughput. With controlled concurrency and cross-stage importance sampling correction, CoPRIS achieves efficient and stable training. Experiments demonstrate that CoPRIS delivers lossless efficiency gains to state-of-the-art RL training systems while maintaining comparable or superior performance, and scales well across context lengths and model sizes. This work takes a practical step toward building more efficient RL training frameworks, and we hope it inspires future work to design RL systems that more effectively leverage modern hardware.
+
+0122 References
+
+0123 Bartoldson et al. (2025) B. R. Bartoldson, S. Venkatraman, J. Diffenderfer, M. Jain, T. Ben-Nun, S. Lee, M. Kim, J. Obando-Ceron, Y. Bengio, and B. Kailkhura Trajectory balance with asynchrony: decoupling exploration and learning for fast, scalable LLM post-training. CoRR abs/2503.18929. External Links: Document, 2503.18929 Cited by: §2.2.
+
+0124 Fu et al. (2025) W. Fu, J. Gao, X. Shen, C. Zhu, Z. Mei, C. He, S. Xu, G. Wei, J. Mei, J. Wang, T. Yang, B. Yuan, and Y. Wu AReaL: a large-scale asynchronous reinforcement learning system for language reasoning. External Links: 2505.24298 Cited by: §1, §2.2.
+
+0125 Guo et al. (2025) D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al. Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning. arXiv preprint arXiv:2501.12948. Cited by: §1, §3.1, §5.1.
+
+0126 Han et al. (2025) Z. Han, A. You, H. Wang, K. Luo, G. Yang, W. Shi, M. Chen, S. Zhang, Z. Lan, C. Deng, H. Ji, W. Liu, Y. Huang, Y. Zhang, C. Pan, J. Wang, X. Huang, C. Li, and J. Wu AsyncFlow: an asynchronous streaming rl framework for efficient llm post-training. External Links: 2507.01663 Cited by: §2.2.
+
+0127 He et al. (2024) C. He, R. Luo, Y. Bai, S. Hu, Z. L. Thai, J. Shen, J. Hu, X. Han, Y. Huang, Y. Zhang, et al. Olympiadbench: a challenging benchmark for promoting agi with olympiad-level bilingual multimodal scientific problems. arXiv preprint arXiv:2402.14008. Cited by: §5.1.
+
+0128 He et al. (2025) J. He, T. Li, E. Feng, D. Du, Q. Liu, T. Liu, Y. Xia, and H. Chen History rhymes: accelerating llm reinforcement learning with rhymerl. arXiv preprint arXiv:2508.18588. Cited by: §1.
+
+0129 Hendrycks et al. (2021) D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt Measuring mathematical problem solving with the MATH dataset. In Proceedings of the Neural Information Processing Systems Track on Datasets and Benchmarks 1, NeurIPS Datasets and Benchmarks 2021, December 2021, virtual, J. Vanschoren and S. Yeung (Eds.), Cited by: §1.
+
+0130 Hu et al. (2025) J. Hu, X. Wu, W. Shen, J. K. Liu, Z. Zhu, W. Wang, S. Jiang, H. Wang, H. Chen, B. Chen, W. Fang, Xianyu, Y. Cao, H. Xu, and Y. Liu OpenRLHF: an easy-to-use, scalable and high-performance rlhf framework. External Links: 2405.11143 Cited by: §1, §2.1.
+
+0131 Jain et al. (2025) N. Jain, K. Han, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica LiveCodeBench: holistic and contamination free evaluation of large language models for code. In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025, Cited by: §1.
+
+0132 Kwon et al. (2023) W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica Efficient memory management for large language model serving with pagedattention. In Proceedings of the 29th symposium on operating systems principles, pp. 611–626. Cited by: §A.2.
+
+0133 Lewkowycz et al. (2022) A. Lewkowycz, A. Andreassen, D. Dohan, E. Dyer, H. Michalewski, V. Ramasesh, A. Slone, C. Anil, I. Schlag, T. Gutman-Solo, et al. Solving quantitative reasoning problems with language models. Advances in Neural Information Processing Systems 35, pp. 3843–3857. Cited by: §5.1.
+
+0134 Li et al. (2024) J. Li, E. Beeching, L. Tunstall, B. Lipkin, R. Soletskyi, S. Huang, K. Rasul, L. Yu, A. Q. Jiang, Z. Shen, et al. Numinamath: the largest public dataset in ai4maths with 860k pairs of competition math problems and solutions. Hugging Face repository 13, pp. 9. Cited by: §5.1.
+
+0135 Luo et al. (2025a) M. Luo, S. Tan, R. Huang, A. Patel, A. Ariyak, Q. Wu, X. Shi, R. Xin, C. Cai, M. Weber, et al. Deepcoder: a fully open-source 14b coder at o3-mini level. Cited by: §1.
+
+0136 Luo et al. (2025b) M. Luo, S. Tan, J. Wong, X. Shi, W. Y. Tang, M. Roongta, C. Cai, J. Luo, L. E. Li, R. A. Popa, and I. Stoica DeepScaleR: surpassing o1-preview with a 1.5b model by scaling rl. Note: Notion Blog Cited by: §1, §5.1.
+
+0137 MAA (2024) MAA American invitational mathematics examination - aime. In American Invitational Mathematics Examination - AIME 2024, Cited by: §5.1.
+
+0138 Noukhovitch et al. (2024) M. Noukhovitch, S. Huang, S. Xhonneux, A. Hosseini, R. Agarwal, and A. C. Courville Asynchronous RLHF: faster and more efficient off-policy RL for language models. CoRR abs/2410.18252. External Links: Document, 2410.18252 Cited by: §2.2.
+
+0139 OpenAI (2024) OpenAI Cited by: §1.
+
+0140 Phan et al. (2025) L. Phan, A. Gatti, Z. Han, N. Li, J. Hu, H. Zhang, S. Shi, M. Choi, A. Agrawal, A. Chopra, A. Khoja, R. Kim, J. Hausenloy, O. Zhang, M. Mazeika, D. Anderson, T. Nguyen, M. Mahmood, F. Feng, S. Y. Feng, H. Zhao, M. Yu, V. Gangal, C. Zou, Z. Wang, J. P. Wang, P. Kumar, O. Pokutnyi, R. Gerbicz, S. Popov, J. Levin, M. Kazakov, J. Schmitt, G. Galgon, A. Sanchez, Y. Lee, W. Yeadon, S. Sauers, M. Roth, C. Agu, S. Riis, F. Giska, S. Utpala, Z. Giboney, G. M. Goshu, J. of Arc Xavier, S. Crowson, M. M. Naiya, N. Burns, L. Finke, Z. Cheng, H. Park, F. Fournier-Facio, J. Wydallis, M. Nandor, A. Singh, T. Gehrunger, J. Cai, B. McCarty, D. Duclosel, J. Nam, J. Zampese, R. G. Hoerr, A. Bacho, G. A. Loume, A. Galal, H. Cao, A. C. Garretson, D. Sileo, Q. Ren, D. Cojoc, P. Arkhipov, U. Qazi, L. Li, S. Motwani, C. S. de Witt, E. Taylor, J. Veith, E. Singer, T. D. Hartman, P. Rissone, J. Jin, J. W. L. Shi, C. G. Willcocks, J. Robinson, A. Mikov, A. Prabhu, L. Tang, X. Alapont, J. L. Uro, K. Zhou, E. de Oliveira Santos, A. P. Maksimov, E. Vendrow, K. Zenitani, J. Guillod, Y. Li, J. Vendrow, V. Kuchkin, and N. Ze-An Humanity’s last exam. CoRR abs/2501.14249. External Links: Document, 2501.14249 Cited by: §1.
+
+0141 Puterman (1994) M. L. Puterman Markov decision processes: discrete stochastic dynamic programming. Wiley Series in Probability and Statistics, Wiley. External Links: Document, ISBN 978-0-47161977-2 Cited by: §3.1.
+
+0142 Rein et al. (2023) D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani, J. Michael, and S. R. Bowman GPQA: A graduate-level google-proof q&a benchmark. CoRR abs/2311.12022. External Links: Document, 2311.12022 Cited by: §1.
+
+0143 Roux et al. (2025) N. L. Roux, M. G. Bellemare, J. Lebensold, A. Bergeron, J. Greaves, A. Fréchette, C. Pelletier, E. Thibodeau-Laufer, S. Tóth, and S. Work Tapered off-policy REINFORCE: stable and efficient reinforcement learning for llms. CoRR abs/2503.14286. External Links: Document, 2503.14286 Cited by: §2.2.
+
+0144 Shao et al. (2024) Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, M. Zhang, Y. K. Li, Y. Wu, and D. Guo DeepSeekMath: pushing the limits of mathematical reasoning in open language models. CoRR abs/2402.03300. External Links: Document, 2402.03300 Cited by: §3.1, §5.1.
+
+0145 Sheng et al. (2025) G. Sheng, C. Zhang, Z. Ye, X. Wu, W. Zhang, R. Zhang, Y. Peng, H. Lin, and C. Wu HybridFlow: a flexible and efficient rlhf framework. In Proceedings of the Twentieth European Conference on Computer Systems, EuroSys ’25, pp. 1279–1297. External Links: Document Cited by: §A.2, §1, §1, §2.1, §5.1.
+
+0146 Team et al. (2025a) K. Team, A. Du, B. Gao, B. Xing, C. Jiang, C. Chen, C. Li, C. Xiao, C. Du, C. Liao, et al. Kimi k1. 5: scaling reinforcement learning with llms. arXiv preprint arXiv:2501.12599. Cited by: §2.1.
+
+0147 Team et al. (2025b) K. Team, A. Du, B. Gao, B. Xing, C. Jiang, C. Chen, C. Li, C. Xiao, C. Du, C. Liao, et al. Kimi k1. 5: scaling reinforcement learning with llms. arXiv preprint arXiv:2501.12599. Cited by: §1, §2.2, §4.
+
+0148 Team (2025) Q. Team Qwen3 technical report. External Links: 2505.09388 Cited by: §5.1.
+
+0149 von Werra et al. (2020) L. von Werra, Y. Belkada, L. Tunstall, E. Beeching, T. Thrush, N. Lambert, S. Huang, K. Rasul, and Q. Gallouédec TRL: transformer reinforcement learning. GitHub. Cited by: §1, §2.1.
+
+0150 Wang et al. (2025) W. Wang, S. Xiong, G. Chen, W. Gao, S. Guo, Y. He, J. Huang, J. Liu, Z. Li, X. Li, Z. Liu, H. Zhao, D. An, L. Cao, Q. Cao, W. Deng, F. Du, Y. Gu, J. Li, X. Li, M. Liu, Y. Luo, Z. Liu, Y. Wang, P. Wang, T. Wu, Y. Wu, Y. Zhao, S. Zhao, J. Yang, S. Yang, Y. Tan, H. Yi, Y. Xu, Y. Yuan, X. Zhang, L. Qu, W. Su, W. Wang, J. Wang, and B. Zheng Reinforcement learning optimization for large-scale learning: an efficient and user-friendly scaling library. External Links: 2506.06122 Cited by: §1, §2.1.
+
+0151 Wu et al. (2025) B. Wu, S. Wang, Y. Tang, J. Ding, E. Helenowski, L. Tan, T. Xu, T. Gowda, Z. Chen, C. Zhu, X. Tang, Y. Qian, B. Zhu, and R. Hou LlamaRL: a distributed asynchronous reinforcement learning framework for efficient large-scale llm training. External Links: 2505.24034 Cited by: §2.2.
+
+0152 Yang et al. (2024) A. Yang, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Li, D. Liu, F. Huang, H. Wei, H. Lin, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Lin, K. Dang, K. Lu, K. Bao, K. Yang, L. Yu, M. Li, M. Xue, P. Zhang, Q. Zhu, R. Men, R. Lin, T. Li, T. Xia, X. Ren, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Wan, Y. Liu, Z. Cui, Z. Zhang, and Z. Qiu Qwen2.5 technical report. CoRR abs/2412.15115. External Links: Document, 2412.15115 Cited by: §5.1.
+
+0153 Yao et al. (2024) S. Yao, N. Shinn, P. Razavi, and K. Narasimhan [TEX: \tau] τ\tau-bench: A benchmark for tool-agent-user interaction in real-world domains. CoRR abs/2406.12045. External Links: Document, 2406.12045 Cited by: §1.
+
+0154 Zhao et al. (2023) Y. Zhao, A. Gu, R. Varma, L. Luo, C. Huang, M. Xu, L. Wright, H. Shojanazeri, M. Ott, S. Shleifer, et al. Pytorch fsdp: experiences on scaling fully sharded data parallel. arXiv preprint arXiv:2304.11277. Cited by: §A.2.
+
+0155 Zhong et al. (2025) Y. Zhong, Z. Zhang, X. Song, H. Hu, C. Jin, B. Wu, N. Chen, Y. Chen, Y. Zhou, C. Wan, H. Zhou, Y. Jiang, Y. Zhu, and D. Jiang StreamRL: scalable, heterogeneous, and elastic rl for llms with disaggregated stream generation. External Links: 2504.15930 Cited by: §2.2.
+
+0156 Zhou et al. (2025) X. Zhou, Z. Liu, A. Sims, H. Wang, T. Pang, C. Li, L. Wang, M. Lin, and C. Du Reinforcing general reasoning without verifiers. arXiv preprint arXiv:2505.21493. Cited by: §1.
+
+0157 Appendix A Implementation Details
+
+0158 This section provides the hyperparameter settings and implementation details in our experiments.
+
+0159 A.1 GRPO Details
+
+0160 We conduct experiments using GRPO, where the reward is assigned as 1 at the final token if the generated answer is correct, and 0 otherwise. All other training hyperparameters and configurations are provided in Table 3.
+
+0161 Table 3: Training configurations and hyperparameters.
+
+0162 Hyperparameter Value
+
+0163 Rollout Configuration
+
+0164 Rollout batch size 64
+
+0165 Number of samples per prompt 8
+
+0166 Rollout max prompt length 1024
+
+0167 Rollout max response length 15360
+
+0168 Rollout top-p 1.0
+
+0169 Rollout top-k -1
+
+0170 Rollout temperature 1.0
+
+0171 Number of samples per eval prompt 32
+
+0172 Eval max prompt length 1024
+
+0173 Eval max response length 31744
+
+0174 Eval rollout temperature 0.6
+
+0175 Eval rollout top-p 1.0
+
+0176 Eval rollout top-k -1
+
+0177 CoPRIS Specific Configuration
+
+0178 Concurrency pool size 1024
+
+0179 Training Configuration
+
+0180 Global batch size 64
+
+0181 Optimizer Adam
+
+0182 Learning rate [TEX: 1\times 10^{-6}] 1×10−61\times 10^{-6}
+
+0183 Weight decay 0.01
+
+0184 Entropy coefficient 0.0
+
+0185 KL coefficient 0.0
+
+0186 KL loss type low var kl
+
+0187 Clip ratio low 0.2
+
+0188 Clip ratio high 0.28
+
+0189 Loss aggregation mode token mean
+
+0190 A.2 Experimental Environment
+
+0191 In our experiments, we use the latest release of the veRL repository (main branch, August 18, 2025) (Sheng et al., 2025) to evaluate both training throughput and model performance. The generation backend is implemented using vLLM (Kwon et al., 2023) v0.8.4, and training is conducted with PyTorch FSDP (Zhao et al., 2023).
+
+0192 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0193 Instructions for reporting errors
+
+0194 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0195 Click the "Report Issue" ( ) button, located in the page header.
+
+0196 Tip: You can select the relevant text first, to include it in your report.
+
+0197 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0198 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0199 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

@@ -1,0 +1,320 @@
+from collections import defaultdict
+import copy
+from nltk.tokenize import sent_tokenize
+import numpy as np
+import re
+
+from sentence_transformers import SentenceTransformer
+from transformers import pipeline
+import torch
+import torch.nn.functional as F
+
+
+class EntityExtractor:
+
+    def __init__(self, model_name="dslim/bert-base-NER", threshold=0.8):
+        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        self.threshold = threshold
+
+        self.ner_pipeline = pipeline(
+            "ner",
+            model=model_name,
+            tokenizer=model_name,
+            grouped_entities=True,
+            aggregation_strategy="average",
+            device=self.device
+        )
+
+    @torch.no_grad()
+    def run(self, text: str):
+        raw_entities = self.ner_pipeline(text)
+        if not isinstance(raw_entities, list):
+            return []
+
+        entities = []
+        for entity in raw_entities:
+            if isinstance(entity, dict):
+                if isinstance(entity['score'], np.ndarray):
+                    entity['score'] = entity['score'].item()
+                entity['ner_score'] = entity.pop('score')
+                entities.append(entity)
+
+        entities = self.concat_and_trim(entities)
+        entities = self.select_by_scores(entities)
+        entities = self.get_context(entities, text)
+        entities = self.merge_context_and_dedup(entities)
+        return entities
+
+    def select_by_scores(self, entities):
+        new_entities = []
+        threshold = self.threshold
+        while len(new_entities) == 0 and threshold >= 0.1:
+            new_entities = [
+                entity for entity in entities
+                if entity['ner_score'] >= self.threshold
+            ]
+            threshold -= 0.1
+        return new_entities
+
+    def get_context(self, entities, text):
+        sentences = sent_tokenize(text)
+        sentence_boundaries = []
+
+        # locate sentence boundaries
+        cur_idx = 0
+        for sentence in sentences:
+            start = text.find(sentence, cur_idx)
+            if start != -1:
+                end = start + len(sentence)
+                sentence_boundaries.append((start, end, sentence))
+                cur_idx = end
+
+        # get context
+        new_entities = []
+        for entity in entities:
+            for i, (sent_start, sent_end, sent_text) in enumerate(sentence_boundaries):
+                if sent_start <= entity['start'] < sent_end and sent_start < entity['end'] <= sent_end:
+                    entity['context'] = [sentence_boundaries[i - 1][2] if i > 0 else '',
+                                         sent_text,
+                                         sentence_boundaries[i + 1][2] if i < len(sentence_boundaries) - 1 else '']
+                    entity['context_boundary'] = (sentence_boundaries[i - 1][0], sentence_boundaries[i + 1][1]) \
+                        if i < len(sentence_boundaries) - 1 else (sentence_boundaries[i - 1][0], sentence_boundaries[i][1])
+                    new_entities.append(entity)
+                    break
+
+        return new_entities
+
+    def merge_context_and_dedup(self, entities):
+        word_to_entities = defaultdict(list)
+        for entity in entities:
+            word_to_entities[entity['word']].append(entity)
+
+        new_entities = []
+        for word, entity_group in word_to_entities.items():
+            contexts = []
+            for entity in entity_group:
+                if 'context' in entity and 'context_boundary' in entity:
+                    contexts.append({
+                        'sentences': entity['context'],
+                        'boundary': entity['context_boundary']
+                    })
+
+            merged_contexts = []
+            for context in contexts:
+                merged = False
+                for i, merged_context in enumerate(merged_contexts):
+                    if context['boundary'] == merged_context['boundary']:
+                        merged = True
+                        break
+
+                    if self._is_overlapping_or_adjacent(context['boundary'], merged_context['boundary']):
+                        new_start = min(context['boundary'][0], merged_context['boundary'][0])
+                        new_end = max(context['boundary'][1], merged_context['boundary'][1])
+
+                        merged_contexts[i] = {
+                            'sentences': merged_context['sentences'] + [s for s in context['sentences'] if s not in merged_context['sentences']],
+                            'boundary': (new_start, new_end)
+                        }
+                        merged = True
+                        break
+
+                if not merged:
+                    merged_contexts.append(context)
+
+            merged_contexts.sort(key=lambda x: x['boundary'][0])
+            final_context = ' [...] '.join([' '.join(context['sentences']) for context in merged_contexts])
+
+            new_entity = {
+                'word': word,
+                'ner_score': sum(e['ner_score'] for e in entity_group) / len(entity_group),
+                'context': final_context
+            }
+            new_entities.append(new_entity)
+
+        return new_entities
+
+    def concat_and_trim(self, entities):
+        def _try_concat_entities(entity, other_entity, is_forward=True):
+            if is_forward:
+                concat_word = entity['word'].rstrip('#') + other_entity['word']
+                start = entity['start']
+                end = other_entity['end']
+            else:
+                concat_word = other_entity['word'] + entity['word'].lstrip('#')
+                start = other_entity['start']
+                end = entity['end']
+            new_entity = {
+                'word': concat_word,
+                'entity_group': entity['entity_group'],
+                'ner_score': (entity['ner_score'] + other_entity['ner_score']) / 2,
+                'start': start,
+                'end': end
+            }
+            if 'context' in entity:
+                new_entity['context'] = entity['context']
+            elif 'context' in other_entity:
+                new_entity['context'] = other_entity['context']
+            return new_entity
+
+        def trim(entities):
+            trimmed_entities = []
+            for entity in entities:
+                trimmed_word = re.sub(r'^[^a-zA-Z]+|[^a-zA-Z]+$', '', entity['word'])
+                entity['word'] = trimmed_word
+                trimmed_entities.append(entity)
+            return trimmed_entities
+
+        candidates = [e for e in entities
+                      if e['word'].startswith('##') or e['word'].endswith('##')]
+        new_entities = [e for e in entities
+                        if not (e['word'].startswith('##') or e['word'].endswith('##'))]
+
+        for e in candidates:
+            for ne in new_entities:
+                if e['word'].endswith('##') and e['end'] == ne['start']:
+                    new_entity = _try_concat_entities(e, ne, is_forward=True)
+                    new_entities.append(new_entity)
+                    break
+                elif e['word'].startswith('##') and e['start'] == ne['end']:
+                    new_entity = _try_concat_entities(e, ne, is_forward=False)
+                    new_entities.append(new_entity)
+                    break
+
+        return trim(new_entities)
+
+    @staticmethod
+    def _is_overlapping_or_adjacent(boundary1, boundary2):
+        start1, end1 = boundary1
+        start2, end2 = boundary2
+        return (start1 <= start2 <= end1) or (start2 <= start1 <= end2)
+
+    @staticmethod
+    def _merge_context(context1, context2):
+        context = context1 + [s for s in context2 if s not in context1]
+        return ' '.join(context)
+
+
+class SalienceFilter:
+
+    def __init__(self, model_name="all-MiniLM-L6-v2", max_num=5):
+        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        self.max_words = max_num
+
+        self.encoder = SentenceTransformer(model_name)
+        self.encoder.to(self.device)
+
+    def run(self, text: str, entities: list[dict], with_mmr=True):
+        word_to_score = self.compute(text, entities)
+
+        # prefix / postfix matching
+        words = list(word_to_score.keys())
+        deleted_words = []
+        for i, w1 in enumerate(words):
+            for j, w2 in enumerate(words):
+                if i != j and (w2.startswith(w1) or w2.endswith(w1)):
+                    if word_to_score[w1] > word_to_score[w2]:
+                        word_to_score[w2] = word_to_score[w1]
+                    deleted_words.append(w1)
+                    break
+        for w1 in deleted_words:
+            del word_to_score[w1]
+
+        if with_mmr:
+            word_to_mmr = self.mmr(word_to_score)
+            new_entities = [{**e, 'salience_score': word_to_score[e['word']]}
+                            for e in entities if e['word'] in word_to_mmr.keys()]
+        else:
+            new_entities = [{**e, 'salience_score': word_to_score[e['word']]}
+                            for e in entities if e['word'] in word_to_score.keys() and word_to_score[e['word']] > 0.15]
+
+        return new_entities
+
+    def compute(self, text, entities):
+        emb_ent = self.encoder.encode([e['word'] for e in entities],
+                                      convert_to_tensor=True, device=self.device)
+        emb_ctx = self.encoder.encode([e['context'] for e in entities],
+                                      convert_to_tensor=True, device=self.device)
+        emb_txt = self.encoder.encode(text, convert_to_tensor=True, device=self.device)
+
+        word_scores = self._similarity(emb_ent, emb_ctx)
+        context_scores = self._similarity(emb_ctx, emb_txt.unsqueeze(0).expand(emb_ctx.shape[0], -1))
+        scores = word_scores.cpu().numpy() * context_scores.cpu().numpy()
+
+        word_to_score = {entity['word']: score for entity, score in zip(entities, scores)}
+        return word_to_score
+
+    def mmr(self, word_to_score):
+        if not word_to_score:
+            return {}
+
+        words = list(word_to_score.keys())
+        scores = np.array(list(word_to_score.values()))
+
+        emb_ent = self.encoder.encode(words, convert_to_tensor=True, device=self.device)
+        mat_sim = self._similarity(emb_ent.unsqueeze(1), emb_ent.unsqueeze(0))
+
+        candidates = copy.copy(words)
+        word_to_mmr = {candidates.pop(candidates.index(words[np.argmax(scores)])) : 1.}
+
+        last_mmr_score = 0.
+        while candidates:
+            lambda_w = 1. - np.exp(0.3 * len(word_to_mmr) - 2.5)    # MMR weight
+            if lambda_w < 0.1:
+                lambda_w = 0.1
+
+            best_score = float('-inf')
+            best_word = None
+
+            for word in candidates:
+                word_idx = words.index(word)
+                selected_indices = [words.index(sw) for sw in word_to_mmr.keys()]
+                similarities = mat_sim[word_idx, selected_indices]
+                max_similarity = similarities.max().item() if similarities.size(0) > 0 else 0.
+
+                mmr_score = lambda_w * word_to_score[word] - (1 - lambda_w) * max_similarity
+
+                if mmr_score > best_score:
+                    best_score = mmr_score
+                    best_word = word
+
+            if best_word is None or best_score <= 0.5 * last_mmr_score:
+                break
+            last_mmr_score = best_score
+            word_to_mmr[best_word] = best_score
+            candidates.remove(best_word)
+
+        return word_to_mmr
+
+    @staticmethod
+    def _similarity(a: torch.Tensor, b: torch.Tensor):
+        # a, b: (batch, dim)
+        return F.cosine_similarity(a, b, dim=-1)
+
+
+if __name__ == "__main__":
+    test_text = """
+Paris Hilton and Chris Zylka shared a kiss on the red carpet last night!
+
+The 36-year-old former reality star and 31-year-old The Leftovers actor were in attendance at the 2017 MOCA Gala on Saturday night (April 29) in Los Angeles.
+
+Also in attendance at the event were Ricky Martin with his fiance Jwan Yoseph, Ryan Seacrest with his girlfriend Shayna Taylor, Sean Penn, Patricia Arquette with her boyfriend Eric White, Pierce Brosnan with wife Keely Shaye Smith, Liz Goldwyn, Jennifer Tilly, China Chow, and the Winklevoss twins – Cameron and Tyler.
+
+25+ pictures inside from the MOCA gala….
+    """
+    entities = EntityExtractor().run(test_text)
+    for entity in entities:
+        print(f"Entity: {entity['word']}\t\tNER Score: {entity['ner_score']:.4f}")
+    print("=======")
+
+    # entities = SalienceFilter().run(test_text, entities, with_mmr=False)
+    # for e in entities:
+    #     print(f"Final Word: {e['word']}\t\tSalience: {e['salience_score']:.4f}")
+    # print("=======")
+
+    entities = SalienceFilter().run(test_text, entities, with_mmr=True)
+    for e in entities:
+        print(f"Final Word: {e['word']}\t\tSalience: {e['salience_score']:.4f}\nContext: {e['context']}\n------")
+
+    # from wiki import WikiSearcher
+    # searcher = WikiSearcher()
+    # print(searcher.summaries(entities, sentences=2))

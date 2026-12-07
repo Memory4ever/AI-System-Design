@@ -1,0 +1,405 @@
+0001 COMPASS: Context-Modulated PID Attention Steering System for Hallucination Mitigation
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub arXiv is now an independent nonprofit! Learn more × Back to arXiv Why HTML? Report Issue Back to Abstract Download PDF
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Methods
+
+0009 2.1 Problem Setting and Notation
+
+0010 2.2 Context Reliance Score (CRS)
+
+0011 Feature Extraction.
+
+0012 2.3 Token-Level Hallucination Risk via Logistic Classifier
+
+0013 Classifier Training.
+
+0014 2.4 Head Selection and Scaling
+
+0015 2.5 Pre-Softmax Attention Bias
+
+0016 2.6 Full Decoding-Time Algorithm
+
+0017 Inputs.
+
+0018 Per-step loop for [TEX: t=1,2,\dots] t=1,2,…t=1,2,\dots
+
+0019 Complexity.
+
+0020 3 Risk Calculation Details
+
+0021 Hyperparameters.
+
+0022 Ablations.
+
+0023 Latency.
+
+0024 4 Experimental Setup
+
+0025 4.1 Phase 1: Detector Construction and Validation
+
+0026 Data & Labeling.
+
+0027 4.2 Phase 2: Modulating Attention Heads
+
+0028 Head Selection.
+
+0029 5 Results
+
+0030 6 Discussion
+
+0031 7 Limitations
+
+0032 8 Related Work
+
+0033 9 Conclusion
+
+0034 10 Ethics Statement
+
+0035 References
+
+0036 License: CC BY 4.0 arXiv:2511.14776v1 [cs.CL] 05 Nov 2025
+
+0037 COMPASS: Context-Modulated PID Attention Steering System for Hallucination Mitigation
+
+0038 Snigdha Pandya Affiliation: Algoverse Email: snigdhapandya@gmail.com Rohan Nagale Affiliation: Algoverse Email: rohangpu@gmail.com Kenji Sahay Affiliation: Algoverse Email: kenjisahay@gmail.com Anna Lin Affiliation: Algoverse Email: annalin2121@gmail.com Shikhar Shiromani Affiliation: Georgia Institute of Technology Email: ssshiromani3@gatech.edu Parham Sharaf Affiliation: University of California, Berkeley Email: parham-sharaf@berkeley.edu Kevin Zhu Affiliation: Algoverse Email: zhu502846@berkeley.edu Sunishchal Dev Affiliation: Algoverse Email: dev@algoverseairesearch.org Abstract
+
+0039 Large language models (LLMs) often produce fluent but factually incorrect statements, even when relevant evidence is available, due to misallocation of attention between contextual inputs and parametric knowledge. Ensuring that models actively reason over context and retrieve relevant information is critical for trustworthy and interpretable AI. We introduce COMPASS (Context-Modulated PID Attention Steering System), a lightweight, interpretable framework that dynamically steers attention to retrieved context during generation. Using the Context Reliance Score (CRS), COMPASS identifies which attention heads are underutilizing context, and a PID controller adjusts them in real time to improve evidence grounding and factual consistency. This mechanism enables the model to demonstrate advanced reasoning by actively returning to context and retrieving supporting information when needed, without retraining or multi-pass decoding. Across benchmarks including HotpotQA, XSum, HaluEval, and RAGTruth, COMPASS reduces hallucinations by 2.8–5.8% absolute while revealing how attention heads contribute to context-aligned reasoning. These results show that feedback-driven, interpretable control can enhance reasoning, retrieval, and evidence-based generation in LLMs.
+
+0040 August 24, 2026
+
+0041 1 Introduction
+
+0042 LLMs exhibit strong reasoning capabilities but often produce contextual hallucinations, where outputs conflict with the input context despite relevant evidence being present [8, 16]. These errors typically arise when the model over-relies on its parametric knowledge or generated history rather than the provided prompt.
+
+0043 Beyond mitigation, COMPASS is designed as a scientific probe of how LLMs use context. Each component,the Context Reliance Score, the classifier, and the PID controller, offers a transparent mapping between internal attention signals and model behavior. Rather than treating interpretability as a post-hoc visualization problem, we embed interpretability in the generation loop itself, allowing real-time observation and modulation of evidence use. This framework provides a principled way to study and steer complex model dynamics. Existing mitigation strategies include contrastive or context-aware decoding [10], which reweight token probabilities using an auxiliary distribution, and attention-based diagnostics such as Lookback Lens [2], which train classifiers on attention ratios to detect hallucinations and then guide decoding through candidate re-ranking. More recent approaches, such as DAGCD [3], intervene directly in the attention mechanism, but often rely on multi-pass decoding or pre-specified head selections, introducing latency and limiting flexibility. Our contributions are four fold:
+
+0044 •
+
+0045 Context-Modulated PID Attention Steering System (COMPASS): A decoding-time intervention that adjusts attention heads on-the-fly via a pre-softmax, context-key–only bias using a real-time diagnostic signal, with no base-model retraining or multi-pass decoding.
+
+0046 •
+
+0047 Context Reliance Score (CRS): The logit of the attention mass on context keys (last query row), a reformulation of the “lookback ratio” from Lookback Lens [2], used as an online per-head context-sensitivity signal for dynamic head selection.
+
+0048 •
+
+0049 Classifier-Guided Conditional Scaling: Heads are modulated only when a hallucination detector indicates elevated risk, preserving fluency and minimizing unnecessary interventions.
+
+0050 •
+
+0051 Efficient, Interpretable Control: COMPASS operates within a single decode stream; attentions are read every [TEX: k] kk tokens and adjusted via a pre-softmax, context-key–only bias, yielding fine-grained, interpretable head-level control.
+
+0052 Context Question Answer (decoding…) bias allowedblocked (Q/A/self)(a) Input spans Observer @ step [TEX: t] tt read last-query attentions [TEX: A_{t}] AtA_{t} on-step; no extra forward CRS features (logit, [TEX: W=\{4,8,16\}] W={4,8,16}W=\{4,8,16\}) Classifier [TEX: \Rightarrow] ⇒\Rightarrow risk [TEX: p_{t}] ptp_{t} EMA ( [TEX: \beta] β\beta) + hysteresis ( [TEX: h] hh) [TEX: \Rightarrow] ⇒\Rightarrow [TEX: e_{t}=\hat{p}_{t}-\tau] et=p^t−τe_{t}=\hat{p}_{t}-\tau PID [TEX: \Rightarrow] ⇒\Rightarrow log-gain [TEX: \rho_{t}\in[0,\rho_{\max}]] ρt∈[0,ρmax]\rho_{t}\in[0,\rho_{\max}] + log-slew [TEX: \Delta_{\log}] Δlog\Delta_{\log} & anti-windup (b) Single-stream control loop Head selection (per layer) [TEX: a_{\ell}(h)=\mathrm{Top}\text{-}K\!\big[\lambda\,\text{live}+(1-\lambda)\,\text{prior}\big]] aℓ​(h)=Top​-​K​[λ​live+(1−λ)​prior]a_{\ell}(h)=\mathrm{Top}\text{-}K\!\big[\lambda\,\text{live}+(1-\lambda)\,\text{prior}\big] Actor @ step [TEX: t{+}1] t+1t{+}1 add [TEX: b_{t}(\ell,h)=\rho_{t}\,a_{\ell}(h)] bt​(ℓ,h)=ρt​aℓ​(h)b_{t}(\ell,h)=\rho_{t}\,a_{\ell}(h) to context-key logits (last query row) blend & selectone-step lag Figure 1: Single-stream control loop and inputs.
+
+0053 2 Methods
+
+0054 2.1 Problem Setting and Notation
+
+0055 We study contextual hallucinations: unsupported or factually incorrect tokens given a supplied context. Consider an auto-regressive Transformer [13] with [TEX: L] LL layers and [TEX: H] HH heads per layer. At generation step [TEX: t] tt, the prompt is partitioned as a fixed context [TEX: C] CC (tokens [TEX: 1{:}|C|] 1:|C|1{:}|C|) followed by a fixed question [TEX: Q] QQ (tokens [TEX: |C|{+}1{:}|C|{+}|Q|] |C|+1:|C|+|Q||C|{+}1{:}|C|{+}|Q|); the model has produced [TEX: t{-}1] t−1t{-}1 output tokens thereafter. Let [TEX: \mathcal{K}_{t}=\{1,\ldots,|C|{+}|Q|{+}t{-}1\}] 𝒦t={1,…,|C|+|Q|+t−1}\mathcal{K}_{t}=\{1,\ldots,|C|{+}|Q|{+}t{-}1\} denote key positions, with context keys [TEX: \mathcal{K}_{C}=\{1,\ldots,|C|\}] 𝒦C={1,…,|C|}\mathcal{K}_{C}=\{1,\ldots,|C|\} and non-context keys [TEX: \mathcal{K}_{G}=\{|C|{+}1,\ldots,|C|{+}|Q|{+}t{-}1\}] 𝒦G={|C|+1,…,|C|+|Q|+t−1}\mathcal{K}_{G}=\{|C|{+}1,\ldots,|C|{+}|Q|{+}t{-}1\} (which include the question and past outputs). For head [TEX: h] hh in layer [TEX: \ell] ℓ\ell, let [TEX: A_{t}(\ell,h)\in\mathbb{R}^{|\mathcal{K}_{t}|}] At​(ℓ,h)∈ℝ|𝒦t|A_{t}(\ell,h)\in\mathbb{R}^{|\mathcal{K}_{t}|} be the (causal-masked) attention distribution for the last query row at step [TEX: t] tt, and [TEX: Z_{t}(\ell,h)\in\mathbb{R}^{|\mathcal{K}_{t}|}] Zt​(ℓ,h)∈ℝ|𝒦t|Z_{t}(\ell,h)\in\mathbb{R}^{|\mathcal{K}_{t}|} its pre-softmax logits.
+
+0056 Our goal is to bias attention toward the prompt context only when the model is likely to hallucinate, while leaving behavior unchanged when it is grounded. To this end, we design a decode-time intervention that (i) measures each head’s reliance on context vs. non-context via a Context Reliance Score (CRS), (ii) predicts token-level hallucination risk from windowed CRS features, and (iii) uses a PID controller to apply a small pre-softmax, context-key–only additive bias to selected heads. Formally, when the gate is active we modify
+
+0057 [TEX: Z_{t}^{\prime}(\ell,h,k)\;=\;Z_{t}(\ell,h,k)\;+\;b_{t}(\ell,h)\,\mathbf{1}[\,k\in\mathcal{K}_{C}\,],] Zt′(ℓ,h,k)=Zt(ℓ,h,k)+bt(ℓ,h) 1[k∈𝒦C],Z_{t}^{\prime}(\ell,h,k)\;=\;Z_{t}(\ell,h,k)\;+\;b_{t}(\ell,h)\,\mathbf{1}[\,k\in\mathcal{K}_{C}\,],
+
+0058 on the last-query row only, where [TEX: b_{t}(\ell,h)\!\geq\!0] bt​(ℓ,h)≥0b_{t}(\ell,h)\!\geq\!0 is set by the PID output and head selection; all non-context keys and all non-last-query rows remain unchanged.
+
+0059 2.2 Context Reliance Score (CRS)
+
+0060 We quantify each head’s context reliance as the fraction of its attention mass on the prompt-context keys. For head [TEX: (\ell,h)] (ℓ,h)(\ell,h) at step [TEX: t] tt, with attention distribution [TEX: A_{t}(\ell,h)\in\mathbb{R}^{|\mathcal{K}_{t}|}] At​(ℓ,h)∈ℝ|𝒦t|A_{t}(\ell,h)\in\mathbb{R}^{|\mathcal{K}_{t}|} over all keys in the last query row (where [TEX: |\mathcal{K}_{t}|=|C|{+}|Q|{+}t{-}1] |𝒦t|=|C|+|Q|+t−1|\mathcal{K}_{t}|=|C|{+}|Q|{+}t{-}1), define
+
+0061 [TEX: p_{\text{ctx}}(t,\ell,h)\;=\;\sum_{i\in\mathcal{K}_{C}}A_{t}(\ell,h)[i]\;\in\;[0,1],] pctx​(t,ℓ,h)=∑i∈𝒦CAt​(ℓ,h)​[i]∈[0,1],p_{\text{ctx}}(t,\ell,h)\;=\;\sum_{i\in\mathcal{K}_{C}}A_{t}(\ell,h)[i]\;\in\;[0,1], (1)
+
+0062 i.e., the total softmax weight on context tokens. For numerical stability and an unbounded signal, we apply a logit transform with clipping:
+
+0063 [TEX: \displaystyle\tilde{p}_{\mathrm{ctx}}] p~ctx\displaystyle\tilde{p}_{\mathrm{ctx}} [TEX: \displaystyle=\operatorname{clip}\!\big(p_{\mathrm{ctx}},\,\varepsilon,\,1-\varepsilon\big),] =clip⁡(pctx,ε, 1−ε),\displaystyle=\operatorname{clip}\!\big(p_{\mathrm{ctx}},\,\varepsilon,\,1-\varepsilon\big), [TEX: \displaystyle\varepsilon] ε\displaystyle\varepsilon [TEX: \displaystyle=10^{-6},] =10−6,\displaystyle=10^{-6}, (2)
+
+0064 [TEX: \displaystyle\mathrm{CRS}(t,\ell,h)] CRS⁡(t,ℓ,h)\displaystyle\mathrm{CRS}(t,\ell,h) [TEX: \displaystyle=\log\!\frac{\tilde{p}_{\mathrm{ctx}}}{1-\tilde{p}_{\mathrm{ctx}}}.] =log⁡p~ctx1−p~ctx.\displaystyle=\log\!\frac{\tilde{p}_{\mathrm{ctx}}}{1-\tilde{p}_{\mathrm{ctx}}}. (3)
+
+0065 In preprocessing, we compute [TEX: \mathrm{CRS}] CRS\mathrm{CRS} for all [TEX: (\ell,h)] (ℓ,h)(\ell,h) across answer time steps and store tensors of shape [TEX: [L,H,T_{\text{ans}}]] [L,H,Tans][L,H,T_{\text{ans}}] in logit space (per-head logit of context mass); summary statistics (mean, std., quantiles) are also recorded.
+
+0066 At runtime, we maintain a per-head history in logit space (logit of [TEX: p_{\text{ctx}}] pctxp_{\text{ctx}}) and use per-layer [TEX: z] zz-scores to rank heads; this live score can be blended with an optional offline prior.
+
+0067 Feature Extraction.
+
+0068 We compute the Context Reliance Score (CRS) for each head as the fraction of attention mass that the last query places on prompt-context keys (i.e., within [TEX: \mathcal{K}_{C}] 𝒦C\mathcal{K}_{C}). For modeling, we apply a logit transform to CRS and compute windowed statistics per head (mean, standard deviation, last-minus-first delta) over [TEX: W\in\{4,8,16\}] W∈{4,8,16}W\in\{4,8,16\}, yielding a feature vector of size [TEX: 3\cdot|W|\cdot L\cdot H] 3⋅|W|⋅L⋅H3\cdot|W|\cdot L\cdot H (e.g., [TEX: 9{,}216] 9,2169{,}216 for LLaMA-2-7B). We do not globally standardize these features; runtime head selection uses per-layer [TEX: z] zz-scores of the live CRS in probability space, while the classifier consumes the raw windowed features (in logit space).
+
+0069 2.3 Token-Level Hallucination Risk via Logistic Classifier
+
+0070 We train a token-level classifier that maps windowed CRS features to a hallucination probability. Our primary model is XGBoost with a logistic objective. Inputs are sliding-window statistics of each head’s recent CRS logits: mean, standard deviation, and last-minus-first delta which is then computed over [TEX: W\in\{4,8,16\}] W∈{4,8,16}W\in\{4,8,16\} (concatenated in increasing [TEX: W] WW) and concatenated across all heads, yielding a feature vector of size [TEX: 3\cdot|W|\cdot L\cdot H] 3⋅|W|⋅L⋅H3\cdot|W|\cdot L\cdot H (no global standardization).
+
+0071 Table 1: Classifier AUROC Performance (Hallucination = Positive Class)
+
+0072 Model Dataset AUROC
+
+0073 Qwen-2.5-7B-Instruct HotpotQA [TEX: 0.839] 0.8390.839
+
+0074 XSum [TEX: 0.953] 0.9530.953
+
+0075 RAGTruth [TEX: 0.789] 0.7890.789
+
+0076 HaluEval [TEX: 0.886] 0.8860.886
+
+0077 LLaMA-2-7B RAGTruth [TEX: 0.858] 0.8580.858
+
+0078 LLaMA-2-13B RAGTruth [TEX: 0.873] 0.8730.873
+
+0079 Mistral-7B RAGTruth [TEX: 0.912] 0.9120.912
+
+0080 Classifier Training.
+
+0081 We use XGBoost with a logistic objective to map windowed CRS features to hallucination risk. XGBoost handles nonlinear interactions among heads/layers, runs efficiently for repeated decode-time queries, and provides per-feature importances that we aggregate into per-(layer, head) weights. These weights serve as a static prior for the online modulator and are blended with live per-layer [TEX: z] zz-scores during head selection. Data is split 70/10/20 into Train/Validation/Test by example id to prevent leakage across partitions.
+
+0082 Runtime use. The online modulator constructs the same windowed feature vector from live CRS histories (for all [TEX: W] WW) and queries the classifier every [TEX: k] kk tokens to obtain [TEX: p_{t}\in[0,1]] pt∈[0,1]p_{t}\in[0,1], which feeds the EMA+hysteresis-gated PID loop.
+
+0083 [TEX: -] −- [TEX: e^{t}] ete^{t} [TEX: P] PP [TEX: I] II [TEX: D] DD [TEX: u^{t}] utu^{t} [TEX: r^{t}] rtr^{t} [TEX: r^{\ast}] r∗r^{\ast} [TEX: +] ++ [TEX: K_{p}] KpK_{p}proportional [TEX: K_{i}] KiK_{i}integrator [TEX: K_{d}] KdK_{d}differentiator [TEX: +] ++EMA [TEX: (\beta)] (β)(\beta) [TEX: y^{t}{=}\beta y^{t-1}{+}(1{-}\beta)u^{t}] yt=β​yt−1+(1−β)​uty^{t}{=}\beta y^{t-1}{+}(1{-}\beta)u^{t}Hysteresis [TEX: r^{t}>\tau_{\text{on}}] rt>τonr^{t}>\tau_{\text{on}}Slew limit [TEX: \Delta\log\rho\leq\Delta_{\max}] Δ​log⁡ρ≤Δmax\Delta\log\rho\leq\Delta_{\max}Saturation [TEX: [0,\rho_{\max}]] [0,ρmax][0,\rho_{\max}] [TEX: \rho^{t}] ρt\rho^{t}Figure 2: PID with EMA, hysteresis, and limits.
+
+0084 2.4 Head Selection and Scaling
+
+0085 Algorithms 1–2 summarize the controller and per-step head modulation. In brief, we rank heads within a mid-to-upper layer range by blending per-layer [TEX: z] zz-scored live CRS with a static prior [TEX: w(\ell,h)] w⁡(ℓ,h)w(\ell,h), keep the top- [TEX: K] KK per layer (set via --keep-per-layer; [TEX: K{=}16] K=16K{=}16 in our runs), renormalize the weights, and add a pre-softmax, context-only bias of magnitude [TEX: \rho_{t}\,a_{\ell}(h)] ρt​aℓ​(h)\rho_{t}\,a_{\ell}(h) to the last-query row. Non-context keys and all non-last-query rows remain unchanged
+
+0086 Algorithm 1 Head Selection & Context-Key Bias (per risk step) Params : layer range [TEX: [\lfloor L/2\rfloor,\,L)] [⌊L/2⌋,L)[\lfloor L/2\rfloor,\,L); keep per layer [TEX: K] KK; blend [TEX: \lambda] λ\lambda Input : on-step attentions [TEX: A_{t}] AtA_{t} (output_attentions=true); prior [TEX: w(\ell,h)] w⁡(ℓ,h)w(\ell,h); gain [TEX: \rho_{t}] ρt\rho_{t} Output : pre-softmax bias on context keys (last query row) if [TEX: \rho_{t}=0] ρt=0\rho_{t}=0 then return (no intervention) for [TEX: \ell\in[\lfloor L/2\rfloor,\,L)] ℓ∈[⌊L/2⌋,L)\ell\in[\lfloor L/2\rfloor,\,L) do compute live CRS logits [TEX: v_{\ell}(h)] vℓ​(h)v_{\ell}(h) from [TEX: A_{t}] AtA_{t} [TEX: z_{\ell}(h)\leftarrow\max\{0,\,\text{zscore}_{\text{per-layer}}(v_{\ell}(h))\}] zℓ​(h)←max⁡{0,zscoreper-layer​(vℓ​(h))}z_{\ell}(h)\leftarrow\max\{0,\,\text{zscore}_{\text{per-layer}}(v_{\ell}(h))\} [TEX: \tilde{a}_{\ell}(h)\leftarrow\lambda\,\mathrm{norm}_{[0,1]}(z_{\ell}(h))+(1-\lambda)\,w(\ell,h)] a~ℓ​(h)←λ​norm[0,1]​(zℓ​(h))+(1−λ)​w​(ℓ,h)\tilde{a}_{\ell}(h)\leftarrow\lambda\,\mathrm{norm}_{[0,1]}(z_{\ell}(h))+(1-\lambda)\,w(\ell,h) [TEX: S_{\ell}\leftarrow\mathrm{Top}\text{-}K\_h\,\tilde{a}_{\ell}(h)] Sℓ←Top​-​K​_​h​a~ℓ​(h)S_{\ell}\leftarrow\mathrm{Top}\text{-}K\_h\,\tilde{a}_{\ell}(h); [TEX: a_{\ell}(h)\leftarrow\tilde{a}_{\ell}(h)\big/\sum_{h\in S_{\ell}}\tilde{a}_{\ell}(h)] aℓ​(h)←a~ℓ​(h)/∑h∈Sℓa~ℓ​(h)a_{\ell}(h)\leftarrow\tilde{a}_{\ell}(h)\big/\sum_{h\in S_{\ell}}\tilde{a}_{\ell}(h) for [TEX: h\in S_{\ell}] h∈Sℓh\in S_{\ell} do [TEX: Z_{t}(\ell,h)[1{:}|C|]\leftarrow Z_{t}(\ell,h)[1{:}|C|]+\rho_{t}\,a_{\ell}(h)] Zt(ℓ,h)[1:|C|]←Zt(ℓ,h)[1:|C|]+ρtaℓ(h)Z_{t}(\ell,h)[1{:}|C|]\leftarrow Z_{t}(\ell,h)[1{:}|C|]+\rho_{t}\,a_{\ell}(h) // context keys, last query row /* [TEX: z(\cdot)] z⁡(⋅)z(\cdot) is per-layer [TEX: z] zz-score; [TEX: \mathrm{norm}_{[0,1]}] norm[0,1]\mathrm{norm}_{[0,1]} rescales over heads in a layer. */
+
+0087 Algorithm 2 PID–Gated Log–Gain (Controller) Params : [TEX: \tau] τ\tau (target), [TEX: h] hh (hysteresis), [TEX: \beta] β\beta (EMA), [TEX: (K_{p},K_{i},K_{d})] (Kp,Ki,Kd)(K_{p},K_{i},K_{d}), [TEX: \rho_{\max}] ρmax\rho_{\max} (cap), [TEX: \Delta_{\log}] Δlog\Delta_{\log} (log-slew), [TEX: \varepsilon] ε\varepsilon (small) Input : [TEX: (\hat{p}_{t-1},I_{t-1},\rho_{t-1})] (p^t−1,It−1,ρt−1)(\hat{p}_{t-1},I_{t-1},\rho_{t-1}), new risk [TEX: p_{t}] ptp_{t} Output : [TEX: (\hat{p}_{t},I_{t},\rho_{t})] (p^t,It,ρt)(\hat{p}_{t},I_{t},\rho_{t}) [TEX: \hat{p}_{t}\leftarrow\beta\,\hat{p}_{t-1}+(1-\beta)\,p_{t}] p^t←β​p^t−1+(1−β)​pt\hat{p}_{t}\leftarrow\beta\,\hat{p}_{t-1}+(1-\beta)\,p_{t} [TEX: e_{t}\leftarrow\hat{p}_{t}-\tau] et←p^t−τe_{t}\leftarrow\hat{p}_{t}-\tau; if [TEX: |e_{t}|\leq h] |et|≤h|e_{t}|\leq h then [TEX: e_{t}\leftarrow 0] et←0e_{t}\leftarrow 0 [TEX: P\leftarrow K_{p}e_{t}] P←Kp​etP\leftarrow K_{p}e_{t} if [TEX: (\rho_{t-1}=0\land e_{t}<0)\ \lor\ (\rho_{t-1}=\rho_{\max}\land e_{t}>0)] (ρt−1=0∧et<0)∨(ρt−1=ρmax∧et>0)(\rho_{t-1}=0\land e_{t}<0)\ \lor\ (\rho_{t-1}=\rho_{\max}\land e_{t}>0) then [TEX: I\leftarrow I_{t-1}] I←It−1I\leftarrow I_{t-1} else [TEX: I\leftarrow I_{t-1}+K_{i}e_{t}] I←It−1+Ki​etI\leftarrow I_{t-1}+K_{i}e_{t} [TEX: D\leftarrow K_{d}(\hat{p}_{t}-\hat{p}_{t-1})] D←Kd​(p^t−p^t−1)D\leftarrow K_{d}(\hat{p}_{t}-\hat{p}_{t-1}) [TEX: \rho_{\mathrm{raw}}\leftarrow\mathrm{clip}(P+I+D,\,0,\,\rho_{\max})] ρraw←clip⁡(P+I+D, 0,ρmax)\rho_{\mathrm{raw}}\leftarrow\mathrm{clip}(P+I+D,\,0,\,\rho_{\max}) [TEX: \ell_{\mathrm{prev}}\leftarrow\log(\rho_{t-1}+\varepsilon)] ℓprev←log⁡(ρt−1+ε)\ell_{\mathrm{prev}}\leftarrow\log(\rho_{t-1}+\varepsilon); [TEX: \ell_{\mathrm{raw}}\leftarrow\log(\rho_{\mathrm{raw}}+\varepsilon)] ℓraw←log⁡(ρraw+ε)\ell_{\mathrm{raw}}\leftarrow\log(\rho_{\mathrm{raw}}+\varepsilon) [TEX: \ell\leftarrow\ell_{\mathrm{prev}}+\mathrm{clip}(\ell_{\mathrm{raw}}-\ell_{\mathrm{prev}},-\Delta_{\log},\Delta_{\log})] ℓ←ℓprev+clip⁡(ℓraw−ℓprev,−Δlog,Δlog)\ell\leftarrow\ell_{\mathrm{prev}}+\mathrm{clip}(\ell_{\mathrm{raw}}-\ell_{\mathrm{prev}},-\Delta_{\log},\Delta_{\log}) [TEX: \rho_{t}\leftarrow e^{\ell}-\varepsilon] ρt←eℓ−ε\rho_{t}\leftarrow e^{\ell}-\varepsilon; [TEX: I_{t}\leftarrow I] It←II_{t}\leftarrow I /* Outputs nonnegative log–gain [TEX: \rho_{t}] ρt\rho_{t} with anti-windup and slew limiting. */
+
+0088 2.5 Pre-Softmax Attention Bias
+
+0089 We add a context-only, last-query-row bias to attention logits. For each selected head [TEX: (\ell,h)] (ℓ,h)(\ell,h) and context index [TEX: i\in C] i∈Ci\in C,
+
+0090 [TEX: \tilde{Z}_{t}(\ell,h)[i]=Z_{t}(\ell,h)[i]+b_{t}(\ell,h),\qquad b_{t}(\ell,h)\doteq\rho_{t}\,a_{\ell}(h),] Z~t​(ℓ,h)​[i]=Zt​(ℓ,h)​[i]+bt​(ℓ,h),bt​(ℓ,h)≐ρt​aℓ​(h),\tilde{Z}_{t}(\ell,h)[i]=Z_{t}(\ell,h)[i]+b_{t}(\ell,h),\qquad b_{t}(\ell,h)\doteq\rho_{t}\,a_{\ell}(h),
+
+0091 while non-context keys remain unchanged, [TEX: \tilde{Z}_{t}(\ell,h)[j]=Z_{t}(\ell,h)[j]] Z~t​(ℓ,h)​[j]=Zt​(ℓ,h)​[j]\tilde{Z}_{t}(\ell,h)[j]=Z_{t}(\ell,h)[j] for [TEX: j\notin C] j∉Cj\notin C. The updated attention is [TEX: \tilde{A}_{t}(\ell,h)=\operatorname{softmax}(\tilde{Z}_{t}(\ell,h))] A~t​(ℓ,h)=softmax⁡(Z~t​(ℓ,h))\tilde{A}_{t}(\ell,h)=\operatorname{softmax}(\tilde{Z}_{t}(\ell,h)).
+
+0092 Adding the bias in logit space multiplies the affected unnormalized weights by [TEX: \exp(b_{t}(\ell,h))] exp⁡(bt​(ℓ,h))\exp(b_{t}(\ell,h)), preserving softmax normalization:
+
+0093 [TEX: \displaystyle\exp\!\{\tilde{Z}_{t}(\ell,h)[i]\}] exp⁡{Z~t​(ℓ,h)​[i]}\displaystyle\exp\!\{\tilde{Z}_{t}(\ell,h)[i]\} [TEX: \displaystyle=e^{\,b_{t}(\ell,h)}\,\exp\!\{Z_{t}(\ell,h)[i]\},] =ebt​(ℓ,h)​exp⁡{Zt​(ℓ,h)​[i]},\displaystyle=e^{\,b_{t}(\ell,h)}\,\exp\!\{Z_{t}(\ell,h)[i]\}, [TEX: \displaystyle i\in C,] i∈C,\displaystyle i\in C, (4)
+
+0094 [TEX: \displaystyle\alpha_{t}(\ell,h)] αt​(ℓ,h)\displaystyle\alpha_{t}(\ell,h) [TEX: \displaystyle\doteq\exp\!\big(\rho_{t}\,a_{\ell}(h)\big),] ≐exp⁡(ρt​aℓ​(h)),\displaystyle\doteq\exp\!\big(\rho_{t}\,a_{\ell}(h)\big), (5)
+
+0095 [TEX: \displaystyle\tilde{Z}_{t}] Z~t\displaystyle\tilde{Z}_{t} [TEX: \displaystyle=Z_{t}+\log\alpha_{t}\cdot\mathbb{1}.] =Zt+log⁡αt⋅𝟙.\displaystyle=Z_{t}+\log\alpha_{t}\cdot\mathbb{1}. (6)
+
+0096 We reset the bias each step and only apply it when the controller is active; non-context keys and all non-last-query rows are never modified.
+
+0097 2.6 Full Decoding-Time Algorithm
+
+0098 Inputs.
+
+0099 Model [TEX: f] ff; prompt context [TEX: C] CC; detector [TEX: f_{\text{det}}] fdetf_{\text{det}} (XGBoost) with threshold [TEX: \tau] τ\tau; hysteresis [TEX: h] hh; PID gains [TEX: (k_{P},k_{I},k_{D})] (kP,kI,kD)(k_{P},k_{I},k_{D}); layer subset [TEX: \mathcal{L}^{\star}] ℒ⋆\mathcal{L}^{\star}; update cadence [TEX: k] kk (compute risk/selection every [TEX: k] kk tokens); window set [TEX: W] WW for features (default [TEX: W=\{4,8,16\}] W={4,8,16}W=\{4,8,16\}); per-layer head budget [TEX: K] KK (default [TEX: K=16] K=16K=16); prior–blend weight [TEX: \lambda] λ\lambda (default [TEX: \lambda=0.3] λ=0.3\lambda=0.3); log-space slew limit [TEX: \Delta_{\log}] Δlog\Delta_{\log} (default [TEX: 0.20] 0.200.20); log-gain cap [TEX: \rho_{\max}] ρmax\rho_{\max} (default [TEX: 1.0] 1.01.0).
+
+0100 Per-step loop for [TEX: t=1,2,\dots] t=1,2,…t=1,2,\dots
+
+0101 1.
+
+0102 Attention read (every [TEX: k] kk tokens). When [TEX: t\bmod k=0] tmodk=0t\bmod k=0, enable output_attentions and read the last-token query row per head on the same forward pass (no extra forward). Otherwise, reuse the last risk and head selection.
+
+0103 2.
+
+0104 CRS & features. From that last-query row, compute [TEX: \mathrm{CRS}_{t}(\ell,h)] CRSt​(ℓ,h)\mathrm{CRS}_{t}(\ell,h) as the fraction of attention mass on context keys, then form sliding-window features in the logit domain (mean, std, and end–minus–start trend) for [TEX: W\in\{4,8,16\}] W∈{4,8,16}W\in\{4,8,16\}; concatenate across windows.
+
+0105 3.
+
+0106 Risk prediction. Feed features to [TEX: f_{\text{det}}] fdetf_{\text{det}} to obtain [TEX: p_{t}] ptp_{t}; apply EMA smoothing to get [TEX: \hat{p}_{t}] p^t\hat{p}_{t} and a dead-band [TEX: |\hat{p}_{t}-\tau|\leq h] |p^t−τ|≤h|\hat{p}_{t}-\tau|\leq h (hysteresis).
+
+0107 4.
+
+0108 PID update (nonnegative log-gain). If outside the dead-band, update [TEX: (P,I,D)] (P,I,D)(P,I,D) on the error [TEX: e_{t}=\hat{p}_{t}-\tau] et=p^t−τe_{t}=\hat{p}_{t}-\tau and produce a nonnegative log-gain [TEX: \rho_{t}] ρt\rho_{t}. Apply a log-space slew limit with step size [TEX: \Delta_{\log}] Δlog\Delta_{\log} and clamp to [TEX: [0,\rho_{\max}]] [0,ρmax][0,\rho_{\max}]; set [TEX: \alpha^{t}=\exp(\rho_{t})] αt=exp⁡(ρt)\alpha^{t}=\exp(\rho_{t}).
+
+0109 5.
+
+0110 Head selection. For each [TEX: \ell\in\mathcal{L}^{\star}] ℓ∈ℒ⋆\ell\in\mathcal{L}^{\star}, [TEX: z] zz-score the live head vector per layer, clamp negatives to [TEX: 0] 00, min–max normalize to [TEX: [0,1]] [0,1][0,1], blend with the prior via [TEX: a=\lambda\,\text{live}+(1-\lambda)\,\text{prior}] a=λ​live+(1−λ)​priora=\lambda\,\text{live}+(1-\lambda)\,\text{prior}, and keep the top- [TEX: K] KK heads.
+
+0111 6.
+
+0112 One-step-lag actuation (pre-softmax). At step [TEX: t{+}1] t+1t{+}1, add the bias [TEX: \log\alpha^{t}] log⁡αt\log\alpha^{t} to the context-key logits of the selected heads on the last-query row only; non-context keys and all non-last-query rows remain unchanged.
+
+0113 Complexity.
+
+0114 COMPASS reuses attention tensors produced on the same decode step when output_attentions is enabled (every [TEX: k] kk tokens); no extra forward pass is introduced. The additional work per risk step is: computing CRS from the read attentions, a small set of vector ops for windowed features, a lightweight classifier call, and a few scalar updates for the PID and log-slew. The only tensor write is adding the pre-softmax bias at selected context indices. Empirically the overhead is modest on 7B models, and decoding remains a single stream.
+
+0115 3 Risk Calculation Details
+
+0116 For clarity, we summarize the end-to-end loop executed at risk steps ( [TEX: t\bmod k=0] tmodk=0t\bmod k=0):
+
+0117 1.
+
+0118 Attention read & CRS: On the same forward pass, enable output_attentions and read the last-query row. For each [TEX: \ell\in\mathcal{L}^{\star}] ℓ∈ℒ⋆\ell\in\mathcal{L}^{\star} and head [TEX: h] hh, compute the context mass on keys [TEX: 1{:}|C|] 1:|C|1{:}|C| and its logit to obtain [TEX: \mathrm{CRS}_{t}(\ell,h)] CRSt​(ℓ,h)\mathrm{CRS}_{t}(\ell,h); form sliding-window CRS-logit features (mean, std, end–minus–start) over [TEX: W\in\{4,8,16\}] W∈{4,8,16}W\in\{4,8,16\} and concatenate across windows (no dataset-wide standardization).
+
+0119 2.
+
+0120 Predict risk: Feed the windowed features to [TEX: f_{\text{det}}] fdetf_{\text{det}} to obtain [TEX: p_{t}\in[0,1]] pt∈[0,1]p_{t}\in[0,1] and compute the smoothed score [TEX: \hat{p}_{t}] p^t\hat{p}_{t} via EMA; apply a hysteresis dead-band [TEX: |\hat{p}_{t}-\tau|\leq h] |p^t−τ|≤h|\hat{p}_{t}-\tau|\leq h.
+
+0121 3.
+
+0122 PID update (nonnegative log-gain): If outside the dead-band, update [TEX: (P,I,D)] (P,I,D)(P,I,D) on [TEX: e_{t}=\hat{p}_{t}-\tau] et=p^t−τe_{t}=\hat{p}_{t}-\tau with anti-windup, producing a nonnegative log-gain [TEX: \rho_{t}] ρt\rho_{t}; apply a log-space slew limit [TEX: \Delta_{\log}] Δlog\Delta_{\log} and clamp to [TEX: [0,\rho_{\max}]] [0,ρmax][0,\rho_{\max}].
+
+0123 4.
+
+0124 Head selection: For each layer, [TEX: z] zz-score the live CRS vector per layer, clamp negatives to [TEX: 0] 00, min–max normalize to [TEX: [0,1]] [0,1][0,1], blend with the static prior [TEX: w(\ell,h)] w⁡(ℓ,h)w(\ell,h) via [TEX: a=\lambda\,\text{live}+(1-\lambda)\,\text{prior}] a=λ​live+(1−λ)​priora=\lambda\,\text{live}+(1-\lambda)\,\text{prior}, select the top- [TEX: K] KK heads, and renormalize to weights [TEX: a_{\ell}(h)] aℓ​(h)a_{\ell}(h).
+
+0125 5.
+
+0126 Actuation (pre-softmax, one-step lag): At step [TEX: t{+}1] t+1t{+}1, add a context-only bias of magnitude [TEX: \rho_{t}\,a_{\ell}(h)] ρt​aℓ​(h)\rho_{t}\,a_{\ell}(h) to the selected heads’ logits on the last-query row: [TEX: Z_{t+1}(\ell,h)[1{:}|C|]\leftarrow Z_{t+1}(\ell,h)[1{:}|C|]+\rho_{t}\,a_{\ell}(h)] Zt+1(ℓ,h)[1:|C|]←Zt+1(ℓ,h)[1:|C|]+ρtaℓ(h)Z_{t+1}(\ell,h)[1{:}|C|]\leftarrow Z_{t+1}(\ell,h)[1{:}|C|]+\rho_{t}\,a_{\ell}(h). Non-context keys and all non–last-query rows remain unchanged.
+
+0127 6.
+
+0128 Generate token: Finish the forward pass and sample the next token as usual.
+
+0129 [TEX: 0] 00 [TEX: 5] 55 [TEX: 10] 1010 [TEX: 15] 1515 [TEX: 20] 2020 [TEX: 25] 2525 [TEX: 30] 3030 [TEX: 35] 3535 [TEX: 0] 00 [TEX: 0.2] 0.20.2 [TEX: 0.4] 0.40.4 [TEX: 0.6] 0.60.6 [TEX: 0.8] 0.80.8 [TEX: 1] 11token stepvaluerisk [TEX: r^{t}] rtr^{t}gain [TEX: \rho^{t}] ρt\rho^{t}
+
+0130 This procedure is well-posed: CRS is bounded and interpretable; the detector outputs calibrated probabilities under a logistic objective; head influence is transparent via [TEX: a_{\ell}(h)] aℓ​(h)a_{\ell}(h); and the PID (with EMA, hysteresis, and log-space slew) responds to sustained risk while suppressing transient noise.
+
+0131 Hyperparameters.
+
+0132 Unless noted, the classification threshold [TEX: \tau] τ\tau is tuned on a dev split (maximize F1) and hysteresis width is [TEX: h=0.01] h=0.01h=0.01. PID gains: [TEX: k_{P}=0.8] kP=0.8k_{P}=0.8, [TEX: k_{I}=0.2] kI=0.2k_{I}=0.2, [TEX: k_{D}=0.0] kD=0.0k_{D}=0.0; EMA [TEX: \beta=0.8] β=0.8\beta=0.8; update cadence [TEX: k=1] k=1k=1 (compute risk/selection every token by default); head budget [TEX: K=16] K=16K=16 per layer; windows [TEX: W=\{4,8,16\}] W={4,8,16}W=\{4,8,16\}; prior blend [TEX: \lambda=0.3] λ=0.3\lambda=0.3; log-space slew limit [TEX: \Delta_{\log}=0.20] Δlog=0.20\Delta_{\log}=0.20; log-gain cap [TEX: \rho_{\max}=1.0] ρmax=1.0\rho_{\max}=1.0. By default we act on mid-to-upper layers (upper half of the stack); a different subset [TEX: \mathcal{L}^{\star}] ℒ⋆\mathcal{L}^{\star} can be provided via configuration.
+
+0133 Ablations.
+
+0134 We ablate: (i) no PID (threshold+gate only), (ii) no classifier (heuristic CRS-based risk), (iii) layer range choices (last layer only vs. mid-to-upper vs. all layers), (iv) keep-per-layer [TEX: K\in\{4,8,16,32\}] K∈{4,8,16,32}K\in\{4,8,16,32\} and prior blend [TEX: \lambda\in[0,1]] λ∈[0,1]\lambda\in[0,1], (v) log-gain parameters [TEX: \rho_{\max}] ρmax\rho_{\max} and [TEX: \Delta_{\log}] Δlog\Delta_{\log}, and (vi) update cadence [TEX: k\in\{1,2,4\}] k∈{1,2,4}k\in\{1,2,4\}.
+
+0135 Latency.
+
+0136 COMPASS reuses attentions produced on the same decode step whenever output_attentions is enabled (every [TEX: k] kk tokens); no extra forward pass is introduced. Per risk step, the additional work is: computing CRS from the read attentions, a small set of vector ops to form windowed features, a lightweight classifier call, and a few scalar PID/log-slew updates. The only tensor write is adding a pre-softmax bias at selected context indices.
+
+0137 4 Experimental Setup
+
+0138 Our experiments proceed in two stages. Phase 1 constructs a high-precision hallucination detector that operates during decoding using only attention-based features. Phase 2 integrates this detector into the generation loop and dynamically rescales attention heads that are automatically selected at runtime as context-reliant using the Context Reliance Score (CRS), applying modulation only when hallucination risk is high. We obtain the needed attention signals with occasional auxiliary reads every [TEX: k] kk tokens (via --risk-step), minimizing overhead. Together, these stages test whether lightweight, real-time control of internal attention can improve factual faithfulness without training or multi-pass decoding.
+
+0139 4.1 Phase 1: Detector Construction and Validation
+
+0140 Data & Labeling.
+
+0141 We generate answers with LLaMA-2-7B, LLaMA-2-13B, Mistral-7B-Instruct, and Qwen-2.5 on four faithfulness-critical benchmarks: HotpotQA (open-domain QA), XSum (single-sentence summarization), HaluEval (hallucination evaluation in QA and summarization), and RAGTruth (adversarial fact-checking). Each answer is split into span-level substrings. An automatic verifier (Gemini 2.5-Flash, structured JSON schema) labels each example with is_hallucination and up to [TEX: 0] 00– [TEX: 5] 55 unsupported_spans, plus a brief analysis and confidence; adjudication uses the same model at temperature [TEX: 0.0] 0.00.0. We manually annotated a random sample of [TEX: 100] 100100 spans and found a [TEX: 93\%] 93%93\% agreement between Gemini 2.5-Flash’s annotations and human judgments, confirming high consistency.
+
+0142 4.2 Phase 2: Modulating Attention Heads
+
+0143 Head Selection.
+
+0144 At runtime we compute a blended score per head:
+
+0145 [TEX: s_{t}(\ell,h)=\lambda\,z\!\operatorname{CRS}_{t}(\ell,h)+(1-\lambda)\,\text{prior}(\ell,h),] st​(ℓ,h)=λ​z​CRSt⁡(ℓ,h)+(1−λ)​prior​(ℓ,h),s_{t}(\ell,h)=\lambda\,z\!\operatorname{CRS}_{t}(\ell,h)+(1-\lambda)\,\text{prior}(\ell,h), (7)
+
+0146 where the live term uses per-layer [TEX: z] zz-scores and the prior comes from exported head importance. We then select the top- [TEX: k] kk heads per layer over a default mid-to-upper range (layers [TEX: 16] 1616– [TEX: 31] 3131 in a 32-layer LLaMA-2-7B), configurable via --layers. Control Loop. Every [TEX: k] kk tokens we read on-step attentions (output_attentions=true; no extra forward), compute a token-level risk [TEX: p_{t}] ptp_{t} (EMA-smoothed) with hysteresis gating, and pass it to a PID controller to produce an intensity [TEX: \rho_{t}\in[0,\rho_{\max}]] ρt∈[0,ρmax]\rho_{t}\in[0,\rho_{\max}]. We then add a pre-softmax bias for the context-key logits of the selected heads at the last query row (equivalent to [TEX: \log] log\log-gains), leaving non-context keys untouched. Models and Baselines. Modulation is evaluated on LLaMA-2 7B and Mistral 7B. Baselines include (i) identical sampling path with mitigation disabled, (ii) Lookback Lens guided re-ranking, (iii) Contrastive Decoding [6], and (iv) random-head scaling (same [TEX: \alpha] α\alpha but on a random head subset).
+
+0147 5 Results
+
+0148 Table 2: Results (Hallucination Reduction)
+
+0149 Model Dataset Mitigation Rate [TEX: \downarrow] ↓\downarrow Span Density [TEX: \downarrow] ↓\downarrow Context Overlap [TEX: \uparrow] ↑\uparrow
+
+0150 Qwen-2.5-7B-Instruct HotpotQA 4.2% -14.2% +0.06
+
+0151 XSum 2.8% -11.4% +0.04
+
+0152 RAGTruth 3.1% -16.7% +0.08
+
+0153 HaluEval 5.8% -13.8% +0.05
+
+0154 LLaMA-2-7B RAGTruth 4.2% -18.3% +0.09
+
+0155 LLaMA-2-13B RAGTruth 5.8% -22.4% +0.12
+
+0156 Mistral-7B RAGTruth 4.9% -20.1% +0.11
+
+0157 We evaluated COMPASS, our Context-Modulated PID Attention Steering System, on LLaMA-2-7B, LLaMA-2-13B, Mistral-7B, and Qwen-2.5-7B across four benchmarks probing different aspects of contextual hallucination: RAGTruth, HotpotQA, XSum, and HaluEval. We evaluate hallucination reduction using three complementary metrics to show that reductions in hallucination come from better grounding rather than blunt suppression:
+
+0158 •
+
+0159 Mitigation Rate (MR): The absolute reduction in hallucination rate compared to the unmodified baseline model.
+
+0160 •
+
+0161 Span Density (SD): The number of unsupported spans per 100 generated tokens. A span is considered unsupported if it lacks a 3–5-gram match in the provided context and fails the sentence-level factual verifier.
+
+0162 •
+
+0163 Context Overlap (CO): The fraction of generated tokens whose aligned [TEX: n] nn-grams appear in the retrieved context, serving as a proxy for grounding distinct from surface-level repetition.
+
+0164 These results indicate that COMPASS consistently reduces hallucination rates relative to unmodified baselines, with absolute reductions ranging from approximately 2.8% to 5.8% depending on the model and dataset. For instance, on RAGTruth, LLaMA-2-13B achieved a 5.8% reduction in hallucination rate, while LLaMA-2-7B saw a 4.2% decrease. HotpotQA and XSum also showed improvements in multi-hop reasoning accuracy and summarization faithfulness, respectively. Span density of unsupported content decreased across all datasets. Context overlap (CO)increased or remained stable suggesting that COMPASS preserves model grounding without excessively perturbing attention. Across the board, larger models (e.g., LLaMA-2-13B, Mistral-7B) benefited more from attention modulation, likely reflecting richer redundancy and more exploitable head-level structure. These findings support the feasibility of lightweight, real-time attention modulation for mitigating contextual hallucinations without multi-pass decoding or retraining. To keep comparisons compute-fair while covering diverse failure modes, we evaluate Qwen-2.5-7B across all four datasets and use RAGTruth as a shared grounded-QA setting for the LLaMA-2 and Mistral models.
+
+0165 6 Discussion
+
+0166 Lookback Lens detects and mitigates contextual hallucinations by monitoring the “lookback ratio” (attention to source context vs. newly generated tokens) and guiding decoding with a lightweight classifier; it transfers across tasks/models and reports measurable reductions (e.g., 9.6% on XSum) without model retraining. By contrast, COMPASS preserves the full prompt and steers head-level attention using a PID controller keyed to an online context-reliance signal. Empirically (table 1), COMPASS achieves lower hallucination rates alongside higher CO and lower SD, indicating that steering internal attention during generation is competitive with (and complementary to) Lookback Lens’s classifier-guided decoding approach. Compared with other approaches, decoding-only tweaks (temperature/nucleus/repetition) do not explicitly target evidence alignment and yield smaller or inconsistent mitigation; self-consistency can help but multiplies decoding cost; static head ablations capture some benefit but cannot adapt to example-specific evidence patterns. COMPASS achieves single-pass mitigation via per-token head modulation, which we observe as reduced SD without sacrificing CO.
+
+0167 7 Limitations
+
+0168 While our dynamic attention head modulation framework reduces hallucinations, several constraints remain. First, head-importance estimation is driven by short-horizon, per-step last-query attention signals and may under-perform in extremely long-context or multi-turn settings where risk accrues gradually without strong local cues. Second, gating decisions are made per step without global discourse awareness, so suppression of longer narrative drifts is limited. Third, our context-modulated PID attention steering system introduces sensitivity to controller hyperparameters: EMA smoothing and hysteresis ( [TEX: \beta,h] β,h\beta,h), PID gains [TEX: (k_{P},k_{I},k_{D})] (kP,kI,kD)(k_{P},k_{I},k_{D}), and the log-space slew limit and cap [TEX: (\Delta_{\log},\rho_{\max})] (Δlog,ρmax)(\Delta_{\log},\rho_{\max}); poor tuning can cause oscillatory activation, unstable convergence, or oversuppression of useful heads. Finally, although decoding remains single-stream and attentions are read on-step every [TEX: k] kk tokens (no second forward pass), computing CRS features and per-layer top- [TEX: K] KK selection adds modest but non-negligible overhead that can impact latency on smaller GPUs or very long sequences. Our approach also assumes that head importance can be estimated reliably in real time from live CRS (optionally blended with a prior), an assumption that may degrade in highly non-stationary domains. Evaluation to date focuses on standard benchmarks; open-world and adversarial settings remain to be tested.
+
+0169 8 Related Work
+
+0170 LLMs frequently generate fluent but factually incorrect content (“hallucination”). Prior strategies include grounding with retrieval [4], structured knowledge graphs, or external consistency classifiers [16]. Reinforcement learning from human feedback [1] further improves reliability [9]. However, most approaches act post hoc, correcting outputs after hallucinations emerge, rather than intervening in the model’s internal reasoning. Transformer heads vary widely in function and importance [14]. Some heads are strongly tied to factual grounding, while others promote hallucinations [2] Work on pruning and masking [15, 5] shows selective head control can shift model behavior, but interventions are static. Our method instead uses dynamic, classifier-informed modulation, adjusting hallucination-prone heads online during decoding. Control theory, particularly PID feedback, has been widely applied in dynamical systems [12] , optimization [7] , and reinforcement learning [4]. We frame hallucination control as a feedback problem: a classifier monitors drift, while a PID loop gates attention heads in real time. Unlike retrieval-based grounding [11][4] [1] [9] , or static head pruning [14, 15], our contribution is the first closed-loop framework for hallucination mitigation that unifies detection and internal modulation via PID control.
+
+0171 9 Conclusion
+
+0172 COMPASS introduces a lightweight, interpretable, and real-time approach to mitigating contextual hallucinations in LLMs. By embedding a PID-controlled feedback loop into the decoding process and leveraging the Context Reliance Score as a per-head grounding signal, the system achieves preliminary reductions of 2.8–5.8% in hallucination rate, decreases unsupported-span density, and improves context overlap metrics without retraining or multi-pass decoding. The results suggest that attention-level control can complement traditional post hoc mitigation methods, providing a fine-grained mechanism for enhancing factual accuracy during generation.
+
+0173 Mathematically, COMPASS demonstrates that closed-loop feedback applied to attention logits, modeled as:
+
+0174 [TEX: \tilde{Z}_{t}(\ell,h)[i]=Z_{t}(\ell,h)[i]+\rho_{t}a_{\ell}(h),\quad i\in C,] Z~t​(ℓ,h)​[i]=Zt​(ℓ,h)​[i]+ρt​aℓ​(h),i∈C,\tilde{Z}_{t}(\ell,h)[i]=Z_{t}(\ell,h)[i]+\rho_{t}a_{\ell}(h),\quad i\in C,
+
+0175 can dynamically steer model outputs toward contextually supported tokens while leaving other attention weights unchanged. This approach highlights the potential for control-theoretic methods in LLM alignment, offering an interpretable, modular alternative to more opaque interventions like fine-tuning or contrastive decoding.
+
+0176 Future work will explore: (i) the integration of richer detector signals that capture semantic coherence, and (ii) formalizing stability guarantees for PID-controlled attention modulation. Overall, these preliminary results validate the feasibility of feedback-driven attention control as a scalable, low-overhead strategy for reducing hallucinations in modern LLMs.
+
+0177 10 Ethics Statement
+
+0178 This study makes exclusive use of open-source datasets and pre-existing model checkpoints; no personally identifiable information was collected or processed. All resources were accessed under their respective licenses and applied only for research purposes. Our approach aims to strengthen factual grounding in language models, with potential benefits for downstream systems that rely on trustworthy text generation. Nonetheless, inherent risks of bias, misinformation, or offensive outputs remain, underscoring the need for careful monitoring and responsible deployment.
+
+0179 References
+
+0180 [1] Paul F. Christiano, Jan Leike, Tom B. Brown, Miljan Martic, Shane Legg, and Dario Amodei. Deep reinforcement learning from human preferences. https://arxiv.org/abs/1706.03741, 2023.
+
+0181 [2] Y.-S. Chuang, R. Krishna, and T. Hashimoto. Lookback lens: Detecting and mitigating contextual hallucinations in llms using only attention maps. In Findings of EMNLP 2024, 2024.
+
+0182 [3] Yanwen Huang, Yong Zhang, Ning Cheng, Zhitao Li, Shaojun Wang, and Jing Xiao. Dynamic attention-guided context decoding for mitigating context-faithfulness hallucinations in large language models. In Findings of the Association for Computational Linguistics: ACL 2025, 2025.
+
+0183 [4] Frank L. Lewis and Draguna Vrabie. Reinforcement learning and adaptive dynamic programming for feedback control. IEEE Circuits and Systems Magazine, 2009.
+
+0184 [5] Gaotang Li, Yuzhong Chen, and Hanghang Tong. Taming knowledge conflicts in language models. https://arxiv.org/abs/2503.10996, 2025.
+
+0185 [6] Xiang Lisa Li, Ari Holtzman, Daniel Fried, Percy Liang, Jason Eisner, Tatsunori Hashimoto, Luke Zettlemoyer, and Mike Lewis. Contrastive decoding: Open-ended text generation as optimization. https://arxiv.org/abs/2210.15097, 2023.
+
+0186 [7] Tianyi Lin and Michael I. Jordan. A control-theoretic perspective on optimal high-order optimization, 2021.
+
+0187 [8] Andrea Matarazzo and Riccardo Torlone. A survey on large language models with some insights on their capabilities and limitations. https://arxiv.org/html/2501.04040v1, 2025.
+
+0188 [9] Long Ouyang, Jeff Wu, Xu Jiang, Diogo Almeida, Carroll L. Wainwright, Pamela Mishkin, Chong Zhang, Sandhini Agarwal, Katarina Slama, Alex Ray, John Schulman, Jacob Hilton, Fraser Kelton, Luke Miller, Maddie Simens, Amanda Askell, Peter Welinder, Paul Christiano, Jan Leike, and Ryan Lowe. Training language models to follow instructions with human feedback. https://proceedings.neurips.cc/paper_files/paper/2022/file/b1efde53be364a73914f58805a001731-Paper-Conference.pdf, 2022.
+
+0189 [10] Weijia Shi, Xiaochuang Han, Mike Lewis, Yulia Tsvetkov, Luke Zettlemoyer, and Wen tau Yih. Trusting your evidence: Hallucinate less with context-aware decoding. https://arxiv.org/pdf/2305.14739, 2023.
+
+0190 [11] Kurt Shuster, Spencer Poff, Moya Chen, Douwe Kiela, and Jason Weston. Retrieval augmentation reduces hallucination in conversation. https://arxiv.org/pdf/2104.07567, 2021.
+
+0191 [12] Karl Johan Åström and Richard M. Murray. Feedback Systems: An Introduction for Scientists and Engineers. Princeton University Press, Princeton, NJ, 2008.
+
+0192 [13] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin. Attention is all you need. https://arxiv.org/abs/1706.03762, 2017.
+
+0193 [14] Elena Voita, David Talbot, Fedor Moiseev, Rico Sennrich, and Ivan Titov. Analyzing multi-head self-attention: Specialized heads do the heavy lifting, the rest can be pruned. In 2019 Conference, 2019. See Lena Voita blog: “The Story of Heads”.
+
+0194 [15] Yang Zhang and X. Li. Works on selective masking/gating heads, 2022-2023.
+
+0195 [16] Zheng Zhao, Emilio Monti, Jens Lehmann, and Haytham Assem. Enhancing contextual understanding in large language models through contrastive decoding. https://arxiv.org/html/2405.02750v1, 2024.
+
+0196 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0197 Instructions for reporting errors
+
+0198 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0199 Click the "Report Issue" ( ) button, located in the page header.
+
+0200 Tip: You can select the relevant text first, to include it in your report.
+
+0201 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0202 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0203 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab) Major funding support from

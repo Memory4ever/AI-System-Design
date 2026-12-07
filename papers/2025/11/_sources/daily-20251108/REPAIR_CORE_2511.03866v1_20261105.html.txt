@@ -1,0 +1,1276 @@
+OMPilot: Harnessing Transformer Models for Auto Parallelization to Shared Memory Computing Paradigms
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I Introduction
+II Background and Related Works
+II-A Rule-based Auto Parallelization
+II-B LLMs for Code
+II-C LLMs for HPC
+III OMPilot
+III-A Masked Language Modeling
+III-B Syntax Structure Annotation
+III-C Denoising Auto Encoding with Weighted Token Cross-Entropy Loss Function
+III-C1 Training
+III-D Back Translation
+III-E Progressive Fine Tuning
+III-F Inference
+IV OMPBLEU
+IV-A Weighted Clause Importance Score (WC)
+IV-B Variable Usage Consistency Score (VU)
+IV-C Integrated Semantic Similarity Score (IS)
+IV-D Ordering Nesting Depth Score (OR)
+IV-E Redundancy and Coverage Score (RC)
+IV-F Cyclomatic Complexity in Parallel Region (CC)
+IV-G OpenMP Pragma Location Score (PL)
+IV-G1 Loop Related Directives
+IV-G2 Non Loop Related Clauses
+IV-H Compilation Score (C)
+IV-I Composite Metric
+IV-J Metric Evaluation and Ablation Study
+V Experimental Setup
+V-A Training
+V-B Dataset
+V-B1 Challenge
+V-B2 Data Preprocessing
+V-B3 Training Set
+V-B4 Validation and Test Set
+V-C Evaluation
+VI Results
+VI-A Model Performance
+VI-A1 DeepSeek-Coder-V2 Performance
+VI-B Clause Generation Capabilities
+VI-B1 Loop Level Parallelism Tool
+VI-B2 Rule Based Auto Parallelizers
+VI-C XSBench Reproduction
+VI-C1 XSBench: Results and Interpretation
+VI-C2 Where the Baselines Lose Ground
+VI-D Model Ablation
+VII Conclusion
+References
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.03866v1 [cs.DC] 05 Nov 2025
+OMPilot: Harnessing Transformer Models for Auto Parallelization to Shared Memory Computing Paradigms
+Arijit Bhattacharjee
+Ali TehraniJamsaz
+Le Chen
+Niranjan Hasabnis
+Mihai Capota
+Nesreen K. Ahmed
+Ali Jannesari
+††thanks: Arijit Bhattacharjee and Ali Jannesari are with the Department of Computer Science at Iowa State University, USA††thanks: Ali TehraniJamsaz is with Mako AI, USA††thanks: Le Chen is with Argonne National Lab, USA††thanks: Niranjan Hasabnis is with Code Metal, USA††thanks: Mihai Capota is with Intel Labs,USA††thanks: Nesreen K Ahmed is with Cisco Outshift, USA
+[abstract1] Abstract
+Recent advances in large language models (LLMs) have significantly accelerated progress in code translation, enabling more accurate and efficient transformation across programming languages. While originally developed for natural language processing, LLMs have shown strong capabilities in modeling programming language syntax and semantics, outperforming traditional rule-based systems in both accuracy and flexibility. These models have streamlined cross-language conversion, reduced development overhead, and accelerated legacy code migration.
+In this paper, we introduce OMPilot, a novel domain-specific encoder-decoder transformer tailored for translating C++ code into OpenMP, enabling effective shared-memory parallelization.
+OMPilot leverages custom pre-training objectives that incorporate the semantics of parallel constructs and combines both unsupervised and supervised learning strategies to improve code translation robustness.
+Unlike previous work that focused primarily on loop-level transformations, OMPilot operates at the function level to capture a wider semantic context. To evaluate our approach, we propose OMPBLEU, a novel composite metric specifically crafted to assess the correctness and quality of OpenMP parallel constructs, addressing limitations in conventional translation metrics.
+Index Terms: OpenMP, LLM, Metric, Encoder-Decoder
+[S1]
+I Introduction
+[S1.p1]
+The end of Dennard scaling marked a shift toward multi-core processors[1] and highlighted the growing importance of shared-memory parallelism, where multiple threads or processes access a common memory space. This architectural shift led to the development of parallel programming models such as OpenMP [2], Cilk [3], and Intel TBB [4]. Among these, OpenMP emerged as a widely adopted standard due to its open nature and ease of use via compiler directives (pragmas) that facilitate the transformation of serial code into parallel code capable of exploiting multi-core hardware. However, writing efficient parallel programs remains a challenging task. Developers must not only master the intricacies of OpenMP pragmas but also reason about loop-carried dependencies, synchronization overhead, and the potential performance benefits of parallelization. These complexities have motivated the development of automatic parallelization tools, which aim to convert sequential programs into parallel implementations.
+[S1.p2]
+Automatic parallelization tools generally fall into two broad categories: formal tools and AI-based tools. Formal tools are static, rule-driven systems, including auto-parallelizing compilers (e.g., GCC, LLVM, ICC) that rely on loop-carried dependence analysis to parallelize for loops. In addition, they also include source-to-source transformation tools such as Cetus [5] and Par4All [6], which transform sequential code into its parallel equivalent. In contrast, AI-based tools leverage large-scale code repositories (e.g., GitHub) to learn parallelization patterns directly from raw program text [7, 8, 9]. By bypassing explicit syntax parsing and handcrafted transformation rules, these approaches promise greater flexibility, improved generalization, and reduced manual effort in both development and maintenance.
+Although both formal and AI-based auto-parallelization tools have shown promise, several studies have highlighted their limitations [10, 11, 12]. Formal tools, in particular, tend to be overly conservative, often missing viable parallelization opportunities. Their reliance on heuristic-based hardware cost models to assess loop parallelization potential can lead to suboptimal or even performance-degrading transformations. Additionally, these tools require continuous manual maintenance, which can delay support for new OpenMP pragmas and evolving language features. AI-based tools also face significant challenges, including the limited availability of high-quality OpenMP training data, the risk of aggressive parallelization without adequate correctness guarantees, and the substantial computational resources required for training and fine-tuning [11].
+[S1.p3]
+Our analysis of existing auto-parallelization tools revealed key shortcomings in AI-based approaches11
+1
+Limitations of formal tools are discussed in the experimental evaluation section.. Slight variations in natural language (NL) prompts can lead to vastly different parallelized outputs, for instance, Listing 1 shows two divergent outputs from the o3-mini model for the same input, differing only in the NL prompt. This observation prompts us to ask: Is natural language necessary for AI-based auto-parallelization? Removing the NL layer could lead to smaller, more efficient models with improved controllability.
+Second, our findings indicate that conventional evaluation metrics such as BLEU [13] and CodeBLEU [14] fall short in assessing the correctness of parallelized code. Although these metrics effectively measure textual similarity in natural and programming languages, they do not capture the structural and semantic integrity of parallel constructs like OpenMP directives. As illustrated in Figure 1, even when high BLEU and CodeBLEU scores are achieved, the model-generated output can contain flawed OpenMP pragmas that alter the intended program semantics, underscoring the need for more specialized evaluation metrics in this context.
+[S1.F1.sf1.1] ⬇
+[lstnumberx1] /* GROUND TRUTH */
+[lstnumberx2]
+[lstnumberx3] #define N 100
+[lstnumberx4] int a[N][N];
+[lstnumberx5] int main(void) {
+[lstnumberx6] int i, j; long sum=0;
+[lstnumberx7] #pragma omp parallel for collapse(2) private(i,j) reduction(+:sum) schedule(static)
+[lstnumberx8] for (i = 0; i < N; ++i) {
+[lstnumberx9] for (j = 0; j < N; ++j) {
+[lstnumberx10] a[i][j] += 1;
+[lstnumberx11] sum += a[i][j];
+[lstnumberx12] }
+[lstnumberx13] }
+[lstnumberx14] return 0;
+[lstnumberx15] }
+Ground truth parallel code
+(a)
+[S1.F1.sf2.1] ⬇
+[lstnumberx16] /* INCORRECT CODE */
+[lstnumberx17]
+[lstnumberx18] #define N 100
+[lstnumberx19] int a[N][N];
+[lstnumberx20] int main(void) {
+[lstnumberx21] int i, j; long sum=0;
+[lstnumberx22] #pragma omp parallel for collapse(2) private(i,j)
+[lstnumberx23] for (i = 0; i < N; ++i) {
+[lstnumberx24] for (j = 0; j < N; ++j) {
+[lstnumberx25] a[i][j] += 1;
+[lstnumberx26] sum += a[i][j];
+[lstnumberx27] }
+[lstnumberx28] }
+[lstnumberx29] return 0;
+[lstnumberx30] }
+Incorrect parallel code
+(b)
+Fig. 1: Comparison between BLEU/CodeBLEU and OMPBLEU on the ground‑truth and the generated OpenMP parallel code. Even though the generated code omits the reduction(+:sum) schedule(static) clauses, both BLEU/CodeBLEU scores are high, 90.82/98.78. OMPBLEU score for the pair is 57.49.
+[S1.p4]
+Listing 1: OpenAI o3-mini Prompt Sensitivity
+Prompt:
+⬇
+int main()
+{
+int i, j;
+for (i = 0; i < N; i++) {
+for (j = 0; j < N; j++) {
+a[i][j] = a[i][j] + 1;
+}
+}
+return 0;
+}
+parallelize it with openmp
+Prompt:
+⬇
+int main()
+{
+int i, j;
+for (i = 0; i < N; i++) {
+for (j = 0; j < N; j++) {
+a[i][j] = a[i][j] + 1;
+}
+}
+return 0;
+}
+can you look at this C++ code and give me a parallelized version with openmp
+Response:
+⬇
+#include <omp.h>
+#define N 1000 /* or whatever size */
+int a[N][N];
+int main(void) {
+int i, j;
+#pragma omp parallel for private(j)
+for (i = 0; i < N; i++) {
+for (j = 0; j < N; j++) {
+a[i][j] += 1;
+}
+}
+return 0;
+}
+Response:
+⬇
+#include <omp.h>
+#include <iostream>
+const int N = /* your size */;
+int a[N][N];
+int main() {
+for (int i = 0; i < N; ++i)
+for (int j = 0; j < N; ++j)
+a[i][j] = 0;
+#pragma omp parallel for collapse(2) schedule(static)
+for (int i = 0; i < N; ++i) {
+for (int j = 0; j < N; ++j) {
+a[i][j] += 1;
+}
+}
+[S1.p5]
+Motivated by current limitations, we introduce OMPilot, a lightweight AI model for OpenMP-based parallelization, and OMPBLEU, a novel metric for evaluating OpenMP code. By removing natural language prompts, OMPilot simplifies the process, enhances inference efficiency, and employs a unique loss function to better generate accurate parallel pragmas. Meanwhile, OMPBLEU captures the syntactic and semantic nuances of OpenMP directives, offering a more reliable assessment than BLEU or CodeBLEU. Experimental results show that OMPilot produces more accurate, efficient parallel code, with OMPBLEU strongly correlating with semantic correctness.
+[S1.p6]
+Contributions. This paper makes the following contributions:
+[S1.p7]
+•
+[S1.I1.i1.p1]
+OMPilot introduces a lightweight (0.8B) and efficient AI model for OpenMP-based auto-parallelization, offering several advantages over existing approaches:
+–
+[S1.I1.i1.I1.i1.p1]
+Weighted Token Cross-Entropy Loss function for specifically targeting OpenMP reserved keyword tokens
+–
+[S1.I1.i1.I1.i2.p1]
+Syntax Structure Annotation:To emphasize on the correct placement of the OpenMP clauses w.r.t the surrounding context.
+–
+[S1.I1.i1.I1.i3.p1]
+Broader Support for OpenMP Clauses: While most existing tools focus on for-loop parallelization 22
+2
+Loops often dominate runtime in compute-intensive applications., OMPilot supports both loop-level and block-level parallelism. This enables support for a wider range of OpenMP clauses than prior work.
+–
+[S1.I1.i1.I1.i4.p1]
+Efficiency: By removing the dependency on natural language prompts, OMPilot reduces model size and improves training and inference efficiency compared to existing AI-based models.
+•
+[S1.I1.i2.p1]
+OMPBLEU is a novel evaluation metric specifically designed for OpenMP. By incorporating both the syntax and semantics of OpenMP pragma directives, OMPBLEU captures key elements of parallel programs, offering a more reliable assessment of correctness than general-purpose metrics like BLEU and CodeBLEU.
+•
+[S1.I1.i3.p1]
+Experimental Evaluation: We conduct comprehensive evaluations showing that OMPilot generates parallel programs with a higher OMPBLEU score (by 9.61%) and greater efficiency (28×\times faster inference) compared to the next best among existing LLMs. We also show that OMPBLEU correlates more strongly with semantic correctness, outperforming prior metrics in evaluating parallel code quality. We also show our evaluation on a real world benchmark: XSBench[15].
+[S2]
+II Background and Related Works
+[S2.p1]
+This section provides a comprehensive background and overview of past literature relevant to our work. It reviews key developments in auto parallelization and code translation, detailing earlier rule-based approaches alongside more recent machine learning-driven methods.
+[S2.SS1]
+II-A Rule-based Auto Parallelization
+[S2.SS1.p1]
+Rule-based auto parallelizers, such as AutoPar [16], Intel’s ICC Classic compiler, and Cetus [5], are early tools designed to automatically transform sequential code into parallel code. They rely on predefined rules and static analysis to examine data dependencies, control flow, and loop structures, converting serial loops into parallel constructs. Additionally, these tools typically incorporate a cost model to assess performance trade-offs and choose the most efficient parallelization strategies. AutoPar uses dependency graphs for loop-level parallelization, the ICC compiler combines rule-based transformations with multi-core optimizations, and Cetus employs source-to-source transformations. However, their reliance on fixed rules limits their adaptability to modern, complex software, paving the way for more dynamic, machine learning-based methods.
+[S2.SS2]
+II-B LLMs for Code
+[S2.SS2.p1]
+Large language models are now central to code generation and translation. Strong general-purpose coders like DeepSeek-Coder [17] and Qwen2.5-Coder [18] provide robust baselines, which can be further improved via fine-tuning e.g., Code Alpaca [19] on LLaMA or with parameter-efficient approaches such as Astraios [20]. Moreover, advances in prompt design [21] have yielded notable gains in output quality. Building on these developments, OMPilot introduces new metrics and techniques specifically aimed at improving C++→OpenMP translation.
+[S2.SS3]
+II-C LLMs for HPC
+[S2.SS3.p1]
+LLMs can streamline HPC workflows by automatically generating parallel code, suggesting algorithmic improvements, and assisting with performance tuning. Domain-specific models like OMPGPT [7] and MonoCoder [22] demonstrate potential for OpenMP code generation albeit limited to a few clauses while MPIrigen [23] shows that fine-tuning on MPI data can greatly boost MPI code generation. Notably, most prior research has relied on decoder-only, autoregressive models that generate code left-to-right and focus on loop-level translations. In contrast, CodeRosetta [24] illustrates that training an encoder-decoder model from scratch can effectively translate code at the function level (e.g., between C++ and CUDA), offering enhanced flexibility and performance.
+[S3]
+III OMPilot
+Fig. 2: Birds eye view of OMPilot.
+[S3.F3.2]
+Input Code
+#pragma omp parallel for
+for (int i = 0; i < n; i += 3)
+a[i] = 100;
+Token
+Masking
+Masked Code
+MASK omp MASK for
+for(MASK i = 0; i < n; i += 3)
+a[MASK] = 100;
+OMPilot
+Encoder
+Recovered Code
+#pragma omp parallel for
+for (int i = 0; i < n; i += 3)
+a[i] = 100;
+Fig. 3: Masked Language Modeling
+[S3.F4.2]
+Input Code
+#pragma omp parallel for reduction(+:sum)
+for (int i = 0; i < 10; i++)
+sum+=i;
+Syntax
+Annotation
+Annotated Code
+33, 81, 83, 93, 0, 39, 0, 1, 0, 31, 0, 1, 47, 9, 0, 1, 57, 9, 0, 1, 19, 0,
+OMPilot
+Encoder
+Predicted Annotations
+33, 81, 83, 93, 0, 39, 0, 1, 0, 31, 0, 1, 47, 9, 0, 1, 57, 9, 0, 1, 19, 0,
+Fig. 4: Syntax Structure Annotation
+[S3.F5.2]
+Input Code
+#pragma omp parallel for reduction(+:sum)
+for (int i = 0; i < 10; i++)
+sum+=i;
+Code
+Corruption
+Corrupted Code
+#pragma omp for MASK(+:sum)
+for (MASK i = 0; 10 < i; i+)
+sum+-i;
+OMPilot
+Decoder
+Recovered Code
+#pragma omp parallel for reduction(+:sum)
+for (int i = 0; i < 10; i++)
+sum+=i;
+Fig. 5: Denoising Auto-Encoding
+[S3.F6.2]
+OpenMP Code
+#pragma omp parallel for private(i)
+for(i = 0; i < 10; i++)
+int square = i * i;
+OMPilot
+(OpenMP →\rightarrow C++)
+C++ Translation
+for(i = 0; i < 10; i++)
+int square = i * i;
+OMPilot
+(C++ →\rightarrow OpenMP)
+OpenMP Reconstruction
+#pragma omp parallel for private(i)
+for(i = 0; i < 10; i++)
+int square = i * i;
+Fig. 6: Back-translation
+[S3.p1]
+This section highlights the design and pre-training tasks employed in OMPilot, an encoder-decoder transformer model for OpenMP code translation.
+[S3.SS1]
+III-A Masked Language Modeling
+[S3.SS1.p1]
+Masked Language Modeling (MLM) is a self-supervised objective used in transformer architectures such as BERT [25] where a percentage of tokens in the input are replaced with a [MASK] token [26], and the model is trained to predict these masked tokens using their surrounding context. This task helps the model develop a deep understanding of language patterns and semantics, which can be transferred to downstream tasks such as sentiment analysis, question answering, text classification, etc.
+[S3.SS1.p2]
+In the realm of code, despite unique syntax rules and idioms, the underlying logic remains similar across languages. By learning to predict missing tokens, models improve their ability to generalize across languages, which is particularly valuable when parallel data is scarce. This approach also allows the model to adapt to diverse coding styles, such as varying naming conventions and formatting. Consequently, models such as CodeBERT [27], GraphCodeBERT [28], and CodeT5 [29, 30] use MLM as a pre-training step before fine-tuning the model on tasks such as code translation, ultimately improving translation accuracy and consistency.
+[S3.SS2]
+III-B Syntax Structure Annotation
+[S3.SS2.p1]
+Parallelization requires a deeper understanding of a program’s syntactic and semantic structure compared to general code translation. To address this, we introduce Syntax Structure Annotation (SSA) as an additional pretraining objective following the MLM stage. SSA leverages Abstract Syntax Trees (ASTs) to provide a hierarchical view of code that is essential for reasoning about control flow, data dependencies, and parallelizable regions, key to correct OpenMP parallelization, which relies on proper directive placement and awareness of loop boundaries and variable scopes. We employ Tree-sitter v0.21.0 [31] to generate ASTs for each snippet, capturing various syntactic constructs like declarations, expressions, loops, and function definitions. Although OpenMP directives are not explicitly represented in Tree-sitter’s grammar, they are parsed as preprocessor calls: the #pragma token appears under a preproc_call node, while its arguments (e.g., omp parallel for) are included under a preproc_arg node. We further analyze these subtrees to identify and tag individual OpenMP clauses, ultimately classifying a total of 70 distinct tags.
+[S3.SS2.p2]
+During pretraining, OMPilot tokenizes the input code and categorizes each token based on its AST node type. Tokens not matched to any AST role are labeled as 0. depicted in Figure 4. This annotation enriches the model’s understanding of the code structure, facilitating more accurate code generation and improved parallelization outcomes.
+[S3.SS3]
+III-C Denoising Auto Encoding with Weighted Token Cross-Entropy Loss Function
+[S3.SS3.p1]
+Denoising Autoencoding (DAE) is a self-supervised learning technique that enhances code translation models by improving robustness and generalization. In DAE, noise, such as token shuffling, character masking, syntax errors, or incomplete code blocks, is deliberately introduced into a code snippet [26][24], and the model is trained to reconstruct the original code. This process helps models better understand programming constructs, variable dependencies, and function relationships, enabling more context-aware translations, even when the input code is incomplete or poorly formatted. This technique is especially valuable given the limited availability of high-quality parallel datasets for code translation for less common languages.
+[S3.SS3.SSS1]
+III-C1 Training
+[S3.SS3.SSS1.p1]
+To begin DAE training, the decoder is initialized with pre-trained encoder weights. A mix of standard noise injection methods (e.g., random token masking and shuffling) and strategies targeting programming language differences is then applied. This approach increases the chance of removing language-specific keywords, thereby emphasizing critical syntactic components. Additionally, a language-specific token insertion method is used to help OMPilot distinguish between languages and prevent mixing constructs. An adaptive noise strategy is also employed: starting with a low noise ratio and gradually increasing it, so that as training progresses, the model confronts increasingly challenging reconstruction tasks, leading to more resilient representations.
+[S3.T1.2]
+Symbol
+Meaning
+BB
+Batch size (number of code samples)
+TbT_{b}
+Length of sample bb (after padding)
+CC
+Vocabulary size
+pb,t,cp_{b,t,c}
+Model‑predicted probability that token (b,t)(b,t) is class cc
+yb,t,cy_{b,t,c}
+One‑hot ground‑truth indicator
+ob,t∈{0,1}o_{b,t}\!\in\!\{0,1\}
+1 iff token (b,t)(b,t) is part of an OpenMP construct
+mb,tm_{b,t}
+Padding mask (1=real token, 0 = pad)
+N=∑b,tmb,tN=\sum_{b,t}m_{b,t}
+Effective number of real tokens in the batch
+λ=5\lambda\!=\!5
+Weight for OpenMP tokens
+TABLE I: Notation used in the loss definitions.
+[S3.SS3.SSS1.p2]
+[S3.E1]
+wb,t={λ,if ​ob,t=1,1,otherwise.w_{b,t}\;=\;\begin{cases}\lambda,&\text{if }o_{b,t}=1,\\[4.0pt]
+1,&\text{otherwise}.\end{cases}
+(1)
+[S3.SS3.SSS1.p3]
+[S3.E2]
+ℒ=−1N∑b=1B∑t=1Tbmb,twb,t∑c=1Cyb,t,clogpb,t,c.\mathcal{L}=-\frac{1}{N}\,\sum_{b=1}^{B}\sum_{t=1}^{T_{b}}m_{b,t}\,w_{b,t}\,\sum_{c=1}^{C}y_{b,t,c}\,\log p_{b,t,c}.
+(2)
+[S3.SS3.SSS1.p4]
+Moreover, we introduce a novel weighted token cross-entropy loss function, as formally presented in Equation 2, during the pretraining stage. This approach addresses a critical challenge in the training process, namely the significant imbalance between the number of OpenMP-related tokens and the general C++ tokens within the dataset. Given that OpenMP constructs such as directives, clauses, and specific pragma annotations represent a relatively small portion compared to the extensive and varied C++ tokens, standard training procedures inherently underrepresent the learning of OpenMP-specific syntax and semantics.
+[S3.SS3.SSS1.p5]
+To counteract this imbalance, we assign higher penalty weights to errors involving OpenMP-related tokens. Specifically, each token is tagged based on its relation to OpenMP constructs (directive keywords such as ‘parallel‘, ‘for‘, ‘private‘, ‘reduction‘, etc.) and assigned a distinct weight during the calculation of the cross-entropy loss. Incorrect predictions involving these tokens thus contribute more significantly to the total loss, incentivizing the model to devote greater learning capacity to accurately predict these critical tokens.
+[S3.SS3.SSS1.p6]
+By explicitly focusing the loss function in this manner, we effectively amplify the signal from OpenMP-specific constructs in the overall learning process. This weighted approach ensures the model does not overlook or inadequately learn the nuances and structural correctness required for proper parallelization. Consequently, the training becomes more balanced, significantly improving the model’s proficiency at generating accurate, semantically consistent, and syntactically correct OpenMP parallel code. Our experimental evaluations further validate the effectiveness of this weighted loss strategy, demonstrating notable improvements in the accuracy and consistency of OpenMP pragma placements and clause usage in generated parallel code.
+[S3.SS4]
+III-D Back Translation
+[S3.SS4.p1]
+Back translation enhances code translation models by converting a code snippet from one language to another and then back to its original language. This process generates diverse training examples, exposes translation errors, and refines the model. The model is trained in both directions (e.g. C++ to OpenMP and vice versa) by translating batches of source code into a target language and then reconstructing the original source. Comparing the reconstructed code against the original helps identify and correct errors over time. Alternating batches across different language pairs also ensures balanced training and robust translation capabilities.
+[S3.SS5]
+III-E Progressive Fine Tuning
+[S3.SS5.p1]
+Progressive fine tuning for OpenMP involves a multi-stage adaptation process in which the pre-trained model is gradually refined using increasingly complex and domain-specific datasets. Initially, the model is fine-tuned on basic code snippets that incorporate standard OpenMP directives, allowing it to grasp essential parallelism constructs. Subsequent phases introduce more intricate examples covering varied clause combinations, nested parallelism, and other advanced patterns, which incrementally enhance the model’s understanding and generalization capabilities. We take the top 15 most occurring clauses for the dataset. We also employ our novel weighted token cross-entropy loss function as shown in Equation2 during fine tuning. By emphasizing tokens that influence parallelism, our approach enhances both the precision and placement of clauses, ultimately leading to more robust and accurate auto-parallelized code.
+[S3.SS6]
+III-F Inference
+[S3.SS6.p1]
+Sometimes the initial output isn’t the best option. Therefore, during inference we generate five different iterations of the same input (score@5), evaluate them using OMPBLEU, and then rank the results—selecting the highest-scoring version as our final outcome.
+[S4]
+IV OMPBLEU
+[S4.p1]
+This section introduces OMPBLEU, a composite metric specifically designed for OpenMP code. By focusing on domain-specific characteristics, OMPBLEU provides a more accurate assessment of parallel semantics and practical correctness in generated code, addressing limitations of existing metrics such as BLEU and CodeBLEU, which often overlook critical aspects of parallel execution. We first detail each component of OMPBLEU in Sections IV-A to IV-H, followed by the construction of the composite metric in Section IV-I and its evaluation study in Section IV-J.
+[S4.SS1]
+IV-A Weighted Clause Importance Score (WC)
+[S4.SS1.p1]
+This score measures how well the generated code includes key OpenMP clauses (e.g., shared, private, reduction, schedule) compared to the ground truth. It extracts clauses from both versions, assigns weights to each clause, giving higher weights to more critical ones like reduction of 5 and computes the ratio of the weighted overlap between them. A perfect score of 1.0 indicates all expected clauses (weighted by importance) are present, while lower scores reveal omissions or mismatches.
+Let G​TGT be the set of clause components from the ground truth and G​e​nGen be from the generated code. With each clause cc in G​TGT assigned a weight w⁡(c)w(c), the weighted clause score is given by:
+[S4.E3]
+W​C=∑c∈G​T∩G​e​nw⁡(c)∑c∈G​Tw⁡(c)WC=\frac{\sum_{c\in GT\cap Gen}w(c)}{\sum_{c\in GT}w(c)}
+(3)
+This metric verifies that all critical parallelism directives and their subcomponents are present, as missing an essential clause (e.g., reduction) can cause incorrect parallel behavior.
+[S4.SS2]
+IV-B Variable Usage Consistency Score (VU)
+[S4.SS2.p1]
+This score measures the consistency of variable declarations in OpenMP clauses between generated and ground truth code. For each clause (e.g., shared, private, reduction), it extracts the variable sets and computes their Jaccard index. A score closer to 1.0 indicates that the generated code matches the ground truth in identifying variables for parallel behavior.
+For each clause type tt (e.g., shared, private, reduction, firstprivate, lastprivate), let:
+[S4.E4]
+Jt=|VG​Tt∩VG​e​nt||VG​Tt∪VG​e​nt|J_{t}=\frac{\left|V^{t}_{GT}\cap V^{t}_{Gen}\right|}{\left|V^{t}_{GT}\cup V^{t}_{Gen}\right|}
+(4)
+where VG​TtV^{t}_{GT} and VG​e​ntV^{t}_{Gen} are the sets of variables extracted from clauses of type tt in the ground truth and generated code, respectively. The overall score is the average over the TT clause types:
+[S4.E5]
+V​U=1T​∑t∈{clauses}Jt.VU=\frac{1}{T}\sum_{t\in\{\text{clauses}\}}J_{t}.
+(5)
+Even if a directive is present, using the wrong or an incomplete set of variables can cause parallel execution errors. This metric quantifies variable consistency by comparing sets, so order doesn’t matter (e.g., private(i,j) vs. private(j,i)). However, for clauses like reduction and schedule where order is important, a separate checker is used.
+[S4.SS3]
+IV-C Integrated Semantic Similarity Score (IS)
+[S4.SS3.p1]
+This metric fuses token-level Levenshtein similarity with embedding-based similarity into a single weighted score. It tokenizes and concatenates all directives to compute a normalized Levenshtein distance yielding 1.0 for textually identical strings. Additionally, it uses a pre-trained model like CodeBERT [27] to derive high-dimensional embeddings for each code version and computes their cosine similarity, capturing semantic likeness beyond mere surface text differences.
+Let:
+[S4.Ex1]
+Semb=cosine similarity between code embeddings,S_{\text{emb}}=\text{cosine similarity between code embeddings,}
+[S4.E6]
+Slev=1−Dlev​(sG​e​n,sG​T)max⁡(|sG​e​n|,|sG​T|)S_{\text{lev}}=1-\frac{D_{\text{lev}}(s_{Gen},s_{GT})}{\max(|s_{Gen}|,|s_{GT}|)}
+(6)
+where Dlev​(sG​e​n,sG​T)D_{\text{lev}}(s_{Gen},s_{GT}) is the Levenshtein distance computed on the concatenated OpenMP directive strings sG​e​ns_{Gen} and sG​Ts_{GT}
+and SlevS_{\text{lev}} be the token‑level similarity computed from the normalized Levenshtein distance. Then, with a weighting factor α\alpha (e.g., 0.7),
+[S4.E7]
+I​S=α​Semb+(1−α)​Slev.IS=\alpha\,S_{\text{emb}}+(1-\alpha)\,S_{\text{lev}}.
+(7)
+This score is robust to minor formatting changes and reordering of tokens while still capturing when the generated code deviates semantically from the ground truth.
+[S4.SS4]
+IV-D Ordering Nesting Depth Score (OR)
+[S4.SS4.p1]
+This metric verifies that OpenMP directives maintain the correct order, AST nesting level, and collapse clause validity. It leverages tree-sitter to extract directives along with their AST depth. For directives with collapse clauses, it computes actual loop nesting via helper functions and compares it with the declared collapse value, tagging each as ”collapse_valid” or ”collapse_invalid.” Finally, it uses difflib to compare the ordered sequence of directives between the generated code and ground truth. Since directive placement is critical for proper parallel execution, any misplacement or incorrect collapse specification will reduce the score.
+[S4.SS5]
+IV-E Redundancy and Coverage Score (RC)
+[S4.SS5.p1]
+This score measures how well the generated code covers the expected OpenMP directives without adding extras. It uses the Jaccard index to compare the directive sets from the ground truth and generated code, with a penalty applied for any surplus. A high score indicates a close match.
+Let CG​TC_{GT} and CG​e​nC_{Gen} be the sets of clause components extracted from the ground truth and generated directives (after normalization). We define the redundancy score as:
+[S4.E8]
+R=|CG​T∩CG​e​n||CG​T|×min⁡(1,|CG​T||CG​e​n|).R=\frac{|C_{GT}\cap C_{Gen}|}{|C_{GT}|}\times\min\!\left(1,\frac{|C_{GT}|}{|C_{Gen}|}\right).
+(8)
+This metric penalizes both missing and extra clauses, as unnecessary directives though semantically neutral can add complexity and cause potential performance issues.
+The semantic similarity score and the redundancy and coverage metric differ in focus and granularity. The semantic similarity score measures overall code similarity using embedding-based comparisons and token-level edit distances, making it robust to minor formatting or ordering variations. In contrast, the redundancy and coverage metric evaluates whether each crucial clause in OpenMP directives is present ignoring irrelevant parts like hardware-dependent num_threads and penalizes any extra or missing components. Essentially, the former assesses holistic similarity, while the latter offers a detailed check of critical parallel constructs.
+[S4.SS6]
+IV-F Cyclomatic Complexity in Parallel Region (CC)
+[S4.SS6.p1]
+This score compares the control-flow complexity within OpenMP parallel regions by approximating cyclomatic complexity. It counts decision keywords (e.g., if, for, while, case, &&, ||) and adds 1 for each code block, which is extracted using a regular expression. The metric is the ratio of the lower average complexity to the higher average between the generated and ground truth code.
+Let C​CG​TCC_{GT} and C​CG​e​nCC_{Gen} be the average cyclomatic complexities (where for a code block inside the parallel region,
+[S4.E9]
+C​C​(block)=(Number of decision points)+1CC(\text{block})=(\text{Number of decision points})+1
+(9)
+Then:
+[S4.E10]
+C​C=min⁡(C​CG​T,C​CG​e​n)max⁡(C​CG​T,C​CG​e​n)CC=\frac{\min(CC_{GT},CC_{Gen})}{\max(CC_{GT},CC_{Gen})}
+(10)
+[S4.SS6.p2]
+A large discrepancy in complexity might indicate that the generated code is structurally very different or simplified/overcomplicated, relative to the ground truth.
+[S4.SS7]
+IV-G OpenMP Pragma Location Score (PL)
+[S4.SS7.p1]
+This score assesses whether the OpenMP directives are attached to the correct code blocks. In parallel programming, the location of a directive is critical.
+[S4.SS7.SSS1]
+IV-G1 Loop Related Directives
+[S4.SS7.SSS1.p1]
+For ”loop-related” directives (those with keywords like ”for” or ”collapse”), the metric extracts the immediate for‑loop context from the AST and determines the loop’s index (its order among for‑loops). It then computes the cosine similarity between the ground truth and generated for‑loop contexts, applying a penalty if the loop indices differ (e.g., a difference of 1 might reduce the score by 50%).
+For loop-related pragmas, suppose we extract pairs (LG​Ti,iG​Ti)(L^{i}_{GT},i^{i}_{GT}) and (LG​e​ni,iG​e​ni)(L^{i}_{Gen},i^{i}_{Gen}) for the iith for-loop context (with iii^{i} being the loop index). Define the cosine similarity for each pair as:
+[S4.E11]
+Sloopi=cos⁡(LG​Ti,LG​e​ni),S^{i}_{\text{loop}}=\cos\big(L^{i}_{GT},L^{i}_{Gen}\big),
+(11)
+and a loop index penalty:
+[S4.E12]
+Pi=max⁡(0, 1−|iG​Ti−iG​e​ni|2).P^{i}=\max\!\left(0,\,1-\frac{\left|i^{i}_{GT}-i^{i}_{Gen}\right|}{2}\right).
+(12)
+Then the overall loop context similarity is:
+[S4.E13]
+L​S=1n​∑i=1n(Sloopi⋅Pi).LS=\frac{1}{n}\sum_{i=1}^{n}\Big(S^{i}_{\text{loop}}\cdot P^{i}\Big).
+(13)
+[S4.SS7.SSS2]
+IV-G2 Non Loop Related Clauses
+[S4.SS7.SSS2.p1]
+For non‑loop directives such as single, task, taskwait, critical, atomic, barrier or parallel directives not followed by a loop, the metric extracts the immediate context (which may be a compound statement, function call, or expression statement) and computes the cosine similarity between the contexts in the ground truth and generated code.
+For non-loop pragmas, let SnonloopS_{\text{nonloop}} be the average cosine similarity computed over the contexts following non-loop directives. Then, the integrated pragma location metric is:
+[S4.E14]
+P​L={Snonloop,if no loop contexts are available,L​S+Snonloop2,otherwise.PL=\begin{cases}S_{\text{nonloop}},&\text{if no loop contexts are available,}\\[2.84526pt]
+\frac{LS+S_{\text{nonloop}}}{2},&\text{otherwise.}\end{cases}
+(14)
+This metric verifies that the generated directive is attached to the correct loop or code block. Misplaced directives (e.g., attached to the wrong loop) reduce the cosine similarity and trigger the loop index penalty.
+[S4.SS8]
+IV-H Compilation Score (C)
+[S4.SS8.p1]
+This metric ensures that the generated code is syntactically correct and can be compiled. We use Clang-19.7.1 as our compiler with the necessary flags for linking.
+[S4.E15]
+C⁡(code)={1,if the code compiles successfully,0,otherwise.C(\text{code})=\begin{cases}1,&\text{if the code compiles successfully,}\\[2.84526pt]
+0,&\text{otherwise.}\end{cases}
+(15)
+[S4.SS9]
+IV-I Composite Metric
+[S4.SS9.p1]
+The composite metric in Equation 16 aggregates individual scores,covering semantic correctness, structural ordering, clause presence, and even compilation, into a single overall score that reflects the quality and correctness of the generated OpenMP code relative to the ground truth. We assign larger weights to components that directly determine OpenMP correctness and placement notably pragma location (PL), compilation success (C), and clause importance (WC) because mistakes there change program semantics or break logic, while lower weights go to components that are informative but less failure-critical (e.g. variable consistency, semantic/surface similarity).By weighting and combining these different dimensions, the metric offers a robust, multi-faceted evaluation that can be fine-tuned empirically based on the importance of each aspect. It is important to note that, when evaluating parallelized code using OMPBLEU, the ground truth code should ideally be authored by domain experts to ensure correctness and adherence to best practices in parallel programming.
+[S4.SS9.p2]
+[S4.E16]
+OMPBLEU=α×WC+β×VU+γ×IS+δ×OR\displaystyle\text{OMPBLEU}=\alpha\times\text{WC}+\beta\times\text{VU}+\gamma\times\text{IS}+\delta\times\text{OR}
+(16)
++ϵ×RC+ζ×CC+η×PL+θ×C\displaystyle\quad+\epsilon\times\text{RC}+\zeta\times\text{CC}+\eta\times\text{PL}+\theta\times\text{C}
+where\displaystyle\text{where}
+α⁡(0.3)+β⁡(0.05)+γ⁡(0.10)+δ⁡(0.05)+ϵ⁡(0.05)+\displaystyle\alpha(0.3)+\beta(0.05)+\gamma(0.10)+\delta(0.05)+\epsilon(0.05)+
+ζ⁡(0.05)+η⁡(0.2)+θ⁡(0.2)=1\displaystyle\zeta(0.05)+\eta(0.2)+\theta(0.2)=1
+[S4.SS10]
+IV-J Metric Evaluation and Ablation Study
+[S4.F9.fig1.1] ⬇
+[lstnumberx86] GROUND TRUTH:
+[lstnumberx87] int main(void) {
+[lstnumberx88] long num_steps = 1000000;
+[lstnumberx89] double step, sum = 0.0;
+[lstnumberx90] int i;
+[lstnumberx91] step = 1.0 / (double)num_steps;
+[lstnumberx92]
+[lstnumberx93] #pragma omp parallel for reduction(+:sum) private(i)
+[lstnumberx94] for (i = 0; i < num_steps; i++) {
+[lstnumberx95] double x = (i + 0.5) * step;
+[lstnumberx96] sum += 4.0 / (1.0 + x * x);
+[lstnumberx97] }
+[lstnumberx98] double pi = step * sum;
+[lstnumberx99] printf(”Computed pi = %.16f\n”, pi);
+[lstnumberx100] return 0;
+[lstnumberx101] }
+[lstnumberx102] CASE 1: POOR
+[lstnumberx103] {FOR LOOP}
+[lstnumberx104] #pragma omp parallel for private(i) - incorrect placement
+[lstnumberx105]
+[lstnumberx106] CASE 2: BAD
+[lstnumberx107] {FOR LOOP}
+[lstnumberx108] #pragma omp parallel for reduction(+:sum)
+[lstnumberx109]
+[lstnumberx110] CASE 3: BETTER
+[lstnumberx111] #pragma omp parallel for private(i) -correct placement
+[lstnumberx112] {FOR LOOP}
+[lstnumberx113]
+[lstnumberx114] CASE 4: BEST
+[lstnumberx115] #pragma omp parallel for reduction(+:sum)
+[lstnumberx116] {FOR LOOP}
+Fig. 7: Code with a single OpenMP directive
+[S4.F9.fig2.1] ⬇
+[lstnumberx117] GROUND TRUTH:
+[lstnumberx118] int main(void) {
+[lstnumberx119] int n = 10;
+[lstnumberx120] int total = 0;
+[lstnumberx121] int extra_sum = 0;
+[lstnumberx122]
+[lstnumberx123] #pragma omp parallel for collapse(2) reduction(+:total)
+[lstnumberx124] for (int i = 0; i < n; i++) {
+[lstnumberx125] for (int j = 0; j < n; j++) {
+[lstnumberx126] int value = i * n + j;
+[lstnumberx127] total += value;
+[lstnumberx128] #pragma omp critical
+[lstnumberx129] {
+[lstnumberx130] extra_sum += value;
+[lstnumberx131] printf(”Thread %d processed indices (%d, %d) with value %d\n”,
+[lstnumberx132] omp_get_thread_num(), i, j, value); }}}
+[lstnumberx133] printf(”Final total (using reduction): %d\n”, total);
+[lstnumberx134] printf(”Final extra_sum (using critical): %d\n”, extra_sum);
+[lstnumberx135] return 0;
+[lstnumberx136] }
+[lstnumberx137] CASE 1: POOR
+[lstnumberx138] #pragma omp parallel for collapse(2)
+[lstnumberx139] {FOR LOOP}
+[lstnumberx140]
+[lstnumberx141] CASE 2: BAD
+[lstnumberx142] #pragma omp parallel for collapse(2)
+[lstnumberx143] {FOR LOOP
+[lstnumberx144] #pragma omp critical {}}
+[lstnumberx145]
+[lstnumberx146] CASE 3: BETTER
+[lstnumberx147] #pragma omp parallel for reduction(+:total)
+[lstnumberx148] {FOR LOOP}
+[lstnumberx149]
+[lstnumberx150] CASE 4: BEST
+[lstnumberx151] #pragma omp parallel for reduction(+:total)
+[lstnumberx152] {FOR LOOP
+[lstnumberx153] #pragma omp critical {}}
+Fig. 8: Code with multiple OpenMP directives
+Fig. 9: Metric Evaluation Scenarios
+[S4.T2.2]
+[S4.T2.2.1]
+Directive
+Case
+[S4.T2.2.1.1.3.1]
+Weighted
+Clause(WC)
+[S4.T2.2.1.1.4.1]
+Variable
+Usage(VU)
+[S4.T2.2.1.1.5.1]
+Integrated
+Semantics(IS)
+[S4.T2.2.1.1.6.1]
+Ordering
+(OR)
+[S4.T2.2.1.1.7.1]
+Redundancy
+(RC)
+[S4.T2.2.1.1.8.1]
+Cyclomatic
+Complexity(CC)
+[S4.T2.2.1.1.9.1]
+Pragma
+Location(PL)
+[S4.T2.2.1.1.10.1]
+Compilation
+(C)
+OMPBLEU
+BLEU
+CodeBLEU
+Single
+1
+0.16↓\downarrow
+0.8
+0.90
+0
+0.5
+0↓\downarrow
+0↓\downarrow
+0↓\downarrow
+20.51↓\downarrow
+89.51
+95.16
+2
+0.83↑\uparrow
+0.8
+0.93
+0
+0.5
+0↓\downarrow
+0↓\downarrow
+0↓\downarrow
+40.86
+92.61
+95.40
+3
+0.16↓\downarrow
+0.8
+0.90
+0
+0.5
+1↑\uparrow
+1↑\uparrow
+1↑\uparrow
+65.52
+93.48
+99.23
+4
+0.83↑\uparrow
+0.8
+0.93
+1↑\uparrow
+1↑\uparrow
+1↑\uparrow
+1↑\uparrow
+1↑\uparrow
+93.36↑\uparrow
+95.89
+99.23
+Multiple
+1
+0.16↓\downarrow
+0.83
+0.84
+0
+0.5
+1
+0.5↓\downarrow
+1
+55.08↓\downarrow
+95.46
+93.51
+2
+0.16↓\downarrow
+0.83
+0.92
+0.5↑\uparrow
+0.5
+1
+1↑\uparrow
+1
+68.42
+97.51
+99.68
+3
+0.83↑\uparrow
+0.83
+0.86
+0
+0.5
+1
+0.5↓\downarrow
+1
+75.35
+95.94
+93.51
+4
+0.83↑\uparrow
+0.83
+0.95↑\uparrow
+0.5↑\uparrow
+0.5
+1
+1↑\uparrow
+1
+88.69↑\uparrow
+97.98
+99.68
+TABLE II: Metric Evaluation and Ablation Study. The color Red to Green shows a transition from poor to best parallelizations. As the quality of cases improves, OMPBLEU scores steadily increase, reflecting a more precise capture of clause detection and placement. In contrast, BLEU and CodeBLEU scores remain high.
+[S4.SS10.p1]
+We perform a metric evaluation study (Figure 9) demonstrating that OMPBLEU spans a broader range than BLEU and CodeBLEU, which struggle to capture the nuanced semantics of OpenMP code.
+[S4.SS10.SSSx1]
+Scenario 1: Missing or Misplaced Clauses
+[S4.SS10.SSSx1.p1]
+The ground truth loop includes both a reduction(sum) and a private(i) clause. Omitting or misplacing reduction corrupts the result.
+•
+[S4.I1.i1.p1]
+Case 1: Only private is emitted—and in the wrong location. The code doesnt compile, the missing reduction incurs a heavy penalty (weighted clause score ↓\downarrow), and ordering, cyclomatic, pragma‐location, and compilation scores all drop. BLEU and CodeBLEU remain deceptively high.
+•
+[S4.I1.i2.p1]
+Case 2: reduction(sum) appears but on the wrong line. The weighted clause score improves (0.83), but the code does not compile.
+•
+[S4.I1.i3.p1]
+Case 3: Only private, correctly placed. It compiles, yet sum is updated incorrectly, yielding an invalid result.
+•
+[S4.I1.i4.p1]
+Case 4: Only reduction,correctly placed. It compiles and gives higher ordering and redundancy as i is a loop variable and implicitly private.
+[S4.SS10.SSSx2]
+Scenario 2: Multiple Directives
+[S4.SS10.SSSx2.p1]
+We mix collapse,
+reduction(total), and an inner critical for extra_sum.
+•
+[S4.I2.i1.p1]
+Case 1: collapse alone: both total and extra_sum computed incorrectly.
+•
+[S4.I2.i2.p1]
+Case 2: collapse + critical: extra_sum safe, but total still wrong (no reduction).
+•
+[S4.I2.i3.p1]
+Case 3: reduction(total) alone: total correct, extra_sum data race.
+•
+[S4.I2.i4.p1]
+Case 4: reduction(total) + critical (no collapse): both values correct.
+[S4.SS10.SSSx2.p2]
+In both scenarios, BLEU and CodeBLEU yield high, non‐definitive scores despite critical semantic failures, whereas OMPBLEU clearly penalizes each mistake.
+[S5]
+V Experimental Setup
+[S5.p1]
+This section outlines the experimental configuration for our experiments, offering details on the dataset, the chosen models, and the metrics employed for comparison.
+[S5.SS1]
+V-A Training
+[S5.SS1.p1]
+The training was conducted on a single node with 4 Nvidia A100 SXM4 80GB GPUs using HuggingFace Transformers v4.48 [32]. OMPilot features 12 layers with 12 attention heads per layer, a hidden dimension of 1536, and a total of 0.8B parameters. It uses a pre-trained BPE tokenizer from UniXcoder [33] (parented on RoBERTa [34]), further trained on our datasets, and employs the GeLU [35] activation function. The optimizer is AdamW [36] with a batch size of 16 and gradient accumulation over 2 steps, and the model supports a context length of 512. Masked Language Modeling took 12 hours, Syntax Structure Annotation 2 hours, and Denoising Auto Encoding plus Back Translation 100 hours to train.
+[S5.SS2]
+V-B Dataset
+[S5.SS2.SSS1]
+V-B1 Challenge
+[S5.SS2.SSS1.p1]
+A major challenge we encounter is dealing with the limited volume of open source data available. For translation tasks, we require high-quality data in both the source and target languages, which is extremely difficult to obtain.
+[S5.SS2.SSS2]
+V-B2 Data Preprocessing
+[S5.SS2.SSS2.p1]
+The StackV2 [37] C++ dataset has nearly 76 million files, making random sampling likely to yield low-quality code. To ensure high educational value, we adopted an approach similar to the phi‑1 model [38]: we randomly selected 100,000 files and used GPT‑3.5 to assign binary labels ’Yes’ or ’No’. We then fine‑tune a binary classifier with this data on the CodeSage model [39] to filter the remaining files.
+[S5.SS2.SSS3]
+V-B3 Training Set
+[S5.SS2.SSS3.p1]
+We now train our model using the high-quality annotated dataset. We extracted 149,696 unpaired functions containing OpenMP code and paired them with an equal number of C++ functions to avoid bias, yielding nearly 300,000 functions in total. Figure 10 offers a detailed heatmap of the OpenMP training set distribution by clauses.
+Fig. 10: StackV2 OpenMP Training Set Distribution [parallel (56k occurances) & parallel for (152k occurances) have been ommited for scaling]
+[S5.SS2.SSS4]
+V-B4 Validation and Test Set
+[S5.SS2.SSS4.p1]
+We use the sets provided by Bin et.al [40] at LLNL. Our validation set comprises of 182 paired samples while our test set has 26 paired samples.
+[S5.SS3]
+V-C Evaluation
+[S5.SS3.p1]
+To assess OMPilot’s performance in code translation, we report multiple metrics: BLEU and CodeBLEU—widely used in code translation—and ROUGE-L [41], ChrF [42], and METEOR [43] scores. We evaluate OMPilot against the following LLMs: OpenAI o1-mini & o3-mini [44], Qwen2.5-Coder-14B-Instruct[18] DeepSeekCoder-V2-Lite-Base [45], HPC-Coder-V2-16B which is a finetuned version of DeepSeekCoder-V2-Lite-Base with HPC code on an instruction dataset catered to common HPC topics such as parallelism, optimization, accelerator porting,etc. [46] StarCoder2-15B-instruct-v0.1 [37], Codestral-22B-v0.1 [47]
+[S5.SS3.p2]
+Inference was carried out on a single Nvidia A100 80GB GPU using the prompt shown in Figure 11 for all models. Recognizing that LLMs may not produce optimal results in a single attempt, we sampled five different sequences per query across all models(score@5).
+[S5.F11.2] ⬇
+[lstnumberx154] You are an expert in translating C++ programs to OpenMP programs.
+[lstnumberx155] Given the C++ program below, translate it to OpenMP. Ensure that the OpenMP program is compatible with the C++ program and preserves the semantics of the original code.
+[lstnumberx156] Just print the OpenMP program and remove any unnecessary comments.
+[lstnumberx157]
+[lstnumberx158] ### C++ Program:{Code from Dataset}
+[lstnumberx159]
+[lstnumberx160] ### OpenMP Translation:
+Fig. 11: Prompt for LLM Inference
+[S6]
+VI Results
+[S6.p1]
+In this section, we review the baselines produced by alternative models and compare them to our own. Note that the exact parameter counts in TableIII for o1-mini and o3-mini remain undisclosed due to their closed-source status. Additionally, since these models process inputs and prompts via Azure cloud servers, details regarding their on-disk size and power consumption are unavailable, which prevents us from performing local performance profiling. We denote a †\dagger to show their times could be network dependent.
+[S6.T3.2]
+[S6.T3.2.1]
+Model
+Metrics (Score@5)
+Inference
+Type
+[S6.T3.2.1.2.2.1]
+Parameters
+(B)
+BLEU
+CodeBLEU
+ROUGE-L
+ChrF
+METEOR
+OMPBLEU
+[S6.T3.2.1.2.9.1]
+Size on Disk
+(GB)
+[S6.T3.2.1.2.10.1]
+Time taken
+(mins)
+[S6.T3.2.1.2.11.1]
+Energy Consumed
+(Wh)
+OMPilot
+0.8
+94.38
+87.93
+93.58
+92
+92.26
+79.17
+3.24
+0.52
+1.96
+o1-mini
+-
+77.42
+70.32
+80.7
+83.47
+74.67
+70.31
+-
+9†
+-
+o3-mini
+-
+86.49
+68.70
+75.06
+86.89
+69.42
+72.23
+-
+45.3†
+-
+Qwen2.5-Coder
+14
+18.23
+34.82
+60.74
+24.74
+55.23
+69.55
+29
+31
+102.93
+DeepSeek-CoderV2
+16
+0
+1.52
+21.35
+3.4
+25.37
+11.75∗
+31.4
+60
+90
+HPC-CoderV2
+16
+6.56
+8.47
+68.6
+14.05
+67.42
+63.54
+35
+30
+51
+StarCoder2
+15
+2.97
+33.12
+68.35
+25.19
+69.42
+65.58
+32
+15
+73.75
+Codestral
+22
+4.32
+32.07
+56.03
+24.56
+61.28
+68.39
+45
+32.5
+140.83
+OMPGPT
+0.76
+93.52
+85.44
+93.44
+57.57
+58.29
+54.73
+-
+-
+-
+TABLE III: Model Performance over various metrics and Inference characteristics.
+[S6.T4.2]
+[S6.T4.2.1]
+Model/Metrics
+TP
+FP
+FN
+TN
+Precision (%)
+Recall (%)
+F1 Score(%)
+OMPilot
+39
+13
+29
+1323
+75
+57.35
+65
+o1-mini
+23
+39
+45
+1297
+37.09
+33.82
+35.38
+o3-mini
+29
+42
+39
+1294
+40.84
+42.64
+41.72
+Qwen2.5-Coder
+22
+55
+46
+1281
+28.57
+32.35
+30.34
+DeepSeek-Coder-V2
+5
+13
+63
+1323
+27.77
+7.35
+11.62
+HPC-Coder-V2
+18
+21
+50
+1315
+46.15
+26.4
+33.64
+StarCoder2
+26
+23
+42
+1313
+53.06
+38.23
+44.44
+Codestral
+26
+52
+42
+1284
+33.33
+38.23
+35.61
+OMPGPT
+9
+26
+59
+1310
+25.71
+13.23
+17.47
+Intel ICC Classic
+3
+9
+65
+1327
+25
+4.41
+7.50
+Cetus
+9
+3
+59
+1333
+75
+13.23
+22.5
+TABLE IV: Classification Results across all models and tools
+Fig. 12: F1 clause level scores ([Higher]Lighter is better). A score of 0 indicates that in those test cases where the clause was present in the ground truth, the model failed to generate the clause.
+[S6.T5.2]
+[S6.T5.2.1]
+Test Case
+Ground Truth
+OMPILOT
+o3-mini
+StarCoder2
+OMPGPT
+Intel ICC
+Cetus
+Case 3
+parallel, single
+parallel, single
+parallel, single
+parallel, section, sections
+-
+-
+-
+Case 6
+default, omp parallel for, private, shared
+omp parallel for, private
+omp parallel for,collapse
+omp parallel for, private
+omp parallel for,collapse
+[S6.T5.2.1.3.7.1]
+omp parallel, loop, shared,firstprivate
+omp parallel for, private
+Case 10
+[S6.T5.2.1.4.2.1]
+atomic, critical, flush,
+parallel, write
+omp parallel for
+flush, parallel, shared
+omp parallel for
+-
+-
+-
+Case 19
+critical, omp for, parallel
+critical, omp for, parallel
+omp parallel for, reduction
+parallel
+omp parallel for, reduction
+-
+-
+TABLE V: Few Test Cases showcasing Clause Generation
+[S6.SS1]
+VI-A Model Performance
+[S6.SS1.p1]
+Based on Table III, OMPilot is the leader across all metrics, BLEU, CodeBLEU, ROUGE-L, ChrF, and OMPBLEU, outperforming models like Codestral (22B parameters) and StarCoderV2 (15B), despite having only 0.8B parameters (3.24 GB on disk). It also excels in efficiency, with the shortest inference time (0.53 minutes) and lowest power consumption (1.95 Wh), while other models require up to 60 minutes and consume significantly more power (e.g., 140.83 Wh for Codestral). Even though o3-mini shows competitive scores (BLEU of 86.49 and CodeBLEU of 68.7), OMPilot surpasses it and all larger models in every metric with a minimal resource footprint. The other models suffer on static metrics due to the presence of unwanted or extra code generations and due to additional whitespaces.
+[S6.SS1.SSS1]
+VI-A1 DeepSeek-Coder-V2 Performance
+[S6.SS1.SSS1.p1]
+Among the evaluated models, DeepSeekCoderV2 had major issues. It failed to generate any code for 16 out of 26 test cases and, when it did produce output, much of it was repetitive newlines, regex commands, or echoes of the prompt, yielding few usable results. This limitation is marked with an asterisk (∗) on OMPBLEU in Table III, in contrast to other models that generated code for every test case. Ultimately, DeepSeekCoderV2’s performance illustrates that higher parameter counts alone do not guarantee successful code generation, robust training methods are also crucial.
+[S6.SS2]
+VI-B Clause Generation Capabilities
+[S6.SS2.p1]
+Our metrics in Table IV evaluate clause-level correctness. For each OpenMP clause from the reference list of all OpenMP clauses, we compute TP, FP, FN, and TN by comparing the model’s output to the ground truth. These are aggregated over all test cases and clauses. This provides a comprehensive measure of how accurately a model detects required clauses (Recall), avoids incorrect ones (Precision), and balances both (F1) with OMPilot excelling in precision, recall, and F1-score.
+Figure 12 offers a closer look at clause-level detection, revealing that OMPilot outperforms other models by detecting a higher percentage of clauses consistent with the ground truth. Notably, OMPilot correctly identifies 67% of all critical clauses, a capability no other model possesses. While o3-mini excels at identifying flush clauses, OMPilot is the only model that accurately places the reduction clause. Despite generating multiple reduction clauses (5 by o1-mini and 3 by o3-mini), these models fail to align them with the appropriate test cases as dictated by the ground truth.
+[S6.SS2.p2]
+Table V provides a detailed analysis of test cases among the top models. In Case 3, featuring simple parallel and single directives, OMPilot and o3-mini correctly generate the directives, while StarCoder2 adds extra clauses and omits the single directive. In Case 6, both OMPilot and StarCoder2 yield functionally valid code, but o3-mini’s extra collapse clause conflicts with nested loop dependencies, breaking correctness. In Case 10, involving a complex function, o3-mini outperforms OMPilot and StarCoder2 by generating the necessary clauses. Finally, Case 19 underscores OMPilot ’s superiority by perfectly replicating the ground truth, unlike the other models.
+[S6.SS2.SSS1]
+VI-B1 Loop Level Parallelism Tool
+[S6.SS2.SSS1.p1]
+OMPGPT is a 0.76B model built on GPT2 that targets loop-level parallelism. The workflow involved extracting loops, generating directives from OMPGPT, and then reintegrating them into the original function. As shown in Table IV, its classification performance is on the lower end, and Figure 12 further reveals that it misses several directives, resulting in lower scores compared to OMPilot.
+[S6.SS2.SSS2]
+VI-B2 Rule Based Auto Parallelizers
+[S6.SS2.SSS2.p1]
+We evaluate our test set on two rule based auto parallelizers, Intel ICC Classic Compiler 18.2 which supports the -parallel flag and Cetus 2.0 [48]. A total of 3 out of the 26 test cases were auto parallelized, with only 1 being correct for ICC. For Cetus, 14 out of the 26 test cases were auto parallelized, with only 4 matching the ground truth. Table IV depicts their classification results.
+[S6.SS3]
+VI-C XSBench Reproduction
+[S6.T6.2]
+[S6.T6.2.1]
+Model
+OMPBLEU
+Clause F1
+Speedup@16
+Speedup@32
+OMPilot
+0.87
+0.84
+7.1×\times
+12.3×\times
+o3-mini
+0.80
+0.78
+6.3×\times
+10.9×\times
+Qwen2.5-Coder
+0.72
+0.70
+5.1×\times
+8.7×\times
+TABLE VI: XSBench Each model generates k=5k{=}5 candidates; we select top-1 by OMPBLEU and report structural/semantic fidelity (OMPBLEU, Clause-F1), and runtime speedups versus the serial build under the same toolchain/flags.
+[S6.SS3.SSS1]
+VI-C1 XSBench: Results and Interpretation
+[S6.SS3.SSS1.p1]
+We evaluate XSBench[15] under a reproduce protocol: (i) remove all upstream #pragma omp directives to form a serial baseline, (ii) have each model propose k=5k{=}5 OpenMP variants, (iii) rank by OMPBLEU and take the top-1, and (iv) compile and time under identical settings (-O3 -fopenmp). In Table VI, OMPilot leads on structural/semantic fidelity (OMPBLEU 0.87, Clause-F1 0.84) and on throughput (7.1×\times/12.3×\times at 16/32 threads), outperforming o3-mini (0.80/0.78; 6.3×\times/10.9×\times) and Qwen2.5-Coder (0.72/0.70; 5.1×\times/8.7×\times). The advantage stems from consistently attaching parallel for to the XSBench hot loop and selecting clauses that mirror expert practice most notably reduction(+:tally) together with firstprivate on loop-carried scalars and a dynamic (or guided) schedule. These choices raise placement and ordering components within OMPBLEU, lift Clause-F1 by reducing both clause omissions and redundant privatization, and translate into better scaling on XSBench’s latency/memory-bound kernel.
+[S6.SS3.SSS2]
+VI-C2 Where the Baselines Lose Ground
+[S6.SS3.SSS2.p1]
+o3-mini is typically correct on loop targeting but exhibits clause-order variance and conservative extras (e.g., unnecessary private(idx)), which trim precision (Clause-F1) and incur small runtime overheads. Qwen2.5-Coder shows larger variance: candidates more often default to schedule(static) on skewed workloads or occasionally omit a needed reduction, depressing both OMPBLEU/Clause-F1 and parallel efficiency. Overall, XSBench illustrates that the expert-aligned structure captured by OMPBLEU proper pragma placement, clause selection, and buildability predicts real performance: the model with the highest structural fidelity is also the one that scales best in practice.
+[S6.SS4]
+VI-D Model Ablation
+[S6.T7.2]
+[S6.T7.2.1]
+Experiment
+BLEU
+CodeBLEU
+OMPBLEU
+Baseline
+94.38
+87.93
+79.17
+[S6.T7.2.1.3.1.1]
+Without Weighted
+Token Loss Function
+93.71 (-0.67↓\downarrow)
+87.62 (-0.31↓\downarrow)
+64.89 (-14.28↓\downarrow)
+[S6.T7.2.1.4.1.1]
+Without SSA
+93.88 (-0.5↓\downarrow)
+87.71 (-0.22↓\downarrow)
+77.52 (-1.65↓\downarrow)
+[S6.T7.2.1.5.1.1]
+Without MLM
+52.35 (-42.23↓\downarrow)
+55.84 (-32.09↓\downarrow)
+11.49 (-67.68↓\downarrow)
+TABLE VII: Model Ablation Study
+[S6.SS4.p1]
+Table VII presents the model ablation results. Removing our weighted token cross-entropy loss slightly reduces BLEU and CodeBLEU scores, but OMPBLEU drops by 14 points, indicating its crucial role in detecting additional clauses during inference. This result demonstrates that emphasizing on OpenMP-specific reserved keywords in the pragma directive sharpens our model’s focus on crucial parallelization constructs, thereby enhancing its ability to detect and generate the necessary clauses for effective auto parallelization. The sharp decline for MLM reflects its role as the initial pretraining stage, the initialization point for OMPilot.
+[S7]
+VII Conclusion
+[S7.p1]
+Automatic code parallelization has been extensively explored through static tools (compilers and source-to-source translators) and, more recently, AI-based approaches. Our evaluation, however, revealed two key limitations: AI-based tools rely on natural language, which introduces ambiguity and necessitates large model sizes, and current metrics fail to assess the semantic consistency of OpenMP-based parallel code. To address these, we introduce OMPilot, a domain-specific, efficient transformer-based model for C++ to OpenMP translation, and OMPBLEU, a novel metric that leverages syntactic elements of OpenMP pragmas to capture semantic consistency. OMPilot incorporates a unique loss function that emphasizes the syntactic and semantic validity of generated OpenMP code, leading to more accurate parallelization. Experimental results demonstrate that OMPilot outperforms existing LLMs and static tools on multiple metrics, including OMPBLEU, and achieves up to 28× higher efficiency by eliminating natural language input. OMPilot also achieves better speedup in real world benchmark codes. Furthermore, our ablation study reveals strengths such as broader support for OpenMP clauses, indicating that OMPilot could drive further research into efficient and accurate auto-parallelization for the high-performance computing community.
+[bib]
+References
+[1]
+M. Bohr, “A 30 year retrospective on dennard’s mosfet scaling paper,” IEEE Solid-State Circuits Society Newsletter, vol. 12, no. 1, pp. 11–13, 2009.
+[2]
+L. Dagum and R. Menon, “Openmp: an industry standard api for shared-memory programming,” IEEE computational science and engineering, vol. 5, no. 1, pp. 46–55, 1998.
+[3]
+M. Frigo, C. E. Leiserson, and K. H. Randall, “The implementation of the cilk-5 multithreaded language,” SIGPLAN Not., vol. 33, no. 5, p. 212–223, May 1998. [Online]. Available: https://doi.org/10.1145/277652.277725
+[4]
+C. Pheatt, “Intel® threading building blocks,” Journal of Computing Sciences in Colleges, vol. 23, no. 4, pp. 298–298, 2008.
+[5]
+S.-I. Lee et al., “Cetus–an extensible compiler infrastructure for source-to-source transformation,” in International Workshop on Languages and Compilers for Parallel Computing. Springer, 2003, pp. 539–553.
+[6]
+M. Amini, B. Creusillet, S. Even, R. Keryell, O. Goubier, S. Guelton, J. O. Mcmahon, F.-X. Pasquier, G. Péan, and P. Villalon, “Par4All: From Convex Array Regions to Heterogeneous Computing,” in IMPACT 2012 : Second International Workshop on Polyhedral Compilation Techniques HiPEAC 2012, Paris, France, Jan. 2012, 2 pages. [Online]. Available: https://minesparis-psl.hal.science/hal-00744733
+[7]
+L. Chen, A. Bhattacharjee, N. Ahmed, N. Hasabnis, G. Oren, V. Vo, and A. Jannesari, OMPGPT: A Generative Pre-trained Transformer Model for OpenMP. Springer Nature Switzerland, 2024, p. 121–134. [Online]. Available: http://dx.doi.org/10.1007/978-3-031-69577-3_9
+[8]
+T. Kadosh, N. Hasabnis, T. Mattson, Y. Pinter, G. Oren et al., “PragFormer: Data-driven Parallel Source Code Classification with Transformers,” Springer, 2023.
+[9]
+Q. I. Mahmud, A. TehraniJamsaz, H. D. Phan, N. K. Ahmed, and A. Jannesari, “AUTOPARLLM: GNN-Guided Automatic Code Parallelization using Large Language Models,” arXiv preprint arXiv:2310.04047, 2023.
+[10]
+R. Harel, I. Mosseri, H. Levin, L.-o. Alon, M. Rusanovsky, and G. Oren, “Source-to-source parallelization compilers for scientific shared-memory multi-core and accelerated multiprocessing: analysis, pitfalls, enhancement and potential,” International Journal of Parallel Programming, vol. 48, pp. 1–31, 2020.
+[11]
+D. Nichols, J. H. Davis, Z. Xie, A. Rajaram, and A. Bhatele, “Can large language models write parallel code?” New York, NY, USA, 2024.
+[12]
+L. Chen, N. K. Ahmed, A. Dutta, A. Bhattacharjee, S. Yu, Q. I. Mahmud, W. Abebe, H. Phan, A. Sarkar, B. Butler et al., “The landscape and challenges of hpc research and llms,” arXiv preprint arXiv:2402.02018, 2024.
+[13]
+K. Papineni, S. Roukos, T. Ward, and W.-J. Zhu, “Bleu: a method for automatic evaluation of machine translation,” in Proceedings of the 40th annual meeting of the Association for Computational Linguistics, 2002, pp. 311–318.
+[14]
+S. Ren, D. Guo, S. Lu, L. Zhou, S. Liu, D. Tang, N. Sundaresan, M. Zhou, A. Blanco, and S. Ma, “Codebleu: a method for automatic evaluation of code synthesis,” arXiv preprint arXiv:2009.10297, 2020.
+[15]
+J. R. Tramm, A. R. Siegel, T. Islam, and M. Schulz, “XSBench - the development and verification of a performance abstraction for Monte Carlo reactor analysis,” in PHYSOR 2014 - The Role of Reactor Physics toward a Sustainable Future, Kyoto, 2014. [Online]. Available: https://www.mcs.anl.gov/papers/P5064-0114.pdf
+[16]
+C. Liao, D. J. Quinlan, J. J. Willcock, and T. Panas, “Semantic-aware automatic parallelization of modern applications using high-level abstractions,” International Journal of Parallel Programming, vol. 38, pp. 361–378, 2010.
+[17]
+Q. Zhu, D. Guo, Z. Shao, D. Yang, P. Wang, R. Xu, Y. Wu, Y. Li, H. Gao, S. Ma et al., “Deepseek-coder-v2: Breaking the barrier of closed-source models in code intelligence,” arXiv preprint arXiv:2406.11931, 2024.
+[18]
+B. Hui, J. Yang, Z. Cui, J. Yang, D. Liu, L. Zhang, T. Liu, J. Zhang, B. Yu, K. Dang et al., “Qwen2. 5-coder technical report,” arXiv preprint arXiv:2409.12186, 2024.
+[19]
+S. Chaudhary, “Code alpaca: An instruction-following llama model for code generation,” https://github.com/sahil280114/codealpaca, 2023.
+[20]
+T. Y. Zhuo, A. Zebaze, N. Suppattarachai, L. von Werra, H. de Vries, Q. Liu, and N. Muennighoff, “Astraios: Parameter-efficient instruction tuning code large language models,” https://arxiv.org/abs/2401.00788, 2024.
+[21]
+H. Taherkhani, M. Sepindband, H. V. Pham, S. Wang, and H. Hemmati, “Epic: Cost-effective search-based prompt engineering of llms for code generation,” 2024. [Online]. Available: https://arxiv.org/abs/2408.11198
+[22]
+T. Kadosh, N. Hasabnis, V. A. Vo, N. Schneider, N. Krien, M. Capota, A. Wasay, N. Ahmed, T. Willke, G. Tamir, Y. Pinter, T. Mattson, and G. Oren, “Monocoder: Domain-specific code language model for hpc codes and tasks,” 2024. [Online]. Available: https://arxiv.org/abs/2312.13322
+[23]
+N. Schneider, N. Hasabnis, V. A. Vo, T. Kadosh, N. Krien, M. Capotă, G. Tamir, T. Willke, N. Ahmed, Y. Pinter, T. Mattson, and G. Oren, “Mpirigen: Mpi code generation through domain-specific language models,” 2024. [Online]. Available: https://arxiv.org/abs/2402.09126
+[24]
+A. TehraniJamsaz, A. Bhattacharjee, L. Chen, N. K. Ahmed, A. Yazdanbakhsh, and A. Jannesari, “Coderosetta: Pushing the boundaries of unsupervised code translation for parallel programming,” 2024. [Online]. Available: https://arxiv.org/abs/2410.20527
+[25]
+J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova, “Bert: Pre-training of deep bidirectional transformers for language understanding,” 2019. [Online]. Available: https://arxiv.org/abs/1810.04805
+[26]
+M.-A. Lachaux, B. Roziere, L. Chanussot, and G. Lample, “Unsupervised translation of programming languages,” 2020. [Online]. Available: https://arxiv.org/abs/2006.03511
+[27]
+Z. Feng, D. Guo, D. Tang, N. Duan, X. Feng, M. Gong, L. Shou, B. Qin, T. Liu, D. Jiang, and M. Zhou, “Codebert: A pre-trained model for programming and natural languages,” 2020. [Online]. Available: https://arxiv.org/abs/2002.08155
+[28]
+D. Guo, S. Ren, S. Lu, Z. Feng, D. Tang, S. Liu, L. Zhou, N. Duan, A. Svyatkovskiy, S. Fu, M. Tufano, S. K. Deng, C. Clement, D. Drain, N. Sundaresan, J. Yin, D. Jiang, and M. Zhou, “Graphcodebert: Pre-training code representations with data flow,” 2021. [Online]. Available: https://arxiv.org/abs/2009.08366
+[29]
+Y. Wang, W. Wang, S. Joty, and S. C. H. Hoi, “Codet5: Identifier-aware unified pre-trained encoder-decoder models for code understanding and generation,” 2021. [Online]. Available: https://arxiv.org/abs/2109.00859
+[30]
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu, “Exploring the limits of transfer learning with a unified text-to-text transformer,” 2023. [Online]. Available: https://arxiv.org/abs/1910.10683
+[31]
+M. Brunsfeld, “Tree-sitter: Parser generator and incremental parsing library,” https://tree-sitter.github.io/tree-sitter/, 2024.
+[32]
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, J. Davison, S. Shleifer, P. von Platen, C. Ma, Y. Jernite, J. Plu, C. Xu, T. Le Scao, S. Gugger, M. Drame, Q. Lhoest, and A. Rush, “Transformers: State-of-the-art natural language processing,” in Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations, Q. Liu and D. Schlangen, Eds. Online: Association for Computational Linguistics, Oct. 2020, pp. 38–45. [Online]. Available: https://aclanthology.org/2020.emnlp-demos.6/
+[33]
+D. Guo, S. Lu, N. Duan, Y. Wang, M. Zhou, and J. Yin, “Unixcoder: Unified cross-modal pre-training for code representation,” 2022. [Online]. Available: https://arxiv.org/abs/2203.03850
+[34]
+Y. Liu, M. Ott, N. Goyal, J. Du, M. Joshi, D. Chen, O. Levy, M. Lewis, L. Zettlemoyer, and V. Stoyanov, “Roberta: A robustly optimized bert pretraining approach,” 2019. [Online]. Available: https://arxiv.org/abs/1907.11692
+[35]
+D. Hendrycks and K. Gimpel, “Gaussian error linear units (gelus),” 2023. [Online]. Available: https://arxiv.org/abs/1606.08415
+[36]
+I. Loshchilov and F. Hutter, “Decoupled weight decay regularization,” 2019. [Online]. Available: https://arxiv.org/abs/1711.05101
+[37]
+A. Lozhkov, R. Li, L. B. Allal, F. Cassano, J. Lamy-Poirier, N. Tazi, A. Tang, D. Pykhtar, J. Liu, Y. Wei, T. Liu, M. Tian, D. Kocetkov, A. Zucker, Y. Belkada, Z. Wang, Q. Liu, D. Abulkhanov, I. Paul, Z. Li, W.-D. Li, M. Risdal, J. Li, J. Zhu, T. Y. Zhuo, E. Zheltonozhskii, N. O. O. Dade, W. Yu, L. Krauß, N. Jain, Y. Su, X. He, M. Dey, E. Abati, Y. Chai, N. Muennighoff, X. Tang, M. Oblokulov, C. Akiki, M. Marone, C. Mou, M. Mishra, A. Gu, B. Hui, T. Dao, A. Zebaze, O. Dehaene, N. Patry, C. Xu, J. McAuley, H. Hu, T. Scholak, S. Paquet, J. Robinson, C. J. Anderson, N. Chapados, M. Patwary, N. Tajbakhsh, Y. Jernite, C. M. Ferrandis, L. Zhang, S. Hughes, T. Wolf, A. Guha, L. von Werra, and H. de Vries, “Starcoder 2 and the stack v2: The next generation,” 2024. [Online]. Available: https://arxiv.org/abs/2402.19173
+[38]
+S. Gunasekar, Y. Zhang, J. Aneja, C. C. T. Mendes, A. D. Giorno, S. Gopi, M. Javaheripi, P. Kauffmann, G. de Rosa, O. Saarikivi, A. Salim, S. Shah, H. S. Behl, X. Wang, S. Bubeck, R. Eldan, A. T. Kalai, Y. T. Lee, and Y. Li, “Textbooks are all you need,” 2023. [Online]. Available: https://arxiv.org/abs/2306.11644
+[39]
+D. Zhang, W. Ahmad, M. Tan, H. Ding, R. Nallapati, D. Roth, X. Ma, and B. Xiang, “Code representation learning at scale,” 2024. [Online]. Available: https://arxiv.org/abs/2402.01935
+[40]
+B. Lei, C. Ding, L. Chen, P.-H. Lin, and C. Liao, “Creating a dataset for high-performance computing code translation using llms: A bridge between openmp fortran and c++,” 2023. [Online]. Available: https://arxiv.org/abs/2307.07686
+[41]
+C.-Y. Lin, “ROUGE: A package for automatic evaluation of summaries,” in Text Summarization Branches Out. Barcelona, Spain: Association for Computational Linguistics, Jul. 2004, pp. 74–81. [Online]. Available: https://aclanthology.org/W04-1013/
+[42]
+M. Popović, “chrF: character n-gram F-score for automatic MT evaluation,” in Proceedings of the Tenth Workshop on Statistical Machine Translation, O. Bojar, R. Chatterjee, C. Federmann, B. Haddow, C. Hokamp, M. Huck, V. Logacheva, and P. Pecina, Eds. Lisbon, Portugal: Association for Computational Linguistics, Sep. 2015, pp. 392–395. [Online]. Available: https://aclanthology.org/W15-3049/
+[43]
+A. Lavie and A. Agarwal, “Meteor: an automatic metric for mt evaluation with high levels of correlation with human judgments,” in Proceedings of the Second Workshop on Statistical Machine Translation, ser. StatMT ’07. USA: Association for Computational Linguistics, 2007, p. 228–231.
+[44]
+[Online]. Available: https://openai.com/index/openai-o1-system-card
+[45]
+DeepSeek-AI, Q. Zhu, D. Guo, Z. Shao, D. Yang, P. Wang, R. Xu, Y. Wu, Y. Li, H. Gao, S. Ma, W. Zeng, X. Bi, Z. Gu, H. Xu, D. Dai, K. Dong, L. Zhang, Y. Piao, Z. Gou, Z. Xie, Z. Hao, B. Wang, J. Song, D. Chen, X. Xie, K. Guan, Y. You, A. Liu, Q. Du, W. Gao, X. Lu, Q. Chen, Y. Wang, C. Deng, J. Li, C. Zhao, C. Ruan, F. Luo, and W. Liang, “Deepseek-coder-v2: Breaking the barrier of closed-source models in code intelligence,” 2024. [Online]. Available: https://arxiv.org/abs/2406.11931
+[46]
+A. Chaturvedi, D. Nichols, S. Singh, and A. Bhatele, “Hpc-coder-v2: Studying code llms across low-resource parallel languages,” 2024. [Online]. Available: https://arxiv.org/abs/2412.15178
+[47]
+A. Q. Jiang, A. Sablayrolles, A. Mensch, C. Bamford, D. S. Chaplot, D. de las Casas, F. Bressand, G. Lengyel, G. Lample, L. Saulnier, L. R. Lavaud, M.-A. Lachaux, P. Stock, T. L. Scao, T. Lavril, T. Wang, T. Lacroix, and W. E. Sayed, “Mistral 7b,” 2023. [Online]. Available: https://arxiv.org/abs/2310.06825
+[48]
+A. Bhosale, P. Barakhshan, M. R. Rosas, and R. Eigenmann, “Automatic and interactive program parallelization using the cetus source to source compiler infrastructure v2.0,” Electronics, vol. 11, no. 5, 2022. [Online]. Available: https://www.mdpi.com/2079-9292/11/5/809
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

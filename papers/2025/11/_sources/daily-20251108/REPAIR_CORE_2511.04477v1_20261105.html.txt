@@ -1,0 +1,536 @@
+1Introduction
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+Background: Sparsity in LLM inference
+Problem & our techniques
+Results
+Contributions
+2 Motivations
+Dynamic Sparsity: Neuron vs. Activation
+Conflict between dynamic sparsity and quantization
+3 Overview
+3.1 System model
+3.2 The Operations
+3.3 Applicability
+4 Design
+4.1 New Zigzag quantization weight layout
+4.1.1 Primer on Quantization
+4.1.2 Challenges and our Zigzag weight layout
+Challenges
+Zigzag weight layout: Column-Aligned Grouping with Row-Major Storage
+4.1.3 Applicability and generalizability
+4.2 Kernel design for quantized activation sparsity
+4.2.1 Default GPU processing scheme and challenges
+4.2.2 Zigzag GPU compute kernel
+4.2.3 Load balancing for activation sparsity
+Sparse index collecting kernel design
+5 Implementation
+Customized quantization
+Calibration threshold calculation
+Operation details
+6 Evaluation
+6.1 Evaluation setup
+Test platforms
+Models and Datasets
+Baselines
+6.2 End-to-end results
+Latency reduction
+Accuracy comparison
+6.3 Micro-benchmark on GEMV
+Dense GEMV comparison
+Sparse GEMV speedup
+7 Related work
+Dynamic Sparsity in LLM inference
+Quantization for efficient LLM inference
+GPU kernel support for sparse computation
+8 Conclusions
+References
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.04477v1 [cs.DC] 06 Nov 2025
+[p1]
+marginparsep has been altered.
+topmargin has been altered.
+marginparwidth has been altered.
+marginparpush has been altered.
+[p2]
+The page layout violates the ICML style.
+[p3]
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+[p4]
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+[p5]
+Enabling Dynamic Sparsity in Quantized LLM Inference
+[p6]
+Rongxiang Wang 1 2
+Kangyuan Shu 2
+Felix Xiaozhu Lin 1
+††footnotetext: *Equal contribution
+1Department of Computer Science, University of Virginia, Charlottesville, Virginia
+2Zoom Communications Inc, USA.
+Correspondence to: Rongxiang Wang <waq9hw@virginia.edu>.
+Preliminary work. Under review.
+[abstract1] Abstract
+Deploying large language models (LLMs) on end-user devices is gaining importance due to benefits in responsiveness, privacy, and operational cost. Yet the limited memory and compute capability of mobile and desktop GPUs make efficient execution difficult. Recent observations suggest that the internal activations of LLMs are often dynamically sparse, meaning that for each input, only part of the network contributes significantly to the output. Such sparsity could reduce computation, but it interacts poorly with group-wise quantization, which remains the dominant approach for fitting LLMs onto resource-constrained hardware.
+To reconcile these two properties, this study proposes a set of techniques that realize dynamic sparse inference under low-bit quantization. The method features: (1) a zigzag-patterned quantization layout that organizes weights in a way consistent with activation sparsity and improves GPU memory locality; (2) a specialized GEMV kernel designed for this layout to fully utilize parallel compute units; and (3) a compact runtime mechanism that gathers sparse indices with minimal overhead.
+Across several model scales and hardware configurations, the approach achieves up to 1.55× faster decoding throughput while maintaining accuracy comparable to dense quantized inference, showing that structured sparsity and quantization can effectively coexist on commodity GPUs.
+[S1]
+1 Introduction
+[S1.p1]
+This paper answers the following question: how to exploit activation sparsity in quantized LLM inference, which has been pervasive in efficient LLM deployment.
+[S1.SS0.SSS0.Px1]
+Background: Sparsity in LLM inference
+[S1.SS0.SSS0.Px1.p1]
+LLMs are increasingly deployed on client devices to support emerging generative applications such as intelligent assistants and on-device copilots Inc. (2025b); Inc. (2025a); Wen et al. (2024). A fundamental challenge in these deployments is the tension between ever-growing model sizes and the limited compute capability of client or mobile devices.
+Recent studies on LLM sparsity have opened new opportunities to boost LLM inference efficiency Liu et al. (2023); Song et al. (2024); Liu et al. (2025); Zhang et al. (2025). These works observe that during inference, different inputs activate distinct subsets of model parameters, i.e. only a portion of the network contributes meaningfully to a specific input and its prediction.
+This dynamic sparsity phenomenon aligns conceptually with the mixture-of-experts paradigm Shazeer et al. (2017), where only a small subset of experts is used per input.
+Figure 1: Our zigzag quantization layout and GPU kernel co-design enables structured sparse computation. (a) Default row-wise layout conflicts with activation sparsity and causes irregular GPU execution. (b) Our Zigzag layout aligns with column-wise activaiton sparsity, enabling efficient structured processing on GPU.
+[S1.SS0.SSS0.Px1.p2]
+Existing dynamic sparsity broadly falls into two categories:
+neuron sparsity and activation sparsity.
+Neuron sparsity Liu et al. (2023), which is better known, originates from observations in the feed-forward networks (FFNs) within transformer blocks. Since the activation function selectively activates only a portion of the intermediate neurons, the corresponding rows and columns in the up- and down-projection matrices can be skipped during inference.
+[S1.SS0.SSS0.Px1.p3]
+Activation sparsity Liu et al. (2025), which is the focus on this paper, is a more recent approach.
+It generalizes the sparsity concept to all multiplications between hidden states and weights.
+Given hidden states, the approach identifies sparse entries, i.e. those with magnitudes under a predefined threshold.
+See section 2 for a detailed explanation.
+[S1.SS0.SSS0.Px1.p4]
+To skip inference computations for sparse hidden states, General Matrix–Vector Multiplication (GEMV) GPU kernels must be customized, along with auxiliary components that identify and manage sparsity patterns at runtime.
+Existing solutions target full-precision model weights,
+and these solutions perform poorly on quantized model weights,
+as we will show in the evaluation.
+[S1.SS0.SSS0.Px2]
+Problem & our techniques
+[S1.SS0.SSS0.Px2.p1]
+Activation sparsity challenges quantization designs.
+Typically, a quantization scheme groups and stores model weights into fixed-size blocks, which are then processed block by block on GPUs. However, with activation sparsity, the activated weights become irregularly distributed across these quantization blocks.
+Therefore, it is difficult for GPU to skip computations efficiently. To address this challenge and enable activation sparsity for quantized models, weight layout and GPU kernel shall be code-signed.
+[S1.SS0.SSS0.Px2.p2]
+Our approach, called SpQt, builds upon two key techniques.
+(1) Zigzag layout of weights:
+We align the post-quantization weight layout with the sparsity pattern.
+This layout enables GPU to do structural computation skipping, while maintaining strong data locality for efficient access.
+Catering to column-wise activation patterns,
+our layout arranges weights column-wise within quantization groups, while still storing these groups in a row-major order;
+correspondingly, GPU threadgroups process localized activation regions effectively and minimizes memory access overheads.
+[S1.SS0.SSS0.Px2.p3]
+(2) Zigzag GEMV kernels:
+We codesign our GPU kernels with the Zigzag weight layout, maximizing compute parallelism.
+Our custom kernels assign additional threadgroups within each row to enhance intra-row parallelism;
+the kernels consist of a synchronization scheme for fast result aggregation across its threadgroups.
+In response to varying sparsity levels,
+we further introduce load-balancing mechanisms which keep GPU well utilized.
+Finally, we tune hyperparameter configurations according to both input characteristics and device-specific hardware constraints.
+[S1.SS0.SSS0.Px3]
+Results
+[S1.SS0.SSS0.Px3.p1]
+We implement our techniques on top of a popular inference engine Llama.cpp, employing the standard K-quantization scheme.
+We develop an offline tool that converts full-precision LLMs into
+low-bit weights in the Zigzag weight layout.
+[S1.SS0.SSS0.Px3.p2]
+We evaluate SpQt on consumer devices with Apple Silicon GPUs,
+using recent models including Llama 2 and Llama 3 at multiple parameter scales. With deployment ease, SpQt achieves up to 1.55×\times end-to-end decoding latency reduction with negligible accuracy degradation compares to the dense quantized baseline.At the hardware level, our designs delivers up to 1.8×\times higher GFLOPS over standard quantized baselines.
+[S1.SS0.SSS0.Px4]
+Contributions
+[S1.SS0.SSS0.Px4.p1]
+This paper makes the following contributions:
+(1) We propose a novel Zigzag weight layout tailored for activation sparsity and quantized LLM weights.
+With the layout, GPU preserves data locality, while skipping computations and memory access in a structural fashion.
+[S1.SS0.SSS0.Px4.p2]
+(2) We design new GPU kernels optimized for the weight layout and multiple quantization levels.
+These kernels maximize parallelism under sparse hidden states;
+their index-collector captures dynamic sparsity patterns at runtime, enabling fully integrated end-to-end inference.
+[S1.SS0.SSS0.Px4.p3]
+(3) We develop SpQt, a complete system that provides both quantization and sparse-inference capabilities for on-device LLMs. Comprehensive evaluations on consumer devices demonstrate significant latency and throughput improvements over existing quantization baselines.
+[S2]
+2 Motivations
+Figure 2: Comparison between (a) neuron sparsity and (b) activation sparsity.
+[S2.SS0.SSS0.Px1]
+Dynamic Sparsity: Neuron vs. Activation
+[S2.SS0.SSS0.Px1.p1]
+As illustrated in Figure 2, dynamic sparsity can be categorized into two representative forms: neuron sparsity and activation sparsity. Both aim to reduce computation by skipping unnecessary weight–activation multiplications, but they differ in where sparsity arises and how it can be exploited during inference.
+[S2.SS0.SSS0.Px1.p2]
+Neuron sparsity Liu et al. (2023) focuses on the feed-forward network (FFN) layers, particularly those using the ReLU activation function. ReLU sets some activation entries to zero when their pre-activation inputs are negative. Recall that in the FFN up-projection, each activation entry xix_{i} is computed as Wupi,:⋅xi​n​p​u​tWup_{i,:}\cdot x_{input}; in the subsequent down-projection, the same xix_{i} multiplies Wdown:,iWdown_{:,i}. When xi=0x_{i}=0, both of these matrix–vector multiplications can be skipped without affecting the output.
+Despite this potential, neuron sparsity faces two main limitations. First, it is confined to FFN layers with ReLU activations, while recent LLMs have transitioned to smoother nonlinearities such as SwiGLU Shazeer (2020); Dubey et al. (2024); Yang et al. (2025). Although some recent work proposes reverting to ReLU activations Mirzadeh et al. (2024), doing so requires additional fine-tuning, which is impractical for most users. Second, the sparsity pattern in FFNs is a posterior property—it can only be known after the activation is computed. Leveraging it therefore requires predicting the sparse pattern in advance. Prior work typically employs auxiliary low-rank predictors trained per layer to forecast which neurons will be activated, but these add nontrivial overhead and complicate deployment.
+[S2.SS0.SSS0.Px1.p3]
+In contrast, activation sparsity Liu et al. (2025) generalizes this idea to all weight–activation multiplications in modern LLMs. Instead of focusing on FFN-specific structures, it examines the hidden states and assumes that entries with small magnitudes contribute little to the final output. Formally, any hidden state entry satisfying |xi|<t​h​r​e​s​h​o​l​d|x_{i}|<threshold can be treated as zero, allowing the corresponding column W:,iW_{:,i} in the weight matrix to be skipped. Activation sparsity is easy to apply to diverse model architectures: a threshold can be calibrated once using calibration data, eliminating the need for layer-specific predictors.
+[S2.SS0.SSS0.Px2]
+Conflict between dynamic sparsity and quantization
+[S2.SS0.SSS0.Px2.p1]
+Deploying dynamic sparsity efficiently on GPU-equipped client devices requires specialized sparse GEMV kernels. In full-precision settings, where each weight is stored independently, such kernels are straightforward to implement. However, when quantization is introduced, the situation becomes more complex.
+In K-quantization (adopted in llama.cpp) Gerganov (2022); Kawrakow (2023), weights are quantized and packed into fixed-size blocks. For example, in 4-bit quantization (Q_4K), 256 consecutive weights are grouped into one block, with 4-bit compressed weights and associated 32-bit scale and offset values for dequantization. These blocks are typically organized row-wise to simplify kernel design, a convention also followed by other quantization methods Dettmers et al. (2022a); Frantar et al. (2022).
+This row-wise grouping, however, directly conflicts with the column-wise sparsity pattern inherent in both neuron and activation sparsity. Sparse columns become scattered across multiple quantization blocks, making it difficult to skip computations efficiently. GPU kernels operate at the group level—for instance, in Q_4K, eight threads in a threadgroup are assigned to process a block. Skipping arbitrary weights within a block introduces branch conditions, leading to severe warp divergence and degraded performance.
+A naïve alternative is to reorganize quantization blocks column-wise to align with the sparsity structure. While this alleviates the skipping problem, it disrupts memory locality because all the threadgroups working on different columns must write back to the final result tensor, resulting in excessive memory write overhead. These conflicts reveal a fundamental incompatibility between existing quantization weight layouts and dynamic sparsity execution. This motivates the need for a novel weight layout and kernel co-design that reconciles sparsity-aware computation with quantized weight organization.
+[S3]
+3 Overview
+Figure 3: System architecture of SpQt and workflow.
+[S3.SS1]
+3.1 System model
+[S3.SS1.p1]
+SpQt consists of a complementary set of GPU kernels, a new model graph that integrates these kernels into the LLM implementation, and a standalone quantization tool that converts the model into the expected zigzag weight layout. The overall system architecture and workflow are shown in Figure 3.
+SpQt targets client devices such as smartphones, laptops, and desktops. The current implementation is specifically optimized for Apple silicon GPUs, which are commonly used for personal, on-device LLM deployments.
+[S3.SS2]
+3.2 The Operations
+[S3.SS2.p1]
+To deploy LLMs with SpQt, similar to the standard quantization procedure, the model is first quantized into the zigzag weight layout using the customized quantization tool provided. This is a one-time preprocessing step for each model. SpQt then profiles each new hardware platform with a set of GEMV shapes and its kernel to determine the optimal hyperparameter configuration for the new GEMV kernel.
+[S3.SS2.p2]
+During model inference, SpQt works with the quantized model to enable sparse computation. Specifically, for each GEMV operation except the final output embedding, the hidden states first passes through a sparse index collecting kernel to collect the indices of non-sparse entries. These indices, together with the hidden state, are then fed into the new GEMV kernel to complete the sparse computation. The sparse index collecting kernel operates with a predefined threshold, which is obtained through calibration profiling. Based on different sparsity levels, different thresholds are applied. We evaluate both a unified sparsity setting and a customized sparsity setting following TEAL Liu et al. (2025).
+[S3.SS3]
+3.3 Applicability
+[S3.SS3.p1]
+Our implementation builds on K-quantization for LLMs. The proposed ideas apply broadly to GEMV operations with group-wise quantized weight matrices. The design focuses on the decoding stage, where one token is processed in each round. We also expect it to support beam search decoding with small beam sizes. The current implementation targets Apple GPUs and is written in Metal Shading Language. We anticipate that NVIDIA GPUs can also be supported through a CUDA-based implementation.
+[S4]
+4 Design
+[S4.SS1]
+4.1 New Zigzag quantization weight layout
+[S4.SS1.SSS1]
+4.1.1 Primer on Quantization
+[S4.SS1.SSS1.p1]
+Large language models (LLMs) achieve strong generalization through billions of parameters, but this scale makes on-device deployment challenging due to large memory footprint and memory bandwidth bottlenecks. Quantization mitigates both issues by representing weights in lower precision, reducing model size and improving throughput. Methods such as LLM.int8() Dettmers et al. (2022b), GPTQ Frantar et al. (2022), and K-quantization Kawrakow (2023) demonstrate that 8-bit and 4-bit formats can shrink models to <<30% of FP16 size and deliver 2–3× speedup with minimal accuracy loss.
+[S4.SS1.SSS1.p2]
+Low-bit quantization is conducted on group level rather than per-weight level, to avoid excessive metadata overhead. Group sizes typically range from 32 to 256 weights, trading off accuracy and efficiency. A representative example is Q4_K (4 bit K-quantization) in llama.cpp, which groups weights row-wise into 256-element superblocks, each split into eight 32-element blocks. Weights are stored in 4 bits, with shared 6-bit block scales and a 16-bit superblock scale and min. During inference, weights are dequantized on the fly and multiplied with hidden states, enabling compact storage and efficient GPU execution.
+[S4.SS1.SSS2]
+4.1.2 Challenges and our Zigzag weight layout
+Figure 4: Our weight layout enables structural skipping of the computation and works more efficient with the activation sparsity compares to default weight layout in GPU processing
+[S4.SS1.SSS2.Px1]
+Challenges
+[S4.SS1.SSS2.Px1.p1]
+Grouping weights along rows of the weight matrices is the common approach, as it simplifies implementation: (1) It naturally aligns with row-parallel GEMV execution on GPUs. (2) Threads can process consecutive weights efficiently with good memory locality. However, this row-wise grouping conflicts with activation sparsity. In activation sparsity, each zeroed hidden state entry corresponds to a column of the weight matrix. When the input hidden state has a sparse pattern, the relevant columns are scattered across many row-grouped superblocks. Skipping these weights individually introduces several problems: (1) Branch divergence: In Q4_K, for example, 8 threads cooperatively process one superblock (32 weights each). To skip scattered sparse weights, fine-grained branching must be added for every weight, which significantly hurts SIMT efficiency. (2) Synchronization overhead: Divergent branches make inter-threadgroup synchronization difficult and degrade performance. Empirical experiment results show that only skip the entire superblock is practical.
+[S4.SS1.SSS2.Px2]
+Zigzag weight layout: Column-Aligned Grouping with Row-Major Storage
+[S4.SS1.SSS2.Px2.p1]
+To address this misalignment, we propose the Zigzag weight layout, a co-designed quantization weight layout that aligns with column-wise sparsity while preserving memory locality: (1) Column-based grouping: We group weights along the column dimension, so that if an input hidden state entry is sparse, all superblocks corresponding to that column can be skipped as a unit. This transforms irregular element-level skipping into structured block-level skipping. (2) Row-major superblock storage: Although grouping is column-wise, superblocks are stored in row-major order. This ensures that the output GEMV results corresponding to consecutive output neurons remain contiguous in memory, enabling efficient coalesced access during GPU execution. This zigzag arrangement provides the best of both worlds: structured sparsity skipping without branching and maintained memory locality for efficient GPU execution. (Details on kernel design to exploit this layout are discussed in Section 4.2.)
+[S4.SS1.SSS3]
+4.1.3 Applicability and generalizability
+[S4.SS1.SSS3.p1]
+Our Zigzag weight layout is conceptually simple and widely applicable. It is implemented on top of K-quantization, but it can be applied to any group-based quantization scheme (e.g., GPTQ) and any bitwidth (e.g., 2–8 bit). It is model-agnostic and works for both autoregressive decoding and small-beam search scenarios. It is particularly beneficial when combined with activation sparsity strategies such as TEAL Liu et al. (2025).
+[S4.SS2]
+4.2 Kernel design for quantized activation sparsity
+[S4.SS2.SSS1]
+4.2.1 Default GPU processing scheme and challenges
+[S4.SS2.SSS1.p1]
+Modern GPUs follow the Single-Instruction Multiple-Threads (SIMT) execution model. Threads are organized hierarchically into warps (or simdgroups in Apple Metal), threadblocks (threadgroups), and grids. GPU compute kernels are designed to expose as much parallelism as possible by splitting the workload into fine-grained subtasks distributed across many threads. In standard LLM inference, quantized GEMV operations are implemented with highly parallel GPU kernels. Under the row-wise quantization layout (e.g., Q4_K), the kernel assigns many small threadgroups to process different rows of the weight matrix in parallel. Concretely, for a GEMV of shape (m,n)×(n,1)(m,n)\times(n,1), the default Q4_K kernel typically launches m/4m/4 threadgroups, each with 32 threads, to process four rows simultaneously. Since the m:nm:n ratio in LLM layers usually lies between 4:1 and 1:4, this row-level parallelism is sufficient to saturate the GPU’s compute resources. However, our zigzag weight layout groups weights along the column dimension, not the row. This changes the structure of the workload: In Q4_K (row grouping), each superblock corresponds to 256 columns in a single row. In zigzag (column grouping), each superblock spans 256 rows in a single column. Thus, the original compute kernel designed for row grouping cannot be directly reused. A new kernel is required to map GPU parallelism effectively onto the column-grouped weight layout, while retaining high utilization and memory locality.
+[S4.SS2.SSS2]
+4.2.2 Zigzag GPU compute kernel
+Figure 5: Our kernel introduces new parallelism scheme on the column dimension on top of the Zigzag weight layout, creates more flexibility on parallelism.
+[S4.SS2.SSS2.p1]
+To support column-wise grouped weights, one natural idea is to directly adopt a column-parallel processing scheme. In this design, each small threadgroup would be responsible for one or a few columns of superblocks. At first glance, this appears to provide a similar degree of parallelism as the original row-parallel kernel. However, this approach introduces a critical problem at the output accumulation stage. Since all threadgroups contribute to the same output vector, all of their partial results must be written to global memory through atomic operations. The resulting synchronization and memory traffic create significant overhead, which undermines the performance benefits of parallelism. For this reason, a purely column-parallel strategy is unsuitable for our goal of efficient sparse inference on mobile GPUs. Instead, we adopt a hybrid strategy that preserves row-level parallelism while introducing controlled column-level parallelism inside each superblock row. Concretely, for each row of superblocks, we launch n1n_{1} threadgroups, each containing n2n_{2} simdgroups. The total n1×n2n_{1}\times n_{2} simdgroups collaboratively process the column segments within that row. Each simdgroup iterates through its assigned segment of superblocks, performs local multiply–accumulate operations, and keeps intermediate partial sums in registers or local memory. Only after finishing its segment does it synchronize with other simdgroups in the same row to reduce the local partials into the final output vector. This approach eliminates the heavy write contention of column-parallel design while still enabling fine-grained parallelism along the column dimension. Compared to the default Q4_K kernel, the degree of row-wise parallelism is reduced from m/4m/4 to m/256m/256, since each superblock row corresponds to 256 rows of weights. At the same time, the degree of intra-row parallelism is increased from 1 to n1×n2n_{1}\times n_{2}, which gives us a flexible tuning space to match the workload characteristics and device capabilities. Figure 5 shows the parallelism scheme difference between the default kernel and ours. The optimal configuration of n1×n2n_{1}\times n_{2} depends on several factors. For layers with long row dimensions, such as the down-projection in feed-forward networks, a higher intra-row parallelism tends to yield better utilization. On GPUs with lower memory bandwidth, however, smaller n1×n2n_{1}\times n_{2} values are preferred to reduce synchronization and memory write overhead. In addition, changing the quantization bitwidth shifts the balance between computation and memory access, which in turn influences the best configuration. By adjusting these parameters, the zigzag kernel can achieve performance comparable to, and in many cases better than, the default kernel even in dense compute scenarios.
+[S4.SS2.SSS3]
+4.2.3 Load balancing for activation sparsity
+Figure 6: Load balancing for activation sparsity.
+[S4.SS2.SSS3.p1]
+While the zigzag kernel performs efficiently in dense scenarios, introducing activation sparsity complicates the execution dynamics. A naive way to exploit sparsity is to check the hidden state entry value during kernel execution and skip the corresponding superblock if it falls below the sparsity threshold. Although conceptually simple, this strategy leads to severe workload imbalance across simdgroups. In the dense case, each simdgroup is assigned an equal number of superblocks, which guarantees balanced execution and minimal synchronization overhead. When sparsity is applied, however, the number of active superblocks assigned to each simdgroup becomes unpredictable. Some simdgroups may skip most of their assigned work, while others must process a disproportionately large number of active superblocks. As a result, faster simdgroups are forced to wait at synchronization points, creating stragglers and hurting overall kernel efficiency.
+To address this problem, we decouple the mapping of threadgroups from the static structure of the matrix and base it instead on the actual active entries at runtime. Specifically, before launching the main GEMV kernel, we run a sparse index collection pass that scans the hidden state vector and records the indices of all non-sparse entries. This results in an array idx[0:nn​s]idx[0:n_{ns}], where nn​sn_{ns} is the number of active (non-sparse) entries. The GEMV kernel then partitions this index array evenly across the available simdgroups rather than statically assigning them consecutive superblocks. If there are n1×n2n_{1}\times n_{2} simdgroups working on a superblock row, each simdgroup processes approximately nn​s/(n1×n2)n_{ns}/(n_{1}\times n_{2}) active superblocks. Figure 6 shows a minimal example of load balancing when nn​s=9n_{ns}=9 and n1×n2=3n_{1}\times n_{2}=3. This dynamic redistribution ensures that all simdgroups receive a balanced amount of actual work regardless of the sparsity pattern. By equalizing the workload in this way, we significantly reduce idle time during synchronization and maintain high GPU utilization even at high sparsity levels.
+[S4.SS2.SSS3.Px1]
+Sparse index collecting kernel design
+[S4.SS2.SSS3.Px1.p1]
+Efficient sparse index collection is a key component of the load balancing scheme. The task can be formulated as a classic parallel scan problem: given a binary mask representing which hidden state entries are above the sparsity threshold, we need to produce the list of indices corresponding to active entries. Our implementation follows a two-stage design. First, we perform a parallel prefix-sum (scan) over the binary mask to determine the output positions for each active entries. We use the Blelloch prefix-sum algorithm Blelloch (1990), a well-established approach that allows work-efficient parallel scans. Second, based on the prefix-sum results, each thread writes its active index into the correct position of the output array, producing a compact list of active column indices. Since the number of threads in a single threadgroup is limited (for example, 1024 on Apple GPUs), we divide the mask into multiple segments and assign one threadgroup to each segment. A global atomic counter tracks the number of indices already written to the output array. When a threadgroup finishes its scan and scatter, it atomically reserves an offset in the global output buffer, increments its local index positions accordingly, and writes the indices to their final locations. This strategy maintains full parallelism across multiple threadgroups and ensures that the output index array is stored contiguously, enabling efficient coalesced reads in the subsequent sparse GEMV kernel. The combination of prefix-sum–based indexing and atomic offset accumulation provides a fast, scalable mechanism for handling sparsity without compromising GPU efficiency.
+[S5]
+5 Implementation
+[S5.p1]
+We implement our system in approximately 8K SLOC of C/C++ on top of the llama.cpp Gerganov (2022) b5711 release. In addition, we develop a calibration threshold calculation tool in roughly 100 lines of Python, building on top of TEAL Liu et al. (2025), to compute thresholds corresponding to different levels of activation sparsity.
+[S5.SS0.SSS0.Px1]
+Customized quantization
+[S5.SS0.SSS0.Px1.p1]
+We extend the original llama.cpp quantization tool to support our zigzag weight layout. Using this tool, we quantize a series of Llama models, including Llama 2 (7B, 13B, 70B) and Llama 3 (8B). Following the standard practice in LLM inference, we quantize all weight matrices involved in GEMV during decoding—except for the token embedding and the output embedding—to Q4_K format under the new layout. This quantization step is a one-time preprocessing effort per model, and the time cost is comparable to the default quantization. For example, quantizing a 70B model takes less than five minutes on a commodity workstation.
+[S5.SS0.SSS0.Px2]
+Calibration threshold calculation
+[S5.SS0.SSS0.Px2.p1]
+To support different sparsity configurations, we reuse activation calibration results from TEAL and build an additional tool to compute sparsity thresholds. The tool supports two modes. In the unified sparsity mode, a single global sparsity level is applied to all components, and the corresponding threshold is computed uniformly. In the customized TEAL mode, we reuse TEAL’s greedy search sparsity pattern but compute average sparsity for two groups of the matrices: WqW_{q}, WkW_{k}, WvW_{v} and Wf​f​n−u​pW_{ffn-up}, Wf​f​n−g​a​t​eW_{ffn-gate} to let them so that they share a common threshold. This strategy reduces the overhead of sparse index collection.
+[S5.SS0.SSS0.Px3]
+Operation details
+[S5.SS0.SSS0.Px3.p1]
+The overall inference workflow of our system remains consistent with conventional LLM inference. The prompt tokens are first processed in the prefill stage, followed by autoregressive decoding where tokens are generated one by one using greedy decoding. During the prefill stage, the system executes dense kernels rather than sparse ones. This choice is motivated by two factors. First, the hidden states across different prompt tokens exhibit low sparsity when aggregated, as different tokens trigger different sets of neurons. Second, prior work (TEAL) has shown that applying sparse computation during prefill can degrade overall model quality. At runtime, the system automatically dispatches dense kernels when the token count is greater than one, and sparse kernels during decoding. The dense kernel currently extends from our GEMV implementation and therefore does not yet employ a dedicated tiling-based GEMM optimization. Our zigzag weight layout is compatible with such tiling optimizations, and we plan to integrate them in future work to further reduce prefill latency.
+[S6]
+6 Evaluation
+[S6.SS1]
+6.1 Evaluation setup
+[S6.SS1.p1]
+In this evaluation, we aim to demonstrate the effectiveness of SpQt in enabling low-bit LLM inference with activation sparsity and achieving speedups on client devices.
+[S6.SS1.SSS0.Px1]
+Test platforms
+Table 1: Hardware configurations for evaluation.
+[S6.SS1.SSS0.Px1.p1]
+We evaluate SpQt on a range of Arm-based chips designed for client devices, including the Apple M2 series (5 nm) and A19 Pro (3 nm), as listed in Table 1. Apple Silicon devices are well known for their strong GPU support and large unified memory, and have become popular in the AI community for hosting local LLM inference.
+[S6.SS1.SSS0.Px2]
+Models and Datasets
+[S6.SS1.SSS0.Px2.p1]
+We evaluate Llama-2 and Llama-3 models at scales ranging from 7B to 70B parameters. These models are chosen because they are widely used open-source LLMs and their architectures are representative of the state of the art. We use 4-bit K-quantization as the main testing configuration, as it offers a strong balance between model size, inference latency, and accuracy. The Llama-3-70B model is excluded from evaluation due to a known quantization accuracy degradation issue specific to this model Qin (2024). For accuracy evaluation, we use the wikitext.test dataset to measure perplexity under different settings. For latency evaluation, we conduct inference using a short prompt of approximately 10 tokens and report the resulting per-token decoding latency.
+[S6.SS1.SSS0.Px3]
+Baselines
+[S6.SS1.SSS0.Px3.p1]
+We evaluate our approach against several baselines for both end-to-end LLM inference and GEMV microbenchmarks:
+•
+[S6.I1.i1.p1]
+K-quant original (Q4_K) – The default K-quantization kernel used in llama.cpp, which represents the most widely adopted baseline for low-bit LLM inference. This serves as the dense quantized reference implementation.
+•
+[S6.I1.i2.p1]
+Naive sparse (original weight layout) – A straightforward extension of the default kernel that skips computations for sparse weights within each superblock without modifying the weight layout. This baseline reflects the naive application of activation sparsity on top of existing quantized kernels.
+•
+[S6.I1.i3.p1]
+Ours dense – Our new kernel implementation using the zigzag quantization weight layout, without applying sparsity. This isolates the benefit of the new layout and kernel design under dense execution.
+•
+[S6.I1.i4.p1]
+Ours sparse (no load balancing) – Extends Ours dense by skipping superblock computations on the fly when the corresponding entries in the hidden states are sparse. This baseline captures the impact of activation sparsity without addressing load imbalance.
+•
+[S6.I1.i5.p1]
+Ours sparse (full) – Our complete kernel with zigzag layout and load-balanced sparse execution at different sparsity levels. This represents the full design of SpQt.
+All sparse baselines are evaluated under 25%, 40%, and 50% sparsity levels.
+[S6.SS2]
+6.2 End-to-end results
+[S6.SS2.SSS0.Px1]
+Latency reduction
+Table 2: End-to-end decoding latency (ms/token) and speedup over dense Q4_K across Llama models and Apple SoCs. Our method achieves up to 1.55× speedup on A19 Pro, 1.46× on M2, 1.32× on M2 Pro, and 1.45× on M2 Max.
+Figure 7: End-to-end speedup at 50% sparsity compared to three baselines. B1 suffers from severe slowdown, B2 offers limited gains, while our method generally delivers higher speedup across all settings.
+[S6.SS2.SSS0.Px1.p1]
+We benchmark Llama-2 (7B, 13B and 70B) and Llama-3 (8B) models on Apple A19 pro, M2, M2 Pro and M2 Max chips to evaluate our method on end-to-end decoding speedup. As shown in the Table 2, quantization alone already provides significant acceleration, with 4 bit quantization (Q4_K) achieving more than 2× speedup over the full-precision baseline. Building on top of this, our method brings a consistent decoding throughput improvement as sparsity increases. Specifically, the decoding throughput improves by up to 1.47×\times on M2 Max, 1.33×\times on M2 Pro and 1.39×\times on M2 compare to the Q4_K dense baseline at 50% sparsity. Larger models on weaker hardware show show greater speedups, indicating our method works better when the compute is more intense to the hardware.
+[S6.SS2.SSS0.Px1.p2]
+Compared with Baseline 1 (Naive sparse in original weight layout) and Baseline 2 (our layout without load balancing), SpQt achieves consistently higher speedup across different hardware platforms and model sizes (Figure 7). Baseline 1 suffers from substantial overhead introduced by fine-grained branching in GPU kernels, which significantly delays execution. Baseline 2 provides moderate improvements by eliminating branch conditions, but its performance is limited by workload imbalance across threadgroups. Even at 50% sparsity, the observed speedup is notably lower than expected. In contrast, our full design effectively removes both branching and imbalance, leading to superior performance.
+[S6.SS2.SSS0.Px2]
+Accuracy comparison
+Table 3: Perplexity of Llama-2/3 models under Q4_K quantization and different activation sparsity levels. Up to 50% sparsity results in only marginal degradation compared to dense inference, while higher sparsity (65%) shows noticeable quality loss.
+[S6.SS2.SSS0.Px2.p1]
+We evaluate the impact of activation sparsity on model quality using perplexity across multiple Llama models and sparsity levels (Table 3). Consistent with TEAL Liu et al. (2025), applying sparsity up to 50% introduces only minor accuracy degradation while enabling substantial speedups. For example, on Llama-2-7B, perplexity increases from 5.28 (Q4_K) to 5.27 at 25% and 5.65 at 50% sparsity, with similar trends for larger models and changes typically below 0.4.
+[S6.SS2.SSS0.Px2.p2]
+At 65% sparsity, the degradation becomes more noticeable (e.g., 5.28 → 7.39 on Llama-2-7B), reflecting the loss of informative hidden state entries. Overall, activation sparsity up to 50% maintains accuracy close to dense inference, validating its practicality for training-free, quantized LLM decoding.
+Figure 8: Latency of sparse GEMV decreases steadily with higher sparsity levels (25%–50%) across GEMV shapes from Llama-3-8B, Llama-2-13B, and Llama-2-70B, with the greatest gains for large K.
+Figure 9: Speedup of sparse GEMV at 50% sparsity across GEMV shapes from Llama-3-8B, Llama-2-13B, and Llama-2-70B. Naïve sparse (B1) shows significant slowdown due to branching, B2 shows modest gains, and our full design delivers 1.51–1.78× speedup by combining zigzag layout with load-balanced kernel.
+Figure 10: Relative latency of our dense GEMV kernel under different threadgroup counts (tg) and input size (x), with simdgroup count fixed at 2. With appropriate tg settings, our kernel matches or outperforms the baseline. Larger GEMV shapes benefit more from the kernel’s flexible multi-dimensional parallelism, leading to improved scalability and efficiency.
+[S6.SS3]
+6.3 Micro-benchmark on GEMV
+[S6.SS3.SSS0.Px1]
+Dense GEMV comparison
+[S6.SS3.SSS0.Px1.p1]
+We benchmark our kernel on 15 GEMV input shapes with
+m∈2048,4096,8192m\in{2048,4096,8192} and
+k∈1024,2048,4096,8192,16384k\in{1024,2048,4096,8192,16384}.
+Figure 10 reports the latency of our kernel relative to the dense baseline under different hyperparameter settings.
+Across all shapes, with an appropriate configuration, our kernel consistently achieves performance on par or better than the baseline, reaching up to 17% lower latency.
+[S6.SS3.SSS0.Px1.p2]
+Two hyperparameters strongly influence performance: (1) the simdgroup count within each threadgroup, and (2) the threadgroup count per superblock row of the weight matrix.
+The simdgroup setting controls the level of parallelism within a threadgroup and its resource footprint.
+Empirically, a simdgroup count of 2–4 provides the best balance between parallelism and hardware utilization.
+All results in Figure 10 adopt sg=2 as the default.
+[S6.SS3.SSS0.Px1.p3]
+We observe that the optimal threadgroup count depends on k dimension. Larger k values favor higher threadgroup counts, which better exploit parallelism along the row dimension, while smaller k values benefit from lower threadgroup counts to reduce synchronization overhead.
+Overall, our kernel demonstrates the largest gains at high k:m ratios, where increased parallelism can be effectively utilized.
+[S6.SS3.SSS0.Px2]
+Sparse GEMV speedup
+[S6.SS3.SSS0.Px2.p1]
+We benchmark our sparse kernel on GEMV shapes in Llama-3-8B, Llama-2-13B and Llama-2-70B. As shown in Figure 8, at 25%, 40% and 50%, our kernel effectively delivers up to 1.22×\times speedup for 25%, up to 1.51×\times speedup for 40% and up to 1.78×\times speedup for 50%. Larger K dimension benefit more from sparsity due to more flexible parallelism setting in our kernel. The best configuration on threadgroups and simdgroups (tg = 32, sg = 2) remains effective under sparse GEMV computation. The overall results also show our kernel design can properly handle the dynamic sparsity and maintain scalability under different sparse level.
+[S6.SS3.SSS0.Px2.p2]
+We further compare our sparse kernel against the dense baseline, Naive sparse (B1), and Ours without load balancing (B2) at 50% sparsity (Figure 9). Across all tested input shapes, B1 exhibits severe slowdowns, achieving less than 0.2×\times speedup due to fine-grained branching in the GPU kernel that stalls parallel execution. B2 provides only modest gains (1.02-1.06×\times) despite the 50% sparsity, as load imbalance offsets most of the potential time savings. In contrast, our full design consistently achieves 1.51–1.78× speedup, demonstrating the effectiveness of combining the zigzag weight layout with load-balanced GPU kernel design for quantized GEMV under activation sparsity.
+[S7]
+7 Related work
+[S7.SS0.SSS0.Px1]
+Dynamic Sparsity in LLM inference
+[S7.SS0.SSS0.Px1.p1]
+Dynamic sparsity reduces inference cost by exploiting the fact that different inputs activate only subsets of model weights. Early work such as DejaVu Liu et al. (2023) and PowerInfer Song et al. (2024) targeted FFN layers with ReLU activations, requiring fine-tuning Mirzadeh et al. (2024) for FFN with other activations and auxiliary predictors, complicating deployment. More recent methods, including TEAL Liu et al. (2025) and R-Sparse Zhang et al. (2025), generalize sparsity to low-magnitude hidden state entries across the entire network, achieving substantial savings with minimal accuracy loss. However, these approaches focus on dense weight layouts and full-precision kernels, leaving integration with quantized models unexplored. Our work addresses this gap through a co-designed weight layout and GPU kernel for low-bit sparse inference.
+[S7.SS0.SSS0.Px2]
+Quantization for efficient LLM inference
+[S7.SS0.SSS0.Px2.p1]
+Quantization reduces memory footprint and boosts throughput by lowering weight bitwidth, as shown in LLM.int8() Dettmers et al. (2022b), GPTQ Frantar et al. (2022), and K-quantization Kawrakow (2023). Existing methods optimize dense inference, but conventional row-grouped layouts misalign with activation sparsity. We introduce a zigzag weight layout that structurally aligns with sparsity and enables efficient skipping.
+[S7.SS0.SSS0.Px3]
+GPU kernel support for sparse computation
+[S7.SS0.SSS0.Px3.p1]
+Effectively leveraging sparsity requires dedicated GPU kernel support. Polar Sparsity Shrestha et al. (2025) explores sparsity-aware GPU acceleration for batched LLM serving, while SpInfer Fan et al. (2025) utilizes tensor cores for SpMM acceleration. TEAL Liu et al. (2025) and PowerInfer Song et al. (2024) also include GPU kernels for dynamic sparse inference but primarily target full-precision or static sparsity scenarios.
+These approaches highlight the potential of GPU kernel optimization for sparse execution, yet they do not address the interaction between dynamic sparsity and quantized weight layouts, which is particularly critical for edge and client deployments. Our work bridges this gap through a co-design of quantization layout and GPU kernel, enabling low-bit dynamic sparse inference on mobile GPUs.
+[S8]
+8 Conclusions
+[S8.p1]
+We presented SpQt, a new method for efficient low-bit LLM inference that leverages dynamic sparsity. SpQt introduces a zigzag quantization layout aligned with activation sparsity and a sparsity-aware GPU kernel that maximizes parallelism and preserves data locality. This co-design bridges the gap between quantization and sparsity, enabling practical sparse inference on client devices. Our evaluation shows up to 1.55× decoding throughput improvement with minimal accuracy loss.
+[bib]
+References
+Blelloch (1990)
+G. E. Blelloch
+Prefix sums and their applications.
+Cited by: §4.2.3.
+Dettmers et al. (2022a)
+T. Dettmers, M. Lewis, Y. Belkada, and L. Zettlemoyer
+Gpt3. int8 (): 8-bit matrix multiplication for transformers at scale.
+Advances in neural information processing systems 35, pp. 30318–30332.
+Cited by: §2.
+Dettmers et al. (2022b)
+T. Dettmers, M. Lewis, Y. Belkada, and L. Zettlemoyer
+LLM.int8(): 8-bit matrix multiplication for transformers at scale.
+In Proceedings of the 36th International Conference on Neural Information Processing Systems,
+NIPS ’22, Red Hook, NY, USA.
+External Links: ISBN 9781713871088
+Cited by: §4.1.1,
+§7.
+Dubey et al. (2024)
+A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Yang, A. Fan, et al.
+The llama 3 herd of models.
+arXiv e-prints, pp. arXiv–2407.
+Cited by: §2.
+Fan et al. (2025)
+R. Fan, X. Yu, P. Dong, Z. Li, G. Gong, Q. Wang, W. Wang, and X. Chu
+SpInfer: leveraging low-level sparsity for efficient large language model inference on gpus.
+In Proceedings of the Twentieth European Conference on Computer Systems,
+EuroSys ’25, New York, NY, USA, pp. 243–260.
+External Links: ISBN 9798400711961,
+Link,
+Document
+Cited by: §7.
+Frantar et al. (2022)
+E. Frantar, S. Ashkboos, T. Hoefler, and D. Alistarh
+Gptq: accurate post-training quantization for generative pre-trained transformers.
+arXiv preprint arXiv:2210.17323.
+Cited by: §2,
+§4.1.1,
+§7.
+Gerganov (2022)
+G. Gerganov
+Ggerganov/llama.cpp.
+Note: Accessed: 2024-10-30
+External Links: Link
+Cited by: §2,
+§5.
+Inc. (2025a)
+A. Inc.Apple intelligence(Website)
+External Links: Link
+Cited by: §1.
+Inc. (2025b)
+M. Inc.Microsoft copilot(Website)
+External Links: Link
+Cited by: §1.
+Kawrakow (2023)
+Kawrakow
+Ggerganov/llama.cpp k-quants #1684.
+Note: Accessed: 2024-10-30
+External Links: Link
+Cited by: §2,
+§4.1.1,
+§7.
+Liu et al. (2025)
+J. Liu, P. Ponnusamy, T. Cai, H. Guo, Y. Kim, and B. Athiwaratkun
+Training-free activation sparsity in large language models.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1,
+§1,
+§2,
+§3.2,
+§4.1.3,
+§5,
+§6.2,
+§7,
+§7.
+Liu et al. (2023)
+Z. Liu, J. Wang, T. Dao, T. Zhou, B. Yuan, Z. Song, A. Shrivastava, C. Zhang, Y. Tian, C. Ré, and B. Chen
+Deja vu: contextual sparsity for efficient llms at inference time.
+In Proceedings of the 40th International Conference on Machine Learning,
+ICML’23.
+Cited by: §1,
+§1,
+§2,
+§7.
+Mirzadeh et al. (2024)
+S. I. Mirzadeh, K. Alizadeh-Vahid, S. Mehta, C. C. del Mundo, O. Tuzel, G. Samei, M. Rastegari, and M. Farajtabar
+ReLU strikes back: exploiting activation sparsity in large language models.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §2,
+§7.
+Qin (2024)
+M. Qin
+The uniqueness of llama3-70b with per-channel quantization: an empirical study.
+arXiv e-prints, pp. arXiv–2408.
+Cited by: §6.1.
+Shazeer et al. (2017)
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean
+Outrageously large neural networks: the sparsely-gated mixture-of-experts layer.
+In International Conference on Learning Representations,
+Cited by: §1.
+Shazeer (2020)
+N. Shazeer
+Glu variants improve transformer.
+arXiv preprint arXiv:2002.05202.
+Cited by: §2.
+Shrestha et al. (2025)
+S. Shrestha, B. Settlemyer, N. Dryden, and N. Reddy
+Polar sparsity: high throughput batched llm inferencing with scalable contextual sparsity.
+External Links: 2505.14884,
+Link
+Cited by: §7.
+Song et al. (2024)
+Y. Song, Z. Mi, H. Xie, and H. Chen
+PowerInfer: fast large language model serving with a consumer-grade gpu.
+In Proceedings of the ACM SIGOPS 30th Symposium on Operating Systems Principles,
+SOSP ’24, New York, NY, USA, pp. 590–606.
+External Links: ISBN 9798400712517,
+Link,
+Document
+Cited by: §1,
+§7,
+§7.
+Wen et al. (2024)
+H. Wen, Y. Li, G. Liu, S. Zhao, T. Yu, T. J. Li, S. Jiang, Y. Liu, Y. Zhang, and Y. Liu
+AutoDroid: llm-powered task automation in android.
+In Proceedings of the 30th Annual International Conference on Mobile Computing and Networking,
+ACM MobiCom ’24, New York, NY, USA, pp. 543–557.
+External Links: ISBN 9798400704895,
+Link,
+Document
+Cited by: §1.
+Yang et al. (2025)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al.
+Qwen3 technical report.
+arXiv preprint arXiv:2505.09388.
+Cited by: §2.
+Zhang et al. (2025)
+Z. Zhang, Z. Liu, Y. Tian, H. Khaitan, Z. Wang, and S. Li
+R-sparse: rank-aware activation sparsity for efficient llm inference.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1,
+§7.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

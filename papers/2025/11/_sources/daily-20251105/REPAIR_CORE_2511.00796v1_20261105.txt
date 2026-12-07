@@ -1,0 +1,1750 @@
+
+
+
+AReaL-Hex: Accommodating Asynchronous RL Training over Heterogeneous GPUs
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Preliminaries and Related Work
+
+
+2.1 RL Training System for LLMs.
+
+2.2 LLM Service over Heterogeneity.
+
+
+3 Observation and Opportunity
+
+4 Scheduling with Heterogeneity
+
+
+4.1 Problem Formulation
+
+4.2 Search Phase Algorithm
+
+
+4.2.1 Searching Model Training Execution Plan
+
+4.2.2 Searching Rollout Generation Execution Plan
+
+
+4.3 Repartition Phase Algorithm
+
+4.4 Experimental Setup
+
+4.5 End-to-end System Performance Comparison (Q1)
+
+4.6 Breakdown System Performance Comparison (Q2)
+
+4.7 Ablation Study & Case Studies (Q3)
+
+4.8 Evaluation on Scheduling Algorithm (Q4)
+
+
+5 Conclusion
+
+References
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.00796v1 [cs.DC] 02 Nov 2025
+
+
+\contribution
+
+∗Equal contribution
+
+
+AReaL-Hex: Accommodating Asynchronous RL Training over Heterogeneous GPUs
+
+
+Ran Yan1∗
+
+  
+Youhe Jiang1∗
+
+  
+Tianyuan Wu1
+
+  
+Jiaxuan Gao2
+
+  
+Zhiyu Mei3
+
+  
+Wei Fu2
+
+  
+Haohui Mai1
+
+  
+Wei Wang1
+
+  
+Yi Wu2
+
+  
+Binhang Yuan1
+
+Affiliation: 1HKUST, 2Tsinghua University, 3Ant Group
+
+
+Abstract
+    
+
+Maximizing the training throughput and cost-efficiency of reinforcement learning (RL) for large language models (LLMs) is essential to democratize this advanced technique. One promising but challenging approach is to deploy such a computational workflow over heterogeneous GPU clusters. Unlike conventional large-scale LLM pretraining, RL training generally decomposes into three coupled stages, i.e., rollout generation, reward computation, and policy/value updates, which exhibit markedly different compute intensities, memory footprints, and communication patterns. Recent research shows that fully asynchronous RL training can disaggregate these stages across disjoint hardware pools without sacrificing training stability, creating a great opportunity for real-world heterogeneous deployment. Towards this end, we present AReaL-Hex, a heterogeneity-aware asynchronous RL training system that effectively schedules how to execute rollout generation and policy model training over heterogeneous GPU clusters while enforcing data staleness bounds. Concretely, AReaL-Hex uses a two-phase scheduler: (i) a constrained search with mixed-integer linear programming to select per-stage parallelization strategies and workload assignments given a resource budget, and (ii) a graph-partitioning step that allocates heterogeneous GPUs and interconnects to maximize end-to-end throughput. Built atop a fully asynchronous RL architecture, AReaL-Hex maps HBM-I/O-bound generation and compute-bound optimization to more cost-efficient resources and balances their producer–consumer interactions to avoid both idleness and stale rollout trajectories. On the mathematical reasoning task with various model scales (1.5B, 7B, and 14B), compared to homogeneous deployments of state-of-the-art asynchronous RL systems: (i) When maintaining the same total budgets, AReaL-Hex delivers up to 1.50×\times higher training throughput; (ii) When achieving the same training throughput, AReaL-Hex results in up to 1.46×\times reduction in training cost.
+  
+
+
+
+
+1 Introduction
+
+
+
+Reinforcement learning (RL) has emerged as a popular approach for enhancing large language models (LLMs) across various tasks [1], including math [2], code generation [3], agentic tool use [4], etc, which becomes essential to advance the development of AI. Unlike conventional large-scale pretraining by standard stochastic gradient-based optimization, RL training comprises multiple coupled stages, where each stage includes heterogeneous compute intensities, memory footprints, and communication patterns [5]; furthermore, recent study suggests that asynchronous RL paradigm can effectively disaggregate these different stages over different set of hardwares without compromising the stability in RL training [6, 7]. Such an intrinsic computational heterogeneity under the disaggregated infrastructure naturally provides a great opportunity to deploy such a workflow over a heterogeneous GPU cluster. In this paper, we explore how to effectively schedule asynchronous RL workloads on heterogeneous resources to maximize end-to-end RL training throughput and cost-efficiency.
+
+
+Figure 1: Left: Illustration of the asynchronous RL training workflow. The computations for rollout generation and model training are overlapped. When a new version of model weights becomes available, both rollout and training processes are temporarily paused to update the rollout workers’ weights. Right: An example of scheduling results. Multiple rollout replicas, potentially configured with distinct parallelization strategies and hardware resources, are created to perform rollout generation tasks. (i) Once rollouts are completed, they are transmitted to the training workers. (ii) When the updated model weights are ready, training workers broadcast the new weights to rollout workers via NCCL collective communication operations.
+
+
+
+Deploying asynchronous RL training in heterogeneous environments promises substantial gains in resource utilization and reductions in service cost. RL training for LLM is highly resource-intensive and includes three different stages: (i) rollout generation, which conducts HBM IO–bound inference on GPUs that produces multiple responses (known as rollout) per prompt; (ii) reward estimation, which uses strategies that may require large numbers of CPU cores (e.g., sandboxed execution for coding tasks or rule-based evaluation for math) or additional GPU capacity for LLM-based value models; and (iii) model training, which is compute-bound GPU updates of the policy (and optionally value) LLMs via stochastic gradient-based optimizations, potentially with a reference model for stability.
+Recently, fully asynchronous RL training paradigm has been shown to be effective, where the three stages can execute over disjoint GPU pools, and the rollout worker GPU keeps the generation continuously while training GPUs update opportunistically, rather than waiting for the longest rollout sequence in a synchronous batch.
+This multi-stage disaggregated paradigm exhibits inherent heterogeneity in terms of compute intensity, memory bandwidth, and communication paradigm in corresponding parallel execution for each stage, making it a natural fit for clusters with different GPU with the heterogeneous GPU-interconnects, which are common in cloud and enterprise settings. We believe an efficient scheduler that is able to map the distributed execution in each stage to more cost-efficient devices and balances their asynchronous interactions could fully exploit available heterogeneous hardware, lower both time and monetary cost, and make large-scale RL more accessible.
+
+
+
+However, scheduling asynchronous RL training workflows over heterogeneity is also fundamentally challenging due to the complex training dynamics of RL and the constraints it imposes on the data staleness [8]. The state-of-the-art asynchronous RL training paradigm operates as a producer–consumer paradigm in which the rollout worker GPUs use the policy LLM to continuously generate rollouts while the training worker GPUs concurrently update the policy LLM. In such an asynchronous situation, an effective heterogeneity-aware scheduler must regulate this interaction under the explicit data staleness constraints, i.e., the training worker GPUs require a steady supply of rollouts, yet such rollouts must not be generated by policy LLM too stale that the rollout trajectory becomes obsolete.
+The difficulty is further amplified by the heterogeneity that enlarges the search space: GPU devices differ in compute throughput, HBM memory capacity and bandwidth, and interconnect topology, turning computation task placement into a complicated search problem in an exponential search space. The scheduled plan must simultaneously maintain high GPU device utilization and limit rollout data staleness, which demands some careful design of the scheduler.
+
+
+
+Despite growing interest in heterogeneity-aware scheduling for LLM serving, existing efforts address only isolated slices of the problem, i.e., either inference or training, thus falling short of the end-to-end requirements of asynchronous RL training. For the LLM training workloads, heterogeneous LLM systems such as HexiScale [9] and Metis [10] optimize synchronous LLM training across heterogeneous GPUs; on the inference side, serving frameworks including Helix [11], HexGen [12], and HexGen-2 [13] orchestrate largely general inference workloads on heterogeneous clusters. Simply composing these techniques is inadequate: an asynchronous RL training pipeline is inherently multi-stage and requires explicit control of rollout data staleness, ensuring that rollouts consumed by the training worker GPUs are bounded by the configured data staleness constraint. Thus, an effective scheduler must therefore jointly consider cross-stage heterogeneity and inter-stage coupling, which makes the scheduling space of asynchronous RL training fundamentally departs from synchronous LLM training or general LLM inference.
+
+
+
+In this paper, we introduce AReaL-Hex, a novel asynchronous RL training system designed to maximize end-to-end training throughput and cost-efficiency for RL training workloads on heterogeneous GPU clusters.
+The core of AReaL-Hex is a heterogeneity-aware scheduling algorithm that determines effective allocation of generation and training computation and corresponding communication under different parallelism across heterogeneous GPUs and network interconnects. Concretely, we summarize our contributions as follows:
+
+
+
+
+• 
+
+
+Contribution 1.
+We systematically characterize multi-stage asynchronous RL workloads and demonstrate that their intrinsic computational heterogeneity, i.e., HBM IO-bound rollout generation versus compute-bound policy model training, naturally aligns with heterogeneous GPU clusters. Through extensive profiling, we show that matching each stage’s resource demands to appropriate GPU types can substantially improve overall system efficiency compared to homogeneous deployments.
+
+
+• 
+
+
+Contribution 2.
+We formulate the problem of asynchronous RL training scheduling over heterogeneity, which encompasses resource allocation, parallel strategies, and workload assignments, as a constrained optimization problem with explicit data staleness bounds. To efficiently solve the scheduling problem, we propose a two-phase algorithm: (i) the first phase employs constrained search and mixed-integer linear programming (MILP) to determine optimal parallel strategies and workload assignments for generation and training under a given resource allocation; and (ii) the second phase uses graph partitioning to optimize resource allocation across heterogeneous devices, maximizing end-to-end training performance.
+
+
+• 
+
+
+Contribution 3.
+We implement AReaL-Hex and conduct extensive experiments for mathematical reasoning RL tasks and model scales (1.5B, 8B, and 14B). We want to highlight that compared to homogeneous deployments of state-of-the-art asynchronous RL systems, AReaL-Hex achieves 1.31×⁣∼\times\sim1.50×\times improvement in training throughput given the same training budget, demonstrating the substantial benefits of heterogeneity-aware scheduling for asynchronous RL training. On the other hand, when achieving the same training throughput, AReaL-Hex results in up to 1.46×\times reduction in training cost.
+
+
+
+
+
+
+
+2 Preliminaries and Related Work
+
+
+
+
+2.1 RL Training System for LLMs.
+
+
+
+RL has been applied to enhance the reasoning capabilities of LLMs [14, 15].
+Existing RL training demonstrates strong performance on reasoning tasks, achieving significant improvements in various tasks, including mathematical problem solving, code generation, and multi-hop question answering [16, 17, 18, 19, 20].
+RL training includes both the HBM IO-bound rollout generation phase and the compute-bound training phase [21, 7, 6], where both phases require careful orchestration of different parallelism strategies (e.g., data-, pipeline-, and tensor model- parallelisms), GPU resource allocation, and sequence-level scheduling (e.g., packing, KV cache management) [22, 23, 24, 25, 26]. RL training for LLMs can be categorized into synchronous and asynchronous paradigms.
+In synchronous RL training, different phases are iteratively executed: the rollout generation phase uses the latest model parameters to produce reasoning traces for each input question, and the training phase updates the model parameters based on these rollouts [27, 5].
+On the other hand, in asynchronous RL training, these phases can run in parallel: the generation phase continuously produces rollouts using potentially stale model parameters, and the training phase updates the parameters based on such rollouts [28, 29, 30, 31, 6].
+
+
+
+Due to the distinct computational characteristics of RL training with a multi-stage pipeline, recent efforts attempt to develop efficient RL training systems [32, 21, 33]. Among them,
+Verl [5] accelerates RL training with a 3D-HybridEngine for zero-redundancy resharding between actor training and generation, and an auto-mapping algorithm for GPU allocation and placement.
+StreamRL [7] addresses the pipeline bubbles and skewness-induced inefficiencies present in existing disaggregated RL frameworks, enabling flexible resource allocation. AsyncFlow [34] allows one-step parameter asynchronization between rollout generation and policy model update, minimizing hardware idling across iterations while maintaining algorithmic integrity.
+AReaL [6] decouples streaming generation from training through a fully asynchronous architecture and incorporates several algorithmic innovations, including staleness-aware training and a decoupled RL objective, which enables efficient and stable RL training for LLM reasoning.
+Different from existing works, AReaL-Hex focuses on effectively scheduling multi-stage asynchronous RL training workflows across heterogeneous GPU clusters in order to maximize resource utilization and minimizing training costs.
+
+
+
+
+
+2.2 LLM Service over Heterogeneity.
+
+
+
+Earlier cluster management frameworks laid some groundwork for heterogeneous resource scheduling in distributed computation [35, 36]. For instance, Mesos [35] pioneered a two-level scheduling architecture that enables fine-grained sharing of cluster resources among diverse frameworks, while Paragon [37] provided a QoS-aware scheduler that classifies incoming workloads to places them on the most appropriate servers based on hardware differences. Collectively, these efforts explored adapting scheduling policies to heterogeneous infrastructures.
+
+
+
+Recent research has investigated methods for leveraging heterogeneous computational resources to enhance the cost-efficiency of LLM services [10, 38, 39, 40, 41, 42, 43]. For instance, several works [44, 45] explore training LLMs on heterogeneous GPUs to enhance cost-effectiveness and resource utilization. Among them, HexiScale [9] supports hybrid and asymmetric parallelism implementations to leverage heterogeneous GPU capabilities, and optimizes these asymmetric computations with a hierarchical graph partitioning algorithm. In the context of LLM inference and serving, Helix [11] formulates heterogeneous GPU allocation and network connectivity as a max-flow problem, applying mixed-integer linear programming to identify optimal strategies for LLM inference serving. HexGen [12] introduces asymmetric partitioning and advanced scheduling mechanisms for generative inference in decentralized, heterogeneous settings. HexGen-2 [13] further extends the heterogeneity-aware scheduling on top of the disaggregated inference paradigm.
+
+
+
+
+
+
+3 Observation and Opportunity
+
+
+
+Asynchronous RL training exhibits intrinsic computational heterogeneity, where the HBM I/O-bound rollout generation and compute-bound model training can be disaggregated over different sets of GPUs. This disaggregated computational heterogeneity motivates the design of AReaL-Hex: Heterogeneous clusters can naturally align their different hardware capabilities with the heterogeneous computational demands of asynchronous RL training, providing opportunities to reduce the real-world training costs. We explore this motivation and present our observations through an illustrative case study.
+
+
+
+Benchmark setups. We maintain the same total budget, and benchmark the asynchronous RL training throughput across three settings on the 1.5B, 7B, and 14B models: (i) Homogeneous setting 1: 32 H800 GPUs. (ii) Homogeneous setting 2: 88 H20 GPUs. (iii) Heterogeneous setting: 24 H800 GPUs and 24 H20 GPUs. We benchmark both the rollout generation latency and model training latency, which comprise the major execution cost of RL training. We use the reported H800 and H20 GPU rental price by MegaScale-Infer [46]—For the H800 GPU, the rental price is $5.28 per hour; and for the H20 GPU, the rental price is $1.85 per hour.
+
+
+Figure 2: Rollout inference (short as Inf) and model training (short as Train) execution latency comparison between homogeneous setting 1, 2 and heterogeneous setting across different model scales.
+
+
+
+Observation 1: H800 GPUs with high computational power are not efficient for inference. H800 GPUs have limited HBM memory bandwidth; to avoid being bound by rollout generation, we must allocate a large fraction of H800 GPUs to rollout generation while allocating only a small fraction to model training. Under asynchronous execution, although we can balance rollout generation and model training throughput, the overall performance remains suboptimal due to inefficient rollout generation performance.
+
+
+
+Observation 2: H20 GPUs are insufficient for computationally intensive model training. Homogeneous setting 2 falls short in compute-bound model training, as the H20 GPUs have limited computational capabilities in terms of peak FLOPS. Since H20 GPUs provide only limited computational power, we must allocate a large fraction of H20 GPUs to model training. Additionally, training with a large number of H20 GPUs introduces scalability issues; empirically, we find that training with 5×\times H20 GPUs cannot sufficiently achieve the same training throughput as H800 GPUs, even if the theoretical computation power of 5 H20 GPUs is equal to 1 H800 GPU. As a result, the overall performance of homogeneous setting 2 remains suboptimal due to inefficient model training.
+
+
+
+Observation 3: Heterogeneous setting naturally leverages the advantages of both GPU types. The heterogeneous setting, which hybridizes compute-efficient H800 GPUs and memory bandwidth-efficient H20 GPUs, naturally leverages the advantages of both GPU types, thereby demonstrating superior system performance. We disaggregate the rollout generation and model training on different hardware. On the one hand, we assign the HBM memory-bound rollout generation phase to H20 GPUs, fully utilizing the abundant HBM memory bandwidth. On the other hand, we assign the compute-bound model training phase to H800 GPUs, fully leveraging the advanced computational power. Under this arrangement, both phases achieved optimal performance, thereby boosting the system performance. Compared with the homogeneous settings 1 and 2, the heterogeneous setting achieved up to 2.67×\times, and at least 1.49×\times reduction in the end-to-end RL training execution time.
+
+
+Table 1: Rollout and training per-token cost comparison of different GPU types on different model scales.
+
+
+
+
+Model
+GPU
+$ Per Inference Token
+$ Per Training Token
+
+
+1.5B
+H800
+$5.58×10−35.58\times 10^{-3}
+$1.66×10−31.66\times 10^{-3}
+
+
+H20
+$2.06×10−32.06\times 10^{-3}
+$5.16×10−35.16\times 10^{-3}
+
+
+7B
+H800
+$1.14×10−21.14\times 10^{-2}
+$3.05×10−33.05\times 10^{-3}
+
+
+H20
+$4.15×10−34.15\times 10^{-3}
+$9.51×10−39.51\times 10^{-3}
+
+
+14B
+H800
+$3.43×10−23.43\times 10^{-2}
+$0.99×10−20.99\times 10^{-2}
+
+
+H20
+$1.27×10−21.27\times 10^{-2}
+$3.10×10−23.10\times 10^{-2}
+
+
+
+
+
+Cost-efficiency analysis of different GPU types. Asynchronous RL training workloads across heterogeneous disaggregated GPUs naturally align with the distinct cost-efficiency of different GPU types. In Table 1, we present the per-token cost for H800 and H20 GPUs under both training and inference computation. For rollout generation, H20 demonstrates 2.72×\times higher cost efficiency; for training, H800 demonstrates 3.12×\times higher cost efficiency. These results confirm that the performance gains from hybridizing different GPUs originate from utilizing more cost-efficient devices for the two phases of RL training.
+
+
+
+
+
+4 Scheduling with Heterogeneity
+
+
+
+We first introduce the scheduling problem and the overview of our two-phase solution in§4.1 and then propose introduce the search phase in §4.2 and repartition phase in §4.3.
+
+
+
+
+4.1 Problem Formulation
+
+
+
+Formulation. Given a set of heterogeneous GPUs noted by 𝒟\mathcal{D}, staleness constraint parameterized by η\eta, and an expected generated rollout length distribution PP, the goal of the scheduler is to identify the optimal asynchronous RL execution plan that minimizes the δ⁡(η)\delta(\eta)-step averaged RL training time, where δ⁡(η)\delta(\eta) represents a window size used to calculate the average training time under asynchronous rollout generation, depending on the staleness η\eta. Concretely, to optimize asynchronous RL training, the scheduling algorithm should determine two essential components:
+
+
+
+
+• 
+
+
+Resource allocation, which determines the optimal allocation of the GPU set for policy (and optionally value) model training, noted by 𝒟T\mathcal{D}_{T}, where 𝒟T⊂𝒟\mathcal{D}_{T}\subset\mathcal{D} and the GPU set for rollout generation by generative inference noted by 𝒟I\mathcal{D}_{I}, where 𝒟I⊂𝒟\mathcal{D}_{I}\subset\mathcal{D}. Note that 𝒟T∪𝒟I=𝒟,𝒟T∩𝒟I=∅\mathcal{D}_{T}\cup\mathcal{D}_{I}=\mathcal{D},\mathcal{D}_{T}\cap\mathcal{D}_{I}=\emptyset, and the ideal balances between 𝒟T\mathcal{D}_{T} and 𝒟I\mathcal{D}_{I} should maximize overall RL training throughput.
+
+
+• 
+
+
+Parallel strategy and workload assignment, that determines the allocation of the distributed computational workload to each heterogeneous GPU under asynchronous RL training, given a particular resource allocation. To be more specific, this component needs to assign the parallel inference execute plan τ\tau over the GPU set 𝒟I\mathcal{D}_{I} and the training plan σ\sigma over the GPU set 𝒟T\mathcal{D}_{T}.
+
+
+
+
+
+We define a solution including these two components as a scheduled plan as the output. Concretely, given 𝒟={d1,…,dN}\mathcal{D}=\{d_{1},\ldots,d_{N}\} as a set of NN GPUs, where we note the device memory limit MdM_{d} for GPU dd, we define the scheduling problem to seek optimal parallel execution plans σ∗\sigma^{*} for model training and τ∗\tau^{*} for rollout generation over the optimal resource allocation noted by 𝒟T∗\mathcal{D}^{*}_{T} and 𝒟I∗\mathcal{D}^{*}_{I} that utilize all NN GPUs in 𝒟\mathcal{D} to minimize δ⁡(η)\delta(\eta)-step average RL training execution time subject to each GPU’s memory constraints:
+
+
+
+
+
+
+
+
+σ∗,τ∗,𝒟T∗,𝒟I∗=arg⁡minσ,τ,𝒟T,𝒟I⁡max⁡{CT,CI}\displaystyle\sigma^{*},\tau^{*},\mathcal{D}^{*}_{T},\mathcal{D}^{*}_{I}=\arg\min_{\sigma,\tau,\mathcal{D}_{T},\mathcal{D}_{I}}\max\{C_{T},C_{I}\}
+
+(1)
+
+
+
+
+where​CT=CTrain​(σ,𝒟T,δ⁡(η)),\displaystyle\text{where}\kern 5.0ptC_{T}=C_{\textsc{Train}}\left(\sigma,\mathcal{D}_{T},\delta(\eta)\right),
+
+
+
+
+
+CI=CRollout​(τ,𝒟I,P,δ⁡(η))+CReward​(δ⁡(η))+CUpdate​(σ,𝒟T,τ,𝒟I,δ⁡(η)),\displaystyle C_{I}=C_{\textsc{Rollout}}\left(\tau,\mathcal{D}_{I},P,\delta(\eta)\right)+C_{\textsc{Reward}}\left(\delta(\eta)\right)+C_{\textsc{Update}}(\sigma,\mathcal{D}_{T},\tau,\mathcal{D}_{I},\delta(\eta)),
+
+
+
+
+
+s.t.𝒟T∪𝒟I=𝒟,𝒟T∩𝒟I=∅,Mem-Cumsum(d)≤Md∀d∈𝒟.\displaystyle\text{s.t.}\kern 5.0pt\mathcal{D}_{T}\cup\mathcal{D}_{I}=\mathcal{D},\mathcal{D}_{T}\cap\mathcal{D}_{I}=\emptyset,\textsc{Mem-Cumsum}\left(d\right)\leq M_{d}\quad\forall d\in\mathcal{D}.
+
+
+
+
+
+where CTC_{T} represents the δ⁡(η)\delta(\eta)-step average training execution cost, including CTrain​(σ,𝒟T,δ⁡(η))C_{\textsc{Train}}(\sigma,\mathcal{D}_{T},\delta(\eta)) that captures the gradient computation and parameter update for policy (optionally value) model;
+CIC_{I} represents the δ⁡(η)\delta(\eta)-step average rollout cost, including CRollout​(τ,𝒟I,P,δ⁡(η))C_{\textsc{Rollout}}\left(\tau,\mathcal{D}_{I},P,\delta(\eta)\right) for rollout generation; CReward​(δ​(η))C_{\textsc{Reward}}\left(\delta(\eta)\right) for reward computation (involving reward and reference model computation) latency; and CUpdate​(σ,𝒟T,τ,𝒟I,δ⁡(η))C_{\textsc{Update}}(\sigma,\mathcal{D}_{T},\tau,\mathcal{D}_{I},\delta(\eta)) that represents the cost of synchronizing updated policy model weights to rollout workers. . Mem-Cumsum​(d)\textsc{Mem-Cumsum}(d) denotes memory consumption on device dd to execute the allocated policy σ\sigma and τ\tau.
+We want to be explicit that our algorithm assumes rollout generation execution cost generally exceeds the model training execution cost (i.e., CI>CTC_{I}>C_{T}). Because when model training execution cost exceeds rollout generation execution cost (i.e., CT>CIC_{T}>C_{I}), the system gradually approaches its data staleness tolerance threshold, causing rollout workers to stall and wait for slow model training before resuming rollout generation after at least one training batch is consumed—In this scenario, computational resources on rollout workers are significantly wasted, degrading overall system throughput. Conversely, when the rollout generation execution cost exceeds the model training execution cost (i.e., CI>CTC_{I}>C_{T}), the system can leverage the asynchronous rollout feature to minimize the stalling time of model training. Therefore, we exclude cases where the model training execution cost exceeds the rollout generation execution cost.
+
+
+
+Overview of the scheduling algorithm. Notice that finding the optimal scheduled plan is NP-hard due to the exponential space of candidate allocations. Furthermore, one can imagine that the process of determining these two essential components (i.e., resource allocation 𝒟T\mathcal{D}_{T}, 𝒟I\mathcal{D}_{I} and parallel strategy and workload assignment σ\sigma, τ\tau) introduces a “chicken and egg” dilemma—the optimal plan σ\sigma, τ\tau can only be estimated over the optimal resource allocation 𝒟T\mathcal{D}_{T}, 𝒟I\mathcal{D}_{I}; while the resource allocation 𝒟T\mathcal{D}_{T}, 𝒟I\mathcal{D}_{I} should be determined by the underlying optimal potential plan σ\sigma, τ\tau. To resolve this issue, we propose a two-phase scheduling approach enlightened by the classic EM algorithm [47], summarized as below:
+
+
+Algorithm 1  Scheduling Algorithm
+
+
+              
+              
+            Input:
+(𝒟T0,𝒟I0)(\mathcal{D}_{T}^{0},\mathcal{D}_{I}^{0}): initial allocation, 𝒟\mathcal{D}: GPU device info,
+
+
+
+              
+              
+               KK: stable iteration threshold, δ⁡(η)\delta(\eta): window size
+
+
+
+              
+              
+            /* σ\sigma: model training plan, τ\tau: rollout generation plan */
+
+
+
+              
+              
+            Output: optimized σ∗\sigma^{*}, τ∗\tau^{*}, 𝒟T∗\mathcal{D}^{*}_{T}, 𝒟I∗\mathcal{D}^{*}_{I}
+
+
+
+              
+              
+            Intermediate Variables:
+
+
+
+              
+              
+             CTC_{T}: Model training cost, CIC_{I}: Rollout generation cost
+
+
+
+              
+              
+            /* Initialize training and inference resource allocation. */
+
+
+
+              
+              
+            𝒟T,𝒟I←𝒟T0,𝒟I0\mathcal{D}_{T},\mathcal{D}_{I}\leftarrow\mathcal{D}^{0}_{T},\mathcal{D}^{0}_{I}
+
+
+
+              
+              
+            while convergence not reached do
+
+
+
+              
+              
+            /* Search-Phase: Optimize execution plans (§4.2) */
+
+
+
+              
+              
+            (σ,CT)←Constrained_Search​(𝒟T)(\sigma,C_{T})\leftarrow\textsc{Constrained\_Search}(\mathcal{D}_{T})
+
+
+
+              
+              
+            (τ,CI)←MILP​(𝒟I,P,δ⁡(η))(\tau,C_{I})\leftarrow\textsc{MILP}(\mathcal{D}_{I},P,\delta(\eta))
+
+
+
+              
+              
+            /* Repartition-Phase: Optimize resource allocation (§4.3) */
+
+
+
+              
+              
+            (𝒟T,𝒟I)←Graph_Partition​(CT,CI,𝒟)(\mathcal{D}_{T},\mathcal{D}_{I})\leftarrow\textsc{Graph\_Partition}(C_{T},C_{I},\mathcal{D})
+
+
+
+              
+              
+            /* Check convergence condition. */
+
+
+
+              
+              
+              if max⁡{CT,CI}\max\{C_{T},C_{I}\} is stable for KK iterations then
+
+
+
+              
+              
+            break
+
+
+
+              
+              
+              end if
+
+
+              
+              
+            end while
+
+
+
+
+
+
+• 
+
+
+Search-Phase:
+Given a particular fixed resource allocation, we employ constrained and MILP-based search to determine the optimal parallel strategy and workload assignment (§4.2). This phase optimizes system performance for both model training and rollout generation within the allocated resources, generating execution plans with minimum cost.
+
+
+• 
+
+
+Repartition-Phase:
+Given the estimated execution costs obtained from the Search-Phase, we apply a cost-guided graph partition algorithm to identify the optimal resource allocation (§4.3). This phase balances computational resources between model training and rollout generation, ensuring globally optimized system performance.
+
+
+
+These two phases alternate iteratively and terminate when the maximum execution cost (i.e., max⁡{CT,CI}\max\{C_{T},C_{I}\}) remains stable for multiple consecutive iterations (e.g., 20 iterations). We summarize this process in Algorithm 1.
+
+
+
+
+
+4.2 Search Phase Algorithm
+
+
+
+Given a particular resource allocation 𝒟T\mathcal{D}_{T} and 𝒟I\mathcal{D}_{I}, the search phase determines the optimal execution plans for model training σ\sigma and rollout generation τ\tau that maximize their training or inference throughput.
+
+
+
+
+4.2.1 Searching Model Training Execution Plan
+
+
+
+Given the resources set 𝒟T\mathcal{D}_{T} allocated for the model training, we determine an optimal training execution plan σ\sigma, which involves both parallel strategy and workload assignment noted as Constrained_Search​(𝒟T)\textsc{Constrained\_Search}(\mathcal{D}_{T}), as follows:
+
+
+
+Parallel strategy search. Given the heterogeneous resources allocated to model training, we propose an efficient and effective constrained search algorithm to determine an optimal parallel strategy i.e., a combination of data parallelism (DP), tensor model parallelism (TP), and pipeline parallelism (PP), that minimizes training execution cost. Our approach is motivated by the observation that different GPU types are typically connected via low-bandwidth networks in real-world distributed environments [10, 9]. To mitigate extensive cross-GPU-type communication overhead, we impose a simple yet effective practical constraint: Both TP and DP must utilize GPUs of the same type. Under this constraint, we systematically enumerate all feasible parallel strategies.
+This constraint substantially reduces the search complexity while maintaining solution quality. Finally, we follow the search algorithm in Metis [10] to select the parallel strategy that yields the maximal training throughput across all evaluated configurations. The scheduled results will ensure that across pipeline stages, we allocate transformer layers proportionally to the computational capabilities of heterogeneous devices, where each pipeline stage is configured with distinct data and tensor model parallelism.
+
+
+
+Workload assignment optimization. We employ a greedy sequence packing strategy [6] to balance token distribution across data parallel workers and optimize GPU memory utilization: For each training batch, we sequentially assign sequences to the DP worker with the minimum current workload, measured by token count.
+
+
+
+
+
+4.2.2 Searching Rollout Generation Execution Plan
+
+
+
+Let 𝒟I\mathcal{D}_{I} be the set of GPUs allocated for rollout generation, we formulate how to find the optimal rollout generation plan as a mixed integer linear program problem (MILP) noted as MILP​(𝒟I,P,δ⁡(η))\textsc{MILP}(\mathcal{D}_{I},P,\delta(\eta)) as below.
+
+
+
+Model replica configurations.
+Different from model training, multiple rollout inference replicas should work in parallel to generate rollouts independently. Note that such replicas could duplicate the same configuration, i.e., execute the same parallel strategy over the same type of GPUs connected by the network with the same bandwidth. To enumerate this process, we include some new notations:
+Suppose there are TT different types of GPUs, define 𝒯I=[i1,i2,…,iT]\mathcal{T}_{I}=[i_{1},i_{2},...,i_{T}] as the count of each type of GPUs, e.g., iti_{t} represents the count of type-tt GPUs. To determine the execution plan τ\tau, we characterize rollout replica parallel strategies, replica counts, and workload assignment as follows:
+
+
+
+Let Ψ\Psi denote possible configurations for one rollout inference replica. Each configuration ψ∈Ψ\psi\in\Psi represents the configuration for a rollout inference replica characterized by (vψ,sψ,hψ,yψ)(v_{\psi},s_{\psi},h_{\psi},y_{\psi}): (i) Vector vψ=[i1ψ,i2ψ,…,iTψ]v_{\psi}=[i^{\psi}_{1},i^{\psi}_{2},...,i^{\psi}_{T}], 0≤itψ≤it,∀t∈[1,T]0\leq i^{\psi}_{t}\leq i_{t},\forall t\in[1,T] indicates GPU count of each type indexed by tt used in configuration ψ\psi. (ii) Vector sψ=[tp1ψ,tp2ψ,…,tpSψψ]s_{\psi}=[\text{tp}^{\psi}_{1},\text{tp}^{\psi}_{2},...,\text{tp}^{\psi}_{S^{\psi}}] indicates this inference serving replica is equipped with SψS^{\psi} pipeline stages, where tpsψ\text{tp}^{\psi}_{s} is the TP degrees of the ss-th stage (s∈[1,Sψ]s\in[1,S^{\psi}]). (iii) The estimated inference throughput hψh_{\psi} is estimated based on the parallel strategy following the cost model from HexGen [12]. (iv) Free integer variable yψy_{\psi} suggests the number of replicas following configuration ψ\psi.
+
+
+
+Workload assignment to rollout replicas.
+During rollout generation, the input prompt length is predefined by the task; in contrast, the output length of each rollout is nondeterministic during RL training. Here, we sample the output length from the skew distribution PP that can be profiled during the cold-start of RL training to estimate the output tokens, where we note the output sequence length lenrollout∼P\text{len}_{\text{rollout}}\sim P. The allocation problem should determine the number of rollouts that each rollout inference replica should host in its local inference batch. Formally, let Xδ⁡(η)X_{\delta(\eta)} denote the maximum processing capacity (measured in number of rollouts) within δ⁡(η)\delta(\eta) training steps, and let BB denote the total number of rollouts that all of the rollout replicas should process.
+Our algorithm determines an assignment 𝒜I={xψ:ψ∈Ψ}\mathcal{A}_{I}=\{x_{\psi}:\psi\in\Psi\}, where xψ∈[0,B]x_{\psi}\in[0,B] represents the number rollouts assigned to configuration ψ\psi, subject to the constraints that ∑ψ∈Ψxψ=B\sum_{\psi\in\Psi}x_{\psi}=B.
+
+
+
+Optimization objective.
+We define a makespan variable Θ≥0\Theta\geq 0 that represents the overall rollout generation completion time across δ⁡(η)\delta(\eta) training steps. For each configuration ψ∈Ψ\psi\in\Psi that is duplicated yψy_{\psi} times and processes xψx_{\psi} rollout sequences from the total rollout count BB, the total effective throughput of all ψ\psi configuration is yψ⋅hψy_{\psi}\cdot h_{\psi} (noted that hψh_{\psi} denotes the per-replica throughput of configuration ψ\psi defined before). Consequently, the time required for configuration ψ\psi to complete its assigned workloads is Θψ=xψ⋅lenrolloutyψ⋅hψ\Theta_{\psi}=\frac{x_{\psi}\cdot\text{len}_{\text{rollout}}}{y_{\psi}\cdot h_{\psi}}. Since all rollout inference replicas operate in parallel, the system completes when the slowest configuration finishes, which imposes the constraint Θψ≤Θ\Theta_{\psi}\leq\Theta for all ψ∈Ψ\psi\in\Psi. Our objective is to minimize the makespan Θ\Theta.
+
+
+
+MILP formulation. The problem for optimizing rollout generation throughput can be summarized as the following Mixed-Integer Linear Program (MILP):
+
+
+
+
+
+
+
+arg\displaystyle\arg
+minΘ\displaystyle\min\quad\Theta
+
+(2)
+
+
+
+s.t.\displaystyle\text{s.t.}
+∑ψ∈Ψxψ=B,xψ⋅lenrolloutyψ⋅hψ,w≤Θ,∀ψ∈Ψ,\displaystyle\sum_{\psi\in\Psi}x_{\psi}=B,\frac{x_{\psi}\cdot\text{len}_{\text{rollout}}}{y_{\psi}\cdot h_{\psi,w}}\leq\Theta,\kern 5.0pt\forall\psi\in\Psi,
+
+
+
+
+
+∑ψ∈Ψiψt⋅yψ≤it,∀t∈[1,T].\displaystyle\sum_{\psi\in\Psi}i^{\psi}_{t}\cdot y_{\psi}\leq i_{t},\kern 5.0pt\forall t\in[1,T].
+
+
+
+
+
+After solving this MILP, we obtain a rollout generation execution plan τ\tau, which encompasses replica counts for each configuration (yψy_{\psi}) and workload assignment (𝒜I\mathcal{A}_{I}) through the above formulation, subject to memory and GPU availability constraints. To accelerate the algorithm, we restrict rollout replicas to use bandwidth-sensitive tensor model parallelism only within single machines to reduce the search space. Additionally, since reward computation varies minimally across rollout generation tasks, we treat the reward computation cost as a constant obtained through profiling, which would not influence MILP results.
+
+
+
+Optimize across different δ⁡(η)\delta(\eta) values.
+Across algorithm iterations, we iteratively optimize parallel strategy and workload assignment for model training and rollout generation under varying step window δ⁡(η)\delta(\eta). The choice of δ⁡(η)\delta(\eta) involves a fundamental tradeoff: optimizing over the entire training horizon (δ=∞\delta=\infty) is computationally infeasible and requires an unknown total training iteration, while optimizing over too few steps (δ≈1\delta\approx 1) fails to accurately capture asynchronous RL training and data staleness characteristics. To balance these concerns, we adopt an adaptive strategy: We initialize δ⁡(η)\delta(\eta) to a small value empirically determined from the data staleness parameter η\eta, then iteratively increase δ⁡(η)\delta(\eta) until the scheduling results exhibit stable RL training execution latency. This approach leverages the key insight that when δ⁡(η)\delta(\eta) accurately captures the asynchronous training dynamics and data staleness characteristics, scheduling decisions remain stable under larger values of δ⁡(η)\delta(\eta), indicating diminishing returns from further increases of δ⁡(η)\delta(\eta).
+
+
+
+
+
+
+4.3 Repartition Phase Algorithm
+
+
+
+The previous search-phase presented an approach for obtaining the
+optimal execution plans for a given resource allocation. On the other hand, in this section, we introduce a cost-guided graph partition algorithm noted by Graph_Partition​(CT,CI,𝒟)\textsc{Graph\_Partition}(C_{T},C_{I},\mathcal{D}) to find a resource allocation that minimizes the overall execution cost of the system.
+
+
+
+Cost-guided graph partition. To determine the optimal resource allocation of the GPU set 𝐃\mathbf{D} for model training 𝒟T\mathcal{D}_{T} and the set of GPUs for rollout generation 𝒟I\mathcal{D}_{I}, we design a graph partition approach guided by the costs generated in the first phase. We extend the GPU set 𝒟\mathcal{D} to a graph G=(𝒟,ℰ)G=(\mathcal{D},\mathcal{E}), where each GPU d∈𝒟d\in\mathcal{D} is a vertex noted with a computation power cdc_{d}, HBM memory bandwidth mdm_{d}, and HBM limit MdM_{d}; ∀d1,d2∈𝒟\forall d_{1},d_{2}\in\mathcal{D}, communication bandwidth βd1,d2\beta_{d_{1},d_{2}} represents an edge between GPUs in set ℰ\mathcal{E}. We bisect graph GG into partition 𝒟={𝒟T,𝒟I}\mathcal{D}=\{\mathcal{D}_{T},\mathcal{D}_{I}\}, where 𝒟T∪𝒟I=𝒟\mathcal{D}_{T}\cup\mathcal{D}_{I}=\mathcal{D} and 𝒟T∩𝒟I=∅\mathcal{D}_{T}\cap\mathcal{D}_{I}=\emptyset. When partitioning the graph, we adopt the following heuristics:
+
+
+
+
+• 
+
+
+High network bandwidth should be allocated for model training. Since model training involves intensive collective communication operations (e.g., all-reduce in TP and DP) that demand high communication volume [7], we prioritize allocating GPUs with high aggregate interconnect bandwidth to model training. Formally, we define the metric ∑d1,d2∈𝒟Tβd1,d2∑d1′,d2′∈𝒟βd1′,d2′\frac{\sum_{d_{1},d_{2}\in\mathcal{D}_{T}}\beta_{d_{1},d_{2}}}{\sum_{d_{1}^{\prime},d_{2}^{\prime}\in\mathcal{D}}\beta_{d_{1}^{\prime},d_{2}^{\prime}}}, i.e., the aggregated communication bandwidth of 𝒟T\mathcal{D}_{T} over the aggregated communication bandwidth of 𝒟\mathcal{D}, to guide the graph partition by this heuristic.
+
+
+• 
+
+
+High HBM bandwidth GPUs should be allocated for rollout generation. Since rollout generation is mainly HBM I/O-bound during generative inference computation, we prioritize allocating GPUs with high HBM bandwidth to rollout generation. Formally, denoting we define the metric ∑d∈𝒟Imd∑d′∈𝒟md′\frac{\sum_{d\in\mathcal{D}_{I}}m_{d}}{\sum_{d^{\prime}\in\mathcal{D}}m_{d^{\prime}}}, i.e. the aggregated HBM bandwidth of 𝒟I\mathcal{D}_{I} over the aggregated HBM bandwidth of 𝒟\mathcal{D}, to guide the graph partition.
+
+
+• 
+
+
+Careful balance of the computation power should maintained between model training and rollout inference. Both rollout generation and model training demands the computation capacity, to maintain an adaptive balance, we let the fraction of computation capacity occupied by model training, i.e., ∑d∈𝒟Tcd∑d′∈𝒟cd′\frac{\sum_{d\in\mathcal{D}_{T}}c_{d}}{\sum_{d^{\prime}\in\mathcal{D}}c_{d^{\prime}}}, to fall into a tunable range [γL,γH][\gamma_{L},\gamma_{H}], where γL\gamma_{L} and γH\gamma_{H} will be tuned automatically along with the iterative resource allocation as we will enumerate next.
+
+
+
+
+
+By integrating the above criteria into our graph partition formulation, we define the final constrained optimization as:
+
+
+
+
+
+
+
+𝒟T∗,𝒟I∗=arg⁡max𝒟T,𝒟I\displaystyle\mathcal{D}^{*}_{T},\mathcal{D}^{*}_{I}=\arg\max_{\mathcal{D}_{T},\mathcal{D}_{I}}
+(∑d1,d2∈𝒟Tβd1,d2∑d1′,d2′∈𝒟βd1′,d2′+∑d∈𝒟Imd∑d′∈𝒟md′)\displaystyle\left(\frac{\sum_{d_{1},d_{2}\in\mathcal{D}_{T}}\beta_{d_{1},d_{2}}}{\sum_{d^{\prime}_{1},d^{\prime}_{2}\in\mathcal{D}}\beta_{d^{\prime}_{1},d^{\prime}_{2}}}+\frac{\sum_{d\in\mathcal{D}_{I}}m_{d}}{\sum_{d^{\prime}\in\mathcal{D}}m_{d^{\prime}}}\right)
+
+(3)
+
+
+
+s.t.\displaystyle s.t.
+γL≤∑d∈𝒟Tcd∑d′∈𝒟cd′≤γH\displaystyle\gamma_{L}\leq\frac{\sum_{d\in\mathcal{D}_{T}}c_{d}}{\sum_{d^{\prime}\in\mathcal{D}}c_{d^{\prime}}}\leq\gamma_{H}
+
+
+
+
+
+Iterative refinement. Across graph partition optimization iterations, we dynamically adjust the fraction of total computational power allocated to model training (i.e., γL\gamma_{L} and γH\gamma_{H}) based on the execution costs generated in the search phase algorithm (i.e., CTC_{T} and CIC_{I}). To balance model training and rollout generation costs, we fine-tune γL\gamma_{L} and γH\gamma_{H}, which control the computational power ratio between them. We initialize γL=γH=1\gamma_{L}=\gamma_{H}=1, assigning all FLOPS to model training. In subsequent iterations, the optimal resource allocation is determined by tuning γL\gamma_{L} and γH\gamma_{H} using a binary search procedure. Specifically, we define the search range as [q,r][q,r], where q=0q=0 and r=1r=1 initially. At each iteration, we first update the FLOPS allocated to model training by updating γL=γH=(q+r)/2\gamma_{L}=\gamma_{H}=(q+r)/2, and then evaluate the execution costs CTC_{T} and CIC_{I}: If CT<CIC_{T}<C_{I}, we set the upper bound r=(q+r)/2r=(q+r)/2;
+otherwise, if CT≥CIC_{T}\geq C_{I}, we update the lower bound q=(q+r)/2q=(q+r)/2.
+This process continues until CT≈CIC_{T}\approx C_{I}, at which point the final resource allocation is selected to minimize the overall execution cost.
+
+
+
+This section presents a comprehensive evaluation of AReaL-Hex across various configurations. We aim to investigate the following research questions:
+
+
+• 
+
+
+RQ1: What is the end-to-end performance of AReaL-Hex under heterogeneous clusters and AReaL under homogeneous clusters with the same total budget?
+
+
+• 
+
+
+RQ2: What is the breakdown performance of AReaL-Hex and AReaL, and how does each RL training component contribute to the RL training step execution latency?
+
+
+• 
+
+
+RQ3: What is the ablation performance and cost efficiency of AReaL-Hex and AReaL?
+
+
+• 
+
+
+RQ4: How effective is the scheduling algorithm of AReaL-Hex?
+
+
+
+
+
+
+
+4.4 Experimental Setup
+
+
+
+Experimental environments. Our heterogeneous RL training experiments are conducted using two distinct GPU architectures: NVIDIA H20 GPUs[48], which provide 148 TFLOPS of tensor core computational power, 4 TB/s memory bandwidth, and 450 GB/s single-direction NVLink intra-machine bandwidth; and NVIDIA H800 GPUs[49], which deliver 756 TFLOPS of tensor core computational power, 2 TB/s memory bandwidth, and 200 GB/s single-direction NVLink intra-machine bandwidth. The inter-machine bandwidth between H20 or H800 machines is 5 GB/s, while the communication bandwidth between H20 and H800 machines is 1.5 GB/s. The homogeneous RL training experiments are conducted using homogeneous NVIDIA H800 GPUs or H20 GPUs.
+
+
+
+Baselines. Since our primary focus is accommodating RL training on heterogeneous GPUs, we primarily compare the asynchronous RL training end-to-end performance of AReaL-Hex in heterogeneous environments against AReaL in homogeneous environments under equivalent total budgets. For RL training algorithms, we evaluate AReaL-Hex and AReaL on the GRPO algorithm, which is among the most impactful RL algorithms in current practice. We employ identical training hyperparameters to those used in AReaL [6].
+
+
+
+Evaluation metrics. Following established practices in prior research [6], we employ the RL training throughput metric to assess system efficiency. RL training throughput is calculated by dividing the average number of tokens processed by the average RL training execution time, which is defined as the sum of the weight synchronization latency and the maximum duration between rollout generation (encompassing both rollout and reward computation) and model training (encompassing policy and, optionally, value model gradient computation). Given that RL training with AReaL-Hex and AReaL operates asynchronously, we compute the RL training throughput as the average value across 30 RL training steps.
+
+
+Figure 3: We present the end-to-end experimental results of AReaL-Hex operating on H800 and H20 mixed heterogeneous GPUs compared to AReaL operating on homogeneous H800 or H20 GPUs. All experimental settings maintain the same total budgets using the same prices as in §3.
+
+
+
+
+
+4.5 End-to-end System Performance Comparison (Q1)
+
+
+
+End-to-end experimental results: On the GRPO RL training workloads, we benchmark the end-to-end training performance of AReaL-Hex with heterogeneous clusters against AReaL with homogeneous clusters (either homogeneous H800 GPUs or H20 GPUs) under the same total budget. We compare the asynchronous RL training throughput of AReaL-Hex and AReaL. As shown in Figure 3, experimental results across different model sizes (ranging from 1.5B to 14B parameters) of the DeepSeek Distilled Qwen-2.5 models [50, 51, 52] demonstrate that AReaL-Hex consistently reduces RL training latency across all evaluated cases when both AReaL-Hex and AReaL apply the optimal parallel configurations. Compared to the baseline where AReaL runs on H800 homogeneous GPUs, AReaL-Hex achieves up to 1.50×\times speedup (on the 14B model), at least 1.31×\times speedup (on the 7B model), and an average 1.39×\times speedup; compared to the baseline where AReaL runs on H20 homogeneous GPUs, AReaL-Hex achieves up to 2.76×\times speedup (on the 7B model), at least 2.29×\times speedup (on the 14B model), and an average 2.62×\times speedup.
+
+
+
+Discussion: In essence, heterogeneous RL training aligns diverse hardware capabilities with the heterogeneous computational demands of RL training. By strategically allocating H20 GPUs for memory-bound rollout generation and H800 GPUs for compute-bound model training, we effectively leverage the advantages of both GPU architectures. H800 GPUs excel at computation-intensive tasks, while H20 GPUs demonstrate superior performance in rollout generation due to their distinct hardware specifications on computational power and HBM memory bandwidth. Our experimental results demonstrate that AReaL-Hex deployed on heterogeneous GPUs consistently outperforms AReaL running on either homogeneous H800 or H20 GPU clusters. Specifically, the H800 homogeneous baseline exhibits suboptimal performance in rollout generation, whereas the H20 homogeneous baseline underperforms in model training phases. These findings confirm that strategic heterogeneous deployment, which respects the distinct computational characteristics of different hardware architectures, yields superior overall performance.
+
+
+Figure 4: We present a breakdown of experiments comparing AReaL-Hex running on a 56-GPU heterogeneous cluster against AReaL running on a 24-GPU H800 homogeneous cluster. The terms Infer and Train denote the execution latencies for rollout generation and model training.
+
+
+
+
+
+4.6 Breakdown System Performance Comparison (Q2)
+
+
+
+Performance breakdown results. We present a comprehensive breakdown performance of the asynchronous GRPO RL training using AReaL-Hex (running over heterogeneous GPUs) and AReaL (running over homogeneous H800 or H20 GPUs) across various model sizes in Figure 4. Compared to AReaL running over homogeneous H800 GPUs, AReaL-Hex achieves a maximum of 1.61×\times, a minimum of 1.35×\times, and on average 1.46×\times lower rollout generation execution latency; compared to AReaL running over homogeneous H20 GPUs, AReaL-Hex achieves a maximum of 3.13×\times, a minimum of 1.85×\times, and on average 2.46×\times lower model training execution latency. The comparison of weight synchronization execution cost, which comprises a small fraction for both AReaL-Hex and AReaL, is presented in Table 2. For AReaL operating on H800 GPUs, weight synchronization costs represent, on average, 1.9% of the GRPO RL training iteration duration. For AReaL-Hex operating in heterogeneous GPU environments with 1.5 GB/s communication bandwidth, weight synchronization costs account for 13.54% of the total RL training time.
+
+
+Table 2: Weight update time comparison across homogeneous and heterogeneous GPU configurations.
+
+
+
+
+Model
+AReaL (H800)
+AReaL (H20)
+AReaL-Hex
+
+
+1.5B model
+4.75 s
+2.74 s
+10.06 s
+
+
+7B model
+14.79 s
+7.46 s
+58.34 s
+
+
+14B model
+26.00 s
+13.05 s
+112.93 s
+
+
+
+
+
+Discussion: Experimental results demonstrate that rollout generation in AReaL running on homogeneous H800 GPUs frequently emerges as the primary system bottleneck, as the relatively short model training duration fails to provide sufficient temporal overlap with rollout generation. In contrast, AReaL-Hex running on heterogeneous GPUs exhibits more balanced rollout generation and model training speeds, achieving optimal system performance under asynchronous operation. Fundamentally, the integration of H20 GPUs enhances rollout generation capacity, thereby delivering substantial system performance improvements. Moreover, the communication overhead between heterogeneous devices remains acceptable under 1.5GB/s inter-machine bandwidth constraints. Given that 1.5GB/s communication bandwidth between heterogeneous GPUs is typically readily available in practice, heterogeneous RL training deployment represents a practical solution for real-world applications without requiring extensive engineering efforts for network communication across heterogeneous devices.
+
+
+Table 3: Throughput comparison between AReaL and AReaL with uniform resource allocation, i.e., AReaL (u).
+
+
+
+
+Model
+AReaL (u)
+AReaL
+
+
+1.5B model
+1.17×1041.17\times 10^{4} t/s
+1.84×1041.84\times 10^{4} t/s (1.57×1.57\times↑\uparrow)
+
+
+7B model
+3.57×1033.57\times 10^{3} t/s
+5.98×1035.98\times 10^{3} t/s (1.68×1.68\times↑\uparrow)
+
+
+14B model
+1.29×1031.29\times 10^{3} t/s
+2.16×1032.16\times 10^{3} t/s (1.67×1.67\times↑\uparrow)
+
+
+
+
+Figure 5: Case study of AReaL-Hex’s performance cost-efficiency across different cluster sizes ranging from 24 to 56 GPUs. For the H20 and H800 GPU per-hour costs, we follow the prior practice [46].
+
+
+Table 4: Cost-efficiency comparison between AReaL-Hex running on a 32-GPU heterogeneous cluster and AReaL running on 24 H800 GPUs.
+
+
+
+
+Model
+System
+Throughput
+Cost
+
+
+1.5B model
+AReaL (H800)
+1.84×1041.84\times 10^{4} t/s
+$126.72/h
+
+
+AReaL-Hex
+1.79×1041.79\times 10^{4} t/s
+$86.64/h
+
+
+7B model
+AReaL (H800)
+5.98×1035.98\times 10^{3} t/s
+$126.72/h
+
+
+AReaL-Hex
+6.00×1036.00\times 10^{3} t/s
+$86.64/h
+
+
+14B model
+AReaL (H800)
+2.16×1032.16\times 10^{3} t/s
+$126.72/h
+
+
+AReaL-Hex
+2.30×1032.30\times 10^{3} t/s
+$86.64/h
+
+
+
+
+
+
+
+4.7 Ablation Study & Case Studies (Q3)
+
+
+
+Ablation on resource allocation. In Table 3, we present the performance variations of AReaL under different resource allocation strategies. The experimental results demonstrate that our resource allocation optimization approach (detailed in §4.3) delivers substantial and consistent improvements in system performance for 1.5B, 7B, and 14B models. Specifically, our resource allocation optimization achieves a maximum speedup of 1.68×\times, and an average speedup of 1.63×\times compared to configurations where this scheduling optimization is disabled. These results highlight the necessity of careful scheduling of the resource allocation.
+
+
+
+Case study on the cost efficiency of AReaL-Hex. In Figure 5, we present the per-dollar end-to-end system performance of AReaL-Hex under varied cluster sizes. Experimental results demonstrate that AReaL-Hex maintains stable per-dollar system throughput across heterogeneous GPU clusters ranging from 24 to 56 GPUs. Concretely, the per-dollar throughput for the 1.5B, 7B, and 14B models is around 200, 62, and 24 tokens/s, across cluster configurations ranging from 24 to 56 heterogeneous GPUs. These results validate that heterogeneous RL training can deliver stable performance, regardless of the cluster size.
+
+
+
+Case study on the cost efficiency comparison. In Table 4, we present the experimental results where AReaL-Hex and AReaL achieves the same throughput. In this case, AReaL-Hex running over heterogeneous GPUs demonstrates a lower per-hour training cost than AReaL running over homogeneous GPUs. For 1.5B, 7B, and 14B models, the heterogeneous setting demonstrates 1.42×\times, 1.31×\times, and 1.50×\times lower per-hour training cost than the H800 homogeneous baseline. For the H20 baseline, our heterogeneous settings achieving the same throughput also demonstrate a 50% RL training cost reduction. These results confirm that heterogeneous RL training is an economical choice.
+
+
+
+
+
+4.8 Evaluation on Scheduling Algorithm (Q4)
+
+
+Table 5: Scheduling (algorithm convergence) time across different cluster sizes. “Ours (w/o Search)" and “Ours (w/o Repartition)" mean replacing the search phase (§4.2) and the repartition phase (§4.3) of our scheduling algorithm with exhaustive search, respectively. The algorithm is considered converged when the solution remains stable for more than 20 consecutive iterations.
+
+
+
+
+Cluster Size
+Ours
+Ours (w/o Search)
+Ours (w/o Repartition)
+
+
+24 GPUs
+14.9s
+6.1min (24.6×\times↑\uparrow)
+5.0min (20.1×\times↑\uparrow)
+
+
+32 GPUs
+23.1s
+11.3min (29.4×\times↑\uparrow)
+7.7min (20.0×\times↑\uparrow)
+
+
+40 GPUs
+46.7s
+34.4min (44.2×\times↑\uparrow)
+16.4min (21.1×\times↑\uparrow)
+
+
+56 GPUs
+2.0min
+≥\geq 40min (≥\geq 20.0×\times↑\uparrow)
+≥\geq 40min (≥\geq 20.0×\times↑\uparrow)
+
+
+
+
+
+Algorithm execution speed. In Table 5, we present a comparative analysis of the execution speed of our scheduling algorithm against two baselines where each of our algorithm phases is replaced with an exhaustive search approach. Experimental results demonstrate that our algorithm efficiently determines optimal resource allocation and parallelization strategies for rollout generation and model training, achieving a substantial speedup of 20.0×\times to 44.2×\times in search time compared to the exhaustive search baseline algorithms.
+
+
+
+
+
+
+5 Conclusion
+
+
+
+In this paper, we introduced AReaL-Hex, a novel system that enhances asynchronous RL training on heterogeneous GPUs. We carefully designed a two-phase scheduling algorithm, which is capable of effectively and efficiently determining the resource allocation and parallel strategy for rollout generation and model training. Maintaining the same total, experimental results demonstrate that AReaL-Hex running over heterogeneous GPUs achieves superior performance than AReaL running over homogeneous GPUs on models with 1.5B, 7B, and 14B model parameters. By allocating suitable resources for rollout generation and model training, AReaL-Hex has unlocked the potential of heterogeneous resources and provides an economic alternative compared to the homogeneous clusters.
+
+
+
+
+
+References
+
+
+      
+
+[1]
+
+Kaiyan Zhang, Yuxin Zuo, Bingxiang He, Youbang Sun, Runze Liu, Che Jiang, Yuchen Fan, Kai Tian, Guoli Jia, Pengfei Li, et al.
+
+
+A survey of reinforcement learning for large reasoning models.
+
+
+arXiv preprint arXiv:2509.08827, 2025.
+
+
+      
+
+[2]
+
+ZZ Ren, Zhihong Shao, Junxiao Song, Huajian Xin, Haocheng Wang, Wanjia Zhao, Liyue Zhang, Zhe Fu, Qihao Zhu, Dejian Yang, et al.
+
+
+Deepseek-prover-v2: Advancing formal mathematical reasoning via reinforcement learning for subgoal decomposition.
+
+
+arXiv preprint arXiv:2504.21801, 2025.
+
+
+      
+
+[3]
+
+Binyuan Hui, Jian Yang, Zeyu Cui, Jiaxi Yang, Dayiheng Liu, Lei Zhang, Tianyu Liu, Jiajun Zhang, Bowen Yu, Keming Lu, et al.
+
+
+Qwen2. 5-coder technical report.
+
+
+arXiv preprint arXiv:2409.12186, 2024.
+
+
+      
+
+[4]
+
+Shunyu Yao, Noah Shinn, Pedram Razavi, and Karthik R Narasimhan.
+
+
+τ\tau-bench: A benchmark for tool-agent-user interaction in real-world domains.
+
+
+In The Thirteenth International Conference on Learning Representations, 2025.
+
+
+      
+
+[5]
+
+Guangming Sheng, Chi Zhang, Zilingfeng Ye, Xibin Wu, Wang Zhang, Ru Zhang, Yanghua Peng, Haibin Lin, and Chuan Wu.
+
+
+Hybridflow: A flexible and efficient rlhf framework.
+
+
+In Proceedings of the Twentieth European Conference on Computer Systems, pages 1279–1297, 2025.
+
+
+      
+
+[6]
+
+Wei Fu, Jiaxuan Gao, Xujie Shen, Chen Zhu, Zhiyu Mei, Chuyi He, Shusheng Xu, Guo Wei, Jun Mei, Jiashu Wang, et al.
+
+
+Areal: A large-scale asynchronous reinforcement learning system for language reasoning.
+
+
+arXiv preprint arXiv:2505.24298, 2025.
+
+
+      
+
+[7]
+
+Yinmin Zhong, Zili Zhang, Xiaoniu Song, Hanpeng Hu, Chao Jin, Bingyang Wu, Nuo Chen, Yukun Chen, Yu Zhou, Changyi Wan, et al.
+
+
+Streamrl: Scalable, heterogeneous, and elastic rl for llms with disaggregated stream generation.
+
+
+arXiv preprint arXiv:2504.15930, 2025.
+
+
+      
+
+[8]
+
+Michael Noukhovitch, Shengyi Huang, Sophie Xhonneux, Arian Hosseini, Rishabh Agarwal, and Aaron Courville.
+
+
+Asynchronous rlhf: Faster and more efficient off-policy rl for language models.
+
+
+In The Thirteenth International Conference on Learning Representations, 2025.
+
+
+      
+
+[9]
+
+Ran Yan, Youhe Jiang, Xiaonan Nie, Fangcheng Fu, Bin Cui, and Binhang Yuan.
+
+
+Hexiscale: Accommodating large language model training over heterogeneous environment.
+
+
+arXiv preprint arXiv:2409.01143, 2024.
+
+
+      
+
+[10]
+
+Taegeon Um, Byungsoo Oh, Minyoung Kang, Woo-Yeon Lee, Goeun Kim, Dongseob Kim, Youngtaek Kim, Mohd Muzzammil, and Myeongjae Jeon.
+
+
+Metis: Fast automatic distributed training on heterogeneous {\{GPUs}\}.
+
+
+In 2024 USENIX Annual Technical Conference (USENIX ATC 24), pages 563–578, 2024.
+
+
+      
+
+[11]
+
+Yixuan Mei, Yonghao Zhuang, Xupeng Miao, Juncheng Yang, Zhihao Jia, and Rashmi Vinayak.
+
+
+Helix: Serving large language models over heterogeneous gpus and network via max-flow.
+
+
+In Proceedings of the 30th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 1, pages 586–602, 2025.
+
+
+      
+
+[12]
+
+Youhe Jiang, Ran Yan, Xiaozhe Yao, Yang Zhou, Beidi Chen, and Binhang Yuan.
+
+
+Hexgen: Generative inference of large language model over heterogeneous environment.
+
+
+In International Conference on Machine Learning, pages 21946–21961. PMLR, 2024.
+
+
+      
+
+[13]
+
+Youhe Jiang, Ran Yan, and Binhang Yuan.
+
+
+Hexgen-2: Disaggregated generative inference of llms in heterogeneous environment.
+
+
+In The Thirteenth International Conference on Learning Representations, 2025.
+
+
+      
+
+[14]
+
+OpenAI.
+
+
+Learning to reason with llms.
+
+
+OpenAI Blog, 09 2024.
+
+
+      
+
+[15]
+
+OpenAI.
+
+
+Introducing openai o3 and o4-mini.
+
+
+OpenAI Blog, 04 2025.
+
+
+      
+
+[16]
+
+Mark Chen, Jerry Tworek, Heewoo Jun, Qiming Yuan, Henrique Ponde De Oliveira Pinto, Jared Kaplan, Harri Edwards, Yuri Burda, Nicholas Joseph, Greg Brockman, et al.
+
+
+Evaluating large language models trained on code.
+
+
+arXiv preprint arXiv:2107.03374, 2021.
+
+
+      
+
+[17]
+
+Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric Tang, Dawn Song, and Jacob Steinhardt.
+
+
+Measuring mathematical problem solving with the math dataset.
+
+
+arXiv preprint arXiv:2103.03874, 2021.
+
+
+      
+
+[18]
+
+Xiao Liu, Hao Yu, Hanchen Zhang, Yifan Xu, Xuanyu Lei, Hanyu Lai, Yu Gu, Hangliang Ding, Kaiwen Men, Kejuan Yang, et al.
+
+
+Agentbench: Evaluating llms as agents.
+
+
+arXiv preprint arXiv:2308.03688, 2023.
+
+
+      
+
+[19]
+
+Yiping Wang, Qing Yang, Zhiyuan Zeng, Liliang Ren, Liyuan Liu, Baolin Peng, Hao Cheng, Xuehai He, Kuan Wang, Jianfeng Gao, et al.
+
+
+Reinforcement learning for reasoning in large language models with one training example.
+
+
+arXiv preprint arXiv:2504.20571, 2025.
+
+
+      
+
+[20]
+
+Jiaxuan Gao, Wei Fu, Minyang Xie, Shusheng Xu, Chuyi He, Zhiyu Mei, Banghua Zhu, and Yi Wu.
+
+
+Beyond ten turns: Unlocking long-horizon agentic search with large-scale asynchronous rl.
+
+
+arXiv preprint arXiv:2508.07976, 2025.
+
+
+      
+
+[21]
+
+Yinmin Zhong, Zili Zhang, Bingyang Wu, Shengyu Liu, Yukun Chen, Changyi Wan, Hanpeng Hu, Lei Xia, Ranchen Ming, Yibo Zhu, et al.
+
+
+Optimizing {\{RLHF}\} training for large language models with stage fusion.
+
+
+In 22nd USENIX Symposium on Networked Systems Design and Implementation (NSDI 25), pages 489–503, 2025.
+
+
+      
+
+[22]
+
+Zhuohan Li, Lianmin Zheng, Yinmin Zhong, Vincent Liu, Ying Sheng, Xin Jin, Yanping Huang, Zhifeng Chen, Hao Zhang, Joseph E Gonzalez, et al.
+
+
+{\{AlpaServe}\}: Statistical multiplexing with model parallelism for deep learning serving.
+
+
+In 17th USENIX Symposium on Operating Systems Design and Implementation (OSDI 23), pages 663–679, 2023.
+
+
+      
+
+[23]
+
+Yanping Huang, Youlong Cheng, Ankur Bapna, Orhan Firat, Dehao Chen, Mia Chen, HyoukJoong Lee, Jiquan Ngiam, Quoc V Le, Yonghui Wu, et al.
+
+
+Gpipe: Efficient training of giant neural networks using pipeline parallelism.
+
+
+Advances in neural information processing systems, 32, 2019.
+
+
+      
+
+[24]
+
+Mohammad Shoeybi, Mostofa Patwary, Raul Puri, Patrick LeGresley, Jared Casper, and Bryan Catanzaro.
+
+
+Megatron-lm: Training multi-billion parameter language models using model parallelism.
+
+
+arXiv preprint arXiv:1909.08053, 2019.
+
+
+      
+
+[25]
+
+Xupeng Miao, Yujie Wang, Youhe Jiang, Chunan Shi, Xiaonan Nie, Hailin Zhang, and Bin Cui.
+
+
+Galvatron: Efficient transformer training over multiple gpus using automatic parallelism.
+
+
+Proceedings of the VLDB Endowment, 16(3):470–479, 2022.
+
+
+      
+
+[26]
+
+Youhe Jiang, Fangcheng Fu, Xupeng Miao, Xiaonan Nie, and Bin Cui.
+
+
+Osdp: Optimal sharded data parallel for distributed deep learning.
+
+
+In Proceedings of the Thirty-Second International Joint Conference on Artificial Intelligence, pages 2142–2150, 2023.
+
+
+      
+
+[27]
+
+John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov.
+
+
+Proximal policy optimization algorithms.
+
+
+arXiv preprint arXiv:1707.06347, 2017.
+
+
+      
+
+[28]
+
+Volodymyr Mnih, Adria Puigdomenech Badia, Mehdi Mirza, Alex Graves, Timothy Lillicrap, Tim Harley, David Silver, and Koray Kavukcuoglu.
+
+
+Asynchronous methods for deep reinforcement learning.
+
+
+In International conference on machine learning, pages 1928–1937. PmLR, 2016.
+
+
+      
+
+[29]
+
+Lasse Espeholt, Hubert Soyer, Remi Munos, Karen Simonyan, Vlad Mnih, Tom Ward, Yotam Doron, Vlad Firoiu, Tim Harley, Iain Dunning, et al.
+
+
+Impala: Scalable distributed deep-rl with importance weighted actor-learner architectures.
+
+
+In International conference on machine learning, pages 1407–1416. PMLR, 2018.
+
+
+      
+
+[30]
+
+Lasse Espeholt, Raphaël Marinier, Piotr Stanczyk, Ke Wang, and Marcin Michalski.
+
+
+Seed rl: Scalable and efficient deep-rl with accelerated central inference.
+
+
+arXiv preprint arXiv:1910.06591, 2019.
+
+
+      
+
+[31]
+
+Zhiyu Mei, Wei Fu, Jiaxuan Gao, Guangju Wang, Huanchen Zhang, and Yi Wu.
+
+
+Srl: Scaling distributed reinforcement learning to over ten thousand cores.
+
+
+arXiv preprint arXiv:2306.16688, 2023.
+
+
+      
+
+[32]
+
+Zhiyu Mei, Wei Fu, Kaiwei Li, Guangju Wang, Huanchen Zhang, and Yi Wu.
+
+
+Real: Efficient rlhf training of large language models with parameter reallocation.
+
+
+arXiv preprint arXiv:2406.14088, 2024.
+
+
+      
+
+[33]
+
+Junyu Wu, Weiming Chang, Xiaotao Liu, Guanyou He, Haoqiang Hong, Boqi Liu, Hongtao Tian, Tao Yang, Yunsheng Shi, Feng Lin, et al.
+
+
+G-core: A simple, scalable and balanced rlhf trainer.
+
+
+arXiv preprint arXiv:2507.22789, 2025.
+
+
+      
+
+[34]
+
+Zhenyu Han, Ansheng You, Haibo Wang, Kui Luo, Guang Yang, Wenqi Shi, Menglong Chen, Sicheng Zhang, Zeshun Lan, Chunshi Deng, et al.
+
+
+Asyncflow: An asynchronous streaming rl framework for efficient llm post-training.
+
+
+arXiv preprint arXiv:2507.01663, 2025.
+
+
+      
+
+[35]
+
+Benjamin Hindman, Andy Konwinski, Matei Zaharia, Ali Ghodsi, Anthony D Joseph, Randy Katz, Scott Shenker, and Ion Stoica.
+
+
+Mesos: A platform for {\{Fine-Grained}\} resource sharing in the data center.
+
+
+In 8th USENIX Symposium on Networked Systems Design and Implementation (NSDI 11), 2011.
+
+
+      
+
+[36]
+
+Gunho Lee and Randy H Katz.
+
+
+{\{Heterogeneity-Aware}\} resource allocation and scheduling in the cloud.
+
+
+In 3rd USENIX Workshop on Hot Topics in Cloud Computing (HotCloud 11), 2011.
+
+
+      
+
+[37]
+
+Christina Delimitrou and Christos Kozyrakis.
+
+
+Qos-aware scheduling in heterogeneous datacenters with paragon.
+
+
+ACM Transactions on Computer Systems (TOCS), 31(4):1–34, 2013.
+
+
+      
+
+[38]
+
+Zizhao Mo, Jianxiong Liao, Huanle Xu, Zhi Zhou, and Chengzhong Xu.
+
+
+Hetis: Serving llms in heterogeneous gpu clusters with fine-grained and dynamic parallelism.
+
+
+arXiv preprint arXiv:2509.08309, 2025.
+
+
+      
+
+[39]
+
+Ziming Mao, Tian Xia, Zhanghao Wu, Wei-Lin Chiang, Tyler Griggs, Romil Bhardwaj, Zongheng Yang, Scott Shenker, and Ion Stoica.
+
+
+Skyserve: Serving ai models across regions and clouds with spot instances.
+
+
+In Proceedings of the Twentieth European Conference on Computer Systems, pages 159–175, 2025.
+
+
+      
+
+[40]
+
+Youhe Jiang, Fangcheng Fu, Xiaozhe Yao, Guoliang He, Xupeng Miao, Ana Klimovic, Bin Cui, Binhang Yuan, and Eiko Yoneki.
+
+
+Demystifying cost-efficiency in llm serving over heterogeneous gpus.
+
+
+arXiv preprint arXiv:2502.00722, 2025.
+
+
+      
+
+[41]
+
+Youhe Jiang, Fangcheng Fu, Xiaozhe Yao, Taiyi Wang, Bin Cui, Ana Klimovic, and Eiko Yoneki.
+
+
+Thunderserve: High-performance and cost-efficient llm serving in cloud environments.
+
+
+arXiv preprint arXiv:2502.09334, 2025.
+
+
+      
+
+[42]
+
+Chris Tong, Youhe Jiang, Gufeng Chen, Tianyi Zhao, Sibian Lu, Wenjie Qu, Eric Yang, Lynn Ai, and Binhang Yuan.
+
+
+Parallax: Efficient llm inference service over decentralized environment.
+
+
+arXiv preprint arXiv:2509.26182, 2025.
+
+
+      
+
+[43]
+
+You Peng, Youhe Jiang, Chen Wang, and Binhang Yuan.
+
+
+Hexgen-text2sql: Optimizing llm inference request scheduling for agentic text-to-sql workflow.
+
+
+arXiv preprint arXiv:2505.05286, 2025.
+
+
+      
+
+[44]
+
+Binhang Yuan, Yongjun He, Jared Davis, Tianyi Zhang, Tri Dao, Beidi Chen, Percy S Liang, Christopher Re, and Ce Zhang.
+
+
+Decentralized training of foundation models in heterogeneous environments.
+
+
+Advances in Neural Information Processing Systems, 36:25464–25477, 2022.
+
+
+      
+
+[45]
+
+Xupeng Miao, Yining Shi, Zhi Yang, Bin Cui, and Zhihao Jia.
+
+
+Sdpipe: A semi-decentralized framework for heterogeneity-aware pipeline-parallel training.
+
+
+Proceedings of the VLDB Endowment, 16(9):2354–2363, 2023.
+
+
+      
+
+[46]
+
+Ruidong Zhu, Ziheng Jiang, Chao Jin, Peng Wu, Cesar A Stuardo, Dongyang Wang, Xinlei Zhang, Huaping Zhou, Haoran Wei, Yang Cheng, et al.
+
+
+Megascale-infer: Serving mixture-of-experts at scale with disaggregated expert parallelism.
+
+
+arXiv preprint arXiv:2504.02263, 2025.
+
+
+      
+
+[47]
+
+Todd K Moon.
+
+
+The expectation-maximization algorithm.
+
+
+IEEE Signal processing magazine, 13(6):47–60, 1996.
+
+
+      
+
+[48]
+
+NVIDIA.
+
+
+Nvidia h20 solution brief.
+
+
+https://images.nvidia.com/content/pdf/dgx-apps/NVIDIA-H2O-Solution-Brief-June17.pdf, 2024.
+
+
+      
+
+[49]
+
+NVIDIA.
+
+
+Nvidia ai enterprise product support matrix, 2024.
+
+
+H800 Tensor Core GPU specifications.
+
+
+      
+
+[50]
+
+DeepSeek-AI.
+
+
+Deepseek-r1-distill-qwen-1.5b, 2024.
+
+
+      
+
+[51]
+
+DeepSeek-AI.
+
+
+Deepseek-r1-distill-qwen-7b, 2024.
+
+
+      
+
+[52]
+
+DeepSeek-AI.
+
+
+Deepseek-r1-distill-qwen-14b, 2024.
+
+
+    
+
+
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

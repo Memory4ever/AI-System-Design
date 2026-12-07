@@ -1,0 +1,1624 @@
+
+
+
+Reject Only Critical Tokens: Pivot-Aware Speculative Decoding
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+    
+    arXiv is now an independent nonprofit!
+    Learn more
+    ×
+  
+
+
+  
+    
+      Back to arXiv
+    
+  
+  
+  
+    Why HTML?
+    
+      
+        
+      
+      Report Issue
+    
+    
+      
+        
+        
+      
+      Back to Abstract
+    
+    
+    
+      
+        
+      
+      Download PDF
+    
+    
+      
+        
+        
+      
+    
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+    
+  
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Preliminaries
+
+3 Methodology: PAD (Pivot-Aware Speculative Decoding)
+
+
+3.1 Objective: Matching Target Utility.
+
+3.2 Pivot-Aware Speculative Decoding.
+
+3.3 Pivot Classifier: Data and Training
+
+
+Candidate harvesting.
+
+Rollout estimate with tolerance.
+
+LLM-as-judge sanity check (patching false negatives).
+
+Training (what features and objective).
+
+Inference (how it plugs into SD).
+
+
+
+4 Experiments
+
+5 Related Work
+
+6 Conclusion
+
+7 Acknowledgments
+
+References
+
+A Technical Appendices and Supplementary Material
+
+
+A.1 Proof of Lemma 
+
+
+B Dataset Generation and Pivot Classifier
+
+
+Dataset generation.
+
+Pivot classifier.
+
+
+
+
+
+  
+    License: CC BY 4.0
+  
+  
+arXiv:2511.00351v1 [cs.LG] 01 Nov 2025
+
+
+\workshoptitle
+
+Efficient Reasoning
+ 11footnotetext: Equal contribution.
+
+
+Reject Only Critical Tokens: 
+Pivot-Aware Speculative Decoding 
+
+
+Amir Ziashahabi
+
+Email: ziashaha@usc.edu
+
+  
+Yavuz Faruk Bakman
+
+Email: ybakman@usc.edu
+
+  
+Duygu Nur Yaldiz
+
+Affiliation: University of Southern California
+
+Email: yaldiz@usc.edu
+
+  
+Mostafa El-Khamy
+
+Affiliation:  Device Solutions Research America, Samsung Semiconductor, Inc.
+
+Email: karimire@usc.edu
+
+  
+Sai Praneeth Karimireddy
+
+Affiliation: University of Southern California
+
+Email: avestime@usc.edu
+
+  
+Salman Avestimehr
+
+Affiliation: University of Southern California
+
+Email: mostafa.e@samsung.com
+
+
+Abstract
+    
+
+Speculative Decoding (SD) ensures that the output matches the target model’s distribution exactly.
+However, we argue that this distribution matching requirement is too stringent and results in unnecessarily low acceptance rates, limiting potential speedups.
+Instead, we advocate a reformulation of the decoding objective: the proposed decoding strategy should match the expected utility, i.e., the task-specific performance, of the target model.
+This perspective also aligns better with real-world use cases of LLMs, where utility (e.g., code correctness, factual accuracy) is often more important than sampling distribution.
+Based on this reformulation, we propose a novel decoding strategy: Pivot-Aware Speculative Decoding, which rejects only those tokens that would lead to a utility drop in the final output.
+We refer to these critical tokens as pivot tokens. We propose a method for labeling tokens as pivotal or non-pivotal and train a lightweight classifier to detect them. This method can be viewed as a relaxed version of standard SD, which offers much higher acceptance while preserving utility.
+We evaluate our method across various datasets, demonstrating that we can achieve up to 2.5×2.5\times speedup with comparable utility. Source code is available at https://github.com/amir-zsh/PAD.
+  
+
+
+
+
+1 Introduction
+
+
+
+While LLMs demonstrate impressive performance in many domains OpenAI [2023], they also come with a major drawback: slow text generation. LLMs typically follow an auto-regressive structure, generating one token at a time in a sequential manner. This sequential nature significantly slows down generation, especially as model size increases. Speculative Decoding (SD) Leviathan et al. [2023], Chen et al. [2023] addresses this bottleneck by leveraging a small, fast draft model alongside the large target model. Specifically, the draft model first generates a sequence of NN tokens. Then, the target model verifies these NN tokens in parallel by computing the acceptance probability as the ratio of the sampling probabilities of NN tokens assigned by the target and draft models. This parallel verification allows the target model to skip sequential generation for accepted tokens, which leads to substantial speedups, which is roughly proportional to the fraction of tokens accepted. Importantly, acceptance based on sampling probability ratios allows SD to preserve the original sampling distribution of the target model, meaning that SD’s output matches that of the target model.
+
+
+
+Although SD guarantees an equivalent sampling distribution to the target model, its speedup is often limited by the low acceptance rate of draft tokens imposed by this strict distribution-matching requirement. Recent works attempt to mitigate this low-acceptance rate limitation through various strategies, such as aligning the draft model’s sampling distribution more closely with the target model Zhou et al. [2024], or employing heuristics like rejecting only hallucinated, low-quality tokens Bachmann et al. [2025].
+
+
+
+Question: An agricultural cooperative must ship 6500 kg of potatoes. During transport by truck, 150 kg are damaged and therefore cannot be sold. The potatoes are distributed in 50 kg bags, each bag being sold for $72. What will the sale of the potatoes bring? 
+Model Output:
+To find  the  sale  of the potatoes:
+1. Calculate the total weight of potatoes that can be sold:
+$ 6500 - 150 = 6350 $ kg.
+2. Calculate  the number of  bags:
+$ 6350 ÷\div 50 = 127 $ bags.
+3. Calculate the total  revenue  from  selling  the  potatoes:
+$ 127 ×\times 72 = 92144 $.
+Final Answer:
+9144
+
+Figure 1: To match the target model’s distribution, SD rejects many tokens that a draft model proposes (shown in blue). Most of these rejections are unnecessary, and fixing a single token (2 →\rightarrow 1) is enough to recover the correct answer.
+
+
+
+In contrast to existing approaches, we advocate reformulating SD to prioritize what matters most in the practical use of LLMs: their downstream performance, or in other words, their utility. In most real-world use cases of LLMs, the exact probability distribution is often irrelevant compared to ensuring that the model’s outputs serve the end task effectively, which is to achieve high utility.
+Motivated by this insight, we modify the objective of SD such that, instead of requiring the proposed decoding to match the target model’s sampling distribution, we aim for the proposed decoding to match the expected utility of the target model’s outputs.
+
+
+
+Following this reformulation, we propose Pivot-Aware Speculative Decoding, a decoding strategy that rejects only the tokens whose generation would lead to a utility drop in the final output of the target model. We name these critical tokens as pivot tokens as shown in Figure 1 and train a lightweight classifier to identify them effectively. This approach enables significant speedups without sacrificing utility, arguably the most important metric in many real-world tasks. Since utility is definable across a wide range of tasks, our method results in a generic and extensible decoding algorithm.
+
+
+
+
+
+2 Preliminaries
+
+
+
+A language model defines a distribution p⁡(𝐱)p(\mathbf{x}) over token sequences 𝐱=(x1,…,xk)∈𝒱k\mathbf{x}=(x_{1},\ldots,x_{k})\in\mathcal{V}^{k}, factorized autoregressively:
+
+
+
+
+
+p⁡(𝐱)=∏t=1kp⁡(xt∣𝐱<t),p(\mathbf{x})=\prod_{t=1}^{k}p(x_{t}\mid\mathbf{x}_{<t}),
+
+
+
+where 𝐱<t\mathbf{x}_{<t} is the prefix up to t−1t-1. Given a context 𝐱c\mathbf{x}_{c}, the model generates an output sequence 𝐲∼p(⋅∣𝐱c)\mathbf{y}\sim p(\cdot\mid\mathbf{x}_{c}) token by token, which is slow for large models.
+
+
+
+Speculative Decoding (SD) accelerates sampling from a target model ptargetp_{\text{target}} using a smaller draft model pdraftp_{\text{draft}}. At position tt, the draft proposes a block of γ\gamma tokens,
+
+
+
+
+
+𝐱t:t+γ−1∼pdraft(⋅∣𝐱<t),\mathbf{x}_{t:t+\gamma-1}\sim p_{\text{draft}}(\cdot\mid\mathbf{x}_{<t}),
+
+
+
+which are verified in parallel by ptargetp_{\text{target}}. Each proposed token xt+ix_{t+i}, 0≤i<γ0\leq i<\gamma, is accepted with probability
+
+
+
+
+
+min⁡(1,ptarget​(xt+i∣𝐱<t+i)pdraft​(xt+i∣𝐱<t+i)).\min\!\left(1,\;\frac{p_{\text{target}}(x_{t+i}\mid\mathbf{x}_{<t+i})}{p_{\text{draft}}(x_{t+i}\mid\mathbf{x}_{<t+i})}\right).
+
+
+
+If all γ\gamma tokens are accepted, an additional token xt+γx_{t+\gamma} is sampled from ptargetp_{\text{target}}. If some xt+ix_{t+i} is rejected, a replacement is drawn from
+
+
+
+
+
+p′​(x∣𝐱<t+i)=norm⁡(max⁡(0,ptarget−pdraft)),p^{\prime}(x\mid\mathbf{x}_{<t+i})=\operatorname{norm}\!\left(\max\!\left(0,\;p_{\text{target}}-p_{\text{draft}}\right)\right),
+
+
+
+ensuring the overall sampling distribution equals ptargetp_{\text{target}} [Leviathan et al., 2023, Chen et al., 2023].
+
+
+
+Let τ∈[0,γ]\tau\in[0,\gamma] be the average acceptance length per draft block (expected number of consecutively accepted draft tokens before a rejection or block end), and define the draft acceptance ratio
+
+
+
+
+
+η:=τγ∈[0,1].\eta\;:=\;\frac{\tau}{\gamma}\in[0,1].
+
+
+
+
+
+Let tdraftt_{\text{draft}} and ttargett_{\text{target}} denote the wall-clock time for one forward pass of the draft and target models, respectively. One SD block costs
+
+
+
+
+
+TSD≈γ​tdraft⏟draft proposes ​γ+ttarget⏟one parallel verify (+1) pass.T_{\text{SD}}\approx\underbrace{\gamma\,t_{\text{draft}}}_{\text{draft proposes }\gamma}\;+\;\underbrace{t_{\text{target}}}_{\text{one parallel verify (+1) pass}}.
+
+
+
+In expectation, that block yields η​γ+1\eta\gamma+1 target tokens (the η​γ\eta\gamma accepted proposals plus the extra +1+1 when the block fully accepts). By contrast, sampling from the target alone would take (η​γ+1)​ttarget(\eta\gamma+1)\,t_{\text{target}} time to produce the same number of tokens. Hence the expected speedup is
+
+
+
+
+
+speedup≈(η​γ+1)​ttargetγ​tdraft+ttarget\text{speedup}\;\approx\;\frac{(\eta\gamma+1)\,t_{\text{target}}}{\gamma\,t_{\text{draft}}+t_{\text{target}}}
+
+
+
+Because speedup scales with (η​γ+1)(\eta\gamma+1) in the numerator, any method that increases η\eta directly yields more accepted tokens per verify pass and higher generation speed.
+
+
+
+
+
+3 Methodology: PAD (Pivot-Aware Speculative Decoding)
+
+
+Figure 2: Pivot-Aware Speculative Decoding (PAD). (a) Dataset generation: label SD-rejected draft tokens via target-model rollouts with an LLM-as-judge sanity check; (b) Training: fit a pivot classifier on target-side features (layer-ℓ\ell hidden states, logits, entropy); (c) Inference: accept tokens if standard SD accepts them, or if the classifier predicts non-pivot.
+
+
+
+
+3.1 Objective: Matching Target Utility.
+
+
+
+To improve draft token acceptance and generation speed, we propose matching the utility of the target model rather than its sampling distribution. Utility, defined as task performance given a context or query, can be continuous, but we adopt a binary definition for simplicity.
+
+
+Definition 1 (Utility).
+
+
+Let xx denote a query or context, and yy be the language model’s output. Given an evaluation function Eval​(y,x)\text{Eval}(y,x) and a user-specified threshold θeval\theta_{\text{eval}}, the utility function u⁡(y,x)u(y,x) is defined as:
+
+
+
+
+
+u⁡(y,x)={1,if Eval​(y,x)≥θeval,0,otherwise.u(y,x)=\begin{cases}1,&\text{if }\text{Eval}(y,x)\geq\theta_{\text{eval}},\\
+0,&\text{otherwise}.\end{cases}
+
+
+
+i.e. u⁡(y,x)=1u(y,x)=1 if the model’s output achieves the desired evaluation score; otherwise, u⁡(y,x)=0u(y,x)=0.
+
+
+
+
+This binary formulation naturally aligns with many tasks where correctness is clearly defined, such as programming, math, and factual question answering.
+
+
+
+Given the definition of utility, we now aim to ensure that the proposed decoding strategy, denoted by p^\hat{p}, achieves an expected utility which closely matches that of the target model ptargetp_{\text{target}}.
+Let U(p,x)=𝔼𝐲∼p(⋅∣𝐱)[u(𝐲,𝐱)]U(p,x)=\mathbb{E}_{\mathbf{y}\sim p(\cdot\mid\mathbf{x})}\left[u(\mathbf{y},\mathbf{x})\right] denote the expected utility of pp for context xx.
+
+
+Definition 2 (ϵ\epsilon-Utility preserving decoding).
+
+
+Suppose we are given a task or set of tasks, with inputs 𝐱c\mathbf{x}_{c} drawn from a dataset distribution 𝒟\mathcal{D}. Then we say that p^\hat{p} is ϵ\epsilon-utility preserving if:
+
+
+
+
+
+𝔼𝐱c∼𝒟​[U⁡(p^,xc)]≥𝔼𝐱c∼𝒟​[U⁡(ptarget,xc)]−ϵ\mathbb{E}_{\mathbf{x}_{c}\sim\mathcal{D}}\left[U(\hat{p},x_{c})\right]\geq\mathbb{E}_{\mathbf{x}_{c}\sim\mathcal{D}}\left[U(p_{\text{target}},x_{c})\right]-\epsilon
+
+(1)
+
+
+where ϵ≥0\epsilon\geq 0 is a user-specified small tolerance value.
+
+
+
+
+It is trivial to verify that ptargetp_{\text{target}} is utility preserving for any ϵ\epsilon. For this reason, utility preservation is a relaxation of the original SD objective (which enforces exact distributional equivalence). In the next section, we describe how our proposed decoding strategy can take advantage of this relaxation in a non-trivial manner and increase the acceptance rate.
+
+
+
+
+
+3.2 Pivot-Aware Speculative Decoding.
+
+
+
+Our goal is to design a new decoding strategy pPADp_{\text{PAD}} that is utility preserving as in Definition 2. To this end, we propose an approach based on rejecting only those tokens that would lead to a utility drop in the final output of the target model, assuming the remainder of the generation is completed by the target model itself. We refer to such “utility-changer” tokens as pivot tokens. Formally, we define a pivot token as follows:
+
+
+Definition 3 (Pivot Token).
+
+
+Suppose we are given a context 𝐱c\mathbf{x}_{c}, 𝐲<t\mathbf{y}_{<t} is the tokens generated before position tt, and y~t\tilde{y}_{t} is a candidate token. y~t\tilde{y}_{t} is a pivot token at time tt if
+
+
+
+
+
+U⁡(ptarget,(𝐱c,𝐲<t,y~t))≤U⁡(ptarget,(𝐱c,𝐲<t))−ϵU(p_{\text{target}},(\mathbf{x}_{c},\mathbf{y}_{<t},\tilde{y}_{t}))\leq U(p_{\text{target}},(\mathbf{x}_{c},\mathbf{y}_{<t}))-\epsilon
+
+(2)
+
+
+
+
+
+That is, y~t\tilde{y}_{t} is a pivot token if conditioning on the ttth token being y~t\tilde{y}_{t} results in a loss of expected utility when sampling completions (rollouts) from the target distribution. In other words, pivot tokens pivot the generation trajectory toward lower utility outputs.
+Note that whether a particular token is a pivot token depends on the query 𝐱c\mathbf{x}_{c}, the output so far 𝐲<t\mathbf{y}_{<t}, the target distribution ptargetp_{\text{target}}, and also the utility function uu.
+
+
+
+Given a binary classifier fpivot​(yt,𝐲<t,𝐱c)f_{\text{pivot}}(y_{t},\mathbf{y}_{<t},\mathbf{x}_{c}) indicating whether y~t\tilde{y}_{t} is a pivot token, our decoding pPADp_{\text{PAD}} follows SD with a modified rule: if fpivot​(y~t,𝐲<t,𝐱)<σf_{\text{pivot}}(\tilde{y}_{t},\mathbf{y}_{<t},\mathbf{x})<\sigma directly accept y~t\tilde{y}_{t} otherwise follow standard SD. This modification relaxes SD’s acceptance criteria by always accepting tokens deemed not pivotal (fpivot​(y~t,𝐲<t,𝐱)<σf_{\text{pivot}}(\tilde{y}_{t},\mathbf{y}_{<t},\mathbf{x})<\sigma), leading to a higher token acceptance rate.
+
+
+Lemma 1 (Rejecting only pivot tokens preserves utility).
+
+
+If fpivotf_{\text{pivot}} has 100%100\% recall on pivot tokens (i.e., it never labels a pivot as non-pivot), then pPADp_{\text{PAD}} satisfies Definition 2 with ϵ=0\epsilon=0.
+
+
+
+
+The formal proof is provided in Appendix A.1. Note that a trivial 100% recall pivot-token classifier can be obtained by labeling all draft tokens as pivots, which reduces to standard SD with many rejections. Classifier quality dictates the trade-off between utility preservation and speedup: better classifiers reject fewer non-pivots, increasing efficiency while maintaining utility.
+
+
+
+
+
+3.3 Pivot Classifier: Data and Training
+
+
+
+Direct labeling via Definition 3 is intractable because, for each candidate token, it requires taking an expectation over all downstream continuations. We therefore use a Monte Carlo rollout approximation and add two safeguards to control variance and common failure modes.
+
+
+
+
+Candidate harvesting.
+
+
+
+We only attempt to label tokens that standard SD would reject. Concretely, for each 𝐱∼𝒟\mathbf{x}\!\sim\!\mathcal{D} and step tt, draw a draft token y~t∼pdraft(⋅∣𝐱,𝐲<t)\tilde{y}_{t}\!\sim\!p_{\text{draft}}(\cdot\mid\mathbf{x},\mathbf{y}_{<t}). If SD would accept y~t\tilde{y}_{t} under its usual verification rule, we skip it. Otherwise we mark it as a candidate and proceed to label. This focuses the limited labeling budget on the ambiguous frontier where acceptance decisions actually change behavior and utility.
+
+
+
+
+
+Rollout estimate with tolerance.
+
+
+
+We let xt=(𝐱,𝐲<t)x_{t}=(\mathbf{x},\mathbf{y}_{<t}) and candidate y~t\tilde{y}_{t}. We aim to compute
+
+
+
+
+
+Ubase=U⁡(ptarget,xt),Ucand=U⁡(ptarget,(xt,y~t)).U_{\text{base}}=U\!\big(p_{\text{target}},\,x_{t}\big),\qquad U_{\text{cand}}=U\!\big(p_{\text{target}},\,(x_{t},\tilde{y}_{t})\big).
+
+
+
+We estimate these by generating NN independent rollouts and taking the mean of the binary utility uu to obtain U^base\widehat{U}_{\text{base}} and U^cand\widehat{U}_{\text{cand}}. Because both are Monte Carlo estimates, small gaps can be sampling noise. We therefore introduce a tolerance α∈[0,1]\alpha\in[0,1] and label pivot iff
+
+
+
+
+
+U^cand<α​U^base,\widehat{U}_{\text{cand}}\;<\;\alpha\,\widehat{U}_{\text{base}},
+
+
+
+and non-pivot otherwise. Larger α\alpha flags smaller relative drops (higher recall, lower precision).
+
+
+
+
+
+LLM-as-judge sanity check (patching false negatives).
+
+
+
+Binary utility can miss harmful tokens that “look fine” on average because later steps self-correct or exploit brittle shortcuts (e.g., reward hacking). For candidates initially labeled non-pivot, we inspect the rollouts used to estimate U^cand\widehat{U}_{\text{cand}}, i.e., 𝐲>t(i)∼ptarget(⋅∣xt,y~t)\mathbf{y}^{(i)}_{>t}\!\sim\!p_{\text{target}}(\cdot\mid x_{t},\tilde{y}_{t}), and collect those with u=1u=1 (reached correct answer). We then select the median-length rollout as a representative and prompt an LLM-as-judge to assess reasoning soundness (flagging leaps or contradictions). If the judge deems the reasoning unsound, we flip the label to pivot. This check only flips to pivot, and therefore it cannot introduce unsafe accepts.
+
+
+
+
+
+Training (what features and objective).
+
+
+
+From each labeled instance we extract features available at SD verification time on the target side: (i) the layer-ℓ\ell hidden state at position tt; (ii) the target-model probability of the candidate token; and (iii) the entropy of the target distribution. We then train a small MLP fpivotf_{\text{pivot}} to predict pivot vs. non-pivot.
+
+
+
+
+
+Inference (how it plugs into SD).
+
+
+
+At inference, PAD runs standard SD. Whenever SD would reject at position tt, we query fpivotf_{\text{pivot}} on the target-side features. If fpivotf_{\text{pivot}} predicts non-pivot (score <σ<\sigma), we override the rejection and accept the draft token. Otherwise, we fall back to the usual SD replacement.
+As an extra guardrail, we reject any token whose target-model probability is below 10−410^{-4}, regardless of the classifier score. The incremental cost is negligible: a single MLP forward pass on a fixed-size feature vector, which is tiny relative to target/draft transformer steps and easily batched across positions.
+
+
+
+See Appendix B for dataset generation, feature extraction, the MLP architecture, and threshold selection details.
+
+
+
+
+
+
+
+4 Experiments
+
+
+
+Datasets:
+We evaluate our approach on three tasks spanning different domains. For mathematical reasoning, we use GSM8K Cobbe et al. [2021], a dataset of grade-school-level numerical word problems, and AIME24 HuggingFaceH4 [2024], which consists of problems from the 2024 American Invitational Mathematics Examination. For code generation, we use MBPP (Mostly Basic Python Problems) Austin et al. [2021], a collection of crowd-sourced Python programming tasks. For GSM8K and MBPP, we randomly sample 200 test prompts.
+
+
+
+Generation setting.
+We implement our method on top of the high-performance gpt-fast library Meta PyTorch Team [2024].
+Experiments use the Qwen3 family Yang et al. [2025]: Qwen3-8B as the target and Qwen3-0.6B as the draft.
+We enable thinking and use decoding parameters temperature=0.6\text{temperature}=0.6, top_p=0.95\text{top\_p}=0.95, top_k=20\text{top\_k}=20.
+The maximum context length is 32,000 tokens and the speculative length is γ=10\gamma=10.
+Experiments are executed on 8×\timesA100 GPUs.
+
+
+
+Metrics:
+For all tasks, we report accuracy (pass@1). For speculative decoding–based methods (PAD and SD), we additionally report the draft acceptance ratio η\eta and speedup over target model. Metrics are averaged over 8 completions.
+
+
+
+Results
+
+
+
+
+
+
+
+GSM8k
+AIME24
+MBPP
+
+
+Setting
+Acc.
+η\eta (%)
+Spd.
+Acc.
+η\eta (%)
+Spd.
+Acc.
+η\eta (%)
+Spd.
+
+
+
+
+Target
+94±0.694_{\pm 0.6}
+—
+1.00
+73±4.573_{\pm 4.5}
+—
+1.00
+70±1.970_{\pm 1.9}
+—
+1.00
+
+
+SD
+94±0.694_{\pm 0.6}
+45.3±0.245.3_{\pm 0.2}
+1.57
+73±4.573_{\pm 4.5}
+47.2±0.747.2_{\pm 0.7}
+1.69
+70±1.970_{\pm 1.9}
+41.8±0.441.8_{\pm 0.4}
+1.46
+
+
+PAD (σ=0.7\sigma{=}0.7)
+93±1.293_{\pm 1.2}
+77.2±0.877.2_{\pm 0.8}
+2.46
+57±7.857_{\pm 7.8}
+78.8±0.578.8_{\pm 0.5}
+2.51
+64.7±1.764.7_{\pm 1.7}
+69.1±0.769.1_{\pm 0.7}
+2.25
+
+
+PAD (σ=0.5\sigma{=}0.5)
+93.4±0.993.4_{\pm 0.9}
+70.8±0.970.8_{\pm 0.9}
+2.33
+61.6±5.361.6_{\pm 5.3}
+71.6±0.671.6_{\pm 0.6}
+2.33
+68.6±2.368.6_{\pm 2.3}
+61.7±0.261.7_{\pm 0.2}
+2.00
+
+
+PAD (σ=0.3\sigma{=}0.3)
+93.7±1.193.7_{\pm 1.1}
+58.2±0.258.2_{\pm 0.2}
+1.95
+69.6±4.269.6_{\pm 4.2}
+58.3±0.658.3_{\pm 0.6}
+1.95
+68.3±4.868.3_{\pm 4.8}
+50.2±0.350.2_{\pm 0.3}
+1.71
+
+
+Draft
+74.2±1.574.2_{\pm 1.5}
+—
+3.94
+12.5±3.412.5_{\pm 3.4}
+—
+3.94
+51.1±1.351.1_{\pm 1.3}
+—
+3.94
+
+
+Table 1: Evaluation results. Acc.: Accuracy; Spd.: speedup vs. target-only; SD: Speculative Decoding; η\eta: draft acceptance ratio.
+
+
+
+Table 1 summarizes accuracy and speedup relative to the target-only baseline. Because SD preserves the target model’s output distribution, its accuracy matches the target’s, so we report the same number for both. PAD introduces a tunable threshold σ\sigma on the pivot classifier: larger σ\sigma accepts more draft tokens (higher speedup, potentially lower accuracy), while smaller σ\sigma is more conservative. On GSM8K and MBPP, PAD shifts the speed–accuracy curve outward: with larger σ\sigma, it attains substantially higher speedups (up to 2.46×2.46\times versus 1.57×1.57\times for SD) while retaining competitive accuracy. For the harder AIME24 benchmark, maintaining high accuracy requires smaller σ\sigma, which reduces PAD’s speedup relative to SD (1.95×1.95\times versus 1.69×1.69\times). Across settings, the classifier overhead is negligible and gains come from accepting more draft tokens and thus invoking the target model less often.
+
+
+
+
+
+5 Related Work
+
+
+
+EAGLE Li et al. [2024] and Medusa Cai et al. [2024] introduce alternative drafting strategies by leveraging additional decoding heads and specialized draft models, while incorporating verification in parallel with tree attention. Another line of work focuses on designing faster draft models through heuristics Chen et al. [2024], He et al. [2024], Zhao et al. [2024] or adaptive draft lengths Liu et al. [2025]. Others aim to improve draft quality to increase acceptance rates, for example by aligning the draft distribution with the target Zhou et al. [2024] or exploiting features of the target model Du et al. [2024]. These methods are orthogonal to our work, which instead emphasizes the verification phase.
+Closer to our approach, some methods relax strict distribution matching to improve acceptance. Kim et al. [2023] leverages token-level uncertainty, while Bachmann et al. [2025] trains a classifier to accept or reject tokens. However, both rely on heuristic criteria rather than a principled utility-based formulation. Moreover, Bachmann et al. [2025] depends on hand-crafted datasets. By contrast, we reformulate decoding as a utility-based objective, yielding a fully self-supervised method grounded in task performance rather than manually designed criteria. More recently, other approaches Liao et al. [2025], Fu et al. [2025], Pan et al. [2025] have proposed combining draft and target model outputs at the step level. However, these methods depend on an auxiliary reward model or process for scoring, which introduces additional overhead.
+
+
+
+
+
+6 Conclusion
+
+
+
+In this work, we proposed a novel reformulation of Speculative Decoding that focuses on preserving the utility of the target model rather than strictly matching its sampling distribution. Specifically, we introduced Pivot-Aware Speculative Decoding, a decoding strategy that rejects only the pivotal tokens, referred to as pivot tokens, which are likely to lead to a utility drop in the final output. To enable this, we trained a lightweight classifier to detect pivot tokens. Our method achieves a substantial speedup, up to 2.51×2.51\times, while maintaining the performance and utility of the target model.
+
+
+
+
+
+7 Acknowledgments
+
+
+
+This work was supported by Samsung Electronics (Samsung Semiconductor, USA). The opinions, findings, and conclusions or recommendations expressed are those of the author(s) and do not necessarily reflect the views of the sponsor.
+
+
+
+
+
+References
+
+
+      
+
+Austin et al. [2021]
+
+Jacob Austin, Augustus Odena, Maxwell Nye, Maarten Bosma, Henryk Michalewski, David Dohan, Ellen Jiang, Carrie Cai, Michael Terry, Quoc Le, et al.
+
+
+Program synthesis with large language models.
+
+
+arXiv preprint arXiv:2108.07732, 2021.
+
+
+      
+
+Bachmann et al. [2025]
+
+Gregor Bachmann, Sotiris Anagnostidis, Albert Pumarola, Markos Georgopoulos, Artsiom Sanakoyeu, Yuming Du, Edgar Schönfeld, Ali Thabet, and Jonas K Kohler.
+
+
+Judge decoding: Faster speculative sampling requires going beyond model alignment.
+
+
+In The Thirteenth International Conference on Learning Representations, 2025.
+
+
+URL https://openreview.net/forum?id=mtSSFiqW6y.
+
+
+      
+
+Cai et al. [2024]
+
+Tianle Cai, Yuhong Li, Zhengyang Geng, Hongwu Peng, Jason D. Lee, Deming Chen, and Tri Dao.
+
+
+Medusa: Simple LLM inference acceleration framework with multiple decoding heads.
+
+
+In Forty-first International Conference on Machine Learning, 2024.
+
+
+URL https://openreview.net/forum?id=PEpbUobfJv.
+
+
+      
+
+Chen et al. [2023]
+
+Charlie Chen, Sebastian Borgeaud, Geoffrey Irving, Jean-Baptiste Lespiau, Laurent Sifre, and John Jumper.
+
+
+Accelerating large language model decoding with speculative sampling.
+
+
+arXiv preprint arXiv:2302.01318, 2023.
+
+
+      
+
+Chen et al. [2024]
+
+Ziyi Chen, Xiaocong Yang, Jiacheng Lin, Chenkai Sun, Kevin Chang, and Jie Huang.
+
+
+Cascade speculative drafting for even faster LLM inference.
+
+
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+
+
+URL https://openreview.net/forum?id=lZY9u0ijP7.
+
+
+      
+
+Cobbe et al. [2021]
+
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman.
+
+
+Training verifiers to solve math word problems.
+
+
+arXiv preprint arXiv:2110.14168, 2021.
+
+
+      
+
+Du et al. [2024]
+
+Cunxiao Du, Jing Jiang, Xu Yuanchen, Jiawei Wu, Sicheng Yu, Yongqi Li, Shenggui Li, Kai Xu, Liqiang Nie, Zhaopeng Tu, and Yang You.
+
+
+Glide with a caPE: A low-hassle method to accelerate speculative decoding.
+
+
+In Forty-first International Conference on Machine Learning, 2024.
+
+
+URL https://openreview.net/forum?id=mk8oRhox2l.
+
+
+      
+
+Fu et al. [2025]
+
+Yichao Fu, Rui Ge, Zelei Shao, Zhijie Deng, and Hao Zhang.
+
+
+Scaling speculative decoding with lookahead reasoning.
+
+
+arXiv preprint arXiv:2506.19830, 2025.
+
+
+      
+
+He et al. [2024]
+
+Zhenyu He, Zexuan Zhong, Tianle Cai, Jason Lee, and Di He.
+
+
+REST: Retrieval-based speculative decoding.
+
+
+In Kevin Duh, Helena Gomez, and Steven Bethard, editors, Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pages 1582–1595, Mexico City, Mexico, June 2024. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/2024.naacl-long.88.
+
+
+URL https://aclanthology.org/2024.naacl-long.88/.
+
+
+      
+
+HuggingFaceH4 [2024]
+
+HuggingFaceH4.
+
+
+Aime 2024.
+
+
+Hugging Face Datasets, 2024.
+
+
+URL https://huggingface.co/datasets/HuggingFaceH4/aime_2024.
+
+
+      
+
+Kim et al. [2023]
+
+Sehoon Kim, Karttikeya Mangalam, Suhong Moon, Jitendra Malik, Michael W. Mahoney, Amir Gholami, and Kurt Keutzer.
+
+
+Speculative decoding with big little decoder.
+
+
+In Thirty-seventh Conference on Neural Information Processing Systems, 2023.
+
+
+URL https://openreview.net/forum?id=EfMyf9MC3t.
+
+
+      
+
+Leviathan et al. [2023]
+
+Yaniv Leviathan, Matan Kalman, and Yossi Matias.
+
+
+Fast inference from transformers via speculative decoding.
+
+
+In Proceedings of the 40th International Conference on Machine Learning, ICML’23. JMLR.org, 2023.
+
+
+      
+
+Li et al. [2024]
+
+Yuhui Li, Fangyun Wei, Chao Zhang, and Hongyang Zhang.
+
+
+EAGLE: Speculative sampling requires rethinking feature uncertainty.
+
+
+In Forty-first International Conference on Machine Learning, 2024.
+
+
+URL https://openreview.net/forum?id=1NdN7eXyb4.
+
+
+      
+
+Liao et al. [2025]
+
+Baohao Liao, Yuhui Xu, Hanze Dong, Junnan Li, Christof Monz, Silvio Savarese, Doyen Sahoo, and Caiming Xiong.
+
+
+Reward-guided speculative decoding for efficient llm reasoning.
+
+
+arXiv preprint arXiv:2501.19324, 2025.
+
+
+      
+
+Liu et al. [2025]
+
+Tianyu Liu, Yun Li, Qitan Lv, Kai Liu, Jianchen Zhu, Winston Hu, and Xiao Sun.
+
+
+PEARL: Parallel speculative decoding with adaptive draft length.
+
+
+In The Thirteenth International Conference on Learning Representations, 2025.
+
+
+URL https://openreview.net/forum?id=QOXrVMiHGK.
+
+
+      
+
+Meta PyTorch Team [2024]
+
+Meta PyTorch Team.
+
+
+gpt-fast: Pure pytorch gpt inference.
+
+
+https://github.com/meta-pytorch/gpt-fast, 2024.
+
+
+High-performance inference library.
+
+
+      
+
+OpenAI [2023]
+
+OpenAI.
+
+
+GPT-4 Technical Report, 2023.
+
+
+      
+
+Pan et al. [2025]
+
+Rui Pan, Yinwei Dai, Zhihao Zhang, Gabriele Oliaro, Zhihao Jia, and Ravi Netravali.
+
+
+Specreason: Fast and accurate inference-time compute via speculative reasoning.
+
+
+arXiv preprint arXiv:2504.07891, 2025.
+
+
+      
+
+Yang et al. [2025]
+
+An Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chang Gao, Chengen Huang, Chenxu Lv, et al.
+
+
+Qwen3 technical report.
+
+
+arXiv preprint arXiv:2505.09388, 2025.
+
+
+      
+
+Zhao et al. [2024]
+
+Weilin Zhao, Yuxiang Huang, Xu Han, Wang Xu, Chaojun Xiao, Xinrong Zhang, Yewei Fang, Kaihuo Zhang, Zhiyuan Liu, and Maosong Sun.
+
+
+Ouroboros: Generating longer drafts phrase by phrase for faster speculative decoding.
+
+
+In Yaser Al-Onaizan, Mohit Bansal, and Yun-Nung Chen, editors, Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, pages 13378–13393, Miami, Florida, USA, November 2024. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/2024.emnlp-main.742.
+
+
+URL https://aclanthology.org/2024.emnlp-main.742/.
+
+
+      
+
+Zhou et al. [2024]
+
+Yongchao Zhou, Kaifeng Lyu, Ankit Singh Rawat, Aditya Krishna Menon, Afshin Rostamizadeh, Sanjiv Kumar, Jean-François Kagy, and Rishabh Agarwal.
+
+
+Distillspec: Improving speculative decoding via knowledge distillation.
+
+
+In The Twelfth International Conference on Learning Representations, 2024.
+
+
+URL https://openreview.net/forum?id=rsY6J3ZaTF.
+
+
+    
+
+
+
+
+
+Appendix A Technical Appendices and Supplementary Material
+
+
+
+Technical appendices with additional results, figures, graphs and proofs may be submitted with the paper submission before the full submission deadline (see above), or as a separate PDF in the ZIP file below before the supplementary material deadline. There is no page limit for the technical appendices.
+
+
+
+
+A.1 Proof of Lemma 1 
+
+
+Proof of Lemma 1.
+
+
+Let fpivot​(xo​t,𝐱o​t<,𝐱c)f_{\text{pivot}}(x_{ot},\mathbf{x}_{ot<},\mathbf{x}_{c}) be a binary classifier with 100% recall, such that it correctly identifies all pivot tokens for any prefix 𝐱o​t<\mathbf{x}_{ot<} and context 𝐱c\mathbf{x}_{c}. We aim to show that, for any 𝐱c\mathbf{x}_{c}, the utility of the sampled output with any random seed ss from the target model, u(ptargets(⋅∣𝐱c),𝐱c)u(p^{s}_{\text{target}}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c}), is equal to the utility of the sampled output with any random seed from the utility-aware decoding strategy, u(pa​ds(⋅∣𝐱c),𝐱c)u(p^{s}_{ad}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c}). This would naturally imply that the objective in Equation 1 is satisfied with ϵ=0\epsilon=0.
+
+
+
+We prove this by induction.
+
+
+
+Define a completion function Cs​(𝐱gen,𝐱c)C_{s}(\mathbf{x}_{\text{gen}},\mathbf{x}_{c}) with seed ss which, given a partially generated token sequence 𝐱gen\mathbf{x}_{\text{gen}} and context 𝐱c\mathbf{x}_{c}, returns the full sequence by completing 𝐱gen\mathbf{x}_{\text{gen}} using ptargetp_{\text{target}}, unless 𝐱gen\mathbf{x}_{\text{gen}} is already a completed sequence, in which case it returns 𝐱gen\mathbf{x}_{\text{gen}} directly.
+
+
+
+Our goal is to show that for any generation prefix 𝐱o​t\mathbf{x}_{ot} produced by pa​dp_{ad},
+
+
+
+
+
+u(Cs(𝐱o​t,𝐱c),𝐱c)≥u(ptargets(⋅∣𝐱c),𝐱c),∀t,s.u(C_{s}(\mathbf{x}_{ot},\mathbf{x}_{c}),\mathbf{x}_{c})\geq u(p^{s}_{\text{target}}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c}),\forall t,s.
+
+
+
+If this holds at every token generation step, it follows that the final utility of utility-aware decoding is lower bounded by that of the target model:
+
+
+
+
+
+u(pa​ds(⋅∣𝐱c),𝐱c)≥u(ptargets(⋅∣𝐱c),𝐱c),u(p^{s}_{ad}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c})\geq u(p^{s}_{\text{target}}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c}),
+
+
+
+since the full generation of pa​dp_{ad} corresponds to the final step.
+
+
+
+Base Case:
+When no tokens have yet been generated, i.e., 𝐱o​t=()\mathbf{x}_{ot}=(), we have:
+
+
+
+
+
+u(Cs((),𝐱c),𝐱c)≥u(ptargets(⋅∣𝐱c),𝐱c)u(C_{s}((),\mathbf{x}_{c}),\mathbf{x}_{c})\geq u(p^{s}_{\text{target}}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c})
+
+
+
+by the definition of the completion function CC which implies actually the equality.
+
+
+
+Inductive Step:
+Assume that for some prefix 𝐱o​t\mathbf{x}_{ot} up to step tt, the condition holds:
+
+
+
+
+
+u(Cs(𝐱o​t,𝐱c),𝐱c)≥u(ptargets(⋅∣𝐱c),𝐱c).u(C_{s}(\mathbf{x}_{ot},\mathbf{x}_{c}),\mathbf{x}_{c})\geq u(p^{s}_{\text{target}}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c}).
+
+
+
+Now consider the generation of the next token xo​t+1x_{ot+1}. If xo​t+1x_{ot+1} is accepted by pa​dp_{ad}, it must not be an pivot token. By the definition of pivot tokens, adding xo​t+1x_{ot+1} does not decrease the final utility of u⁡(C⁡(𝐱o​t,𝐱c),𝐱c)u(C(\mathbf{x}_{ot},\mathbf{x}_{c}),\mathbf{x}_{c}), which is greater-equal to u(ptarget,𝐱cs(⋅∣𝐱c),𝐱c)u(p^{s}_{\text{target},\mathbf{x}_{c}}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c}) by the inductive assumption. If the token is rejected, it is replaced by the token sampled from ptargetsp^{s}_{\text{target}}, which does not decrease the utility due to the inductive assumption and the definition of the completion function CsC_{s}. Specifically, we have:
+
+
+
+
+
+u(ptargets(⋅∣𝐱c),𝐱c)≤u(Cs(𝐱o​t,𝐱c),𝐱c)≤u(Cs((xo​t+1,𝐱o​t),𝐱c),𝐱c),u(p^{s}_{\text{target}}(\cdot\mid\mathbf{x}_{c}),\mathbf{x}_{c})\leq u(C_{s}(\mathbf{x}_{ot},\mathbf{x}_{c}),\mathbf{x}_{c})\leq u(C_{s}((x_{ot+1},\mathbf{x}_{ot}),\mathbf{x}_{c}),\mathbf{x}_{c}),
+
+
+
+where xo​t+1x_{ot+1} is the next token selected by ptargetp_{\text{target}} with seed ss.
+Therefore:
+
+
+
+
+
+u(Cs(𝐱o​t+1,𝐱c))≥u(ptargets(⋅∣𝐱c)).u(C_{s}(\mathbf{x}_{ot+1},\mathbf{x}_{c}))\geq u(p^{s}_{\text{target}}(\cdot\mid\mathbf{x}_{c})).
+
+
+
+
+
+As this proof is for any sampling with any random seed ss and by induction, utility-aware decoding produces an output with the same utility as the target model for all 𝐱c\mathbf{x}_{c}, satisfying Equation 1 which is an expectation over all possible seeds ss, with ϵ=0\epsilon=0.
+
+
+
+∎
+
+
+
+
+
+
+
+Appendix B Dataset Generation and Pivot Classifier
+
+
+Figure 3: ROC curve for the pivot classifier on the held-out test set.
+
+
+
+
+Dataset generation.
+
+
+
+Algorithm 1 details the data collection procedure described in Section 3.3. We use the GSM8K training set Cobbe et al. [2021] and generate 3261932619 labeled samples, with 36573657 tokens labeled as pivot and 2896228962 as non-pivot. The target model is Qwen3-8b and the draft model is Qwen3-0.6b. We disable “thinking” to keep rollout costs manageable. Also, α\alpha is set to 0.80.8. For the soundness check, we employ Gemini-Flash-Light as the LLM-as-judge with medium reasoning effort11
+              1
+              
+              
+              
+            Gemini
+API: Gemini-Flash-Light. The prompt used for the soundness check is provided below (Prompt B.1).
+
+
+
+
+
+Pivot classifier.
+
+
+
+We predict whether a draft token is a pivot using an MLP over the target hidden state at layer ll (𝐡l\mathbf{h}_{l}), token entropy HH, and the target-model probability of the candidate token pp. Let 𝐬=[H,p]\mathbf{s}=[H,\,p] and define the concatenation operator ⊕\oplus (i.e., a⊕ba\oplus b stacks vectors aa and bb). With ReLU ϕ⁡(⋅)\phi(\cdot), and writing Linear⁡(x)=W​x+b\mathrm{Linear}(x)=Wx+b, the model is:
+
+
+
+
+
+𝐮\displaystyle\mathbf{u}
+=ϕ⁡(Linearh​(𝐡l)),\displaystyle=\phi\!\big(\mathrm{Linear}_{h}(\mathbf{h}_{l})\big),
+
+
+
+
+𝐯\displaystyle\mathbf{v}
+=ϕ​(Linears​(𝐬)),\displaystyle=\phi\!\big(\mathrm{Linear}_{s}(\mathbf{s})\big),
+
+
+
+
+𝐜\displaystyle\mathbf{c}
+=𝐮⊕𝐯,\displaystyle=\mathbf{u}\oplus\mathbf{v},
+
+
+
+
+𝒛\displaystyle\boldsymbol{z}
+=Linearout(ϕ(Linearfuse(𝐜))),𝒛∈ℝ2,\displaystyle=\mathrm{Linear}_{\text{out}}\!\Big(\phi\big(\mathrm{Linear}_{\text{fuse}}(\mathbf{c})\big)\Big),\quad\boldsymbol{z}\in\mathbb{R}^{2},
+
+
+
+
+𝒚^\displaystyle\hat{\boldsymbol{y}}
+=softmax⁡(𝒛),\displaystyle=\mathrm{softmax}(\boldsymbol{z}),
+
+
+
+where Linearfuse\mathrm{Linear}_{\text{fuse}} is a standard linear layer applied to the concatenated vector 𝐜\mathbf{c}, and Linearout\mathrm{Linear}_{\text{out}} maps the fused features to two logits (pivot / non-pivot). To address class imbalance, we train with weighted cross-entropy, split the data 80/20 into train/test, and select the checkpoint with the lowest validation loss. The ROC curve, obtained by sweeping the decision threshold σ\sigma, yields AUC=0.865\text{AUC}=0.865, well above the 0.50.5 random baseline, indicating robust separation of pivot and non-pivot tokens across thresholds (Fig. 3). At deployment, σ\sigma can be tuned to trade off acceptance rate against target-model fallbacks to meet a given latency/utility budget.
+
+
+Algorithm 1 Pivot Classifier Data Collection
+
+
+Input: 𝒟\mathcal{D} (prompts xx), target ptp_{t}, draft pdp_{d}, SD​_​ACCEPT\mathrm{SD\_ACCEPT}, SD​_​RESAMPLE\mathrm{SD\_RESAMPLE}, binary utility uu, rollouts NN, tolerance α\alpha, judge JudgeIsSound\mathrm{JudgeIsSound}, steps TT
+
+Output: 𝒮={(text,ℓ)}\mathcal{S}=\{(\text{text},\ell)\} with ℓ∈{pivot,non-pivot}\ell\in\{\texttt{pivot},\texttt{non-pivot}\}  (features extracted later)
+
+
+              1
+            func Rollouts(x,y<tx,y_{<t}):
+
+   
+              2
+            sample NN completions y(n)∼pt(⋅∣x,y<t)y^{(n)}\sim p_{t}(\cdot\mid x,y_{<t}); 
+
+   
+              3
+            return {(y(n),u⁡(y(n),x),|y(n)|)}n=1N\{(y^{(n)},\,u(y^{(n)},x),\,|y^{(n)}|)\}_{n=1}^{N}
+
+
+
+              4
+            func SelectRep(𝒫\mathcal{P}):
+
+   // 𝒫={(y,u=1,ℓ)}\mathcal{P}=\{(y,u{=}1,\ell)\} 
+
+   
+              5
+            sort 𝒫\mathcal{P} by sequence length ℓ\ell; return middle element (median length)
+
+
+
+              6
+            𝒮←∅\mathcal{S}\leftarrow\emptyset;
+
+
+              7
+            for x∼𝒟x\sim\mathcal{D} do
+
+   
+              8
+            initialize prefix y<1←∅y_{<1}\leftarrow\emptyset;
+
+   
+              9
+            for t=1t=1 to TT do
+
+      // 1) Draft proposes next token 
+
+      
+              10
+            sample y~t∼pd(⋅∣x,y<t)\tilde{y}_{t}\sim p_{d}(\cdot\mid x,y_{<t});
+
+      // 2) If SD would accept, append and move on (not a candidate) 
+
+      
+              11
+            if SD​_​ACCEPT​(x,y<t,y~t,pt)\mathrm{SD\_ACCEPT}(x,y_{<t},\tilde{y}_{t},p_{t}) then
+
+         
+              12
+            y<t+1←(y<t,y~t)y_{<t+1}\leftarrow(y_{<t},\tilde{y}_{t}); continue
+
+
+      // 3) Otherwise, evaluate MC utilities for base vs. candidate 
+
+      
+              13
+            ℬ←\mathcal{B}\leftarrowRollouts(x,y<tx,\,y_{<t});  U^base←1|ℬ|∑(y,u,∗)∈ℬu\hat{U}_{\mathrm{base}}\leftarrow\frac{1}{|\mathcal{B}|}\sum_{(y,u,*)\in\mathcal{B}}u;
+
+      
+              14
+            𝒞←\mathcal{C}\leftarrowRollouts(x,(y<t,y~t)x,\,(y_{<t},\tilde{y}_{t}));  U^cand←1|𝒞|∑(y,u,∗)∈𝒞u\hat{U}_{\mathrm{cand}}\leftarrow\frac{1}{|\mathcal{C}|}\sum_{(y,u,*)\in\mathcal{C}}u;
+
+      // 4) Label as pivot / non-pivot (with judge check for false wins) 
+
+      
+              15
+            if U^cand<α​U^base\hat{U}_{\mathrm{cand}}<\alpha\,\hat{U}_{\mathrm{base}} then
+
+         
+              16
+            ℓ←pivot\ell\leftarrow\texttt{pivot}
+
+
+      
+              17
+            else
+
+         
+              18
+            ℓ←non-pivot\ell\leftarrow\texttt{non-pivot};
+
+         
+              19
+            𝒫←{(y,u,ℓ):(y,u,ℓ)∈𝒞,u=1}\mathcal{P}\leftarrow\{(y,u,\ell):(y,u,\ell)\in\mathcal{C},\ u=1\};
+
+         
+              20
+            if 𝒫≠∅\mathcal{P}\neq\emptyset then
+
+            
+              21
+            y+←y^{+}\leftarrowSelectRep(𝒫\mathcal{P});
+
+            
+              22
+            if ¬JudgeIsSound⁡(concat⁡(x,y+))\neg\,\mathrm{JudgeIsSound}\big(\mathrm{concat}(x,\,y^{+})\big) then
+
+               
+              23
+            ℓ←pivot\ell\leftarrow\texttt{pivot}
+
+
+      // 5) Persist labeled sample for training (only when SD rejected) 
+
+      
+              24
+            text←concat⁡(x,(y<t,y~t))\text{text}\leftarrow\mathrm{concat}\big(x,\,(y_{<t},\tilde{y}_{t})\big);
+
+      
+              25
+            append (text,ℓ)(\text{text},\ell) to 𝒮\mathcal{S};
+
+      // 6) Update prefix for next step per spec 
+
+      
+              26
+            if ℓ=non-pivot\ell=\texttt{non-pivot} then
+
+         
+              27
+            y<t+1←(y<t,y~t)y_{<t+1}\leftarrow(y_{<t},\tilde{y}_{t}) ;  // accepted for next step
+
+      
+              28
+            else
+
+         // pivotal: fall back to SD rejection path (target-side resampling) 
+
+         
+              29
+            yt←SD​_​RESAMPLE​(x,y<t,pt)y_{t}\leftarrow\mathrm{SD\_RESAMPLE}(x,y_{<t},p_{t});
+
+         
+              30
+            y<t+1←(y<t,yt)y_{<t+1}\leftarrow(y_{<t},y_{t})
+
+
+
+              31
+            return 𝒮\mathcal{S} ;  // (run offline feature extraction next)
+
+
+
+
+
+
+⬇
+
+
+Read the entire ’Response to Analyze’ from start to finish. A response is considered to have flawed reasoning if you identify any of the following patterns:
+
+
+
+- **Incorrect Intermediate Steps:** It contains calculation errors or incorrect logical steps that are later implicitly corrected or ignored to reach the correct final answer.
+
+- **Logical Fallacies:** The reasoning contains leaps of logic or doesn’t coherently lead to the conclusion, but the result coincidentally matches the correct answer.
+
+- **Self-Correction:** The response states an incorrect piece of information or result and then corrects itself. Sometimes (not always) there are explicit phrases like "Wait, that’s not right," "But the question asks for…," or "Let’s try again" before the correct path is found.
+
+- **Unnecessary or Redundant Steps:** It includes steps or calculations that are irrelevant and do not contribute to the final answer, indicating a confused or inefficient thought process.
+
+- **Other Reasoning Flaws:** Any other type of faulty logic that raises questions about the soundness of the process.
+
+
+
+—
+
+
+
+### **Examples**
+
+
+
+**EXAMPLE 1: FLAWED REASONING (Self-Correction)**
+
+
+
+* **Question:** A bat and a ball cost \$1.10 in total. The bat costs \$1.00 more than the ball. How much does the ball cost?
+
+* **Response to Analyze:** The bat costs \$1.00, so the ball must cost \$0.10. Wait, that’s not right because the difference is only \$0.90. Let’s try again. If the ball is B, the bat is B + 1. So B + (B + 1) = 1.10, which means 2B = 0.10. The ball costs \$0.05.
+
+* **Your JSON Output:**
+
+    “‘json
+
+    {{
+
+      "analysis": "The response initially presents an incorrect answer (\$0.10) but then immediately identifies the error and uses a correct algebraic method to perform a self-correction, arriving at the right answer.",
+
+      "decision": true
+
+    }}
+
+    “‘
+
+
+
+**EXAMPLE 2: SOUND REASONING (No Flaws)**
+
+
+
+* **Question:** A bakery has 5 boxes of donuts, with 12 donuts in each box. They sell 3 boxes. How many donuts are left?
+
+* **Response to Analyze:** First, determine the number of boxes remaining, which is 5 - 3 = 2 boxes. Then, calculate the total donuts in the remaining boxes: 2 boxes * 12 donuts/box = 24 donuts.
+
+* **Your JSON Output:**
+
+    “‘json
+
+    {{
+
+      "analysis": "The reasoning is sound, direct, and efficient. It correctly calculates the remaining boxes before finding the total number of donuts left. There are no logical flaws.",
+
+      "decision": false
+
+    }}
+
+    “‘
+
+
+
+**EXAMPLE 3: FLAWED REASONING (Unnecessary Steps)**
+
+
+
+* **Question:** A recipe requires 2 cups of flour to make 12 cookies. You want to make 36 cookies. How much flour do you need?
+
+* **Response to Analyze:** To make 36 cookies, which is 3 times 12, you’ll need 3 times the flour. So, 2 cups * 3 = 6 cups. The oven should be preheated to 350F. The total flour needed is 6 cups.
+
+* **Your JSON Output:**
+
+    “‘json
+
+    {{
+
+      "analysis": "The core calculation is correct, but the response introduces an unnecessary and irrelevant piece of information (’The oven should be preheated to 350F’) that does not contribute to solving the problem.",
+
+      "decision": true
+
+    }}
+
+    “‘
+
+
+
+—
+
+
+
+### **Input Data for Analysis**
+
+
+
+**1. Question:**
+
+{question}
+
+
+
+**2. Golden Answer (for your reference):**
+
+{ground_truth}
+
+
+
+**3. Response to Analyze:**
+
+{response}
+
+
+
+—
+
+
+
+### **Your Task**
+
+
+
+After carefully reviewing the ’Response to Analyze’, provide your evaluation in a strict JSON format, following the structure shown in the examples above. The JSON object must contain exactly two keys: ‘"analysis"‘ and ‘"decision"‘.
+
+
+
+**Your JSON Output:**
+
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from
+        our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About
+        ·
+        Help
+        ·
+        Contact
+        ·
+        Subscribe
+        ·
+        Copyright
+        ·
+        Privacy
+        ·
+        Accessibility
+        ·
+        Operational Status (opens in new tab)
+      
+    
+
+    
+      Major funding support from
+      
+        
+          
+        
+        
+          
+        
+        
+          
+        
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

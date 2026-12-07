@@ -1,0 +1,1585 @@
+PAGE 1
+A!"#$: !ality-Aware High-Throughput
+Text-to-Image Inference Serving System
+Shubham Agarwal∗
+shubham3@berkeley.edu
+UC Berkeley
+Berkeley, CA, USA
+Subrata Mitra
+subrata.mitra@adobe.com
+Adobe Research
+Bangalore, India
+Saud Iqbal∗
+saudiqbal886@gmail.com
+Independent Researcher
+Bangalore, India
+Abstract
+Text-to-image (T2I) models have gained signi!cant popularity.Most
+of these are di"usion models with unique computational charac-
+teristics, distinct from both traditional small-scale ML models and
+large language models. They are highly compute-bound and use an
+iterative denoising process to generate images, leading to very high
+inference time. This creates signi!cant challenges in designing a
+high-throughput system. We !nd that a large fraction of prompts
+can be served using faster, approximated models. However, the
+approximation setting must be carefully calibrated for each prompt
+to avoid quality degradation. Designing a high-throughput system
+that assigns each prompt to an appropriate model and compatible
+approximation setting remains challenging.
+We present A!"#$1, a high-throughput T2I inference system that
+selects the right level of approximation for each prompt to maintain
+quality while meeting throughput targets on a !xed-size cluster.
+A!"#$ intelligently switches between approximation strategies to
+satisfy both throughput and quality requirements. Overall, A!"#$
+achieves 10x fewer latency service-level objective (SLO) violations,
+10% higher average quality, and 40% higher throughput compared
+to baselines on two real-world workload traces.
+CCS Concepts
+• Computer systems organization; • Networks → Cloud com-
+puting; • Computing methodologies → Arti!cial intelligence;
+Keywords
+Inference serving, text-to-image models, di"usion, approximate
+computing, quality-aware scheduling, high-throughput, autoscaling
+ACM Reference Format:
+Shubham Agarwal, Subrata Mitra, and Saud Iqbal[1]. 2025. A!"#$: Quality-
+Aware High-Throughput Text-to-Image Inference Serving System. In 26th
+ACM Middleware Conference (Middleware ’25), December 15–19, 2025, Nashville,
+TN, USA. ACM, New York, NY, USA, 14 pages. https://doi.org/10.1145/3721
+462.3770765
+1 Introduction
+Text-to-image (T2I) services like Midjourney [14], Adobe Fire#y [10],
+and OpenAI DALL-E [ 12] are widely used, with several cloud
+∗Work done while working at Adobe Research
+1In Greek mythology, Argus was known for his exceptional vigilance.
+Please use nonacm option or ACM Engage class to enable CC licenses
+This work is licensed under a Creative Commons Attribution 4.0 International License.
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA
+© 2025 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-1554-9/25/12
+https://doi.org/10.1145/3721462.3770765
+Twitter WorkloadSD XL (8 A100)SysX WorkloadSD XL (8 A100)
+(b) Twitter Workload(a)SysX WorkloadFigure 1: Throughput fails to meet the peak load in production traces from
+S%$&’()X, a T2I service, and Twi!er [3].
+providers also o"ering T2I services [ 9]. Di"usion models ( DMs) are
+the backbone of most image generation systems, with the Stable Dif-
+fusion (SD) [8] family being one of the most popular open-source im-
+plementations, widely available on platforms like HuggingFace [ 6].
+Just as traditional ML work#ows have seen a surge of interest in
+high-throughput inference systems [23, 37, 65], the rapid growth in
+T2I usage has created a pressing need for scalable, high-throughput
+T2I inference systems. However, T2I inference systems face unique
+challenges in delivering cost-e"ective, high-quality service under
+#uctuating real-world production workloads.
+Challenges in meeting throughput: Although large DMs are
+known for generating high-quality images, their inference latency
+is very high due to the iterative generation process requiring 50
+to 100 denoising steps [ 4]. For instance, the large SD-XL model
+from HuggingFace [63] can take up to 10 seconds on an A10G GPU
+on A WS [7], and even 6 seconds on an A100-80GiB [ 1] GPU, to
+generate a single image. In Fig. 1, we show real workload patterns
+(throughput normalized to match the peak of a public trace , due
+to proprietary constraints) from a production system ( S%$&’()X,
+where we sampled a window where request volume was close
+to the monthly median, to highlight the variability ) (left) and a
+publicly available Twitter trace [ 3] (right), which has been used in
+prior ML inference evaluations [ 23, 65]. These demonstrate that
+a T2I inference system running SD-XL models on 8 A100 GPUs
+cannot reliably meet user demand during load spikes. Conversely,
+provisioning for peak load leads to signi!cant resource wastage.
+Batching has been widely used in prior works [ 32] and by ML
+practitioners to increase throughput for traditional (smaller) ML
+models such as ImageNet and YOLO, which are typically memory-
+bound. It is also heavily employed in state-of-the-art LLM inference
+systems [82], where the decode phase is memory-bound. However,
+as we observe in § 3.2, batching is ine"ective in DM-based T2I sys-
+tems because these models are compute-bound, and latency in-
+creases signi!cantly with batch size, even from the smallest batches.
+Strategies to increase throughput: We make several key ob-
+servations (detailed in § 3.2) that guided the design of A!"#$.
+First, while high-quality images are crucial for user satisfaction,
+many production prompts are approximation-tolerant. That is, when
+paired with faster, smaller, or more approximated models, these
+
+PAGE 2
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA Agarwal et al.
+Baseline Model
+Selection
+Query Speci!c
+Approximation Scaling Use of
+Batching
+Meets
+Threshold
+Target
+Models
+CLIPPER[32] No No Auto Yes No Disc. ML
+Sommelier[38] Yes No Fixed No No Disc. ML
+NIRV ANA [20] No Yes Single No No T2I
+TABI [74] No Yes Single No No LLM
+Cocktail [37] Yes No Auto No Best e"ort Disc. ML
+INFaaS[65] Yes No Auto Yes Best e"ort Disc. ML
+Proteus[23] Yes No Fixed Yes Yes Disc. ML
+A!"#$ (ours ) Yes Yes Fixed Conditional Yes T2I
+Table 1: Comparison of inference serving systems on various aspects.
+prompts produce images with indistinguishable quality di"erences.
+We con!rmed this through quality metrics and a user study on pop-
+ular T2I models (Observation-1). In § 2, we describe two prominent
+approximation strategies compatible with T2I: (a) using multiple
+model variants of di"erent sizes (smaller means faster), and (b) dy-
+namically accelerating a single model by reducing its computation
+through retrieval from a cache (approximate caching or AC).
+Second, while using the largest (and slowest) model is overkill
+for many prompts, there is an optimal approximation level for each
+prompt. Prior works [23, 65] for small/discriminative models switch
+to less accurate (faster) models under high load. However, critically,
+these approaches assume model accuracy is uniform across inputs,
+making them input-agnostic. Using a model more approximate than
+what a prompt can tolerate leads to quality degradation. Hence,
+randomly assigning prompts to models with varying approximation
+levels proves to be signi!cantly suboptimal ( Observation-2).
+Third, ideal prompt allocation is not always feasible, as workload
+patterns and prompt characteristics can independently vary. Thus,
+a good T2I inference system should !nd the best possible match
+between prompts and approximation levels to meet throughput
+with minimal quality loss ( Observation-3).
+Fourth, there is no silver bullet when it comes to !nding a univer-
+sal approximation strategy. Workload patterns and system states
+determine the optimal approach among the two primary techniques
+described. Switching among multiple models can incur signi!cant
+overhead for large DMs in dynamic workloads, while approximate
+caching’s retrieval overhead, usually minimal, can increase under
+network congestion or storage degradation ( Observation-4). All
+these observations together motivate the key design principles that
+A!"#$ embodies to thrive under real-world T2I workloads.
+Our system A!"#$ in a nutshell: A!"#$ manages an inference-
+serving cluster with a !xed number of GPUs. It uses a combination
+of approximation strategies and quality-aware scheduling algo-
+rithms to consistently meet throughput targets with minimal degra-
+dation in output quality. Based on the system load, A!"#$ solves an
+optimization problem to decide how many instances of each model
+should run at di"erent approximation levels. It then determines
+what fraction of the input load should be assigned to each level
+to satisfy throughput constraints. Furthermore, at a micro-level, it
+employs a novel algorithm to match individual prompts to the most
+suitable approximation level. This ensures that the macro-level al-
+location is met, while also achieving the best possible prompt-level
+matching to improve generation quality at a micro-level.
+A!"#$ vs. Prior Work: Table 1 compares A!"#$ with prior
+inference-serving systems. Sommelier [38], Cocktail [37], INFaaS [65],
+and Proteus [23] use multiple small models for discriminative tasks
+but do not make input- or query-speci!c approximation decisions.
+Proteus focuses on throughput, whereas INFaaS treats accuracy
+Figure 2: For a given prompt, a DM generates an image by iteratively denoising
+a Gaussian noise using the prompt as the condition.
+as a constraint and throughput as best-e"ort. Batching, e"ective
+for smaller or memory-bound models, bene!ts systems like CLIP-
+PER [32], INFaaS, and Proteus, but not large-scale T2I models.
+INFaaS and Cocktail rely on horizontal autoscaling, which is
+ine$cient for T2I inference due to cold starts, GPU scarcity, and low
+utilization. ARGUS, by contrast, runs on a !xed cluster and adapts
+approximation levels to meet throughput goals without on-demand
+scaling. INFaaS’s horizontal scaling limitations for high-end GPU
+workloads are also detailed in Proteus [ 23], explaining why direct
+comparison with INFaaS and Cocktail is not meaningful.
+Discriminative cascades like Tabi [74] and con!dence-based rout-
+ing methods like PICS [36] are also unsuitable: Tabi’s token pruning
+and logit reuse do not apply to generative T2I models, and PICS’s
+token-level con!dence assumptions fail for high-dimensional out-
+puts with iterative denoising (50–100 steps).
+For evaluation, we compare A!"#$ against the following base-
+lines: CLIPPER, Sommelier, NIRV ANA, and Proteus (details in § 5).
+Key results: A!"#$ meets the throughput from both S%$&’()X
+workload and Twitter trace workload, under high load. It achieves
+10% and 15% improvement over Proteus [ 23], 24% and 20% improve-
+ment over NIRV ANA [20], and 5% and 7% over CLIPPER-HT [ 32],
+under high-load. Image quality improvements are 10% over Proteus
+and 15% over CLIPPER-HT. It also reduces SLO violations by 5-10 ↑
+compared to both Proteus and NIRV ANA around high points of
+S%$&’()X workload, which is also signi!cantly #uctuating. More-
+over, for a !xed-sized cluster con!gured for an average load of
+S%$&’()X, A!"#$ provides high cluster utilization ( 90.82%).
+Contributions. We summarize our key contributions as follows:
+(1) We identify the unique practical challenges in scaling inference
+for large di"usion-based T2I models, including per-prompt qual-
+ity tolerance and costly model-switch overheads, and explain
+why traditional batching and autoscaling are ine"ective.
+(2) We introduce Prompt-A ware Scheduling, a novel abstraction that
+leverages a lightweight classi!er to predict each prompt’s accept-
+able approximation level and an ILP-based solver to optimize
+prompt-to-approximation assignments in real time.
+(3) Building on these, we design A!"#$, a high-throughput T2I
+inference system that dynamically switches among multiple ap-
+proximation strategies to maximize quality and meet throughput
+under varying load and system conditions, as validated on two
+real-world production traces.
+2 Background and Challenges
+We provide background on text-to-image (T2I) generation, chal-
+lenges in creating a high-throughput T2I serving system, and dif-
+ferent approximation techniques.
+T2I with Di"usion Models ( DMs): DMs generate images by pro-
+gressively denoising random Gaussian noise conditioned on text
+inputs [44]. During inference, these models iteratively re!ne the
+noise using the input text as a guide, resulting in a coherent !nal
+image (Fig. 2). Here, 𝐿 is the !xed number of di"usion steps used
+
+PAGE 3
+!ality-Aware High-Throughput Text-to-Image Inference Serving System Middleware ’25, December 15–19, 2025, Nashville, TN, USA
+Figure 3: A!"#$ design overview: It comprises 3 main parts:
+Allocator, Prompt Scheduler, and GPU Cluster.
+Figure 4: Optimal Distribution Aligner (ODA) aligns
+the optimal model distribution 𝐿 𝐿 and the load distri-
+bution 𝑀𝐿 to provide the Probabilistic Approximation
+Shi" Graph (PASM).
+Figure 5: Inference latency (in sec-
+onds) for Tiny, SD 1.5 , and SD-XL
+models from Hugging Face [ 47]
+across three A WS GPU architectures.
+While SD-XL delivers signi#cantly
+higher image quality, it incurs sub-
+stantially higher inference latency.
+to denoise the image from Gaussian noise (e.g., 𝐿 = 50 for SD mod-
+els). While widely used, this di"usion process is computationally
+intensive and slow. Notably, di"usion modules are also employed
+in the !nal decoding stages of several recent autoregressive image
+generation pipelines [ 54], highlighting their continued importance
+across generative paradigms.
+Image quality: As gathering human preferences for generated
+images is not scalable, several automatic evaluation techniques
+have been proposed [ 25, 26, 29, 30, 39, 43, 50, 57, 72]. In this paper,
+we use PickScore [50], a state-of-the-art metric for assessing T2I
+alignment, and also leverage it during classi!er training to supervise
+variant selection. PickScore uses CLIP’s [43] dual-encoder to embed
+text and images into a shared representation space. Trained on the
+Pick-a-Pic dataset [50], which contains real user preferences over
+prompt–image pairs, higher PickScore values indicate stronger
+alignment between the generated image and the input prompt.
+Note that in this paper, we also evaluate image quality using human
+preferences from a user study, in addition to PickScore, to allow a
+more thorough validation of the output quality.
+High inference latency: T2I models have high inference latency
+due to iterative denoising. Despite advances in GPU capabilities,
+newer and larger models like SD-XL still exhibit signi!cant latency
+even on high-end GPUs. For instance, Fig. 5 shows the latency of
+SD-1.5 (2022) and SD-XL (2023) on NVIDIA GPUs V100, A10G [ 7],
+and A100, indicating that while older models run faster on newer
+GPUs, the latest models still incur signi!cantly high latency.
+Batching is Ine"ective: Batching is commonly used in serving
+systems [32] to boost throughput by increasing GPU utilization
+without signi!cantly raising inference latency [ 24]. However, as
+discussed in § 3.2, batching is practically ine"ective for T2I inference
+serving, since latency rises sharply with batch size.
+2.1 Approximations for Reducing Latency
+Faster model variants: To reduce latency, a large and slow model
+(a.k.a. teacher) can be approximated with faster (and typically
+smaller) model variants (a.k.a. students) through distillation [ 60].
+Distillation involves training a student model with fewer param-
+eters and/or fewer denoising steps (temporal distillation [ 66]) to
+enable faster inference. Orthogonal techniques such as pruning [84]
+and quantization [ 42, 68] can also compress the original DM into
+smaller and faster variants. The conventional belief is that smaller or
+faster models yield lower image quality compared to larger models.
+Approximate caching (AC): Recently proposed AC techniques
+can reduce denoising steps by reusing intermediate noise states
+cached during prior prompt processing [ 20, 86]. Speci!cally, AC
+retrieves an intermediate state from the 𝑀 th iteration (out of 𝐿
+total di"usion steps) of a previous generation. This state is then
+reconditioned with the new query prompt P𝑁 for the remaining
+𝐿 ↓𝑀 steps, reducing latency by a factor of (𝐿 ↓𝑀 )/𝐿 . Intermediate
+states are stored in a !le system and indexed using a Vector Data-
+base that holds prompt embedding vectors. Using similarity search,
+the most similar cached prompt is retrieved. Based on prompt simi-
+larity, an appropriate approximation level ( 𝑀 ) is selected, and the
+corresponding noise state is fetched. As with smaller models, larger
+𝑀 values yield greater speed-ups at the cost of lower image quality.
+In A!"#$, we leverage both distilled (faster) model variants and
+approximate caching to sustain high throughput and image quality
+under varying conditions (see §4.6 for details).
+3 A!"#$ Overview
+We now present an overview of our system, A!"#$, which aims to
+sustain high-throughput text-to-image (T2I) generation under load
+while minimizing quality degradation and latency SLO violations.
+We begin with two guiding concepts that inform our system design.
+Optimal Quality Image: Let there be 𝐿 text-to-image mod-
+els {𝑁 1,. . . ,𝑁𝑂 }. For a given prompt 𝑂, let {𝑃1,. . . ,𝑃𝑂 } denote the
+quality scores (e.g., PickScore [ 50]) of images generated by these
+models. We de!ne an image as optimal quality image if its score 𝑃𝑃
+satis!es 𝑃𝑃 > 𝑄 ↑𝑅𝑆𝑇 {𝑃1,. . . ,𝑃𝑂 }. We use 𝑄 = 0.9, consistent with
+prior work [ 20], meaning any image whose PickScore is within
+90% of the value of the best quality image for that prompt can be
+considered to be of optimal quality.
+Optimal Model: Among all models, the one that generates an
+optimal quality image with the lowest inference time is termed
+the optimal model for that prompt. We also say that the particu-
+lar prompt has an a!nity for this model, and refer to this as the
+prompt’s optimal model choice .
+3.1 High-Level Architecture
+At a high level, A!"#$ manages a !xed-sized GPU cluster and
+judiciously uses various approximation strategies (§2) and corre-
+sponding levels of approximation for T2I generation using di"usion
+models to meet the required throughput with minimal degradation
+in quality. For an incoming prompt, A!"#$ !rst determines the
+
+PAGE 4
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA Agarwal et al.
+K=20(2.2s)K=15(2.7s)K=10(3.9s)K=0(4.2s)Model
+a red apple lying on a table
+photo of a happy manphoto of kids walking with dogPhoto of a bear 
+Figure 6: Images generated at di$erent
+approximation-caching levels for AC.
+Model Size PyTorch Accelerate Latency
+SDXL 5.14s 45.78s 9.42s 4.2s
+SD1.5 3.44s 19.90s 5.56s 3.84s
+Small 2.32s 14.05s 4.86s 2.75s
+Tiny 0.63s 11.78s 2.91s 2.18s
+Table 2: Di$erent model loading times (sec-
+onds) and sizes (GBs) for DMs on A100.
+SD XLSD1.5SD 2.0Smallan appleand a bananaBlack vase withwhite rosesa book near a yellow vaseA guitar lying .. a wall
+K=20K=15K=10K=0a red apple .. on a tablephoto of a happy manphoto of kids ..with dogPhoto of .. bear 
+(a) Approximate Caching(b) Smaller Model VariantsFigure 7: Votes from users on
+images generated by di$erent
+approximation levels.
+optimal model running at a particular approximate level using a
+classi!er ( C in Fig. 3 and § 4.1). As the cluster may not be capable
+of handling all the prompts by its corresponding optimal model due
+to constraints on cluster size and throughput requirements, A!"#$
+probabilistically redistributes prompts to other models running on
+the cluster with di"erent approximation levels ( D in Fig. 3 and
+§ 4.3). For this, it looks up a Probabilistic Approximation Shift Map
+(PASM) to !nd the probabilities with which it can re-distribute the
+incoming prompts to new target models running at di"erent approx-
+imation levels. The prompt is then routed by the Worker-Selector
+( E in Fig. 3 and § 4.4) to an appropriate Worker hosting that model
+where the !nal image is generated. Periodically, A!"#$ calibrates
+the cluster by recalculating ( A in Fig. 3 and § 4.2) how many work-
+ers should be used to host models at what approximation levels to
+meet the current load and also recalculates ( B in Fig. 3 and § 4.3)
+the redistribution probabilities for the PASM so that it can meet
+the throughput requirements with minimal quality degradation.
+A!"#$ also switches (§ 4.6) between two di"erent approximation
+strategies, selecting the one with the lowest overhead and quality
+degradation for the given workload and system state.
+3.2 Observations In#uencing A!"#$’s Design
+We elaborate on key observations from analyzing 10,000 real prompts
+from Di"usionDB [76], which in#uence A!"#$’s design.
+Observation 1: Many T2I prompts are approximation tol-
+erant – produce images of indistinguishable quality when a
+smaller or more approximated model is used. Fig. 6 presents
+images generated at various approximation levels (skipping 𝑀 =
+[0, 10, 15, 20] steps) using AC. As shown, Prompt 2 can be adequately
+handled with higher approximation ( 𝑀 = 20 for AC), whereas
+Prompt 3 can tolerate less approximation, only up to 𝑀 = 15 as
+the "dog" in the prompt disappears at a higher approximation level
+(𝑀 = 20). Factors such as prompt complexity and DM training design
+may in#uence this. To validate this, we collect user votes from 200
+participants in Fig. 7(a) for AC. Similar !ndings are observed for
+smaller model variants in Fig. 7(b) based on user Yes/No votes.
+To further validate this behavior, we analyze 10k prompts from
+Di"usionDB [76]. We consider four model variants: M1, M2, M3,
+and M4, where M1 (SD-XL) is slowest/largest and M4 (SD-Small) is
+Fraction of prompts
+XL(M1)Small (M4)2.1 (M3)1.5 (M2)M1M2M4,M3M4M3M4,M3,M2(a) Smaller Model variants
+Fraction of promptsK=0 (M1)K=20 (M4)K=10 (M2)K=15 (M3)M4M3M2M4,M3M1M4,M3,M2(b) Approximate-Caching
+Figure 8: Distribution of prompts among their respective optimal model choices
+for a di$erent model and AC variants. This #gure highlights that both smaller
+models and faster AC variants can produce images of comparable quality to
+larger (or slower) models for a substantial fraction of prompts.
+Figure 9: A verage PickScores of images
+generated for prompts using their op-
+timal model vs random assignment
+across all models. The top plot is for
+smaller model variants, and the bot-
+tom is for approximate-caching. We
+also show the PickScore-per-Latency.
+Figure 10: For a target workload
+throughput, A!"#$ computes the 𝐿 𝐿𝑀
+and 𝑀𝐿𝑀. Then, we see how A!"#$ pro-
+vides an optimal allocation strategy by
+carefully redistributing the prompts
+to other models as compared to ran-
+dom redistribution.
+fastest/smallest. We measure quality using PickScore and determine
+the optimal model for each prompt.
+Let us denote the image quality from each of the 4 models as
+𝑃1,𝑃2,𝑃3,𝑃4 for a given prompt, where we measure quality using
+PickScore [ 50]. We designate model M1 as the optimal model
+choice if, for a given prompt, it is the fastest model capable of
+generating an optimal quality image . For prompts where M1 is not
+the optimal choice, we calculate the instances where 𝑃4 ↔ 0.9𝑃1,
+𝑃3 ↔ 0.9𝑃1 (but 𝑃4 is worse), and 𝑃2 ↔ 0.9𝑃1 (but 𝑃4 and 𝑃3 are
+worse) to determine the optimal model choice.
+In Fig. 8a, the left plot shows prompts optimally served by M1
+(yellow bar). The stacked bars represent fractions served by M4, M3,
+and M2. The middle and right plots show analysis after eliminating
+M1 and both M1+M2, respectively. Fig. 8b shows a similar analysis
+using AC with four K values, yielding similar observations.
+Takeaways: This observation motivated us to take advantage
+of various approximation strategies in A!"#$’s design, to improve
+throughput without degrading quality.
+Observation 2: Indiscriminate approximations can signi!-
+cantly degrade quality, but when judiciously chosen for each
+prompt, quality degradation is reduced. We observe that care-
+fully allocating prompts to their optimal-model vs. indiscriminately
+allocating prompts to a model signi!cantly improves image genera-
+tion quality, especially for more approximated models. For example,
+as shown in Fig. 9 for production prompts, the average PickScore
+for images generated from the smaller SD-Small model is 17.4 when
+random allocation is used vs. 20.6 when only the prompts for which
+it is the optimal model are allocated to it. Similar behavior is present
+even for 𝑀 = 20 with approximate-caching.
+Therefore, previously proposed systems that used approxima-
+tions for traditional/smaller ML models [ 23, 65] fail to maintain
+
+PAGE 5
+!ality-Aware High-Throughput Text-to-Image Inference Serving System Middleware ’25, December 15–19, 2025, Nashville, TN, USA
+Figure 11: Showing an actual case on
+A WS when cache-retrieval latency spiked
+due to network issues prompting a switch
+from AC to SM.
+M1M2Inference timeLoad timeCache retrieval overheadTimelinel1l2tM1tM2tK1tK2tctcAC has loweroverheadAC has higher ↑overheadSMAC
+SMACSMAC
+Time
+TimeFigure 12: SM faces model loading over-
+head ( orange), while AC can face in-
+creased cache retrieval overhead ( red)
+due to network.
+Pareto Optimal172120191822101520253035Throughput (Images per min)ABCEFGIJKDHMNLPQO
+Figure 13: Pareto optimal plot shows
+AC o$ers be!er quality for a given
+throughput. A: SD-XL, H: SD-1.5, K:
+SD-1.4, D: SD-2.1, I: Small, N: Tiny,
+with X as their AC variants.
+ModelComponent#Param(B) ModelSize(GiB)
+FLOPs (B)ArithmeticIntensity
+TinyText Encoder0.1230.2297.208 29.287TinyUNet 0.3230.602409.334 632.890TinyV AE Decoder0.0500.0922481.07825066.363SmallText Encoder0.1230.2297.208 29.287SmallUNet 0.5791.079446.639 385.442SmallV AE Decoder0.0500.0922481.07825066.363SD 2.0Text Encoder0.3400.63424.482 35.962SD 2.0UNet 0.8661.613676.668 390.726SD 2.0V AE Decoder0.0500.0922481.07825066.363SD XLText Encoder0.1230.2297.208 29.287SD XLUNet 2.5674.78211958.1972328.796SD XLV AE Decoder0.0500.0922481.07825066.363
+Table 3: UNet and V AE Encoder are the
+compute bo!lenecks. Since UNet is used it-
+eratively for N iterations, it remains com-
+pute bound for part of the total image gen-
+eration time.
+high-quality image generation under high load as they lack a prompt-
+aware approximation-level selection.
+Takeaways: This motivated us to design a classi"er for the cor-
+responding approximation strategy in A!"#$. This classi!er (de-
+scribed in § 4.1) can identify the optimal model.
+Observation 3: Infeasibility of ideal allocation.
+While allocating prompts to their optimal model produces high-
+quality images with minimal latency, it is not always feasible. To
+meet target throughput, A!"#$ must !nd cluster con!gurations
+(using A in Fig. 3 and described in § 4.2) where optimal models
+for certain prompts are unavailable as they might be too slow. It
+is also possible that to meet the incoming load, the distribution of
+prompts that must be allocated across models running at di"er-
+ent approximation settings (let us denote this distribution as 𝑈) is
+di"erent from the ideal distribution ( 𝑉 ) of prompts across these
+models based on their a!nity to the corresponding optimal model.
+This situation is illustrated in Fig. 10 with real production work-
+load data. Random redistribution from 𝑉 to 𝑈 leads to subopti-
+mal quality ( PickScore drops from 20.9 to 17.8) as approximation-
+sensitive prompts run at higher approximation settings than ideal.
+Takeaways: When perfect approximation-setting is infeasible,
+prompts must be shifted carefully to alternate models to limit qual-
+ity degradation. The optimal allocation strategy used by A!"#$ (in
+§ 4.3) achieves PickScore 19.5, minimizing quality loss.
+Observation 4: Between approximation strategies: approxi-
+mate caching (AC) and using smaller/faster models (SM)—there
+is no single winner under all circumstances.
+Approximation overhead: Real production workloads show
+huge variations over time. To serve text-to-image inference at high
+throughput with minimal quality degradation, the serving system
+must switch between di"erent approximation levels without in-
+troducing signi!cant overhead. Di"usion models are large, and
+loading them from disk incurs signi!cant overhead (Table 2). Due
+Speed-up (X throughput)Batch sizeFigure 14: Speed-up in throughput vs.
+batch size on A100.
+YOLOv5nResNet50GPT-8BEfficientNet-b4TinySmallSD 2.0SD XLFigure 15: Roofline model for DMs
+and other DL models on A100 shows
+that DMs are highly compute-bound.
+to GPU memory limitations, all models cannot be kept loaded simul-
+taneously. Switching approximation levels by loading new models
+contributes to signi!cant runtime delays. Fig. 12 illustrates this:
+in AC, higher values of 𝑀 accelerate inference without switching
+models, while in SM, switching between models introduces loading
+overhead (orange blocks). Aggregated view shows model-loading
+overhead (orange) is high in normal scenarios, favoringAC. Retrieval
+overhead (red) increases under network congestion, favoring SM.
+In contrast, AC loads the largest model once and shifts approxi-
+mation levels by adjusting denoising steps skipped ( 𝑀 ), avoiding
+model-switching entirely. However, AC depends on external compo-
+nents—a vector database and storage backend—for cache retrieval.
+Under network congestion, AC may su"er from high retrieval over-
+heads (Fig. 11), degrading throughput at high request rates.
+Approximation quality: While both AC and SM can reduce
+inference latency, their quality-throughput tradeo"s di"er. We com-
+pare 17 T2I models (A–Q) and apply AC with varying skip steps
+(𝑀 ). In Fig.13, each model is shown as a colored point, and corre-
+sponding AC variants are shown as !ve black "X" markers with
+di"erent 𝑀 values (𝑀 = 5, 10, 15, 20, 25). The Y-axis denotes median
+PickScore over 10,000 real-world prompts from Di"usionDB[ 76],
+while the X-axis shows throughput in images processed per second
+per model instance. We observe that AC variants frequently lie on
+the Pareto frontier, indicating higher image quality at similar or
+better throughput than corresponding small or distilled models.
+While some distilled models o"er good quality-latency tradeo"s,
+they are not always optimal across all conditions.
+Takeaways: Our system, Argus, supports both approximation
+strategies and allows adaptive use of AC and SM. By default, Argus
+prefers AC due to its lower switching overhead and better approx-
+imation quality. However, when network conditions deteriorate
+or cache retrieval slows, it adaptively switches to SM (including
+distilled models) to ensure robust performance (see Section 5.6) by
+eliminating reliance on the external components required for AC.
+This fallback comes at the cost of model-switching overhead.
+Observation 5: Batching does not increase throughput for
+T2I generation as models are compute bound.
+In § 2, we highlighted that batching does not improve throughput
+for T2I model serving. T2I models are highly compute-bound. In
+Fig. 14, we compare speed-ups across batch sizes for non- DMs such
+as YOLOv5n [64], ResNet50 [ 41], E$cientNet-b4 [ 71], and GPT-8B
+[28], alongside various DMs. Notably, DMs show signi!cantly slower
+speed-ups that plateau rapidly, highlighting their limited ability to
+bene!t from batching. Over 90% of generation time is spent in the
+compute-bound UNet. Since latency is closely tied to latent spa-
+tial dimensions, the same trend holds for lower resolutions. While
+
+PAGE 6
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA Agarwal et al.
+smaller models (e.g., SD-Tiny with 64↑64↑4) may show marginally
+better batching behavior, they still fall short of traditional DL mod-
+els like YOLOv5, which can e$ciently handle batch sizes of 16,
+whereas SD-Tiny hits bottlenecks around batch size 4.
+In Table 3, we show FLOPs and arithmetic intensity of inter-
+nal components in various DMs, and in Fig. 15, using a roo#ine
+model [48], we plot these alongside non-DM models to show that
+DMs are highly compute-bound (right side of the dotted-black line).
+Takeaways: When batching is used, latency can be signi!cantly
+higher. A!"#$ avoids batching entirely due to its ine"ectiveness
+in compute-bound scenarios. Discussions with engineers revealed
+that the same “no-batch” practice is also implemented in S%$&’()X
+deployment. Note that here “ine"ective” refers to the inability to
+scale batch size in the same manner as traditional DL models.
+4 A!"#$ Design Details
+4.1 Selecting Optimal Model
+To !nd the optimal model for a prompt, A!"#$ employs a Classi!er
+(a.k.a. Approximation-Level Predictor C in Fig. 3) that uses a BERT-
+based [49] architecture. It is trained in a supervised manner where,
+for each prompt, we generate images at di"erent approximation
+levels and calculate their corresponding PickScores. The classi!er
+then learns to predict, given a prompt, the model running at what
+approximation level is likely to be optimal. Separate classi!ers are
+trained for each of the two approximation strategies: approximate
+caching (AC) and model variants of di"erent sizes ( SM).
+Both classi!ers are !rst trained o%ine using 10k samples from
+Di"usionDB [76], with minimal overhead. At initialization, when
+trained from scratch, the primary cold-start cost arises from im-
+age generation. For subsequent training sessions, however, A!"#$
+reuses images generated during normal operation, keeping the pro-
+cess lightweight. Retraining is triggered only upon signi!cant data
+drift, detected when the median PickScore in the current window
+falls below the moving average of previous windows. This process
+runs o" the critical path, does not impact generation throughput,
+and takes only [3.35, 8.34, 16.59] seconds for [2000, 5000, 10000]
+prompts on an A100 80GB GPU. We show the losses and PickScore
+during the training of the classi!er in Fig. 19.
+Please note that A!"#$ does not use a mixed-mode strategy
+combining both approximation methods due to the complexity of
+training a classi!er for 𝑂 ↑𝑊 classes, for 𝑂 model sizes and 𝑊 levels
+of K for AC, as it requires extensive data to train.
+4.2 Distributing Load Across Models
+The Allocator 1 component in A!"#$ asynchronously calculates
+how many models and at what approximation levels must be de-
+ployed on the cluster to meet an incoming load. Then, it calculates
+the PASM that is used to decide how the incoming prompts need to
+be allocated across these approximation levels to minimize quality
+degradation while meeting target system throughput.
+Solver: For a given system load, a !xed-sized cluster, and a set of
+model approximation levels with di"erent inference latencies, the
+Solver ( A in Fig. 3) !nds out how many model instances of each
+approximate-levels (𝑋𝑃) should be run and what fraction of the load
+(distribution denoted by 𝑈(𝑋𝑃)) should be served by models running
+at each approximation-level𝑋𝑃, to meet the target throughput. When
+the AC strategy is used (which is the default as discussed in § 3.2),
+these approximation levels correspond to di"erent values of 𝑀 .
+When A!"#$ uses the other approximation strategy, where smaller
+model variants are used, then the approximation levels for this
+solver correspond to di"erent model variants. Quantized variants,
+pro!led for latency and generation quality (see Fig. 13), are also
+treated as valid approximation levels in this setting.
+In § 4.6, we discuss how A!"#$ switches between these two
+approximation strategies as and when needed.
+Let Q = {𝑃1,. . 𝑃𝑄↓1,𝑃𝑄,𝑃𝑄+1,. . 𝑃𝑅 } be the prompt queries arriving
+over time. We calculate the expected workload𝑌 𝑄 in terms of Query
+per Minute (QPM) at time 𝑍using the past workload. For a given
+𝑌 𝑄, the following optimization formulation is solved using Integer
+Linear Program (ILP) to maximize the quality of generation Q while
+meeting the target workload 𝑌 𝑄.
+Maximize Q =
+/√︄ummationdi√︄√︁lay.
+𝑆𝑀
+𝑊 𝑆𝑀 · 𝑈(𝑋𝑃)
+subject to 𝑈(𝑋𝑃) =
+/√︄ummationdi√︄√︁lay.
+𝑇
+𝑇𝑆𝑀,𝑇 · 𝑎𝑇
+/√︄ummationdi√︄√︁lay.
+𝑇
+𝑎𝑇 = 𝑌 𝑄
+𝑎𝑇 ↗
+/√︄ummationdi√︄√︁lay.
+𝑆𝑀
+𝑂𝑄𝑈(𝑋𝑃)· 𝑇𝑆𝑀,𝑇
+/√︄ummationdi√︄√︁lay.
+𝑆𝑀
+𝑇𝑆𝑀,𝑇 ↗ 1
+(1)
+In Eq. 1, 𝑎𝑇 denotes the serving throughput of worker 𝑏 .W e
+pro!le the relative quality ( 𝑊 ) and peak throughput ( 𝑂𝑄𝑈) for each
+approximation level (𝑋𝑃) o%ine and regularly solve anInteger Linear
+Program (ILP) to determine 𝑇𝑆𝑀,𝑇 ↘{ 0, 1} and 𝑎𝑇 . The ILP solver’s
+objective is to maximize the overall generation quality 𝑊 , where 𝑊 𝑆𝑀
+is the pro!led average quality of variant 𝑋𝑃 subject to throughput
+and assignment constraints using integer decision variables. Here,
+𝑇𝑆𝑀,𝑇 = 1 indicates that the approximation level 𝑋𝑃 is running on
+worker 𝑏 , and 𝑎𝑇 represents the number of prompts routed to
+that worker per minute. 𝑎𝑇 is in query-per-minute (QPM) . The
+constraint on 𝑎𝑇 ensures that the allocated 𝑎𝑇 load does not exceed
+the pro!led average throughput 𝑂𝑄𝑈(𝑋𝑃) if worker 𝑏 is assigned to
+𝑋𝑃. The constraint on 𝑇𝑆𝑀,𝑇 ensures that each worker 𝑏 runs at most
+one approximation variant. However, note that multiple workers
+𝑏 𝑃𝑐 can still share the same variant 𝑋𝑃. Additionally, 𝑈(𝑋𝑃) is the
+distribution of queries assigned to each approximation level 𝑋𝑃.
+Workload Distribution Predictor: It predicts the estimated
+distribution of incoming prompts’ a$nity for optimal models, gen-
+erating an a$nity histogram 𝑉 (𝑋𝑃). This prediction uses the distri-
+bution of optimal models for historical prompts, provided by the
+classi!er, over a look-back window of 1000 prompts for both AC and
+SM. Our evaluations show that with a look-back window beyond
+1000, 𝑉 (𝑋𝑃) can be predicted with very low error for real workloads.
+4.3 Probabilistic Approximation Shift Map
+A!"#$ is prompt-aware. For an incoming prompt, the Classifier
+predicts the optimal model that uses just enough approximation
+level such that output quality does not degrade. However, the
+Solver orthogonally calculates how many models at what approxi-
+mation levels should be used and how the load should be distributed
+across them by only considering the average output quality and
+inference speed of the models running at di"erent approximation
+levels. As the system load #uctuates, the distribution of loads across
+models with di"erent approximation levels ( 𝑋𝑃) changes over time,
+and therefore it may not be feasible to schedule an incoming prompt
+
+PAGE 7
+!ality-Aware High-Throughput Text-to-Image Inference Serving System Middleware ’25, December 15–19, 2025, Nashville, TN, USA
+on its optimal model. Probabilistic Approximation Shift Map (PASM)
+is a data structure in the form of a bipartite graph (Fig. 4) that cap-
+tures how prompts for which 𝑋𝑃 was the optimal approximation-
+level (as per the Classifier), can be probabilistically redistributed
+to alternate models running at di"erent approximation-levels 𝑋≃
+𝑉
+while minimizing any degradation in quality.
+As shown in Fig. 4, for each left node in PASM, the outgoing
+edges to the right nodes denote how a prompt targeted for the left
+node must be probabilistically redistributed to other approximation
+levels to meet the load. This PASM is calculated periodically by
+the Allocator, asynchronously, using the Optimized Distribution
+Aligner (ODA) algorithm that we propose in this paper. PASM is
+used at runtime by Prompt Scheduler ( 2 and § 4.4) to schedule
+prompts to models of appropriate approximation levels at runtime
+based on the already calculated 𝑋𝑃 → 𝑋≃
+𝑉 redirection probabilities.
+Optimized Distribution Aligner (ODA): A!"#$ keeps track
+of the incoming prompts and what optimal model was preferred by
+the Classifier. The Workload Distribution Predictor ( B in
+Fig 3) aggregates this information as a preference distribution over
+optimal models at various approximation levels, denoted by 𝑉 (𝑋𝑃).
+Since 𝑉 (𝑋𝑃) and the actual load distribution 𝑈(𝑋𝑃) that A!"#$ must
+use, calculated by the Solver, might di"er, the ODA calculates the
+redistribution plan in a quality-aware manner such that output
+quality degradation in minimized and stores it as PASM (Ref. Fig. 4).
+PASM, which is the !nal output from ODA, shifts queries either
+to a slower/better model running at 𝑋≃
+𝑉 𝑐𝑍 𝑂𝑄𝑈(𝑋≃
+𝑉) < 𝑂𝑄𝑈(𝑋𝑃) or to
+the closest possible faster/worse model running at 𝑋≃
+𝑉 𝑐𝑍 𝑂𝑄𝑈(𝑋≃
+𝑉) >
+𝑂𝑄𝑈(𝑋𝑃). This is done while trying to minimize the overall quality
+degradation D𝑁 de!ned as:
+Minimize D𝑁 =
+/√︄ummationdi√︄√︁lay.
+𝑃
+/√︄ummationdi√︄√︁lay.
+𝑉: 𝑊𝑁𝑂 (𝑆≃
+𝑃) >𝑊𝑁𝑂 (𝑆𝑀)
+P(𝑋≃
+𝑉,𝑋𝑃)· 𝑉 (𝑋𝑃)· 𝑑 (𝑋≃
+𝑉,𝑋𝑃) (2)
+Eq. 2 provides the theoretical basis of A!"#$. Given an empiri-
+cally pro!led degradation 𝑑 (𝑋≃
+𝑉,𝑋𝑃), it de!nes a well-posed objec-
+tive whose minimizer yields the smallest achievable workload-level
+quality loss. The Optimized Distribution Aligner (ODA) provably
+attains this by shifting prompts to the nearest feasible variant 𝑋≃
+𝑉,
+minimizing D𝑁 under the degradation model.
+Eq. 1 maximizes quality via allocation, while Eq. 2 minimizes
+expected loss from redistribution between 𝑈(𝑋𝑃) and 𝑉 (𝑋𝑃). Em-
+pirically, 𝑑 increases super-linearly with the model speed gap
+𝑂𝑄𝑈(𝑋≃
+𝑉)↓ 𝑂𝑄𝑈(𝑋𝑃), so ODA shifts only to the closest feasible 𝑋≃
+𝑉.
+A!"#$ assumes no !xed degradation form; 𝑑 is an explicit input,
+and ODA minimizes total expected loss across redistributions.
+We describe the ODA algorithm, which uses 𝑉 (𝑋𝑃) and 𝑈(𝑋𝑃) to
+compute transition probabilities P(𝑋≃
+𝑉,𝑋𝑃) between approximation
+levels and minimize Eq. 2 to produce the PASM.
+Algorithm 1 iterates over approximation-levels 𝑋𝑃 in reverse order
+of speed (from right-to-left, that is from 𝑋𝑃 to 𝑋𝑃↓1, such that 𝑋𝑃↓1
+is slower as compared to 𝑋𝑃) and compares the corresponding 𝑋𝑃𝑄𝑈
+positions in 𝑉 𝑆𝑀 and 𝑈𝑆𝑀. If 𝑉 (𝑋𝑃) is greater than 𝑈(𝑋𝑃)(line 3) ,
+which means that there are more prompts which have 𝑋𝑃 as optimal
+model than what can be served by existing workers running model
+at approximation-level 𝑋𝑃. In this case, it shifts these prompts to
+the immediately left, that is at 𝑋(𝑃↓1) (line 4) . Notably, this leads
+to no quality degradation. In the second case, we can have fewer
+Algorithm 1 ODA algorithm
+1: Initialize 𝐿 old ⇐ 𝐿 𝐿𝑀, P ⇐{ }
+2: for 𝑆𝑀 in Approximation-levels{𝑆𝑄 ,𝑆𝑄 ↓1,...,𝑆 1 } do
+3: if 𝐿 (𝑆𝑀) > 𝑀 (𝑆𝑀) then
+4: P(𝑆(𝑀↓1) |𝑆𝑀)⇐ 𝑅 (𝐿𝑀)↓ 𝑆 (𝐿𝑀)
+𝑅 (𝐿𝑀)
+5: 𝐿 (𝑆(𝑀↓1) )⇐ 𝐿 (𝑆(𝑀↓1) )+ 𝐿 (𝑆𝑀)↓ 𝑀 (𝑆𝑀)
+6: 𝐿 (𝑆𝑀)⇐ 𝑀 (𝑆𝑀)
+7: else
+8: while 𝐿 (𝑆𝑀) < 𝑀 (𝑆𝑀) do
+9: for all 𝑋 ↘{ 1, 2,... } do
+10: shift(𝑀, 𝑇) ⇐ min(𝐿 (𝑆(𝑀↓𝑇 ) ),𝑀 (𝑆𝑀)↓ 𝐿 (𝑆𝑀))
+11: P(𝑆𝑀|𝑆(𝑀↓𝑇 ) )⇐
+shift(𝑀, 𝑇)
+𝑅 old (𝐿(𝑀↓𝑇 ) )
+12: 𝐿 (𝑆(𝑀↓𝑇 ) )⇐ 𝐿 (𝑆(𝑀↓𝑇 ) )↓ shift(𝑀, 𝑇)
+13: 𝐿 (𝑆𝑀)⇐ 𝐿 (𝑆𝑀)+ shift(𝑀, 𝑇)
+14: P(𝑆(𝑀↓𝑇 ) |𝑆(𝑀↓𝑇 ) )⇐
+𝑅 (𝐿(𝑀↓𝑇 ) )
+𝑅 old (𝐿(𝑀↓𝑇 ) )
+15: end for
+16: end while
+17: end if
+18: end for
+19: return P {P serves as the PASM}
+prompts than what can be served by the GPUs for a particular
+𝑋𝑃(line 8) . While this can look apparently !ne, but note, that if
+certain 𝑋𝑃 has fewer prompts, that is 𝑉 (𝑋𝑃) < 𝑈(𝑋𝑃), it means some
+other 𝑋𝑃 has more than allocated, and we need to make room for
+those here, at the current 𝑋𝑃. Therefore, we bring as many prompts
+as required to !ll the gap from the immediate left (i.e., 𝑋𝑃↓1) in
+(line 9) , de!ned as shift(i,m). At each step, the probability
+(line 4,10) is computed using a fraction of shift divided by the
+total at 𝑋𝑃. This process continues towards the left (i.e., 𝑋𝑃↓𝑋 ) until
+the gap is !lled, and we keep on repeating the process for all other
+bars to the left. Finally, we compute all transition probabilities using
+the step probabilities obtained to get the PASM.
+P(𝑋≃
+𝑉|𝑋𝑃) = P(𝑋≃
+𝑉|𝑋≃
+𝑉↓1) ... P(𝑋≃
+𝑉↓𝑌+1 |𝑋≃
+𝑉↓𝑌 )· P(𝑋≃
+𝑉↓𝑌 |𝑋𝑃)
+Proof for Optimality: We show that the proposed ODA algo-
+rithm minimizes the quality degradation, as described by the ob-
+jective in Eq.2. We proceed with a proof by contradiction. (1) First,
+when for a 𝑋𝑃, 𝑉 (𝑋𝑃) > 𝑈(𝑋𝑃)(line 3) is True, without loss of gen-
+erality, let us select a 𝑋≃
+𝑉 to the further left of the immediate-left
+block 𝑋𝑃↓1 to shift from 𝑋𝑃, instead of shifting to 𝑋𝑃. This choice
+would not degrade quality but since 𝑋𝑃↓1 is still left with a room
+(which otherwise would be !lled by 𝑋≃
+𝑉), other prompts from an
+approximation-level 𝑋𝑍 to the left of 𝑋𝑃↓1 will be forced to move to
+𝑋𝑃↓1 leading to their degradation in quality. Therefore, this scenario
+is untenable. (2) Also, when 𝑉 (𝑋𝑃) < 𝑈(𝑋𝑃)(line 8) is True, let us
+select a 𝑋≃
+𝑉 to the further left of the immediate-left block 𝑋𝑃↓1 to shift
+from 𝑋≃
+𝑉. This choice would increase the gap (𝑋≃
+𝑉↓𝑋𝑃). Now, since the
+degradation function 𝑑 increases super-linearly as 𝑋≃
+𝑉 ↓𝑋𝑃 increases,
+the choice becomes suboptimal. This establishes the optimality of
+our algorithm. Note that the Earth Mover’s Distance , commonly
+used for measuring distribution shifts, is inadequate here because
+it is symmetric; however, the distinct implications of left-to-right
+and right-to-left shift on quality require a more nuanced approach.
+In generative T2I, quality–approximation tradeo"s remain empir-
+ical. However, the ILP and ODA formulations provide a theoretical
+sketch for optimality in workload-level allocations.
+
+PAGE 8
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA Agarwal et al.
+4.4 Prompt Scheduler
+The Prompt Scheduler 2 receives an input query prompt 𝑂𝑁 and
+uses a trained classi!er to predict the optimal model approximation
+level 𝑋𝑃 (§4.1). The appropriate classi!er is selected depending on
+the active approximation strategy being used. Then, PASM (§4.3)
+is used to select the !nal model operating at approximation level
+𝑋≃
+𝑉 for the prompt. This selection ensures the current workload
+requirement is met with minimal quality degradation.
+The Worker-Selector ( E in Fig. 3) routes the prompts to one
+of the workers running at 𝑋≃
+𝑉. If only one worker is operating at 𝑋≃
+𝑉,
+the decision is straightforward. However, when multiple workers
+are available, A!"#$ adopts a greedy approach, routing queries to
+minimize the total processing time. The optimal worker 𝑏 running
+at 𝑋≃
+𝑉 is selected as:
+𝑏 = arg min𝑇 𝑒𝑎𝑏𝑐𝑏𝑐,𝑇 ↑ 𝑍proc,𝑆≃
+𝑃 (3)
+where 𝑍proc is the image generation time for approximation-level
+𝑋≃
+𝑉 for the model operating at worker 𝑏 , and 𝑒𝑎𝑏𝑐𝑏𝑐,𝑇 indicates the
+number of requests queued at worker 𝑏 .
+4.5 GPU Worker
+Each GPU worker 3 processes prompt requests to generate images
+based on resource allocation and scheduling decisions made by
+the system. To optimize for latency, A!"#$ processes each prompt
+individually with a batch size of 1 (§3.2).
+Each worker operates with either an approximate level 𝑀 for AC
+or one of the smaller model variants. In AC, the worker searches a
+Vector Database (VDB) for the closest previous prompt, retrieving the
+corresponding intermediate noise state from Amazon Elastic File
+Storage (EFS), for the current 𝑀 at which the model on the worker is
+functioning. This state serves as the initial noise for generating the
+output image through iterative denoising, involving 𝐿 ↓ 𝑀 steps.
+Note that AC requires network calls to both the VDB and EFS.
+In contrast, for smaller model variants, the worker generates
+an image starting from random Gaussian noise. This strategy may
+require loading/unloading of the model variant on the worker when
+the approximation level changes. However, for AC, the same model
+is used, with only a 𝑀 switch.
+4.6 Switching Approximation Strategies
+A!"#$ determines which of the two approximation strategies (ap-
+proximate caching AC vs. smaller model variants SM) is better, de-
+pending on the load and network connectivity.
+By default, A!"#$ uses AC (as discussed in § 3.2) as in normal
+situations, overhead latency for cache retrieval is orders of magni-
+tude less compared to the latency savings from reducing denoising
+iterations. However, A!"#$ constantly monitors the cache retrieval
+latencies. If, due to network failure or congestion, the retrieval
+latency increases substantially, then using AC will add overhead to
+each prompt which cumulatively can degrade the performance of
+the cluster, and in the most serious situation, it can fail to process
+any prompts due to unavailability of the VDB or EFS, which is the
+cache-storage. In that case, A!"#$ initiates a switch to SM approxi-
+mate strategy. However, while it runs in the SM mode, it constantly
+also runs test retrieval requests in the background to check if the
+network situation has improved and then again initiates a switch
+to a more optimal AC strategy.
+All the internal components and the work#ow fundamentally re-
+main identical across these two strategies. Just based on the current
+strategy, the Classifier is switched, the solver uses the latency-
+quality values corresponding to the approximation levels for the
+speci!c approximation strategy, and PASM is recalculated.
+AC ⇒ SM Switch A!"#$ runs AC using SD-XL models on all
+workers by default. When cache retrieval latencies become over-
+head, A!"#$ switches to using SM. During the switch, A!"#$ !rst
+starts serving prompts using the loaded SD-XL models but without
+caching to eliminate downtime. Concurrently, it loads smaller mod-
+els on all workers. This is possible because GPU memory (i.e., 80 GB
+HBM for A100 GPU) can hold two DM models (which can be⇑15 GB
+for SD-XL and SD-1.5) together. Note that using the largest model
+without cache leads to a drop in throughput. To cover for it, A!)
+"#$ starts using smaller model variants as soon as they are loaded.
+Since models of di"erent sizes may load separately, A!"#$ uses
+the solver described in §4.2 to solve optimization as soon as small
+model variant(s) !nish loading to incorporate them into the system
+and start diverting the load to it. During the switch, the solver uses
+a 1.5↑ margin to divert more load to a smaller model to cover for
+the throughput drop. As the new model becomes operational, the
+previous model is unloaded in the background. Conversely, when
+switching from SM to AC, all large models, being identical, are loaded
+almost in parallel. This allows A!"#$ to do a full transition from
+smaller models back to using AC, and the smaller models are then
+unloaded in the background. This strategy also avoids running in
+any mixed-mode con!guration.
+4.7 Implementation Details
+A!"#$ is deployed on a cluster of 8 NVIDIA A100 GPUs (80 GB
+HBM2e), with each GPU running one model variant inside Docker
+containers (Workers). All models are served using PyTorch with
+CUDA support. The Allocator and Prompt Scheduler execute
+on a shared CPU node, while ILP-based load assignment is solved
+every minute using Gurobi via sklearn. We use accelerate [2]
+to optimize model loading and device placement.
+AC is enabled through a Qdrant Vector Database hosted on a
+32-core AMD EPYC 7R32 CPU instance. All GPUs in the cluster
+connect to this shared VDB. For each incoming prompt, the classi!er
+predicts a reuse step 𝑀 , retrieves the nearest prompt embedding
+from VDB, and fetches the corresponding intermediate noise (144
+KB) stored in A WS Elastic File System (EFS). The di"usion model
+resumes from step𝑀 to complete the remaining𝐿 ↓𝑀 steps (𝐿 = 50).
+Each prompt stores intermediate states at 𝑀 . During tail latency
+conditions, A!"#$ selects smaller variants from 𝑓𝑁 to satisfy SLO
+constraints. Baselines are implemented using Proteus [23].
+5 Evaluation
+We conduct a comprehensive evaluation of A!"#$ to demonstrate
+the bene!ts of prompt-aware, quality-driven approximation for scal-
+ing text-to-image (T2I) serving. Our results (§5) show that by select-
+ing the fastest model that preserves image quality for each prompt,
+A!"#$ achieves up to 10 ↑ fewer SLO violations, 10% higher image
+
+PAGE 9
+!ality-Aware High-Throughput Text-to-Image Inference Serving System Middleware ’25, December 15–19, 2025, Nashville, TN, USA
+quality, and up to 40% greater throughput compared to state-of-the-
+art baselines. These gains are supported by a human perception
+study with 186 participants (§5.4), where A!"#$-generated out-
+puts are consistently preferred over baselines. Additionally, A!"#$
+maintains performance under increasing load and bursty demand,
+and rapidly recovers from hardware failures. We now describe the
+experimental setup, followed by results along four axes: system
+performance, load resilience, classi!er impact, and runtime analysis.
+5.1 Experimental Setup
+Base Model: A!"#$ uses Stable Di"usion XL (SD-XL) in AC mode
+with the FP16 variant as the base model. This model comprises
+approximately 2.3 billion parameters [63] and operates in a 96-pixel
+latent space, executing 𝐿 = 50 denoising steps to generate a !nal
+image of size 768 ↑768 ↑3. On an A100 GPU, the average inference
+time is 4.2 seconds (close to the median).
+Approximation Strategies: For di"erent approximation levels,
+A!"#$ uses 6 values of𝑀 =[0,5,10,15,20,25] for AC and for SM employs
+6 commonly used small/distilled DM variants Tiny-SD, Small-SD, SD-
+1.4, SD-1.5, SD-2.0, and SD-XL from HuggingFace [5].
+Test bed:Our implementation of A!"#$ is deployed on 8 NVIDIA
+A100 GPUs with 80 GB of GPU memory. Every minute, we solve to
+get an optimal solution for workload assignment (same as [ 23]). As
+VDB we use Qdrant [ 15] (version 1.3) instance running on a 32-core
+AMD EPYC 7R32 2.8 GHz CPU.
+Baselines: We evaluate two versions of our system:
+A!"#$: The full version with all components.
+PAC - Prompt-Agnostic-A!"#$: This version does not use the
+ODA B and Classifier C (Ref. Fig. 3) and therefore randomly routes
+prompts to workers, same as [ 23]. However, it still uses the logic
+to determine the best approximation strategy between AC and SM,
+unlike [23], which only uses SM.
+We compare against the following baselines:
+Proteus [23] uses multiple small/distilled models ( SM) and, based
+on the load, distributes tra$c in a prompt-agnostic way, to meet
+throughput. We use the same 6 DM variants as used by A!"#$.
+Clipper [32] is a static inferencing system that requires the user
+to decide what model to run. We have two variants:
+• Clipper-HA (High Accuracy): Where we use the most accurate
+SD-XL model on all GPUs.
+• Clipper-HT (High Throughput): Where we use the fastest Tiny-
+SD model on all GPUs.
+Sommelier [38] solves the optimization at the GPU level rather
+than the cluster level. It assesses the workload for each GPU and
+selects an appropriate model (out of the 6 variants mentioned). It rec-
+ommends alternative models based on the single-server workload,
+enabling a switch from high-accuracy to low-accuracy variants.
+NIRV ANA[20] paper described a single deployed instance of
+the largest model (SDXL model in our setup) with AC to control
+approximation-level (𝑀 ) based on the prompt. It does not describe
+how to achieve high throughput under high load. We extend this
+for the cluster setting where we replicate N*!+,-, on each worker
+and distribute the load uniformly.
+Workloads: We evaluate with a combination of production and
+synthetic workloads, aiming to capture both real-world and a va-
+riety of speci!c patterns. For realistic system loads measured as
+queries/second (QPS), similar to several prior works [ 23, 32, 37, 65],
+we use the Twitter traces collected over a month in 2018 to ensure
+that our evaluation includes the workloads used by the baselines.
+Moreover, recent work on inference serving [ 83] noted that this
+trace resembles other real and production inference workloads,
+showing both diurnal patterns and unexpected spikes [ 67]. We also
+use the QPS pattern from another proprietary real-world text-to-
+image service trace from SysX. For the SysX trace, we normalize it
+to the same min-max range as the Twitter trace to anonymize the
+real workload numbers. From a month-long trace, we chose a day
+whose request volume was close to the monthly median and used
+a contiguous 800-minute slice.
+In addition, we created a bursty synthetic workload featuring in-
+terleaved periods of low and high query demand, generated through
+a Poisson process for query inter-arrivals to introduce macro-scale
+bursts. For stress-testing, we also generate a diagonal, increasing
+QPS pattern, where workload linearly increases from a rate of 50
+QPM to over 600 QPM over a time of around 800 minutes.
+We use prompts from Di$usionDB [76] where we maintain the
+prompt order based on the dataset’s arrival sequence. This approach,
+along with the chosen parameter values, aligns with prior works
+and allows us to stress-test our system under a variety of realistic
+and synthetic workload conditions.
+Evaluation Metrics: We compare A!"#$ against the baselines
+using the following metrics: (i) Throughput: Number of queries
+served in QPM (queries per minute). (ii) E$ective Accuracy: Accu-
+racy measured using PickScore[50], averaged over all successfully
+served queries, i.e., queries completed within their latency SLO.
+(iii) SLO Violation Ratio : Fraction of queries that exceed the latency
+SLO, de!ned as 3↑ the latency of the largest model (SD XL)[23].
+5.2 System Performance of A!"#$
+We !rst show results for an end-to-end comparison of A!"#$ with
+the baselines on three workloads in Fig. 16.
+In the Twitter trace workload (left plot in Fig. 16), we see that
+A!"#$ consistently o"ers the lowest drop in relative quality (except
+Clipper-HA), and stays above 90% at all times. Amongst all the
+scaling approaches, it o"ers the lowest SLO violation ratio (less
+than 5%) with the highest system throughput to meet the load. This
+comes from the fact that A!"#$ minimizes the overheads of loading
+models as workload changes, as it uses AC variants by default with
+the same SD XL. Its superior quality is also attributed to the use of
+prompt-aware optimal model variant selection.
+Clipper-HA provides the highest relative quality ( ⇑100%) as it
+never swaps out high-accuracy models for low-accuracy models.
+However, it su"ers from the highest number of SLO violations (25%
+in aggregate). On the other hand, Clipper-HT has signi!cantly lower
+SLO violations (⇑5%) and signi!cantly higher(30%) throughput than
+Clipper-HA, though it comes at the cost of quality (at just 85%).
+Similar to Clipper-HA, NIRV ANA also o"ers around 94% average
+quality and is prone to drop in quality (drops to just 5% at max).
+However, it su"ers from relatively lower throughput and high SLO
+violations (20%) as it cannot adapt to an increase in workload by
+shifting the prompts to more approximate models in a controlled
+manner. The dynamic scaling baselines, Sommelier and Proteus,
+perform better in terms of throughput and SLO violations at stable
+workloads (between 500 and 700 minutes).
+
+PAGE 10
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA Agarwal et al.
+(a) Normal workload from twitter trace(b) Bursty workload(c) SysX workload from txt2img service
+100969390878410096939087841009693908784
+ARGUS
+Twitter(c) SysX workload from Text-to-Image serviceFigure 16: End-to-end performance comparison on Twi!er, SysX, and synthetic workloads. A!"#$ consistently meets incoming load with the lowest drop in quality and
+lowest SLO violation (up to 10x lower) compared to the baselines.
+However, they su"er (25–30% SLO violations between 100 and
+400 minutes) as workload changes due to high loading latencies and
+their limited ability to quickly switch to faster models. Also, their
+generation quality remains subpar (dropping below 90% relative
+quality at peak load), as they use small or distilled model variants
+with weaker quality-throughput tradeo"s and dispatch prompts
+in a prompt-agnostic fashion. Importantly, our comparison with
+Proteus also covers distilled-model baselines, as it uses the same set
+of distilled SM models for generation.
+We repeat the experiment with a synthetic bursty workload. Here,
+we see that the aggregate throughput of A!"#$ is highest with the
+least number of SLO violations (less than 5%). All other scaling
+baselines, Sommelier and Proteus su"er from high SLO violations
+and low throughput. We can see in Fig. 16 that as the load steps up,
+the baselines su"er from high SLO violations as they react slower
+due to large switching times (due to huge loading overheads). We
+also see that although NIRV ANA generates high-quality images
+(at 94-95% relative quality), it su"ers from a large number of SLO
+violations (up to 40-50%) at high load due to the inability to switch
+to a faster variant. These results demonstrate A!"#$ ’s ability to
+balance quality and throughput under abrupt load shifts.
+Finally, we evaluate the system on another workload trace from
+a T2I production trace from SysX. We see A!"#$ outperforms all
+scaling baselines by o"ering high throughput that almost always
+meets the loads and very low (less than 1%) SLO violations. Its
+generation quality is also best, apart from CLIPPER-HA, which suf-
+fers from low throughput and high SLO violations. Due to a jittery
+workload, P!.&’#$ and Sommelier su"er from high SLO violations
+and low throughput due to model switching overhead. PAC serves
+as a competitive baseline, similar to Proteus, but integrates both
+AC and SM. However, A!"#$ ’s Classifier + ODA signi!cantly
+outperforms PAC, achieving 15% fewer SLO violations, 5% higher
+generation quality, and 12% greater throughput on the S%$&’()X
+workload by incorporating prompt-aware routing.
+5.3 Stress-test under Increasing Workload
+In Fig. 17, we show how A!"#$ performs, compared to other sys-
+tems, under a synthetic workload that keeps on increasing from
+a very low (40 QPM) to an extremely high load (540 QPM) for
+our test setup. We can see that at a very low load, as expected, all
+the systems perform nearly similarly in terms of throughput and
+SLO violations, as whatever queries come, get processed easily. For
+the relative quality of the generated image, all the systems except
+CLIPPER-HT and NIRV ANA use the largest model or the most ac-
+curate mode (𝑔=0 for A!"#$) of producing the image, leading to
+100% quality. However, as the load increases, we see a diverging
+trend. Notably, A!"#$ keeps up its throughput closely matching
+the increase in the load, it prevents quality degradation much better
+compared to the baselines (except N*!+,-, beyond 350 QPM), and
+keeps the SLO violations the lowest (except occasionally beaten
+by CLIPPER-HT). Recall, both N*!+,-, and CLIPPER-HT do not
+use accuracy-scaling. N*!+,-, su"ers from bad throughput and
+SLO violation under high load, and CLIPPER-HT always provides
+a relatively poor-quality image as it only runs the smallest model.
+Under extremely high load (> 560 QPM), A!"#$ has to use the high-
+est level of approximation ( 𝑀 =25 for AC) on all 8 GPUs to sustain
+the load, and therefore quality drops. Beyond that, the throughput
+and quality saturate, and SLO violation keeps on increasing, show-
+ing the limits of accuracy-scaling for that particular cluster, which
+would require horizontal scaling (more GPUs) beyond this point.
+5.4 Human Perception Study
+Prior T2I studies compared models in isolation, not human percep-
+tion under system-level adaptive approximations. We surveyed 186
+
+PAGE 11
+!ality-Aware High-Throughput Text-to-Image Inference Serving System Middleware ’25, December 15–19, 2025, Nashville, TN, USA
+90.010092.595.097.585.087.5
+ARGUS
+Figure 17: Performance under Increasing
+Workload. At high loads, A!"#$ o$ers the
+highest throughput and lowest SLO viola-
+tions with high generation quality.
+Figure 18: Classi#er accuracy
+over time with dri" -triggered of-
+fline retraining invoked when
+median PickScore falls below a
+moving-average threshold.
+Figure 19: Classi#er trained for
+more epochs has a low prediction
+error, which in turn enables be!er
+quality (higher PickScore).
+participants (age 22-28; 42% female; 71% with graduate degree;) who
+rated images from A!"#$ vs. baselines for prompt-relevance and
+overall-quality under load-conditioned scenarios. A!"#$ achieved
+82%/70% suitability ratings (prompt-relevance/overall-quality) vs.
+PAC (63%/46%), Proteus (59%/43%), and CLIPPER-HT (41%/35%).
+SD-XL scored 94%/89% but is unscalable. Results are statistically
+signi!cant (p < 0.05), quantifying system-level e"ects that auto-
+mated metrics miss. While this survey shows the surveyed users
+tend to prefer A!"#$, a comprehensive analysis of user bias across
+demographic is beyond the scope of this paper.
+5.5 Generation Quality w.r.t. Classi!er Accuracy
+Random variant selection degrades quality relative to the classi!er.
+In Approximate Caching (AC), PickScore falls from 20.8 (classi!er)
+to 17.6 (random), a ↓15.4% drop; in Smaller Models (SM), it falls
+from 20.6 to 18.2, a ↓11.7% drop. We therefore use the classi!er for
+routing in all subsequent results. Fig. 18 reports classi!er accuracy
+over time with drift-triggered o%ine retraining (8B, 8 epochs per re-
+fresh). Retraining is invoked only when the median PickScore dips
+below a moving-average threshold; in an 800-min SysX workload, it
+triggered 7 times (⇑3.5k new images per event) with no throughput
+impact. Accuracy can dip on highly out-of-distribution prompts
+but remains within targets for realistic T2I workloads. Fig. 19 ex-
+amines how classi!er quality translates to image quality in Argus:
+as training/validation loss decreases, average PickScore increases,
+for example, training loss 1.0 → 0.1 raises PickScore 18.0 → 20.6,
+underscoring the need for accurate prompt-aware routing.
+5.6 Handling of System Faults
+We simulate two possible failure/degradation scenarios.
+GPU failure : We simulate worker failure where we switch o"
+half, i.e., 4 out of the 8 GPUs, twice for around 40 minutes, once
+under relatively moderate load and another under high load, shown
+in red background in Fig. 20(a). Note, during the !rst failures, the
+e"ective throughput of the system rarely degrades asA!"#$’s solver
+%)
+(a) GPU failure(b) Cache retrieval issues
+%)
+Failure + no-switch
+Figure 20: Impact of GPU failures on A!"#$ performance under the Twi!er
+workload. Failures trigger fallback to fast (K=25) variants, reducing image
+quality and increasing SLO violations by 3-5↑. Performance also degrades
+when cache retrieval fails without adaptive switching.
+detects it within a minute, as it runs periodically and re-allocates
+the load on the remaining GPUs. But to accommodate this increased
+load per GPU, A!"#$ now uses higher approximation levels (higher
+𝑀 ), leading to quality degradation. In the second failure, the load is
+already so high that even with re-allocation, the throughput can
+not immediately recover, as existing GPUs are already running
+close to the highest approximation levels. Therefore, quality can
+not degrade any further to improve throughput.
+Cache Retrieval issues : We also simulate a network failure
+scenario, where the connection to the VDB and cache storage fails.
+A!"#$ detects this situation by monitoring cache retrieval latency
+and changes the approximation strategy to SM. During the AC → SM
+switch, it !rst goes for a fallback and runs large models on all GPUs
+with no AC (K=0). Since this is the slower version of the model, at
+high loads, we see in Fig. 20(b), the e"ective throughput is hurt, with
+higher SLO violations. Although quality improves momentarily, it
+is at the cost of slower inference serving. Then, as soon as smaller
+model variants become active, we see performance getting back.
+The violations are even higher in the second failure due to higher
+loads. In the plot, we also show a black line for handling failure
+without allowing a switch. In this case, performance is severely hit
+(only quality improves at the cost of performance) due to the use
+of all large models with no AC (K=0) at high loads.
+5.7 Other Runtime Analysis and User Study
+High vs. Low Load Behavior: A!"#$ dynamically adapts to vary-
+ing load conditions using prompt-aware routing. During light loads,
+it selects more accurate (lower approximation level); under peak
+load, it switches to less accurate (higher approximation level) vari-
+ants to sustain throughput. This adaptation preserves image quality
+while improving average throughput and reducing SLO violations.
+While Twitter is mostly low-load, Bursty and SysX include high-
+load periods. Across all workloads, A!"#$ consistently outperforms
+baselines in both throughput and SLO adherence.
+
+PAGE 12
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA Agarwal et al.
+Variant Switching Overhead: A!"#$ minimizes variant switch-
+ing, avoiding the frequent model loading overheads seen in Proteus
+and PAC, which switch in 27–42% of requests. This results in 15–20%
+higher throughput and fewer SLO violations.
+Cluster Utilization: A!"#$ achieves 1.5–2 ↑ higher GPU uti-
+lization compared to static over-provisioning for peak workloads
+across two real-world traces. Utilization improves from 37–60%
+under peak provisioning to 71–91% with A!"#$.
+Solver and Predictor Performance: We evaluate the e$ciency
+and accuracy of A!"#$ ’s core optimization components:
+• Solver Scalability: The ILP solver scales well with cluster size,
+computing model placements in under 100 ms even for clusters
+with tens of GPUs.
+• Predictor Accuracy: The workload distribution predictor esti-
+mates 𝑉 𝑆𝑀 with high accuracy, achieving an L2 error of ⇓0.01
+across workloads.
+User Study: We conducted a user study with 186 participants to
+assess image quality under three load conditions across di"erent
+serving strategies, using prompts from Di"usionDB. A!"#$ outper-
+formed all scalable baselines, with 82% and 70% of its images rated
+suitable for prompt relevance and overall quality at mid and low
+loads. PAC followed with 63% and 46%, aided by its prompt-aware
+design. Proteus achieved 59% and 43%, highlighting AC ’s quality
+bene!ts. CLIPPER-HT, which always uses the smallest model, saw
+only 41% acceptance. SD-XL reached 94% but is not scalable.
+6 Discussion
+Generalizability and Applicability Beyond Di"usion-Based
+T2I Our A!"#$ design, anchored by a prompt classi!er and an ODA
+scheduler, naturally extends to any ensemble with monotonic accu-
+racy–latency variants. While we demonstrate A!"#$ on iterative
+di"usion models, where denoising steps (𝑀 ) serve as the approxima-
+tion knob, the same architecture applies to transformer-based gener-
+ators or autoregressive decoders. In each case, one can rede!ne the
+approximation axis (e.g., early-exit thresholds or token-sampling
+strategies) and adjust the degradation penalty accordingly.
+Notably, our current AC–SM switch leverages the negligible
+reload cost of adjusting 𝑀 , whereas swapping in a smaller model
+incurs GPU loading latency. However, this choice is using a heuris-
+tic; future work could explicitly factor these load costs directly into
+the ILP (or prefetch warmed SM variants) to avoid transient SLO
+violations. This insight also directly maps to other models, such as
+those using early exits, which avoid reloads by operating within a
+single model, making A!"#$ applicable across any model family
+that o"ers a quality–latency spectrum without altering the core
+scheduling logic. Considering load-time dimensions in the sched-
+uler could further reduce overhead and improve e$ciency, which
+is one of the novel design contributions of this work.
+Operational Boundaries and Performance Limits Every ap-
+proximation strategy eventually reaches its saturation point. When
+load forces all variants to their highest approximation levels (e.g.,
+𝑀max in caching or the smallest available model), image !delity
+degrades beyond acceptable thresholds. This saturation serves as a
+clear signal for horizontal scaling. While A!"#$ does not currently
+implement autoscaling, it can be readily extended to do so by using
+this saturation signal to trigger scaling decisions automatically.
+Another limiting factor is classi!er accuracy, which is equally
+critical: our ablation (§5.5) shows that even a 0.1 increase in loss
+yields a noticeable drop in the PickScore, de!ning a threshold below
+which quality-driven scheduling loses its bene!t. In practice, sudden
+shifts in prompt characteristics can reduce cache hits and degrade
+classi!er predictions. While A!"#$ currently retrain the classi!er
+periodically, a more robust design could leverage online or active
+learning to adapt in real time. We leave this as future work.
+Finally, real-time adaptation relies on the performance of both
+the solver and predictor. Our ILP solver computes new assignments
+in under 100 ms for clusters of tens of GPUs, and the workload pre-
+dictor maintains an error below 0.01 using a 1000-sample window.
+However, as cluster sizes grow or recon!guration intervals shrink,
+solver latency could approach SLO budgets. In such scenarios, light-
+weight heuristics, hierarchical optimization, or tighter integration
+of prediction and scheduling may be required to preserve respon-
+siveness without compromising quality.
+7 Related Works
+Model-serving. Several open source and commercial frameworks
+like TensorFlow Serving [ 18], Tensor RT [ 17], SageMaker [ 16],
+Triton [19], and Azure ML [ 11] exist for ML models. However, they
+do not readily support scaling for generative models. Recent works
+[27, 32, 53, 61, 69, 73, 78, 83, 85] also proposed optimized inference
+serving pipelines for discriminative models, but extending them to
+generative models like T2I is fairly non-trivial. Also, LLM serving
+works [74, 75] focusing on the decoding phase [ 22, 40] and memory
+management [51, 56, 88] are irrelevant for T2I serving.
+Scaling. Previous works [23, 37, 65, 85] use VM-level horizon-
+tal scaling and model-level autoscaling through model selection,
+switching, and routing to handle load and optimize accuracy or
+cost. These are orthogonal to A!"#$ and can be used to increase
+model instances when the load exceeds model-scaling limits.
+Model optimizations. Approximation techniques such as dis-
+tillation [ 60, 66], pruning [ 35], sparsi!cation [ 45, 87], quantiza-
+tion [ 55, 79, 80], and others [ 21, 36, 46, 52, 58, 59, 81] accelerate
+inference while preserving utility. These can be used within AC or
+SM, or as new approximation strategies, complementing A!"#$.
+Generative Paradigms in T2I. Di"usion models underpin most
+state-of-the-art and production T2I systems, o"ering superior !-
+delity, #exible conditioning, and scalability [ 10, 12–14, 33, 34, 55,
+62, 63, 77]. While recent autoregressive models like LlamaGen [ 70]
+and Janus Pro [ 31] show promise, they remain nascent. Emerg-
+ing autoregressive approaches [ 54] replace discrete tokenization
+with per-token di"usion processes, enabling continuous-valued
+generation while maintaining both speed and quality.
+8 Conclusion
+We presented A!"#$, a high-throughput inference serving system
+for text-to-image models that sustains generation quality under
+high load. A!"#$ employs a novel load assignment algorithm to op-
+timally route prompts across model variants with di"erent approx-
+imation levels. By combining approximate caching with selective
+variant execution, A!"#$ adapts to workload dynamics without in-
+curring model-switching overheads, substantially reducing latency
+SLO violations while preserving output !delity.
+
+PAGE 13
+!ality-Aware High-Throughput Text-to-Image Inference Serving System Middleware ’25, December 15–19, 2025, Nashville, TN, USA
+References
+[1] A100 core: Powering high-performance computing platform | nvidia. https:
+//www.nvidia.com/en-in/data-center/a100/. (Accessed on 05/22/2024).
+[2] Accelerate. https://huggingface.co/docs/accelerate/v0.11.0/en/index. (Accessed
+on 05/22/2024).
+[3] archiveteam-twitter-stream-2018-10 directory listing. https://archive.org/down
+load/archiveteam-twitter-stream-2018-10. (Accessed on 05/22/2024).
+[4] Complete guide to samplers in stable di"usion - félix sanz. https://www.felixsan
+z.dev/articles/complete-guide-to-samplers-in-stable-di"usion. (Accessed on
+09/21/2023).
+[5] Hugging face – the ai community building the future. https://huggingface.co/.
+(Accessed on 01/17/2024).
+[6] Models - Hugging Face — huggingface.co. https://huggingface.co/models?pipeli
+ne_tag=text-to-image. [Accessed 03-06-2025].
+[7] New – ec2 instances (g5) with nvidia a10g tensor core gpus | aws news blog.
+https://aws.amazon.com/blogs/aws/new-ec2-instances-g5-with-nvidia-a10g-
+tensor-core-gpus/. (Accessed on 05/21/2024).
+[8] Stable di"usion public release — stability ai. https://stability.ai/blog/stable-
+di"usion-public-release. (Accessed on 09/20/2023).
+[9] Text-to-image ai | google cloud. https://cloud.google.com/use-cases/text-to-
+image-ai?hl=en. (Accessed on 05/22/2024).
+[10] Adobe !re#y. https://www.adobe.com/sensei/generative-ai/!re#y.html. 2023.
+[11] Azure machine learning. https://azure.microsoft.com/en-us/products/machine-
+learning. 2023.
+[12] Dall-e 2. https://openai.com/dall-e-2. 2023.
+[13] Introducing decidi"usion 1.0: : 3x the speed of stable di"usion with the same qual-
+ity. https://deci.ai/blog/decidi"usion-1-0-3x-faster-than-stable-di"usion-same-
+quality/. 2023.
+[14] Midjourney. https://www.midjourney.com/home/. 2023.
+[15] Qdrant - vector database. https://qdrant.tech/, 2023.
+[16] Amazon sagemaker. build, train, and deploy machine learning models at scale.
+https://aws.amazon.com/sagemaker/, 2024.
+[17] Nvidia tensorrt:programmable inference accelerator. https://developer.nvidia.c
+om/tensorrt, 2024.
+[18] Tensor#ow serving for model deployment in production. https://www.tensor#o
+w.org/tfx/guide/serving, 2024.
+[19] Triton inference server. https://developer.nvidia.com/nvidiatriton-inference-
+server, 2024.
+[20] Shubham Agarwal, Subrata Mitra, Sarthak Chakraborty, Srikrishna Karanam,
+Koyel Mukherjee, and Shiv Saini. Approximate caching for e$ciently serving
+di"usion models. arXiv preprint arXiv:2312.04429, 2023.
+[21] Shubham Agarwal, Sai Sundaresan, Subrata Mitra, Debabrata Mahapatra, Archit
+Gupta, Rounak Sharma, Nirmal Joshua Kapu, Tong Yu, and Shiv Saini. Cache-craft:
+Managing chunk-caches for e$cient retrieval-augmented generation. Proceedings
+of the ACM on Management of Data , 3(3):1–28, 2025.
+[22] Arney Agrawal, Nitin Kedia, Ashish Panwar, Jayashree Mohan, Nipun Kwatra,
+Bhargav S Gulavani, Alexey Tumanov, and Ramachandran Ramjee. E$cient llm
+inference via chunked pre!lls. ACM SIGOPS Operating Systems Review, 59(1):9–16,
+2025.
+[23] Sohaib Ahmad, Hui Guan, Brian D. Friedman, Thomas Williams, Ramesh K.
+Sitaraman, and Thomas Woo. Proteus: A high-throughput inference-serving
+system with accuracy scaling. 2024.
+[24] Ahsan Ali, Riccardo Pinciroli, Feng Yan, and Evgenia Smirni. Batch: machine
+learning inference serving on serverless platforms with adaptive batching. In
+SC20: International Conference for High Performance Computing, Networking,
+Storage and Analysis, pages 1–15. IEEE, 2020.
+[25] Anonymous. Real: Realism evaluation of text-to-image generation models for
+e"ective data augmentation. In NeurIPS, 2024. Under review.
+[26] Anonymous. A survey on quality metrics for text-to-image generation. arXiv
+preprint arXiv:2403.11821, 2024.
+[27] Anirban Bhattacharjee, Ajay Dev Chhokra, Zhuangwei Kang, Hongyang Sun,
+Aniruddha Gokhale, and Gabor Karsai. Barista: E$cient and scalable serverless
+serving system for deep learning prediction services. In 2019 IEEE International
+Conference on Cloud Engineering (IC2E) , pages 23–33. IEEE, 2019.
+[28] Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan,
+Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda
+Askell, et al. Language models are few-shot learners. Advances in neural infor-
+mation processing systems, 33:1877–1901, 2020.
+[29] Jingtao Cao, Zheng Zhang, Hongru Wang, and Kam-Fai Wong. Vleu: A method
+for automatic evaluation of text-to-image model generalizability. In Proceedings
+of EMNLP, 2024.
+[30] Muxi Chen, Yi Liu, Jian Yi, Changran Xu, Qiuxia Lai, Hongliang Wang, Tsung-Yi
+Ho, and Qiang Xu. Evaluating text-to-image generative models: An empirical
+study on human image synthesis. In IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR) , 2024.
+[31] Xiaokang Chen, Zhiyu Wu, Xingchao Liu, Zizheng Pan, Wen Liu, Zhenda Xie,
+Xingkai Yu, and Chong Ruan. Janus-pro: Uni!ed multimodal understanding and
+generation with data and model scaling. arXiv preprint arXiv:2501.17811, 2025.
+[32] Daniel Crankshaw, Xin Wang, Guilio Zhou, Michael J Franklin, Joseph E Gonzalez,
+and Ion Stoica. Clipper: A {Low-Latency} online prediction serving system. In
+14th USENIX Symposium on Networked Systems Design and Implementation (NSDI
+17), pages 613–627, 2017.
+[33] Florinel-Alin Croitoru, Vlad Hondru, Radu Tudor Ionescu, and Mubarak Shah.
+Di"usion models in vision: A survey. IEEE Transactions on Pattern Analysis and
+Machine Intelligence, 2023.
+[34] Prafulla Dhariwal and Alexander Nichol. Di"usion models beat gans on image
+synthesis. Advances in neural information processing systems , 34:8780–8794, 2021.
+[35] Gongfan Fang, Xinyin Ma, and Xinchao Wang. Structural pruning for di"usion
+models. arXiv preprint arXiv:2305.10924, 2023.
+[36] Walter Gerych, Yara Rizk, Vatche Isahagian, Vinod Muthusamy, Evelyn
+Duesterwald, and Praveen Venkateswaran. Who knows the answer? !nd-
+ing the best model and prompt for each query using con!dence-based search.
+AAAI’24/IAAI’24/EAAI’24. AAAI Press, 2024.
+[37] Jashwant Raj Gunasekaran, Cyan Subhra Mishra, Prashanth Thinakaran, Bikash
+Sharma, Mahmut Taylan Kandemir, and Chita R Das. Cocktail: A multidimen-
+sional optimization for model serving in cloud. In 19th USENIX Symposium on
+Networked Systems Design and Implementation (NSDI 22) , pages 1041–1057, 2022.
+[38] Peizhen Guo, Bo Hu, and Wenjun Hu. Sommelier: Curating dnn models for the
+masses. In Proceedings of the 2022 International Conference on Management of
+Data, pages 1876–1890, 2022.
+[39] Sebastian Hartwig, Dominik Engel, Leon Sick, Hannah Kniesel, Tristan Payer,
+Poonam Poonam, Michael Glöckler, Alex Bäuerle, and Timo Ropinski. A survey
+on quality metrics for text-to-image generation. arXiv preprint arXiv:2403.11821,
+2024.
+[40] Jiaao He and Jidong Zhai. Fastdecode: High-throughput gpu-e$cient llm serving
+using heterogeneous pipelines. arXiv preprint arXiv:2403.11421, 2024.
+[41] Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Deep residual learning
+for image recognition. In Proceedings of the IEEE conference on computer vision
+and pattern recognition, pages 770–778, 2016.
+[42] Yefei He, Luping Liu, Jing Liu, Weijia Wu, Hong Zhou, and Bohan Zhuang. Ptqd:
+Accurate post-training quantization for di"usion models. Advances in Neural
+Information Processing Systems, 36, 2024.
+[43] Jack Hessel, Ari Holtzman, Maxwell Forbes, Ronan Le Bras, and Yejin Choi.
+Clipscore: A reference-free evaluation metric for image captioning. arXiv preprint
+arXiv:2104.08718, 2021.
+[44] Jonathan Ho, Ajay Jain, and Pieter Abbeel. Denoising di"usion probabilistic
+models. Advances in neural information processing systems , 33:6840–6851, 2020.
+[45] Connor Holmes, Minjia Zhang, Yuxiong He, and Bo Wu. Nxmtransformer: Semi-
+structured sparsi!cation for natural language understanding via admm. Advances
+in neural information processing systems , 34:1818–1830, 2021.
+[46] Edward J Hu, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang,
+Lu Wang, Weizhu Chen, et al. Lora: Low-rank adaptation of large language
+models. In International Conference on Learning Representations , 2021.
+[47] Jina.ai. Benchmark vector search databases with one million data. https://jina.ai/
+news/benchmark-vector-search-databases-with-one-million-data/, 2022.
+[48] Norman P Jouppi, Cli" Young, Nishant Patil, David Patterson, Gaurav Agrawal,
+Raminder Bajwa, Sarah Bates, Suresh Bhatia, Nan Boden, Al Borchers, et al.
+In-datacenter performance analysis of a tensor processing unit. In Proceedings of
+the 44th annual international symposium on computer architecture , pages 1–12,
+2017.
+[49] Jacob Devlin Ming-Wei Chang Kenton and Lee Kristina Toutanova. Bert: Pre-
+training of deep bidirectional transformers for language understanding. In
+Proceedings of naacL-HLT , volume 1, page 2, 2019.
+[50] Yuval Kirstain, Adam Polyak, Uriel Singer, Shahbuland Matiana, Joe Penna, and
+Omer Levy. Pick-a-pic: An open dataset of user preferences for text-to-image
+generation. arXiv preprint arXiv:2305.01569, 2023.
+[51] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng,
+Cody Hao Yu, Joseph Gonzalez, Hao Zhang, and Ion Stoica. E$cient memory
+management for large language model serving with pagedattention. In Pro-
+ceedings of the 29th Symposium on Operating Systems Principles , pages 611–626,
+2023.
+[52] Fan Lai, Yinwei Dai, Harsha V Madhyastha, and Mosharaf Chowdhury.
+{ModelKeeper}: Accelerating {DNN} training via automated training warmup.
+In NSDI, 2023.
+[53] Yunseong Lee, Alberto Scolari, Byung-Gon Chun, Marco Domenico Santambrogio,
+Markus Weimer, and Matteo Interlandi. {PRETZEL}: Opening the black box of
+machine learning prediction serving systems. In OSDI, 2018.
+[54] Tianhong Li, Yonglong Tian, He Li, Mingyang Deng, and Kaiming He. Au-
+toregressive image generation without vector quantization. arXiv preprint
+arXiv:2406.11838, 2024. NeurIPS 2024 Spotlight.
+[55] Xiuyu Li, Yijiang Liu, Long Lian, Huanrui Yang, Zhen Dong, Daniel Kang, Shang-
+hang Zhang, and Kurt Keutzer. Q-di"usion: Quantizing di"usion models. arXiv,
+2023.
+[56] Yujun Lin, Haotian Tang, Shang Yang, Zhekai Zhang, Guangxuan Xiao, Chuang
+Gan, and Song Han. Qserve: W4a8kv4 quantization and system co-design for
+
+PAGE 14
+Middleware ’25, December 15–19, 2025, Nashville, TN, USA Agarwal et al.
+e$cient llm serving. arXiv preprint arXiv:2405.04532, 2024.
+[57] Zhiqiu Lin, Deepak Pathak, Baiqi Li, Jiayao Li, Xide Xia, Graham Neubig,
+Pengchuan Zhang, and Deva Ramanan. Evaluating text-to-visual generation
+with image-to-text generation. arXiv preprint arXiv:2404.01291, 2024.
+[58] Yizhi Liu, Yao Wang, Ruofei Yu, Mu Li, Vin Sharma, and Yida Wang. Optimizing
+{CNN} model inference on {CPUs }. In 2019 USENIX Annual Technical Conference
+(USENIX ATC 19), pages 1025–1040, 2019.
+[59] Chen-Yi Lu, Shubham Agarwal, Md Mehrab Tanjim, Kanak Mahadik, Anup Rao,
+Subrata Mitra, Shiv Kumar Saini, Saurabh Bagchi, and Somali Chaterji. Recon:
+Training-free acceleration for text-to-image synthesis with retrieval of concept
+prompt trajectories. In European Conference on Computer Vision , pages 288–306.
+Springer, 2024.
+[60] Chenlin Meng, Robin Rombach, Ruiqi Gao, Diederik Kingma, Stefano Ermon,
+Jonathan Ho, and Tim Salimans. On distillation of guided di"usion models. In
+CVPR, 2023.
+[61] Shanka Subhra Mondal, Nikhil Sheoran, and Subrata Mitra. Scheduling of time-
+varying workloads using reinforcement learning. In Proceedings of the AAAI
+Conference on Arti"cial Intelligence, volume 35, pages 9000–9008, 2021.
+[62] Arash Mari Oriyad, Parham Rezaei, Mahdieh Soleymani Baghshah, and Mo-
+hammad Hossein Rohban. Di"usion beats autoregressive: An evaluation of
+compositional generation in text-to-image models. In NeurIPS 2024 Workshop on
+Compositional Learning: Perspectives, Methods, and Paths Forward .
+[63] Dustin Podell, Zion English, Kyle Lacey, Andreas Blattmann, Tim Dockhorn,
+Jonas Müller, Joe Penna, and Robin Rombach. Sdxl: improving latent di"usion
+models for high-resolution image synthesis. arXiv preprint arXiv:2307.01952 ,
+2023.
+[64] Joseph Redmon, Santosh Divvala, Ross Girshick, and Ali Farhadi. You only look
+once: Uni!ed, real-time object detection. In Proceedings of the IEEE conference on
+computer vision and pattern recognition , pages 779–788, 2016.
+[65] Francisco Romero, Qian Li, Neeraja J Yadwadkar, and Christos Kozyrakis.
+{INFaaS}: Automated model-less inference serving. In 2021 USENIX Annual
+Technical Conference (USENIX ATC 21), pages 397–411, 2021.
+[66] Tim Salimans and Jonathan Ho. Progressive distillation for fast sampling of
+di"usion models. In International Conference on Learning Representations , 2021.
+[67] Mohammad Shahrad, Rodrigo Fonseca, Inigo Goiri, Gohar Chaudhry, Paul Batum,
+Jason Cooke, Eduardo Laureano, Colby Tresness, Mark Russinovich, and Ricardo
+Bianchini. Serverless in the wild: Characterizing and optimizing the serverless
+workload at a large cloud provider. In 2020 USENIX annual technical conference
+(USENIX ATC 20), pages 205–218, 2020.
+[68] Yuzhang Shang, Zhihang Yuan, Bin Xie, Bingzhe Wu, and Yan Yan. Post-training
+quantization on di"usion models. In Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition , pages 1972–1981, 2023.
+[69] Haichen Shen, Lequn Chen, Yuchen Jin, Liangyu Zhao, Bingyu Kong, Matthai
+Philipose, Arvind Krishnamurthy, and Ravi Sundaram. Nexus: A gpu cluster
+engine for accelerating dnn-based video analysis. In Proceedings of the 27th ACM
+Symposium on Operating Systems Principles , pages 322–337, 2019.
+[70] Peize Sun, Yi Jiang, Shoufa Chen, Shilong Zhang, Bingyue Peng, Ping Luo, and
+Zehuan Yuan. Autoregressive model beats di"usion: Llama for scalable image
+generation. arXiv preprint arXiv:2406.06525, 2024.
+[71] Mingxing Tan and Quoc Le. E$cientnet: Rethinking model scaling for convolu-
+tional neural networks. In International conference on machine learning , pages
+6105–6114. PMLR, 2019.
+[72] Rong-Cheng Tu, Zi-Ao Ma, Tian Lan, Yuehao Zhao, Heyan Huang, and Xian-
+Ling Mao. Automatic evaluation for text-to-image generation: Task-decomposed
+framework, distilled training, and meta-evaluation benchmark. arXiv preprint
+arXiv:2411.15488, 2024.
+[73] Leyuan Wang, Zhi Chen, Yizhi Liu, Yao Wang, Lianmin Zheng, Mu Li, and Yida
+Wang. A uni!ed optimization approach for cnn model inference on integrated
+gpus. In Proceedings of the 48th International Conference on Parallel Processing ,
+pages 1–10, 2019.
+[74] Yiding Wang, Kai Chen, Haisheng Tan, and Kun Guo. Tabi: An e$cient multi-
+level inference system for large language models. In Proceedings of the Eighteenth
+European Conference on Computer Systems , pages 233–248, 2023.
+[75] Yuxin Wang, Yuhan Chen, Zeyu Li, Zhenheng Tang, Rui Guo, Xin Wang, Qiang
+Wang, Amelie Chi Zhou, and Xiaowen Chu. Towards e$cient and reliable llm
+serving: A real-world workload study. arXiv preprint arXiv:2401.17644, 2024.
+[76] Zijie J Wang, Evan Montoya, David Munechika, Haoyang Yang, Benjamin Hoover,
+and Duen Horng Chau. Di"usiondb: A large-scale prompt gallery dataset for
+text-to-image generative models. arXiv preprint arXiv:2210.14896, 2022.
+[77] Lilian Weng. What are di"usion models? . 2021.
+[78] Neeraja J Yadwadkar, Francisco Romero, Qian Li, and Christos Kozyrakis. A case
+for managed and model-less inference serving. In Proceedings of the Workshop on
+Hot Topics in Operating Systems , pages 184–191, 2019.
+[79] Zhewei Yao, Zhen Dong, Zhangcheng Zheng, Amir Gholami, Jiali Yu, Eric Tan,
+Leyuan Wang, Qijing Huang, Yida Wang, Michael Mahoney, et al. Hawq-v3:
+Dyadic neural network quantization. In International Conference on Machine
+Learning, pages 11875–11886. PMLR, 2021.
+[80] Zhewei Yao, Reza Yazdani Aminabadi, Minjia Zhang, Xiaoxia Wu, Conglong Li,
+and Yuxiong He. Zeroquant: E$cient and a"ordable post-training quantization
+for large-scale transformers. Advances in Neural Information Processing Systems ,
+35:27168–27183, 2022.
+[81] Miao Yin, Yang Sui, Siyu Liao, and Bo Yuan. Towards e$cient tensor
+decomposition-based dnn model compression with optimization framework.
+In CVPR, 2021.
+[82] Gyeong-In Yu, Joo Seong Jeong, Geon-Woo Kim, Soojeong Kim, and Byung-Gon
+Chun. Orca: A distributed serving system for {Transformer-Based} generative
+models. In 16th USENIX Symposium on Operating Systems Design and Implemen-
+tation (OSDI 22), pages 521–538, 2022.
+[83] Chengliang Zhang, Minchen Yu, Wei Wang, and Feng Yan. {MArk}: Exploiting
+cloud services for {Cost-E"ective},{SLO-Aware} machine learning inference
+serving. In 2019 USENIX Annual Technical Conference (USENIX ATC 19) , pages
+1049–1062, 2019.
+[84] Dingkun Zhang, Sijia Li, Chen Chen, Qingsong Xie, and Haonan Lu. Laptop-di":
+Layer pruning and normalized distillation for compressing di"usion models.
+arXiv preprint arXiv:2404.11098, 2024.
+[85] Je" Zhang, Sameh Elnikety, Shuayb Zarar, Atul Gupta, and Siddharth Garg.
+{Model-Switching}: Dealing with #uctuating workloads in {Machine-Learning-
+as-a-Service} systems. In 12th USENIX Workshop on Hot Topics in Cloud Comput-
+ing (HotCloud 20) , 2020.
+[86] Kexun Zhang, Xianjun Yang, William Yang Wang, and Lei Li. Redi: e$cient
+learning-free di"usion inference via trajectory retrieval. In International Confer-
+ence on Machine Learning , pages 41770–41785. PMLR, 2023.
+[87] Minjia Zhang and Yuxiong He. Accelerating training of transformer-based
+language models with progressive layer dropping. Advances in Neural Information
+Processing Systems, 33:14011–14023, 2020.
+[88] Juntao Zhao, Borui Wan, Yanghua Peng, Haibin Lin, and Chuan Wu. Llm-pq:
+Serving llm on heterogeneous clusters with phase-aware partition and adaptive
+quantization. arXiv preprint arXiv:2403.01136, 2024.

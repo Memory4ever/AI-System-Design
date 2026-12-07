@@ -1,0 +1,1223 @@
+Selective Rotary Position Embedding
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+Our view: recall needs rotation and decay.
+Why rotation alone is insufficient.
+2 Background
+Transformers.
+RoPE and Complex Linear Attention.
+3 A unifying view: Decay and Rotation
+3.1 Softmax attention implicitly performs rotations
+3.2 Necessity of Gating: Spectral Leakage in Diagonal SSMs
+3.3 Design Principles for Linear Attention
+4 Experiments
+4.1 Implementation
+4.2 Synthetic Language Tasks
+MQAR.
+MAD and Copying.
+State Tracking.
+4.3 Language Modeling
+5 Related Work
+RoPE and complex parameterizations of RNNs.
+6 Conclusion
+Future work.
+References
+Notation.
+A Mathematical Derivations and Proofs
+A.1 RoPE as Imaginary-valued Linear Transformer
+A.2 Random Fourier Feature Approximation of Softmax Attention
+A.3 Optimal variance for Random Fourier Features
+A.3.1 Parameterization of the temperatures
+A.4 Role of Real and Imaginary Parts in Diagonal SSMs
+A.5 Complex rotations and Householder matrices
+A.6 Relationship between Selective RoPE and FoX
+A.7 Gate Spectra
+B Experimental Details
+B.1 Language Modeling
+B.2 Synthetic Tasks
+B.2.1 MAD
+B.2.2 State Tracking
+B.2.3 MQAR
+B.2.4 Copying
+B.3 Implementation
+License: CC BY 4.0
+arXiv:2511.17388v1 [cs.CL] 21 Nov 2025
+Selective Rotary Position Embedding
+Sajad Movahedi
+Email: sajad.movahedi@tue.ellis.eu
+Timur Carstensen
+Email: timurcarstensen@gmail.com
+Arshia Afzal
+Email: arshia.afzal@epfl.ch
+Frank Hutter
+Antonio Orvieto
+Volkan CevherEqual contribution∗, Equal supervision†
+ELLIS Institute Tübingen
+LIONS
+EPFL
+University of Freiburg
+Max-Planck-Institute for Intelligent Systems
+Prior Labs
+Abstract
+Position information is essential for language modeling. In softmax transformers, Rotary Position Embeddings (RoPE) encode positions through fixed-angle rotations, while in linear transformers, order is handled via input-dependent (selective) gating that decays past key-value associations. Selectivity has generally been shown to improve language-related tasks. Inspired by this, we introduce Selective RoPE, an input-dependent rotary embedding mechanism, that generalizes RoPE, and enables rotation in arbitrary angles for both linear and softmax transformers. We show that softmax attention already performs a hidden form of these rotations on query-key pairs, uncovering an implicit positional structure. We further show that in state-space models and gated linear transformers, the real part manages forgetting while the imaginary part encodes positions through rotations. We validate our method by equipping gated transformers with Selective RoPE, demonstrating that its input-dependent rotations improve performance in language modeling and on difficult sequence tasks like copying, state tracking, and retrieval.
+1 Introduction
+Transformers with softmax attention (Vaswani et al., 2017) are the foundation of state-of-the-art language models. Their strong in-context recall performance is due to the ability of every token to attend to all past tokens without decay. However, their main drawback is computational: even with memory-efficient kernels, the arithmetic cost remains quadratic in the sequence length. To solve this, a parallel line of work develops sub-quadratic sequence models (modern recurrent architectures) that run in linear time and require only constant memory per step at inference (Katharopoulos et al., 2020; Yang et al., 2024b; Gu & Dao, 2023; Dao & Gu, 2024). The bottleneck of these models is their fixed state size: information must be selectively retained or overwritten, which often hurts long-horizon retrieval. Hence, most recent progress has focused on improving how these models manage their state. Selective gating (Yang et al., 2024a; Gu & Dao, 2023; Dao & Gu, 2024) adaptively decays history; more expressive state updates (Yang et al., 2024b; Siems et al., 2025; Peng et al., 2025) and readouts (Peng et al., 2025; Hu et al., 2025) increase the bandwidth between the state and outputs. These mechanisms largely operate by modulating norms of key-value associations (i.e., how quickly they decay), but do not directly provide the complementary capability of rotating query-key representations to encode relative position.
+Our view: recall needs rotation and decay.
+We propose a recipe for good recall, the ingredients of which are: (i) rotation to encode relative position while preserving norms, and
+(ii) decay to selectively discard past key-value associations. Through a Random Fourier Features (RFF) lens we show that softmax attention already performs input-dependent selective rotations of query-key pairs, which is missing entirely in modern recurrent architectures. In contrast, the latter implement selective decay via gates but lack rotations, so they cannot encode relative phase.
+Why rotation alone is insufficient.
+A purely complex (rotation-only) linear recurrent model behaves like a spectral analyzer with fixed state size. Applied to a finite sample of an input sequence, the model will suffer from spectral leakage, which leads to a worse approximation of the input signal. This is resolved by adding an exponentially decaying component. The analog to this in modern sequence models is sub-optimally compressing key-value associations into the fixed-size hidden state, which is remedied by adding selective gating to the state transition.
+Based on our recipe, we instantiate a complex version of Gated Linear Attention (GLA) (Yang et al., 2024a) and demonstrate its superior performance and expressivity. In practice, we show that, by using the RoPE trick (Su et al., 2021), we are able to efficiently compute a complex GLA by applying a learned, input-dependent rotary position embedding to the queries and keys. Selective RoPE is easily incorporated into the query and keys of any gated linear transformer.
+Contributions.
+•
+Unifying view. We show that effective recall needs both rotation and decay. Softmax implicitly implements input-dependent rotations (RFF view). Complex-only linear models suffer from spectral leakage, motivating explicit decay. Real parts forget; imaginary parts encode position.
+•
+Theory. (i) An RFF approximation of the exponential kernel that exposes selective rotations in softmax and yields an optimal temperature distribution that matches exponential schedules used in RoPE. (ii) A spectral analysis of diagonal SSMs showing why decay suppresses leakage.
+•
+Method: Selective RoPE. An input-dependent rotary embedding that generalizes RoPE to learned angles and composes with gates; implemented with the RoPE trick for both linear and softmax attention.
+•
+Empirics. Integrating Selective RoPE with GLA significantly boosts performance on recall-centric synthetic tasks (MQAR, copying, state tracking) and improves downstream language modeling.
+𝐀t=σ⁡(𝑾​𝒙t)\mathbf{A}_{t}=\sigma({\bm{W}}{\bm{x}}_{t})
+𝐀t=exp⁡(i​𝛀)\mathbf{A}_{t}=\exp(i\,{\bm{\Omega}})
+𝐀t=exp⁡(i​𝛀​𝒙t)\mathbf{A}_{t}=\exp(i\,{\bm{\Omega}}{\bm{x}}_{t})
+𝐀t=σ⁡(𝑾​𝒙t)⋅exp⁡(i​𝛀​𝒙t)\mathbf{A}_{t}=\sigma({\bm{W}}{\bm{x}}_{t})\,\cdot\,\exp(i\,{\bm{\Omega}}{\bm{x}}_{t})
+GLA, Mamba
+RoPE
+Selective RoPE
+Selective RoPE + Decay
+Figure 1: Our methods (right two columns) are highlighted with a light blue background.
+Left to right: GLA, RoPE, Selective RoPE (ours), Selective RoPE + Decay (ours).
+As we observe, the forget gate only encodes positional information through scale. On the other hand, both RoPE and Selective RoPE allow for positional information to be encoded through rotation, with the selective variant taking advantage of arbitrary angles. Combining the two methods yields the best results.
+2 Background
+In this section, we provide a summary of the background information that is necessary to understand this work. We begin with an introduction of the Transformer architecture and its relevant variants, along with a remark on the relationship between complex linear Transformers and the RoPE trick (Su et al., 2021).
+Transformers.
+Standard causal softmax attention (Vaswani et al., 2017) transforms a sequence of LL inputs (𝒙t)t=1L({\bm{x}}_{t})_{t=1}^{L} into the sequence of outputs (𝒐t)t=1L({\bm{o}}_{t})_{t=1}^{L}, with 𝒙t,𝒔t,𝒐t∈ℝd{\bm{x}}_{t},{\bm{s}}_{t},{\bm{o}}_{t}\in\mathbb{R}^{d} and zt∈ℝz_{t}\in\mathbb{R}:
+𝒐t=𝒔tzt,𝒔t=∑τ=1texp⁡(1d​𝒒t⊤​𝒌τ)⋅𝒗τ,zt=∑τ=1texp⁡(1d​𝒒t⊤​𝒌τ),{\bm{o}}_{t}=\frac{{\bm{s}}_{t}}{z_{t}},\quad{\bm{s}}_{t}=\sum_{\tau=1}^{t}\exp\!\left(\tfrac{1}{\sqrt{d}}{\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)\cdot{\bm{v}}_{\tau},\quad z_{t}=\sum_{\tau=1}^{t}\exp\!\left(\tfrac{1}{\sqrt{d}}{\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right),
+(1)
+where 𝒒t,𝒌t,𝒗t=𝑾q​𝒙t,𝑾k​𝒙t,𝑾v​𝒙t{\bm{q}}_{t},{\bm{k}}_{t},{\bm{v}}_{t}={\bm{W}}_{q}{\bm{x}}_{t},{\bm{W}}_{k}{\bm{x}}_{t},{\bm{W}}_{v}{\bm{x}}_{t}, and 𝑾q,𝑾k,𝑾v∈ℝd×d{\bm{W}}_{q},{\bm{W}}_{k},{\bm{W}}_{v}\in\mathbb{R}^{d\times d} are the projection matrices and ztz_{t} is the normalization factor. Linear attention (Katharopoulos et al., 2020) replaces the exponential kernel in softmax attention with a kernel with a positive feature map ϕ⁡(⋅):ℝd→(ℝ+)d\phi(\cdot):\mathbb{R}^{d}\rightarrow(\mathbb{R}^{+})^{d}, which gives rise to the following model:
+𝒐t=𝑺t​ϕ​(𝒒t)𝒛t⊤​ϕ​(𝒒t),𝑺t=∑τ=1t𝒗τ​ϕ​(𝒌τ)⊤,𝒛t=∑τ=1tϕ⁡(𝒌τ).{\bm{o}}_{t}=\frac{{\bm{S}}_{t}\phi({\bm{q}}_{t})}{{\bm{z}}_{t}^{\top}\phi({\bm{q}}_{t})},\quad{\bm{S}}_{t}=\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\phi({\bm{k}}_{\tau})^{\top},\quad{\bm{z}}_{t}=\sum_{\tau=1}^{t}\phi({\bm{k}}_{\tau}).
+(2)
+Here 𝑺t∈ℝd×d{\bm{S}}_{t}\in\mathbb{R}^{d\times d} and 𝒛t∈ℝd{\bm{z}}_{t}\in\mathbb{R}^{d} are state and the normalization factor. Due to the linear relationship, one can write the hidden state and the normalization factor
+in a recurrent form as: 𝑺t=𝑺t−1+𝒗t​ϕ​(𝒌t)⊤{\bm{S}}_{t}={\bm{S}}_{t-1}+{\bm{v}}_{t}\phi({\bm{k}}_{t})^{\top} and 𝒛t=𝒛t−1+ϕ⁡(𝒌t){\bm{z}}_{t}={\bm{z}}_{t-1}+\phi({\bm{k}}_{t}). Moving forward, we subsume the feature map ϕ⁡(⋅)\phi(\cdot) into query-key vectors to simplify notation and drop the normalization factor 𝒛t{\bm{z}}_{t} following Sun et al. (2023). Initially, to manage the finite sized hidden state better when processing long sequences, (2) was enhanced with a forget gate, 𝑨t{\bm{A}}_{t}:
+𝑺t=𝑺t−1​𝑨t+𝒗t​𝒌t⊤,𝒐t=𝑺t​𝒒t=∑τ=1t𝒗τ​{𝒌τ⊤​(∏κ=τ+1t𝑨κ)​𝒒t⏟Attt,τ},{\bm{S}}_{t}={\bm{S}}_{t-1}{\bm{A}}_{t}+{\bm{v}}_{t}{\bm{k}}_{t}^{\top},\quad{\bm{o}}_{t}={\bm{S}}_{t}{\bm{q}}_{t}=\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\Bigl\{\underbrace{{\bm{k}}_{\tau}^{\top}\left(\prod_{\kappa=\tau+1}^{t}{\bm{A}}_{\kappa}\right){\bm{q}}_{t}}_{\text{Att}_{t,\tau}}\Bigr\},
+(3)
+which is either diagonal (Yang et al., 2024a; Gu & Dao, 2023) or scalar-valued (Dao & Gu, 2024) and hence, the channels of the hidden state evolve independently. Here, Attt,τ\text{Att}_{t,\tau} is the attention score between 𝒒t{\bm{q}}_{t} and 𝒌τ{\bm{k}}_{\tau}. Then, ∏κ=τ+1t𝑨κ\prod_{\kappa=\tau+1}^{t}{\bm{A}}_{\kappa} is reducing the norm of the inner product based on the cumulative product of gates between both positions and can hence be understood as a position encoding (Yang et al., 2025b) as it is also dependent on the distance between tt and τ\tau. More recently, forget gates were extended by more-expressive state transition matrices that allow for channel-mixing across time. These often take a diagonal-plus-low-rank (DPLR) structure (Yang et al., 2025a; Peng et al., 2025) which admits a memory-efficient representation for products of such matrices.
+RoPE and Complex Linear Attention.
+Rotary Position Embeddings (RoPE) are used to add relative positional information through rotations of the query-key pairs (Su et al., 2021). For queries and keys 𝒒t,𝒌τ∈ℝ2{\bm{q}}_{t},{\bm{k}}_{\tau}\in\mathbb{R}^{2}, RoPE applies relative positional encoding using the rotation matrix 𝑹ω{\bm{R}}_{\omega}:
+Attt,τ=exp⁡(𝒌τ⊤​𝑹ωt−τ​𝒒t)=exp⁡((𝑹ωτ​𝒌τ)⊤​(𝑹ωt​𝒒t)),𝑹ω=[cos⁡ω−sin⁡ωsin⁡ωcos⁡ω],\text{Att}_{t,\tau}=\exp\!\left({\bm{k}}_{\tau}^{\top}{\bm{R}}_{\omega}^{\,t-\tau}{\bm{q}}_{t}\right)=\exp\!\left(({\bm{R}}_{\omega}^{\tau}{\bm{k}}_{\tau})^{\top}({\bm{R}}_{\omega}^{t}{\bm{q}}_{t})\right),\quad{\bm{R}}_{\omega}=\begin{bmatrix}\cos\omega&-\sin\omega\\
+\sin\omega&\cos\omega\end{bmatrix},
+(4)
+with ω\omega being the frequency of rotation. The query at time tt and key at time τ\tau are rotated by 𝑹ω{\bm{R}}_{\omega} with (𝑹ω)t=𝑹t​ω({\bm{R}}_{\omega})^{t}={\bm{R}}_{t\omega}. For dd-dimensional queries and keys, 𝒒t,𝒌τ{\bm{q}}_{t},{\bm{k}}_{\tau} are split into d/2d/2 vectors ∈ℝ2\in\mathbb{R}^{2}, each rotated independently by their own frequency. This yields a block-diagonal rotation matrix 𝑹∈ℝd×d{\bm{R}}\in\mathbb{R}^{d\times d} where each 𝑹ωk∈ℝ2×2{\bm{R}}_{\omega_{k}}\in\mathbb{R}^{2\times 2} is parameterized by a frequency ωk\omega_{k}.
+Using the RoPE trick allows us to express a complex parametrization of a linear transformer while staying in the real domain. Consider taking the real part of the following complex attention score:
+Attt,τ=ℜ⁡{𝒌~τ𝖧​diag⁡([ei​ω1​(t−τ)⋯ei​ωn​(t−τ)])⏟𝑹¯∈ℂd/2×d/2​𝒒~t}with ​𝒒t~,𝒌τ~∈ℂd/2\text{Att}_{t,\tau}=\Re\{\tilde{{\bm{k}}}_{\tau}^{\mathsf{H}}\operatorname{diag}\underbrace{\left(\begin{bmatrix}e^{i\omega_{1}(t-\tau)}&\hskip-4.0pt\cdots\hskip-4.0pt&e^{i\omega_{n}(t-\tau)}\end{bmatrix}\right)}_{\bar{{\bm{R}}}\,\in\,\mathbb{C}^{d/2\times d/2}}\tilde{{\bm{q}}}_{t}\}\quad\text{with }\tilde{{\bm{q}}_{t}},\tilde{{\bm{k}}_{\tau}}\in\mathbb{C}^{d/2}
+(5)
+where 𝑹¯\bar{{\bm{R}}} is a unitary diagonal state transition. This can be re-expressed as applying RoPE to queries and keys 𝒒t,𝒌τ{\bm{q}}_{t},{\bm{k}}_{\tau} in twice the dimensions, ℝd\mathbb{R}^{d}, where we interleave the real and imaginary part in the odd and even indices of queries and keys:
+Attt,τ=∑n=1d/2[𝒌τ,2​n−1𝒌τ,2​n]⊤​[cos⁡ωn​(t−τ)−sin⁡ωn​(t−τ)sin⁡ωn​(t−τ)cos⁡ωn​(t−τ)]⏟𝑹ωnt−τ​[𝒒t,2​n−1𝒒t,2​n].\text{Att}_{t,\tau}=\sum_{n=1}^{d/2}\begin{bmatrix}{\bm{k}}_{\tau,2n-1}\\
+{\bm{k}}_{\tau,2n}\end{bmatrix}^{\top}\underbrace{\begin{bmatrix}\cos\omega_{n}(t-\tau)&-\sin\omega_{n}(t-\tau)\\
+\sin\omega_{n}(t-\tau)&\cos\omega_{n}(t-\tau)\\
+\end{bmatrix}}_{{\bm{R}}_{\omega_{n}}^{t-\tau}}\begin{bmatrix}{\bm{q}}_{t,2n-1}\\
+{\bm{q}}_{t,2n}\end{bmatrix}.
+(6)
+When we unroll the recurrence in (3) and replace the forget gate, 𝑨κ{\bm{A}}_{\kappa}, with the block-diagonal rotation matrix 𝑹∈ℝd×d{\bm{R}}\in\mathbb{R}^{d\times d} in RoPE, we get:
+𝒐t=∑τ=1t𝒗τ​{𝒌τ⊤​𝑹t−τ​𝒒t}with ​𝑹t−τ=blockdiag⁡([𝑹ω1t−τ⋯𝑹ωnt−τ]){\bm{o}}_{t}=\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\Bigl\{{\bm{k}}_{\tau}^{\top}{\bm{R}}^{t-\tau}{\bm{q}}_{t}\Bigr\}\qquad\text{with }{\bm{R}}^{t-\tau}\!=\operatorname{blockdiag}\ \left(\begin{bmatrix}{\bm{R}}_{\omega_{1}}^{t-\tau}\!&\cdots\!&{\bm{R}}_{\omega_{n}}^{t-\tau}\end{bmatrix}\right)
+(7)
+Note that due to the block-diagonal structure of 𝑹{\bm{R}}, we can write 𝑹t−τ=(𝑹τ)𝖧​𝑹t{\bm{R}}^{t-\tau}=\left({\bm{R}}^{\tau}\right)^{\mathsf{H}}{\bm{R}}^{t}, from which follows that 𝒌τ⊤​𝑹t−τ​𝒒t=(𝑹τ​𝒌τ)𝖧​𝑹t​𝒒t{\bm{k}}_{\tau}^{\top}{\bm{R}}^{t-\tau}{\bm{q}}_{t}=\left({\bm{R}}^{\tau}{\bm{k}}_{\tau}\right)^{\mathsf{H}}{\bm{R}}^{t}{\bm{q}}_{t}. This allows us to express the rotation matrix as applying RoPE to queries and keys, similar to (6).
+In summary, a linear transformer with RoPE is equivalent to the same model with a unitary, diagonal and non-selective transition in half the dimensions. The RoPE trick allows us to implement this complex parameterization by applying RoPE to queries and keys, effectively staying in the real domain which allows us to re-use existing (linear) attention kernels. A full derivation is shown in Section A.1.
+3 A unifying view: Decay and Rotation
+In this section we motivate our method, Selective RoPE, by first observing that Softmax attention, even without RoPE, performs random but selective rotations when viewed through the lens of Random Fourier Features (RFFs) (Section 3.1), and that these rotations are missing in linear attention. In Section 3.2, we explain why rotations do not suffice and why selective gating is necessary, building on the complementary roles that real (gating) and imaginary (rotation) parts play in diagonal SSMs. Finally, in Section 3.3 we combine the previous insights and present our proposed method.
+3.1 Softmax attention implicitly performs rotations
+We begin with the connection between RFFs and softmax attention, and illustrate that rotation is an integral component in softmax attention. Specifically, we start from the definition of the softmax attention in (1) (omitting temperature for simplicity). Following Peng et al. (2021) and Rahimi & Recht (2007, Theorem 1), we define the RFF kernel as ϕ𝝎​(𝒙)=exp⁡(‖𝒙‖22/2+i​𝝎⊤​𝒙)\phi_{\bm{\omega}}({\bm{x}})=\exp\!\left(\|{\bm{x}}\|_{2}^{2}/2+i{\bm{\omega}}^{\top}{\bm{x}}\right). When applying the kernel to the dot-product of queries and keys ⟨𝒒t,𝒌τ⟩\langle{\bm{q}}_{t},{\bm{k}}_{\tau}\rangle, whose expected real component is equivalent to the attention score Attt,τ\mathrm{Att}_{t,\tau}:
+ℜ⁡{𝔼𝝎∼𝒩⁡(0,𝑰)​[ϕ𝝎​(𝒒t)⊤​ϕ𝝎​(𝒌τ)]}=exp⁡(𝒒t⊤​𝒌τ).\Re\left\{\mathbb{E}_{{\bm{\omega}}\sim\mathcal{N}\left(0,{\bm{I}}\right)}\left[\phi_{\bm{\omega}}({\bm{q}}_{t})^{\top}\phi_{\bm{\omega}}({\bm{k}}_{\tau})\right]\right\}=\exp\!\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right).
+(8)
+By the law of large numbers, with 𝝎j∼𝒩⁡(0,σ2​𝑰){\bm{\omega}}_{j}\sim\mathcal{N}\left(0,\sigma^{2}{\bm{I}}\right) for j∈{1,⋯,D}j\in\{1,\cdots,D\} and σ=1\sigma=1 we can approximate the un-normalized softmax attention output 𝒔t{\bm{s}}_{t}:
+𝒔t=limD→∞ℜ⁡{1D​∑j=1D𝒔^t,j},with ​𝒔^t,j=∑τ=1tϕ𝝎j​(𝒒t)⊤​ϕ𝝎j​(𝒌τ)⋅𝒗τ,{\bm{s}}_{t}=\lim_{D\to\infty}\Re\left\{\frac{1}{D}\sum_{j=1}^{D}\hat{{\bm{s}}}_{t,j}\right\},\quad\text{with }\hat{{\bm{s}}}_{t,j}=\sum_{\tau=1}^{t}\phi_{{\bm{\omega}}_{j}}({\bm{q}}_{t})^{\top}\phi_{{\bm{\omega}}_{j}}({\bm{k}}_{\tau})\cdot{\bm{v}}_{\tau},
+where 𝒔^t,j∈ℝd\hat{{\bm{s}}}_{t,j}\in\mathbb{R}^{d} is the jj-th contribution to the attention score Attt,τ\mathrm{Att}_{t,\tau}. With some manipulations and mild assumptions (full derivation in Section A.2) and using the definition of ϕ𝝎j\phi_{{\bm{\omega}}{{}_{j}}}, we can re-express 𝒔^j\hat{{\bm{s}}}_{j} as a recurrence. Stacking DD of these recurrences horizontally, gives us a matrix-valued recurrence over 𝑺^t∈ℝd×D\hat{{\bm{S}}}_{t}\in\mathbb{R}^{d\times D}:
+𝑺^t=𝑺^t−1​𝑹¯t+𝒗t​𝒌~t⊤,𝑹¯t=diag⁡(exp⁡(i​𝛀​(𝒒t−𝒒t−1))),𝒌~t=ϕ⁡(𝒒t)⊙ϕ⁡(𝒌τ),\hat{{\bm{S}}}_{t}=\hat{{\bm{S}}}_{t-1}\bar{\bm{R}}_{t}+{\bm{v}}_{t}\tilde{{\bm{k}}}_{t}^{\top},\quad\bar{\bm{R}}_{t}=\operatorname{diag}\Bigl(\exp\big(i{\bm{\Omega}}({\bm{q}}_{t}-{\bm{q}}_{t-1})\big)\Bigr),\quad\tilde{{\bm{k}}}_{t}=\phi({\bm{q}}_{t})\odot\phi({\bm{k}}_{\tau}),
+(9)
+Crucially, 𝑹¯t\bar{{\bm{R}}}_{t} is a diagonal input-dependent rotation matrix parametrized by random Gaussian features 𝛀{\bm{\Omega}}, conditioned on the input via 𝒒t−𝒒t−1{\bm{q}}_{t}-{\bm{q}}_{t-1}. Recalling the RoPE trick in Section 2, it should become clear that we can re-express 𝑹¯t\bar{{\bm{R}}}_{t} as a block-diagonal matrix where each 2×22\times 2 rotation matrix on its diagonal rotates by angle ϕj=⟨𝝎j,(𝒒t−𝒒t−1)⟩\phi_{j}=\langle{\bm{\omega}}_{j},({\bm{q}}_{t}-{\bm{q}}_{t-1})\rangle. Interestingly, the hard-shift over the queries 𝒒{\bm{q}} can be expressed by a 1d short-convolution, which is a component that is already frequently used in modern recurrent architectures (Yang et al., 2025a; Dao & Gu, 2024). We can follow a similar derivation as in (9) for the normalizer ztz_{t}. The read-out proceeds slightly differently than in normal linear attention: since each column jj of the recurrent state represents the contribution of the jj-th random feature to the approximation of 𝒔t{\bm{s}}_{t}, we sum over the columns: 𝑺^t​𝟏\hat{{\bm{S}}}_{t}\mathbf{1}.
+Figure 2: The distribution of the phase temperatures in RoPE vs. Selective RoPE. ϵ\epsilon is the inverse of the RoPE base frequency and the upper-bound of query-key angle in our temperature. Details about the parameterization available in Section A.3.1.
+The equivalence of the RFF kernel in (8). For a limited number of samples, DD, we instead choose the variance of the RFFs as shown in Theorem 1 (Section A.3), which provides the optimal variance for RFFs for a single query-key pair. Extending this, we define the rotation matrix as 𝑹^t=exp⁡(i​𝛀​Θ​(𝒒t−𝒒t−1))\hat{{\bm{R}}}_{t}=\exp\!\left(i{\bm{\Omega}}\Theta({\bm{q}}_{t}-{\bm{q}}_{t-1})\right), where Θ\Theta is a diagonal matrix of temperatures. Assuming the angle between the queries and keys are uniformly distributed in [0,2​π][0,2\pi], the optimal temperatures follow tan2⁡(θ2)\tan^{2}(\tfrac{\theta}{2}) with θ∼𝒰⁡[0,2​π]\theta\sim\mathcal{U}[0,2\pi]. Interestingly, this distribution closely resembles the exponentially decaying frequencies used in RoPE, with a slightly faster decline, as we can observe in Figure 2.
+In summary, we have shown that softmax attention implicitly performs random input-dependent rotations to encode relative positional information between tokens. Since 𝑹¯t\bar{{\bm{R}}}_{t} is a rotation matrix, it preserves the norm of the attention scores Attt,τ\mathrm{Att}_{t,\tau} and hence does not forget past information.
+3.2 Necessity of Gating: Spectral Leakage in Diagonal SSMs
+Figure 3: The effects of windowing on the spectrogram of a finite sample of a sequence.
+In this section, we will show that rotations alone are not enough to close the gap between linear and softmax attention by analyzing the role of real and imaginary parts in complex diagonal SSMs. Inspired by the findings of Section 3.1, let us analyze a related model to GLA in (3), where the diagonal gate 𝑨t{\bm{A}}_{t} is instead replaced by the rotation matrix 𝑹¯t\bar{{\bm{R}}}_{t} introduced in (9):
+𝑺t=𝑺t−1​𝑹¯t+𝒗t​𝒌t⊤,𝒐t=ℜ⁡{𝑺t​𝒒t}.{\bm{S}}_{t}={\bm{S}}_{t-1}\bar{{\bm{R}}}_{t}+{\bm{v}}_{t}{\bm{k}}_{t}^{\top},\quad{\bm{o}}_{t}=\Re\!\left\{{\bm{S}}_{t}{\bm{q}}_{t}\right\}.
+(10)
+By unrolling the recurrence, we can write the output as:
+𝒐t=ℜ⁡{∑j=1d/2𝒒t,j​ei​ωt,j​∑τ=−∞+∞𝒌τ,j​e−i​ωτ,j​𝒗τ​ut​(τ)​d​τ}.{\bm{o}}_{t}=\Re~\left\{{\textstyle\sum_{j=1}^{d/2}}{\bm{q}}_{t,j}~e^{i\omega_{t,j}}{\textstyle\sum^{+\infty}_{\tau=-\infty}}{\bm{k}}_{\tau,j}~e^{-i\omega_{\tau,j}}{\bm{v}}_{\tau}u_{t}(\tau)d\tau\right\}.
+This is a convolution over the value (i.e., the input) and an exponential of imaginary function (i.e., e−i​ωτ,je^{-i\omega_{\tau,j}}), which can be seen as a spectral analysis (discrete Fourier transform, DFT) of the value signal, in the presence of the step-window function ut​(τ)u_{t}(\tau) (definition in Section A.4), which is visualized in Figure 3a. When naively performing a DFT over a finite sample, the resulting discontinuities at the margins of the sample cause spectral leakage in the spectrogram as shown in (c). To avoid this, one usually places a non-rectangular window which tapers off towards the margins. The convolved signal with a Hann window (Oppenheim, 1999) function is shown in (b) and the resulting magnitude spectrum in (c). In (d), we show that we are able to recover the correct frequency after a window FFT when applying a Hann window to our input signal. The window function chosen here acts like an exponential decay towards the margins, which is analogous to using a gate in our model in (10). The use of gates in sequence models has a long history. Starting from the gating mechanism in LSTMs (Hochreiter & Schmidhuber, 1997), it is also widely used in linear attention, linear RNNs and SSMs (Yang et al., 2024a; Gu & Dao, 2023), and even softmax Transformers (Lin et al., 2025). Our results in this section provide a theoretical motivation for the use of gating mechanisms.
+3.3 Design Principles for Linear Attention
+In this section we combine the insights gained in Section 3.1 and 3.2 to formulate general design principles that are required to narrow the gap between linear and softmax attention. For this, we analyze a general form of linear attention, which encompasses both models in (3) and (10):
+𝑺t=𝑺t−1​𝑨t+𝒗t​𝒌~t𝖧,𝒐t=ℜ⁡{𝑺t​𝒒~t},𝒐t=∑τ=1t𝒗τ​ℜ⁡{𝒌~τ𝖧​(∏κ=τt𝑨κ)​𝒒~t}.{\bm{S}}_{t}={\bm{S}}_{t-1}{\bm{A}}_{t}+{\bm{v}}_{t}\tilde{\bm{k}}_{t}^{\mathsf{H}},\quad{\bm{o}}_{t}=\Re\{{\bm{S}}_{t}\tilde{\bm{q}}_{t}\},\quad{\bm{o}}_{t}=\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\,\Re\!\left\{\tilde{\bm{k}}_{\tau}^{\mathsf{H}}\Bigl(\prod_{\kappa=\tau}^{t}{\bm{A}}_{\kappa}\Bigr)\tilde{\bm{q}}_{t}\right\}.\vskip-3.0pt
+(11)
+In Section 3.1 we have shown that softmax attention implicitly performs input-dependent rotations, and that this is missing from linear attention. We can introduce rotation to the model in (11) by setting 𝑨t=𝑹¯t{\bm{A}}_{t}=\bar{{\bm{R}}}_{t}. This is stable since 𝑹¯t\bar{{\bm{R}}}_{t} is a rotation matrix and will give us the model in (10). However, purely rotating will make this a spectral analyzer. Meaning that the positional information, which is encoded through rotation in (10), will lack the ability to encode higher frequencies. Consequently, we also need a decay (i.e., the window function), which we choose to be exponentially decaying. This can be achieved by setting 𝑨t=𝚲t{\bm{A}}_{t}={\bm{\Lambda}}_{t} which gives us the model in (3). In summary, a performant linear transformer requires both: (a) rotation and (b) gating.
+One can introduce both components by writing 𝑨t=𝚲t​𝑹¯t{\bm{A}}_{t}={\bm{\Lambda}}_{t}\bar{{\bm{R}}}_{t}. Interestingly, in DeltaNet one can observe that the rotation component already exists to some degree in the form of a Householder. Then, adding the forget gate, as done by Yang et al. (2025a) improves the performance, which is in line with our design principle. In the case of the softmax transformers we know the rotation component already exists along random axes. Consequently, one only needs the forget gate to fully align with this design principle, which was shown to be effective in the Forgetting Transformer (Lin et al., 2025).
+In summary, as the main contribution of the paper, we introduce Selective RoPE, which we define as Linear Attention with an input-dependent rotation matrix 𝑹t{\bm{R}}_{t} as its state transition:
+𝑺t=𝑺t−1​𝑹t+𝒗t​𝒌t⊤,𝒐t=𝑺t​𝒒t.\vskip-2.0pt{\bm{S}}_{t}={\bm{S}}_{t-1}{\bm{R}}_{t}+{\bm{v}}_{t}{\bm{k}}_{t}^{\top},\quad{\bm{o}}_{t}={\bm{S}}_{t}{\bm{q}}_{t}.\vskip-2.0pt
+(12)
+Recalling the RoPE trick in (7) and defining 𝑹i:j=∏κ=ij𝑹κ{\bm{R}}_{i:j}=\prod_{\kappa=i}^{j}{\bm{R}}_{\kappa} for the input-dependent rotation matrix 𝑹κ{\bm{R}}_{\kappa}, we can equivalently write this as:
+Selective RoPE:𝒐t=∑τ=1t𝒗τ{𝒌τ⊤𝑹τ+1:t𝒒t}=∑τ=1t𝒗τ{𝒌τ⊤𝑹1:τ⊤𝑹1:t𝒒t},\textbf{{Selective RoPE}:}\quad{\bm{o}}_{t}=\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\Bigl\{{\bm{k}}_{\tau}^{\top}{\bm{R}}_{\tau+1:t}{\bm{q}}_{t}\Bigr\}=\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\left\{{\bm{k}}_{\tau}^{\top}{\bm{R}}_{1:\tau}^{\top}{\bm{R}}_{1:t}{\bm{q}}_{t}\right\},
+(13)
+which we can easily apply to both queries and keys and hence, largely reuse existing RoPE kernels. However, considering the extensive research done on the forget gate, we shift our focus from this component and instead rely on the built-in forgetting functionality of the baseline architectures.
+In this section, we provide theoretical results that motivate the use of complex rotation and exponential decay in a linear attention model. The resulting design principle argues that both these components are required for a well-performing sequence model. This design principle also provides a fresh perspective on the success of Forgetting Transformers (Lin et al., 2025) and variants of DeltaNet (Yang et al., 2024b; Yang et al., 2025a), which we further elaborate on in Section A.6 and Section A.5.
+4 Experiments
+In the following section we test our proposed model on synthetic and real-world language modeling tasks. For this we first provide our implementation details and then explain the specific experimental setup for each task and discuss the accompanying results. We primarily apply Selective RoPE to Gated Linear Attention (GLA) (Yang et al., 2024a) and compare with other linear and softmax attention variants. We sweep learning rates (reported in Appendix B) unless otherwise specified.
+4.1 Implementation
+⬇
+def selective_rope(
+q, k, W_omega, temp
+) -> tuple[Tensor, Tensor]:
+omega = conv1d(W_omega@q)
+omega = temp*cumsum(omega)
+sin_o, cos_o = sincos(omega)
+return rope(q, k, cos_o, sin_o)
+Figure 4: Pseudocode of Selective RoPE.
+In the implementation of Selective RoPE we make several design choices that go beyond the architecture described in Section 3.3: Following Zhang et al. (2024), where learning the random features introduced by Choromanski et al. (2021) was shown to be more effective, we make the parameters 𝝎{\bm{\omega}} in Selective RoPE learnable. This makes the rotations input-dependent and learnable. Following Yang et al. (2025b), we place a sigmoid gate on the rotation angles to allow the model to control whether to rotate or not. We also add a learnable bias term, which is not dependent on relative token positions (Li et al., 2024). Finally, we place a weight norm (Kingma, 2016) on the input projection. We ablate our architectural choices on the MAD dataset and language modeling experiments.
+Figure 5: Prefill throughput on NVIDIA B200 with batch size=1
+We implement Selective RoPE in PyTorch and integrate it into flash-linear-attention (Yang & Zhang, 2024) for our experiments. Using the RoPE trick (cf. section 2), we are able to implement our method as a prelude to RoPE where we determine the sin\sin and cos\cos from the input as shown in Figure 4. To optimize the throughput of our implementation, we follow the GPT-NeoX (Black et al., 2022) style of applying rotations to allow for coalesced memory access. This is equivalent to our derivations which follows the original RoPE implementation by Su et al. (2021), up to an index permutation. Despite these changes, the kernels generated by PyTorch compile are memory bound (Dao et al., 2022) due to missing epilogue fusion support for cumulative sums in PyTorch compile. We provide a Triton implementation that performs epilogue fusion for the cumulative sum and the operations following it. This yields an up to 340% improvement in prefill throughput on long sequences on modern GPUs as shown in Figure 5.
+4.2 Synthetic Language Tasks
+Figure 6: Copying accuracy of GLA with CIs. Dashed line is the training sequence length.
+Model
+Compress
+Fuzzy
+In-Context
+Memorize
+Noisy
+Selective
+Average
+Recall
+Recall
+Recall
+Copy
+GLA
+NoPE
+82.0
+8.5
+87.3
+38.7
+87.6
+91.1
+65.9
+RoPE
+85.2
+7.5
+92.6
+61.4
+91.9
+96.4
+72.5
+Selective RoPE
+85.2
+9.0
+94.0
+57.1
+91.7
+94.9
+72.0
++ phase gate
+85.1
+7.5
+96.6
+56.9
+94.3
+93.5
+72.3
++ bias
+85.0
+8.4
+95.0
+61.3
+91.2
+95.4
+72.7
++ phase gate & bias
+85.4
+7.2
+95.9
+60.4
+95.0
+95.6
+73.2
+Table 1: MAD benchmark results. We ablate the effectiveness of each extra component introduced to Selective RoPE on GLA. The best results are marked in bold and the second best in underline.
+To investigate which capabilities of linear attention are improved when using Selective RoPE, we run experiments on synthetic tasks. For this, we mostly focus on recall, since it is essential for language modeling (Arora et al., 2024a; Arora et al., 2024b) and a good proxy for performance at scale.
+Figure 7: MQAR results.
+MQAR.
+We evaluate GLA + Selective RoPE on Multi-Query Associative Recall, following the same experimental setup as in Arora et al. (2024a, Figure 2) with a finer learning rate grid, as this has been shown to improve performance (Okpekpe & Orvieto, 2025) (cf. Section B.2). The results in Figure 7 show that GLA improves with extra positional information and that Selective RoPE achieves the greatest improvement over the base model with no positional embedding.
+MAD and Copying.
+We also evaluate our method on the MAD benchmark suite (Poli et al., 2024) which tests a model’s ability to store and recall information within its context. Here, we note that using Selective RoPE consistently improves performance over NoPE and RoPE on almost all considered tasks. We also evaluate string copying following Jelassi et al. (2024). This task differs from Selective Copy in MAD in that the entire input sequence has to be copied token-by-token after the model is presented with a <copy> token. The results in Figure 6 show that Selective RoPE again improves over the alternatives and learns to length extrapolate very robustly. The poor result of RoPE is reported in prior works (Jelassi et al., 2024; Li et al., 2024) and attributable to its generally poor length extrapolation performance without fine-tuning on longer sequence lengths.
+Figure 8: State tracking peformance of GLA, Transformer, and DeltaNet with different positional embeddings on S2S_{2} and A3A_{3}. The models on S2S_{2} were trained with one layer whereas DeltaNet was trained with two layers on A3A_{3}. Vertical dashed line indicates training sequence length.
+State Tracking.
+A common way to evaluate the expressivity of a model is state tracking on permutation composition (Liu et al., 2023). Recently, it has been shown that SSMs and linear RNNs are not capable of learning parity (Merrill et al., 2024), which amounts to permutation composition on the symmetric group of two elements, S2S_{2}, and that one needs to extend the eigenvalue range of the state transition 𝑨t{\bm{A}}_{t} from [0,1][0,1] to [−1,1][-1,1] (Grazzi et al., 2025). In Figure 8 we see that GLA with Selective RoPE is able to learn and length-extrapolate on S2S_{2}. This is in line with our expectations since the input dependent rotations allow it to model “flips” depending on the input either being a 00 or a 11, while GLA with NoPE and RoPE does not even learn the training context length. This places GLA + Selective RoPE outside the 𝖳𝖢0\mathsf{TC}^{0} complexity class (Merrill et al., 2024). Similarly, we can see that Selective RoPE also improves the state tracking abilities in Transformers (i.e., softmax attention) allowing them to solve the parity problem up to, and slightly more, than the train sequence length. To the best of our knowledge, Transformer with Selective RoPE is the only variant of Transformers capable of solving the parity task with a single layer up to this sequence length (Liu et al., 2023). We also experiment on A3A_{3} with a 2-layer DeltaNet (Yang et al., 2024b), which is the permutation composition on the symmetric group of three elements, limited to even permutations. As we can observe, Selective RoPE improves the expressivity of the model up to a point where it is capable of solving A3A_{3} up to the training sequence length. To the best of our knowledge, this is the first time these results have been presented for our choice of model on this task.
+4.3 Language Modeling
+For our language modeling experiments we train 370M parameter versions of GLA (Yang et al., 2024a), Gated DeltaNet (Yang et al., 2025a), and the Forgetting Transformer (FoX) (Lin et al., 2025) using AdamW (Loshchilov & Hutter, 2019) and a warmup and cosine-decay schedule (Loshchilov & Hutter, 2017). All models are trained on 35B tokens (≈5×\approx 5\times Chinchilla (Hoffmann et al., 2022)) of FineWeb (Penedo et al., 2024) at a context length of 4096 and use the Mistral 7B tokenizer (Jiang et al., 2023) with a vocabulary size of 32 00032\,000. All remaining architectural and optimizer hyperparameters (batch size, learning
+rate schedule, gradient clipping, weight decay) follow Siems et al. (2025)
+and are detailed in Appendix B. To account for differences in optimal learning rates for the considered positional embedding schemes, we sweep learning rates exhaustively following Orvieto & Gower (2025) at the largest scale (35B tokens) using the grid [5e-4, 1e-3, 2e-3, 4e-3, 8e-3]. To select the best learning rate for each model and position embedding combination, we use the perplexity on 4 million tokens not seen during training. The best models are then evaluated on downstream tasks from lm-eval-harness (Gao et al., 2024), the results of which are shown in Table 2. We follow the default zero-shot evaluation setup in lm-eval-harness,
+using its standard prompting and report the macro-average accuracy over the core
+multiple-choice tasks in the “Avg.” column. We select the same set of tasks as in GLA (Yang et al., 2024a) and DeltaNet (Yang et al., 2024b).
+Model
+LMB.
+LMB.
+PIQA
+Hella.
+Wino.
+ARC-e
+ARC-c
+Avg.
+ppl ↓\downarrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc_n ↑\uparrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc_n ↑\uparrow
+GLA (370M)
+NoPE
+19.21
+39.4
+69.7
+48.0
+53.1
+50.9
+24.6
+47.6
+RoPE
+23.96
+36.1
+69.7
+47.7
+54.0
+50.9
+25.1
+47.2
+Selective RoPE
+21.50
+37.6
+70.3
+48.1
+52.2
+51.3
+26.2
+47.6
++ phase gate
+22.85
+37.2
+70.2
+47.6
+52.2
+52.1
+25.9
+47.5
++ bias
+20.12
+39.6
+70.7
+47.3
+52.0
+52.1
+25.3
+47.9
++ phase gate & bias
+21.16
+37.4
+70.6
+47.9
+53.9
+52.0
+26.2
+48.0
+Gated DeltaNet (370M)
+NoPE
+22.50
+37.2
+70.9
+47.6
+53.2
+52.0
+25.9
+47.8
+RoPE
+20.84
+38.9
+70.7
+48.2
+53.4
+51.3
+25.1
+48.0
+Selective RoPE
+21.23
+39.0
+71.1
+47.9
+53.7
+52.1
+24.8
+48.1
++ phase gate
+18.37
+41.4
+69.5
+48.4
+54.6
+51.7
+26.5
+48.7
++ bias
+19.11
+40.5
+70.9
+47.9
+53.9
+51.9
+25.9
+48.5
++ phase gate & bias
+19.28
+39.4
+70.1
+47.6
+54.9
+52.4
+25.4
+48.3
+FoX (370M)
+NoPE
+26.04
+37.4
+69.6
+47.0
+55.2
+50.7
+25.8
+47.6
+RoPE
+23.16
+37.7
+69.5
+47.6
+55.0
+52.7
+25.3
+48.0
+Selective RoPE
+23.28
+38.2
+69.3
+47.6
+53.9
+50.1
+24.0
+47.2
++ phase gate
+21.89
+38.2
+70.2
+47.8
+54.1
+52.4
+26.1
+48.1
++ bias
+23.67
+37.8
+70.0
+48.0
+54.1
+51.7
+25.3
+47.8
++ phase gate & bias
+24.98
+37.1
+70.0
+47.9
+54.9
+51.9
+24.9
+47.8
+Table 2: Evaluation results on tasks from lm-eval-harness (Gao et al., 2024) for GLA (370M), Gated DeltaNet (370M), and FoX (370M) trained on 35B tokens of FineWeb (Penedo et al., 2024). The best results for each model architecture are marked in bold and the second best in underline.
+Across GLA and Gated DeltaNet, Selective RoPE improves the average downstream
+accuracy over both RoPE and NoPE. For FoX, the variant with a phase gate slightly
+improves the average accuracy over RoPE, while the plain Selective RoPE matches
+NoPE. For GLA, Selective RoPE reduces Lambada perplexity relative to RoPE and maintains comparable downstream accuracy to NoPE. For Gated DeltaNet, Selective RoPE mainly
+benefits the multiple-choice benchmarks (LAMBADA, PIQA, ARC), whereas FoX
+already performs very strongly on span-based tasks and sees smaller but consistent
+gains from adding Selective RoPE.
+We ablate adding a rotation (i.e., phase) gate and a learnable bias term (Li et al., 2024). We found that, at higher learning rates, Selective RoPE experienced training instabilities, characterized by gradient norm and loss spikes. This in line with previous findings in the literature documenting difficulties when optimizing functions with high frequency components using gradient descent (Candès & Fernandez-Granda, 2014; Rahaman et al., 2019). We found that adding the phase gate generally improved downstream performance and training stability which was further improved by adding weight normalization (Kingma, 2016) to the input projection of Selective RoPE. Notably, we found GLA to be the most impacted by training instabilities and hypothesize that this is due to its large default normalization constant for its gate projection. On the other hand, adding a bias alone or in combination with the phase gate did not yield to significant performance improvements over the other variants of Selective RoPE.
+5 Related Work
+There have been several attempts at reducing the quadratic complexity of softmax attention (Dao, 2024), one of which is linearization (Katharopoulos et al., 2020), which results in a recurrent model with sub-quadratic cost (Martin & Cundy, 2018; Gu et al., 2020). However, the reduced complexity comes at the cost of lower performance, especially in recall-intensive tasks (Waleffe et al., 2024; Peng et al., 2021; Choromanski et al., 2021; Zhang et al., 2024). This led to the development of architectures which used gating to increase their expressivity. Non-selective state-space models (SSMs) made use of input-independent gating mechanisms and vector-valued states to perform sequence modeling (Orvieto et al., 2023; Gu et al., 2022b; Gu et al., 2022a; Sun et al., 2023). Later, these architectures were improved by adding selective gating (De et al., 2024; Qin et al., 2023) and matrix-valued states (Gu & Dao, 2023; Dao & Gu, 2024; Yang et al., 2024a; Beck et al., 2024; Qin et al., 2024). Concurrently, DeltaNet (Schlag et al., 2021; Yang et al., 2024b) extended the notion of a gate to a state transition matrix by using an input-dependent generalized Householder matrix, which implements the error-correcting delta-rule (Widrow et al., 1988). A byproduct of our theoretical analysis are further insights into the functionality of the gating mechanism and forget gate in Section 3. Another line of work has improved sub-quadratic sequence models through better kernel approximations of softmax attention (Katharopoulos et al., 2020). This approach led to the use of random features (Choromanski et al., 2021; Choromanski et al., 2022), which was extended to learning the features directly (Zhang et al., 2024). Interestingly, a polynomial kernel inspired by the Taylor expansion of the exponential function has proved effective in closing the performance gap, while being less efficient in terms of computational complexity (Zhang et al., 2024; Kacham et al., 2023). We base our theoretical investigation on the work of Peng et al. (2021), deriving a linear attention variant as an approximation of the softmax Transformer.
+RoPE and complex parameterizations of RNNs.
+The primary method of encoding positional information in sub-quadratic attention variants is exponential decay (Lin et al., 2025). However, in softmax transformers, rotary position embeddings (RoPE) have proven to be very effective (Su et al., 2021; Shaw et al., 2018; Yang et al., 2025b) compared to no positional embeddings (NoPE) (Kazemnejad et al., 2023). RoPE encodes positional information through point-wise rotation of the query-key pairs. Other variants of RoPE have made attempts at improving RoPE in terms of its shortcomings in generalizing to longer sequences by learning the position embedding (Li et al., 2024), framing it as a kernel design problem (Chi et al., 2022), or utilizing theoretical tools (Peng et al., 2024). Interestingly, our model generalizes RoPE by making angles input-dependent. In our experiments, we show the effectiveness of our proposed position embedding both in linear attention models and softmax Transformers. As shown in Section 2, applying RoPE to a linear transformer is equivalent to operating in the complex domain and theoretically, this is essential for the universality guarantees of RNNs and SSMs (Orvieto et al., 2024; Gu et al., 2020). Further investigation showed an improvement in the recall capabilities and expressivity of SSMs when operating in the complex domain (Ran-Milo et al., 2024). However, later variants of these models removed the complex recurrence due to inconclusive evidence for their benefits in language modeling and implementation overhead (Gu & Dao, 2023; Dao & Gu, 2024; De et al., 2024). In this paper, we focus on the kernel view of softmax attention, providing a connection between it and linear attention models operating in the complex domain. The resulting design principle provides a connection between softmax attention, complex linear attention, the gating mechanism, and position embeddings.
+6 Conclusion
+We introduced Selective RoPE, an input-dependent rotary position embedding that generalizes RoPE from fixed to arbitrary, learnable rotations. Our theory shows (i) softmax attention admits a complex linear formulation that implicitly performs selective rotations, and (ii)
+this complex formulation introduces spectral leakage, which can be suppressed through the forget gate mechanism. Empirically, equipping certain sequence models (namely, GLA, Gated DeltaNet, and FoX) with Selective RoPE improves recall-centric synthetic tasks and strengthens language modeling downstream performance. Furthermore, we show that this improvement in performance comes at very little computational cost, with an easy implementation thanks to the RoPE trick.
+Future work.
+There are several aspects of Selective RoPE and the proposed design principle introduced in our paper that require further investigation. Firstly, we note that incorporating RoPE is notoriously detrimental to the length-extrapolation capabilities of sequence models (Li et al., 2024). In this paper, we do not investigate this aspect since we consider it to be out of the scope of our research. Secondly, we believe that further investigation of the effect of the extra components used in Selective RoPE, namely the bias term and the phase gate, can be a fruitful direction for future research. Thirdly, we consider the impact of choosing a diagonal as opposed to a scalar forget gate to be an interesting question, since our theoretical justification for forget gates is only concerned with an exponentially decaying component in the sequence model, and not the dimensionality of it. Finally, given the existing variants of RoPE (Black et al., 2022; Su et al., 2021), we believe it to be important to also incorporate the progress on the positional embedding front into future work.
+Acknowledgements
+We would like to thank Julie Naegelen, Felix Sarnthein, and Gwendolyn Neitzel for constructive discussions and feedback.
+This research was partially supported by the following sources: PNRR MUR Project PE000013 CUP J53C22003010006 “Future Artificial Intelligence Research (FAIR)“, funded by the European Union – NextGenerationEU, and EU Project ELSA under grant agreement No. 101070617.
+TAILOR, a project funded by EU Horizon 2020 research and innovation programme under GA No 952215; the Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) under grant number 417962828; the European Research Council (ERC) Consolidator Grant ’Deep Learning 2.0’ (grant no. 10). This research was partially funded by the Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) under grant number 539134284, through EFRE (FEIH 2698644) and the state of Baden-Württemberg. Frank Hutter, Antonio Orvieto, Sajad Movahedi, and Timur Carstensen acknowledge financial support by the Hector Foundation. The authors acknowledge support from ELLIS and ELIZA, funded by the European Union. The authors gratefully acknowledge the computing time made available to them on the high-performance computers and at the NHR Centers at TU Dresden and KIT. These centers are jointly supported by the Federal Ministry of Research, Technology and Space of Germany and the state governments participating in the
+NHR. Views and opinions expressed are however those of the author(s) only and do not necessarily reflect those of the European Union or the ERC. Neither the European Union nor the ERC can be held responsible for them.
+References
+Ajroldi (2024)
+Niccolò Ajroldi.
+plainlm: Language model pretraining in pytorch.
+https://github.com/Niccolo-Ajroldi/plainLM, 2024.
+Arora et al. (2024a)
+S. Arora, S. Eyuboglu, A. Timalsina, I. Johnson, M. Poli, J. Zou, A. Rudra, and C. Ré.
+Zoology: Measuring and Improving Recall in Efficient Language Models.
+In The Twelfth International Conference on Learning Representations (ICLR’24). ICLR, 2024a.
+Arora et al. (2024b)
+S. Arora, S. Eyuboglu, M. Zhang, A. Timalsina, S. Alberti, J. Zou, A. Rudra, and C. Re.
+Simple linear attention language models balance the recall-throughput tradeoff.
+In R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning (ICML’24), volume 251 of Proceedings of Machine Learning Research. PMLR, 2024b.
+Beck et al. (2024)
+M. Beck, K. Pöppel, M. Spanring, A. Auer, O. Prudnikova, M. Kopp, G. Klambauer, J. Brandstetter, and S. Hochreiter.
+xLSTM: Extended Long Short-Term Memory.
+In A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (eds.), Proceedings of the 37th International Conference on Advances in Neural Information Processing Systems (NeurIPS’24), 2024.
+Black et al. (2022)
+S. Black, S. Biderman, E. Hallahan, Q. Anthony, L. Gao, L. Golding, H. He, C. Leahy, K. McDonell, J. Phang, M. Pieler, U. Prashanth, S. Purohit, L. Reynolds, J. Tow, B. Wang, and S. Weinbach.
+GPT-NeoX-20B: An open-source autoregressive language model.
+arXiv:2204.06745 [cs.CL], 2022.
+Candès & Fernandez-Granda (2014)
+E. Candès and C. Fernandez-Granda.
+Towards a mathematical theory of super-resolution.
+Communications on Pure and Applied Mathematics, 67(6):906–956, 2014.
+doi: https://doi.org/10.1002/cpa.21455.
+URL https://onlinelibrary.wiley.com/doi/abs/10.1002/cpa.21455.
+Chi et al. (2022)
+T.-C. Chi, T.-H. Fan, P. Ramadge, and A. Rudnicky.
+KERPLE: Kernelized Relative Positional Embedding for Length Extrapolation.
+In S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (eds.), Proceedings of the 35th International Conference on Advances in Neural Information Processing Systems (NeurIPS’22), 2022.
+Choromanski et al. (2021)
+K. Choromanski, V. Likhosherstov, D. Dohan, X. Song, A. Gane, T. Sarlos, P. Hawkins, J. Davis, A. Mohiuddin, L. Kaiser, D. Belanger, L. Colwell, and A. Weller.
+Rethinking attention with performers.
+In The Ninth International Conference on Learning Representations (ICLR’21). ICLR, 2021.
+Choromanski et al. (2022)
+K. Choromanski, H. Chen, H. Lin Y. Ma, A. Sehanobish, D. Jain, M. Ryoo, J. Varley, A. Zeng, V. Likhosherstov, D. Kalashnikov, V. Sindhwani, and A. Weller.
+Hybrid Random Features.
+In The Tenth International Conference on Learning Representations (ICLR’22). ICLR, 2022.
+Cirone et al. (2024)
+N. M. Cirone, A. Orvieto, B. Walker, C. Salvi, and T. Lyons.
+Theoretical Foundations of Deep Selective State-Space Models.
+In A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (eds.), Proceedings of the 37th International Conference on Advances in Neural Information Processing Systems (NeurIPS’24), 2024.
+Dao (2024)
+T. Dao.
+FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning.
+In The Twelfth International Conference on Learning Representations (ICLR’24). ICLR, 2024.
+Dao & Gu (2024)
+T. Dao and A. Gu.
+Transformers are SSMs: Generalized models and efficient algorithms through structured state space duality.
+In R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning (ICML’24), volume 251 of Proceedings of Machine Learning Research. PMLR, 2024.
+Dao et al. (2022)
+T. Dao, D. Fu, S. Ermon, A. Rudra, and C. Ré.
+FlashAttention: Fast and memory-efficient exact attention with io-awareness.
+In S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (eds.), Proceedings of the 35th International Conference on Advances in Neural Information Processing Systems (NeurIPS’22), pp. 16344–16359, 2022.
+De et al. (2024)
+S. De, S. L. Smith, A. Fernando, A. Botev, G. Cristian-Muraru, A. Gu, R. Haroun, L. Berrada, Y. Chen, S. Srinivasan, G. Desjardins, A. Doucet, D. Budden, Y. W. Teh, R. Pascanu, N. De Freitas, and C. Gulcehre.
+Griffin: Mixing gated linear recurrences with local attention for efficient language models.
+arXiv:2402.19427 [cs.LG], 2024.
+Gao et al. (2024)
+L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou.
+The language model evaluation harness, 2024.
+URL https://zenodo.org/records/12608602.
+Grazzi et al. (2025)
+R. Grazzi, J. Siems, A. Zela, J. Franke, F. Hutter, and M. Pontil.
+Unlocking State-Tracking in Linear RNNs Through Negative Eigenvalues.
+In The Thirteenth International Conference on Learning Representations (ICLR’25). ICLR, 2025.
+Gu & Dao (2023)
+A. Gu and T. Dao.
+Mamba: Linear time sequence modeling with selective state spaces.
+arXiv:2312.00752 [cs.LG], 2023.
+Gu et al. (2020)
+A. Gu, T. Dao, S. Ermon, A. Rudra, and C. Re.
+HiPPO: Recurrent Memory with Optimal Polynomial Projections.
+In H. Larochelle, M. Ranzato, R. Hadsell, M.-F. Balcan, and H. Lin (eds.), Proceedings of the 33rd International Conference on Advances in Neural Information Processing Systems (NeurIPS’20), 2020.
+Gu et al. (2022a)
+A. Gu, K. Goel, and C. Re.
+Efficiently Modeling Long Sequences with Structured State Spaces.
+In The Tenth International Conference on Learning Representations (ICLR’22). ICLR, 2022a.
+Gu et al. (2022b)
+A. Gu, A. Gupta, K. Goel, and C. Ré.
+On the Parameterization and Initialization of Diagonal State Space Models.
+In S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (eds.), Proceedings of the 35th International Conference on Advances in Neural Information Processing Systems (NeurIPS’22), 2022b.
+Harris (2005)
+F. Harris.
+On the use of windows for harmonic analysis with the discrete fourier transform.
+Proceedings of the IEEE, 66(1):51–83, 2005.
+Henry et al. (2020)
+A. Henry, P. Dachapally, S. Pawar, and Y. Chen.
+Query-Key Normalization for Transformers.
+In B. Webber, T. Cohn, Y. He, and Y. Liu (eds.), Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP). Association for Computational Linguistics, 2020.
+Hochreiter & Schmidhuber (1997)
+S. Hochreiter and J. Schmidhuber.
+Long Short-Term Memory.
+Neural Computation, 9(8):1735–1780, 1997.
+Based on TR FKI-207-95, TUM (1995).
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, A. Clark, T. Hennigan, E. Noland, K. Millican, G. van den Driessche, B. Damoc, A. Guy, S. Osindero, K. Simonyan, E. Elsen, J. W. Rae, O. Vinyals, and L. Sifre.
+Training compute-optimal large language models.
+In S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (eds.), Proceedings of the 35th International Conference on Advances in Neural Information Processing Systems (NeurIPS’22), 2022.
+Hu et al. (2025)
+J. Hu, Y. Pan, J. Du, D. Lan, X. Tang, Q. Wen, Y. Liang, and W. Sun.
+Comba: Improving Bilinear RNNs with Closed-loop Control.
+arXiv:2506.02475 [cs.LG], 2025.
+III (2011)
+J. Smith III.
+Spectral audio signal processing.
+(No Title), 2011.
+Jelassi et al. (2024)
+S. Jelassi, D. Brandfonbrener, S. Kakade, and E. Malach.
+Repeat After Me: Transformers are Better than State Space Models at Copying.
+In R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning (ICML’24), volume 251 of Proceedings of Machine Learning Research. PMLR, 2024.
+Jiang et al. (2023)
+A. Jiang, A. Sablayrolles, A. Mensch, C. Bamford, D. Chaplot, D. de las Casas, F. Bressand, G. Lengyel, G. Lample, L. Saulnier, L. Lavaud, M.-A. Lachaux, P. Stock, T. Le Scao, T. Lavril, T. Wang, T. Lacroix, and W. El Sayed.
+Mistral 7B.
+arXiv:2310.06825 [cs.CL], 2023.
+Kacham et al. (2023)
+P. Kacham, V. Mirrokni, and P. Zhong.
+PolySketchFormer: Fast Transformers via Sketching Polynomial Kernels.
+arXiv:2310.01655 [cs.LG], 2023.
+Katharopoulos et al. (2020)
+A. Katharopoulos, A. Vyas, N. Pappas, and F. Fleuret.
+Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention.
+In H. Daume III and A. Singh (eds.), Proceedings of the 37th International Conference on Machine Learning (ICML’20), volume 98. Proceedings of Machine Learning Research, 2020.
+Kazemnejad et al. (2023)
+A. Kazemnejad, I. Padhi, K. Natesan, P. Das, and S. Reddy.
+The impact of positional encoding on length generalization in transformers.
+In A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (eds.), Proceedings of the 36th International Conference on Advances in Neural Information Processing Systems (NeurIPS’23), 2023.
+Kingma (2016)
+T. Salimans D. Kingma.
+Weight Normalization: A simple reparameterization to accelerate training of deep neural networks.
+In D. Lee, M. Sugiyama, U. von Luxburg, I. Guyon, and R. Garnett (eds.), Proceedings of the 30th International Conference on Advances in Neural Information Processing Systems (NeurIPS’16), volume 29, 2016.
+Li et al. (2024)
+S. Li, C. You, G. Guruganesh, J. Ainslie, S. Ontanon, M. Zaheer, S. Sanghai, Y. Yang, S. Kumar, and S. Bhojanapalli.
+Functional Interpolation for Relative Positions Improves Long Context Transformers.
+In The Twelfth International Conference on Learning Representations (ICLR’24). ICLR, 2024.
+Lin et al. (2025)
+Z. Lin, E. Nikishin, X. He, and A. Courville.
+Forgetting Transformer: Softmax Attention with a Forget Gate.
+In The Thirteenth International Conference on Learning Representations (ICLR’25). ICLR, 2025.
+Liu et al. (2023)
+B. Liu, J. Ash, S. Goel, A. Krishnamurthy, and C. Zhang.
+Transformers Learn Shortcuts to Automata.
+In The Eleventh International Conference on Learning Representations (ICLR’23). ICLR, 2023.
+Loshchilov & Hutter (2017)
+I. Loshchilov and F. Hutter.
+SGDR: Stochastic gradient descent with warm restarts.
+In The Fifth International Conference on Learning Representations (ICLR’17). ICLR, 2017.
+Loshchilov & Hutter (2019)
+I. Loshchilov and F. Hutter.
+Decoupled weight decay regularization.
+In The Seventh International Conference on Learning Representations (ICLR’19). ICLR, 2019.
+Martin & Cundy (2018)
+E. Martin and C. Cundy.
+Parallelizing linear recurrent neural nets over sequence length.
+In International Conference on Learning Representations, 2018.
+Merrill et al. (2024)
+W. Merrill, J. Petty, and A. Sabharwal.
+The Illusion of State in State-Space Models.
+In R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning (ICML’24), volume 251 of Proceedings of Machine Learning Research. PMLR, 2024.
+Okpekpe & Orvieto (2025)
+D. Okpekpe and A. Orvieto.
+When recalling in-context, Transformers are not SSMs.
+arXiv:2508.19029 [cs.LG], 2025.
+Oppenheim (1999)
+A. Oppenheim.
+Discrete-time signal processing.
+Pearson Education India, 1999.
+Orvieto & Gower (2025)
+A. Orvieto and R. Gower.
+In search of adam’s secret sauce.
+arXiv:2505.21829 [cs.LG], 2025.
+Orvieto et al. (2023)
+A. Orvieto, S. L. Smith, A. Gu, A. Fernando, C. Gulcehre, R. Pascanu, and S. De.
+Resurrecting recurrent neural networks for long sequences.
+In A. Krause, E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, and J. Scarlett (eds.), Proceedings of the 40th International Conference on Machine Learning (ICML’23), volume 202 of Proceedings of Machine Learning Research. PMLR, 2023.
+Orvieto et al. (2024)
+A. Orvieto, S. De, C. Gulcehre, R. Pascanu, and S. Smith.
+Universality of Linear Recurrences Followed by Non-linear Projections: Finite-Width Guarantees and Benefits of Complex Eigenvalues.
+In R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning (ICML’24), volume 251 of Proceedings of Machine Learning Research. PMLR, 2024.
+Penedo et al. (2024)
+G. Penedo, H. Kydlíček, L. Ben allal, A. Lozhkov, M. Mitchell, C. Raffel, L. Von Werra, and T. Wolf.
+The fineweb datasets: Decanting the web for the finest text data at scale.
+In A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (eds.), Proceedings of the 37th International Conference on Advances in Neural Information Processing Systems (NeurIPS’24), 2024.
+Peng et al. (2024)
+B. Peng, J. Quesnelle, H. Fan, and E. Shippole.
+YaRN: Efficient Context Window Extension of Large Language Models.
+In The Twelfth International Conference on Learning Representations (ICLR’24). ICLR, 2024.
+Peng et al. (2025)
+B. Peng, R. Zhang, D. Goldstein, E. Alcaide, X. Du, H. Hou, J. Lin, J. Liu, J. Lu, W. Merrill, G. Song, K. Tan, S. Utpala, N. Wilce, J. Wind, T. Wu, D. Wuttke, and C. Zhou-Zheng.
+RWKV-7 ”Goose” with Expressive Dynamic State Evolution.
+arXiv:2503.14456 [cs.CL], 2025.
+Peng et al. (2021)
+H. Peng, N. Pappas, D. Yogatama, R. Schwartz, N. Smith, and L. Kong.
+Random Feature Attention.
+In The Ninth International Conference on Learning Representations (ICLR’21). ICLR, 2021.
+Poli et al. (2024)
+M. Poli, A. W. Thomas, E. Nguyen, P. Ponnusamy, B. Bjö”rn Deiseroth, K. Kersting, T. Suzuki, B. Hie, S. Ermon, C. Re, C. Zhang, and S. Massaroli.
+Mechanistic design and scaling of hybrid architectures.
+In R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning (ICML’24), volume 251 of Proceedings of Machine Learning Research. PMLR, 2024.
+Qin et al. (2023)
+Z. Qin, S. Yang, and Y. Zhong.
+Hierarchically Gated Recurrent Neural Network for Sequence Modeling.
+In A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (eds.), Proceedings of the 36th International Conference on Advances in Neural Information Processing Systems (NeurIPS’23), 2023.
+Qin et al. (2024)
+Z. Qin, S. Yang, W. Sun, X. Shen, D. Li, W. Sun, and Y. Zhong.
+HGRN2: Gated Linear RNNs with State Expansion.
+arXiv:2404.07904 [cs.CL], 2024.
+Rahaman et al. (2019)
+N. Rahaman, A. Baratin, D. Arpit, F. Draxler, M. Lin, F. Hamprecht, Y. Bengio, and A. Courville.
+On the spectral bias of neural networks.
+In K. Chaudhuri and R. Salakhutdinov (eds.), Proceedings of the 36th International Conference on Machine Learning (ICML’19), volume 97. Proceedings of Machine Learning Research, 2019.
+Rahimi & Recht (2007)
+A. Rahimi and B. Recht.
+Random features for large-scale kernel machines.
+In J. Platt, D. Koller, Y. Singer, and S. Roweis (eds.), Proceedings of the 21st International Conference on Advances in Neural Information Processing Systems (NeurIPS’07), 2007.
+Ran-Milo et al. (2024)
+Y. Ran-Milo, E. Lumbroso, E. Cohen-Karlik, R. Giryes, A. Globerson, and N. Cohen.
+Provable Benefits of Complex Parameterizations for Structured State Space Models.
+In A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (eds.), Proceedings of the 37th International Conference on Advances in Neural Information Processing Systems (NeurIPS’24), 2024.
+Schlag et al. (2021)
+I. Schlag, K. Irie, and J. Schmidhuber.
+Linear transformers are secretly fast weight programmers.
+In M. Meila and T. Zhang (eds.), Proceedings of the 38th International Conference on Machine Learning (ICML’21), volume 139 of Proceedings of Machine Learning Research. PMLR, 2021.
+Shaw et al. (2018)
+P. Shaw, J. Uszkoreit, and A. Vaswani.
+Self-attention with relative position representations.
+arXiv:1803.02155 [cs.CL], 2018.
+Siems et al. (2025)
+J. Siems, T. Carstensen, A. Zela, F. Hutter, M. Pontil, and R. Grazzi.
+DeltaProduct: Increasing the expressivity of deltanet through products of householders.
+arXiv:2502.10297 [cs.LG], 2025.
+Su et al. (2021)
+J. Su, Y. Lu, S. Pan, A. Murtadha, B. Wen, and Y. Liu.
+Roformer: Enhanced transformer with rotary position embedding.
+arXiv:2104.09864 [cs.CL], 2021.
+Sun et al. (2023)
+Y. Sun, L. Dong, S. Huang, S. Ma, Y. Xia, J. Xue, J. Wang, and F. Wei.
+Retentive Network: A Successor to Transformer for Large Language Models.
+arXiv:2307.08621 [cs.CL], 2023.
+Touvron et al. (2023)
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, A. Rodriguez, A. Joulin, E. Grave, and G. Lample.
+LLaMA: Open and efficient foundation language models.
+arXiv:2302.13971 [cs.CL], 2023.
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. Gomez, L. Kaiser, and I. Polosukhin.
+Attention is all you need.
+In I. Guyon, U. von Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (eds.), Proceedings of the 31st International Conference on Advances in Neural Information Processing Systems (NeurIPS’17). Curran Associates, Inc., 2017.
+Waleffe et al. (2024)
+R. Waleffe, W. Byeon, D. Riach, B. Norick, V. Korthikanti, T. Dao, A. Gu, A. Hatamizadeh, S. Singh, D. Narayanan, G. Kulshreshtha, V. Singh, J. Casper, J. Kautz, M. Shoeybi, and B. Catanzaro.
+An Empirical Study of Mamba-based Language Models.
+arXiv:2406.07887 [cs.LG], 2024.
+Widrow et al. (1988)
+B. Widrow, , and M. E. Hoff.
+Adaptive switching circuits, pp. 123–134.
+MIT Press, Cambridge, MA, USA, 1988.
+Yang & Zhang (2024)
+S. Yang and Y. Zhang.
+Fla: A triton-based library for hardware-efficient implementations of linear attention mechanism, January 2024.
+URL https://github.com/fla-org/flash-linear-attention.
+Yang et al. (2024a)
+S. Yang, B. Wang, Y. Shen, R. Panda, and Y. Kim.
+Gated Linear Attention Transformers with Hardware-Efficient Training.
+In R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (eds.), Proceedings of the 41st International Conference on Machine Learning (ICML’24), volume 251 of Proceedings of Machine Learning Research. PMLR, 2024a.
+Yang et al. (2024b)
+S. Yang, B. Wang, Y. Zhang, Y. Shen, and Y. Kim.
+Parallelizing Linear Transformers with the Delta Rule over Sequence Length.
+In A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (eds.), Proceedings of the 37th International Conference on Advances in Neural Information Processing Systems (NeurIPS’24), 2024b.
+Yang et al. (2025a)
+S. Yang, J. Kautz, and A. Hatamizadeh.
+Gated delta networks: Improving mamba2 with delta rule.
+In The Thirteenth International Conference on Learning Representations (ICLR’25). ICLR, 2025a.
+Yang et al. (2025b)
+S. Yang, Y. Shen, K. Wen, S. Tan, M. Mishra, L. Ren, R. Panda, and Y. Kim.
+PaTH Attention: Position encoding via accumulating householder transformations.
+arXiv:2505.16381 [cs.CL], 2025b.
+Zhang et al. (2024)
+M. Zhang, K. Bhatia, H. Kumbong, and C. Ré.
+The Hedgehog & the Porcupine: Expressive Linear Attentions with Softmax Mimicry.
+In The Twelfth International Conference on Learning Representations (ICLR’24). ICLR, 2024.
+The supplementary is structured as follows:
+Appendix A contains all derivations and proofs:
+•
+A.1 shows that parameterizing a linear transformer with a unitary diagonal state transition can be implemented by applying RoPE to the queries and keys of the same models.
+•
+A.2 shows that one can use Random Fourier Features (RFFs) to approximate the exponential kernel and thereby softmax attention and, when limiting the approximation to the DD-dimensions, can be expressed as a recurrent model that can be implemented using an input-dependent variant of RoPE.
+•
+A.3 derives the optimal variance for the RFFs used in Section A.2.
+•
+A.4 shows that complex diagonal SSMs can be understood as spectral analyzers that suffer from spectral leakage.
+A well known remedy for spectral leakage is using real-valued decaying window functions, which can also be seen as forget gates, a prevalent component in modern sequence models. This highlights the complementary roles of both imaginary and real parts of a gate in recurrent sequence models, with the former rotating and the latter decaying the past observation.
+•
+A.5 derives the connection between rotation using RoPE and Householder products used in DeltaNet.
+Appendix B lists the experimental details for language modeling and synthetic tasks and includes a code listing of the implementation of Selective RoPE.
+Notation.
+We use the following notation for mathematical objects: Lower-case letters denote scalars (α,β\alpha,\beta). Upper-case bold letters denote matrices (𝑾,𝑨{\bm{W}},{\bm{A}}). Lower-case bold letters denote vectors (𝒗,𝒌,𝒒{\bm{v}},{\bm{k}},{\bm{q}}). ⊤\top denotes the transpose operator. 𝖧\mathsf{H} denotes the conjugate transpose operator. ⊙\odot denotes the Hadamard-product. Taking the real or imaginary component of an expression is denoted by either ℜ\Re or ℑ\Im. Expressing a vector as a diagonal matrix is denoted by diag⁡(⋅)\operatorname{diag}(\cdot). Block-diagonalizing a set of square matrices is denoted by blockdiag⁡(⋅)\operatorname{blockdiag}\left(\cdot\right). Concatenating vectors is denoted by 𝒙t=concat⁡([⋯]⊤){\bm{x}}_{t}=\operatorname{concat}\left(\begin{bmatrix}\cdots\end{bmatrix}^{\top}\right). By φ\varphi we denote the argument of a complex number.
+Appendix A Mathematical Derivations and Proofs
+A.1 RoPE as Imaginary-valued Linear Transformer
+We start by unrolling the linear transformer’s recurrence:
+𝑺t\displaystyle{\bm{S}}_{t}
+=𝑺t−1​𝑹¯+𝒗t​𝒌~t𝖧,𝒐t=ℜ⁡{𝑺t​𝒒~t}\displaystyle={\bm{S}}_{t-1}\bar{{\bm{R}}}+{\bm{v}}_{t}\tilde{\bm{k}}_{t}^{\mathsf{H}},\quad{\bm{o}}_{t}=\Re\{{\bm{S}}_{t}\tilde{\bm{q}}_{t}\}
+𝒐t\displaystyle{\bm{o}}_{t}
+=ℜ⁡{∑τ=1t𝒗τ​𝒌~τ𝖧​𝑹¯t−τ​𝒒~t}=∑τ=1t𝒗τ​ℜ⁡{𝒌~τ𝖧​𝑹¯t−τ​𝒒~t}\displaystyle=\Re\left\{\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\tilde{\bm{k}}_{\tau}^{\mathsf{H}}\bar{{\bm{R}}}^{t-\tau}\tilde{\bm{q}}_{t}\right\}=\sum_{\tau=1}^{t}{\bm{v}}_{\tau}\Re\left\{\tilde{\bm{k}}_{\tau}^{\mathsf{H}}\bar{{\bm{R}}}^{t-\tau}\tilde{\bm{q}}_{t}\right\}
+Therefore, the attention score applied to value 𝒗τ{\bm{v}}_{\tau} is:
+Attt,τ=ℜ⁡{𝒌~τ⊤​𝑹¯t−τ​𝒒~t}\text{Att}_{t,\tau}=\Re\left\{\tilde{\bm{k}}_{\tau}^{\top}\bar{{\bm{R}}}^{t-\tau}\tilde{\bm{q}}_{t}\right\}
+Since 𝐑¯\bar{\mathbf{R}} is diagonal, we can expand the expression as:
+𝐀𝐭𝐭t​τ\displaystyle\mathbf{Att}_{t\tau}
+=ℜ⁡{∑n=1d/2(𝒒~t,nR+i​𝒒~t,nI)⋅ei​ωn​(t−τ)⋅(𝒌~τ,nR+i​𝒌~τ,nI)}\displaystyle=\Re\left\{\sum_{n=1}^{d/2}(\tilde{{\bm{q}}}^{R}_{t,n}+i\,\tilde{{\bm{q}}}^{I}_{t,n})\cdot e^{i\omega_{n}(t-\tau)}\cdot(\tilde{{\bm{k}}}^{R}_{\tau,n}+i\,\tilde{{\bm{k}}}^{I}_{\tau,n})\right\}
+=ℜ⁡{∑n=1d/2|𝒒~t,n|​e−i​φ​(𝒒~t,n)⋅ei​ωn​(t−τ)⋅|𝒌~τ,n|​e−i​φ​(𝒌~τ,n)}\displaystyle=\Re\left\{\sum_{n=1}^{d/2}|\tilde{{\bm{q}}}_{t,n}|\,e^{-i\varphi(\tilde{{\bm{q}}}_{t,n})}\cdot e^{i\omega_{n}(t-\tau)}\cdot|\tilde{{\bm{k}}}_{\tau,n}|\,e^{-i\varphi(\tilde{{\bm{k}}}_{\tau,n})}\right\}
+=ℜ⁡{∑n=1d/2|𝒒~t,n|​|𝒌~τ,n|​ei⁡(ωn​(t−τ)−φ⁡(𝒒~t,n)−φ⁡(𝒌~τ,n))}\displaystyle=\Re\left\{\sum_{n=1}^{d/2}|\tilde{{\bm{q}}}_{t,n}|\,|\tilde{{\bm{k}}}_{\tau,n}|\,e^{i\left(\omega_{n}(t-\tau)-\varphi(\tilde{{\bm{q}}}_{t,n})-\varphi(\tilde{{\bm{k}}}_{\tau,n})\right)}\right\}
+=∑n=1d/2|𝒒~t,n|​|𝒌~τ,n|​cos⁡(ωn​(t−τ)−φ⁡(𝒒~t,n)−φ⁡(𝒌~τ,n))\displaystyle=\sum_{n=1}^{d/2}|\tilde{{\bm{q}}}_{t,n}|\,|\tilde{{\bm{k}}}_{\tau,n}|\,\cos{\left(\omega_{n}(t-\tau)-\varphi(\tilde{{\bm{q}}}_{t,n})-\varphi(\tilde{{\bm{k}}}_{\tau,n})\right)}
+(14)
+where φ⁡(𝒒~t,n)\varphi(\tilde{{\bm{q}}}_{t,n}) and φ⁡(𝒌~τ,n)\varphi(\tilde{{\bm{k}}}_{\tau,n}) denote the complex phases (angles) of the nn-th component of 𝒒~t\tilde{{\bm{q}}}_{t} and 𝒌~τ\tilde{{\bm{k}}}_{\tau}, respectively. 14 shows that an imaginary forget gate rotates the query-key pairs at each index nn with a distinct frequency ωn\omega_{n}. We now demonstrate that this is equivalent to applying RoPE.
+Replacing the cosine in 14 with its matrix multiplication equivalent:
+cos⁡(ωn​(t−τ)−∠​𝒒~t,n−∠​𝒌~τ,n)=[cos⁡(∠​𝒒~t,n)sin⁡(∠​𝒒~t,n)]⊤​[cos⁡(ωn​(t−τ))−sin⁡(ωn​(t−τ))sin⁡(ωn​(t−τ))cos⁡(ωn​(t−τ))]​[cos⁡(∠​𝒌~τ,n)sin⁡(∠​𝒌~τ,n)]\cos\left(\omega_{n}(t-\tau)-\angle\tilde{{\bm{q}}}_{t,n}-\angle\tilde{{\bm{k}}}_{\tau,n}\right)=\begin{bmatrix}\cos(\angle\tilde{{\bm{q}}}_{t,n})\\
+\sin(\angle\tilde{{\bm{q}}}_{t,n})\end{bmatrix}^{\top}\begin{bmatrix}\cos(\omega_{n}(t-\tau))&-\sin(\omega_{n}(t-\tau))\\
+\sin(\omega_{n}(t-\tau))&\cos(\omega_{n}(t-\tau))\end{bmatrix}\begin{bmatrix}\cos(\angle\tilde{{\bm{k}}}_{\tau,n})\\
+\sin(\angle\tilde{{\bm{k}}}_{\tau,n})\end{bmatrix}
+Plugging above in 14 we achieve:
+Attt,τ\displaystyle\text{Att}_{t,\tau}
+=∑n=1d/2|𝒒~t,n|​|𝒌~τ,n|​[cos⁡(∠​𝒒~t,n)sin⁡(∠​𝒒~t,n)]⊤​[cos⁡(ωn​(t−τ))−sin⁡(ωn​(t−τ))sin⁡(ωn​(t−τ))cos⁡(ωn​(t−τ))]​[cos⁡(∠​𝒌~τ,n)sin⁡(∠​𝒌~τ,n)]\displaystyle=\sum_{n=1}^{d/2}|\tilde{{\bm{q}}}_{t,n}|\,|\tilde{{\bm{k}}}_{\tau,n}|\ \begin{bmatrix}\cos(\angle\tilde{{\bm{q}}}_{t,n})\\
+\sin(\angle\tilde{{\bm{q}}}_{t,n})\end{bmatrix}^{\top}\begin{bmatrix}\cos(\omega_{n}(t-\tau))&-\sin(\omega_{n}(t-\tau))\\
+\sin(\omega_{n}(t-\tau))&\cos(\omega_{n}(t-\tau))\end{bmatrix}\begin{bmatrix}\cos(\angle\tilde{{\bm{k}}}_{\tau,n})\\
+\sin(\angle\tilde{{\bm{k}}}_{\tau,n})\end{bmatrix}
+=∑n=1d/2|𝒒~t,n|​[cos⁡(∠​𝒒~t,n)sin⁡(∠​𝒒~t,n)]⊤​[cos⁡(ωn​(t−τ))−sin⁡(ωn​(t−τ))sin⁡(ωn​(t−τ))cos⁡(ωn​(t−τ))]​|𝒌~τ,n|​[cos⁡(∠​𝒌~τ,n)sin⁡(∠​𝒌~τ,n)]\displaystyle=\sum_{n=1}^{d/2}|\tilde{{\bm{q}}}_{t,n}|\ \begin{bmatrix}\cos(\angle\tilde{{\bm{q}}}_{t,n})\\
+\sin(\angle\tilde{{\bm{q}}}_{t,n})\end{bmatrix}^{\top}\begin{bmatrix}\cos(\omega_{n}(t-\tau))&-\sin(\omega_{n}(t-\tau))\\
+\sin(\omega_{n}(t-\tau))&\cos(\omega_{n}(t-\tau))\end{bmatrix}|\tilde{{\bm{k}}}_{\tau,n}|\ \begin{bmatrix}\cos(\angle\tilde{{\bm{k}}}_{\tau,n})\\
+\sin(\angle\tilde{{\bm{k}}}_{\tau,n})\end{bmatrix}
+=∑n=1d/2[𝒒~t,nR𝒒~t,nI]⊤​[cos⁡(ωn​(t−τ))−sin⁡(ωn​(t−τ))sin⁡(ωn​(t−τ))cos⁡(ωn​(t−τ))]​[𝒌~τ,nR𝒌~τ,nI]\displaystyle=\sum_{n=1}^{d/2}\begin{bmatrix}\tilde{{\bm{q}}}^{R}_{t,n}\\
+\tilde{{\bm{q}}}^{I}_{t,n}\end{bmatrix}^{\top}\begin{bmatrix}\cos(\omega_{n}(t-\tau))&-\sin(\omega_{n}(t-\tau))\\
+\sin(\omega_{n}(t-\tau))&\cos(\omega_{n}(t-\tau))\end{bmatrix}\begin{bmatrix}\tilde{{\bm{k}}}^{R}_{\tau,n}\\
+\tilde{{\bm{k}}}^{I}_{\tau,n}\end{bmatrix}
+(15)
+Using the definition of:
+𝒒t=⨁n=1d/2[𝒒~t,nR𝒒~t,nI],𝒌τ=⨁n=1d/2[𝒌~τ,nR𝒌~τ,nI].{\bm{q}}_{t}=\bigoplus_{n=1}^{d/2}\begin{bmatrix}\tilde{\bm{q}}^{R}_{t,n}\\
+\tilde{\bm{q}}^{I}_{t,n}\end{bmatrix},\quad{\bm{k}}_{\tau}=\bigoplus_{n=1}^{d/2}\begin{bmatrix}\tilde{\bm{k}}^{R}_{\tau,n}\\
+\tilde{\bm{k}}^{I}_{\tau,n}\end{bmatrix}.
+we can write 15 as:
+Attt,τ=∑n=1d/2𝒒t,n​𝑹ωnt−τ​𝒌τ,n\text{Att}_{t,\tau}=\sum_{n=1}^{d/2}{\bm{q}}_{t,n}{\bm{R}}^{t-\tau}_{\omega_{n}}{\bm{k}}_{\tau,n}
+which is theoretically equivalent to applying RoPE to query-key pairs 𝒒t,𝒌τ{\bm{q}}_{t},{\bm{k}}_{\tau}. RoPE interleaves the real and imaginary parts of complex queries and keys across the hidden dimension, then applies 2D rotations to each pair.
+A.2 Random Fourier Feature Approximation of Softmax Attention
+We start with the definition of softmax attention:
+𝒐t=𝒔t𝒛t,𝒔t=∑τ=1texp⁡(1d​𝒒t⊤​𝒌τ)⋅𝒗τ,𝒛t=∑τ=1texp⁡(1d​𝒒t⊤​𝒌τ),{\bm{o}}_{t}=\frac{{\bm{s}}_{t}}{{\bm{z}}_{t}},\quad{\bm{s}}_{t}=\sum_{\tau=1}^{t}\exp\!\left(\tfrac{1}{\sqrt{d}}{\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)\cdot{\bm{v}}_{\tau},\quad{\bm{z}}_{t}=\sum_{\tau=1}^{t}\exp\!\left(\tfrac{1}{\sqrt{d}}{\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right),
+where 𝒒t,𝒌τ∈ℝd{\bm{q}}_{t},{\bm{k}}_{\tau}\in\mathbb{R}^{d}.
+For simplicity, we omit the normalization factor 1/d1/\sqrt{d} and first focus on the numerator of the output, specifically the exponential kernel. As in Equation 2, the denominator scaling can be handled separately through an external state 𝒛t{\bm{z}}_{t}.
+To approximate the exponential kernel exp⁡(⋅)\exp(\cdot), we use Random Fourier Features (RFF) (Rahimi & Recht, 2007) with frequencies 𝝎∈ℝd∼𝒩⁡(0,σ2​𝑰){\bm{\omega}}\in\mathbb{R}^{d}\sim\mathcal{N}(0,\sigma^{2}{\bm{I}}).
+The feature map is defined as
+ϕ𝝎​(𝒙)=exp⁡(‖𝒙‖222+i​𝝎⊤​𝒙),\phi_{\bm{\omega}}({\bm{x}})=\exp\left(\frac{\|{\bm{x}}\|_{2}^{2}}{2}+i{\bm{\omega}}^{\top}{\bm{x}}\right),
+so that
+exp⁡(𝒒t⊤​𝒌τ)=ℜ⁡{𝔼𝝎∼𝒩⁡(0,σ2​𝑰)​[ϕ𝝎​(𝒒t)⊤​ϕ𝝎​(𝒌τ)]},\exp({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau})=\Re\!\left\{\mathbb{E}_{{\bm{\omega}}\sim\mathcal{N}(0,\sigma^{2}{\bm{I}})}\big[\phi_{\bm{\omega}}({\bm{q}}_{t})^{\top}\phi_{\bm{\omega}}({\bm{k}}_{\tau})\big]\right\},
+for σ=1\sigma=1. By applying this feature map, the linear attention formulation in Equation 2, we can approximate the exponential kernel in softmax attention. Continuing the approximation:
+exp⁡(𝒒t⊤​𝒌τ)=exp⁡(‖𝒒t‖22+‖𝒌τ‖222)⋅ℜ⁡{𝔼𝝎∼𝒩⁡(0,𝑰)​[exp⁡(i​𝝎⊤​𝒒t)​exp⁡(−i​𝝎⊤​𝒌τ)]}.\exp\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)=\exp\left(\frac{\|{\bm{q}}_{t}\|_{2}^{2}+\|{\bm{k}}_{\tau}\|_{2}^{2}}{2}\right)\cdot\Re\!\left\{\mathbb{E}_{{\bm{\omega}}\sim\mathcal{N}(0,{\bm{I}})}\big[\exp(i{\bm{\omega}}^{\top}{\bm{q}}_{t})\exp(-i{\bm{\omega}}^{\top}{\bm{k}}_{\tau})\big]\right\}.
+Let 𝝎j∼𝒩⁡(0,σ2​𝑰){\bm{\omega}}_{j}\sim\mathcal{N}\left(0,\sigma^{2}{\bm{I}}\right) for j∈{1,2,…,D}j\in\{1,2,\dots,D\}. Then due to the law of large numbers we have:
+exp⁡(𝒒t⊤​𝒌τ)=exp⁡(‖𝒒t‖22+‖𝒌τ‖222)⋅ℜ⁡{limD→∞1D​∑j=1Dexp⁡(i​𝝎j⊤​𝒒t)⋅exp⁡(−i​𝝎j⊤​𝒌τ)}.\exp\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)=\exp\left(\frac{\|{\bm{q}}_{t}\|_{2}^{2}+\|{\bm{k}}_{\tau}\|_{2}^{2}}{2}\right)\cdot\Re\left\{\lim_{D\to\infty}\frac{1}{D}\sum_{j=1}^{D}\exp\left(i{\bm{\omega}}_{j}^{\top}{\bm{q}}_{t}\right)\cdot\exp\left(-i{\bm{\omega}}_{j}^{\top}{\bm{k}}_{\tau}\right)\right\}.
+Therefore, we can approximate exp⁡(𝒒t⊤​𝒌τ)\exp\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right) as the dot product of the random exponential projection of the query and the key using DD random 𝝎j{\bm{\omega}}_{j}s:
+𝒔^tD=1D​∑τ=1t∑j=1Dexp⁡(‖𝒒t‖22+‖𝒌τ‖222)​exp⁡(i​𝝎j⊤​𝒒t)​exp⁡(−i​𝝎j⊤​𝒌τ)⋅𝒗τ.\hat{{\bm{s}}}_{t}^{D}=\frac{1}{D}\sum_{\tau=1}^{t}\sum_{j=1}^{D}\exp\left(\frac{\|{\bm{q}}_{t}\|_{2}^{2}+\|{\bm{k}}_{\tau}\|_{2}^{2}}{2}\right)\exp\left(i{\bm{\omega}}_{j}^{\top}{\bm{q}}_{t}\right)\exp\left(-i{\bm{\omega}}_{j}^{\top}{\bm{k}}_{\tau}\right)\cdot{\bm{v}}_{\tau}.
+This allows us to compute the softmax attention as the linear attention parameterized by:
+ϕ⁡(𝒒t)\displaystyle\phi({{\bm{q}}}_{t})
+=exp⁡(‖𝒒t‖222)⋅exp⁡(i​𝛀⊤​𝒒t),ϕ⁡(𝒌τ)=exp⁡(‖𝒌t‖222)⋅exp⁡(−i​𝛀⊤​𝒌τ),\displaystyle=\exp\left(\frac{\|{\bm{q}}_{t}\|_{2}^{2}}{2}\right)\cdot\exp(i{\bm{\Omega}}^{\top}{\bm{q}}_{t}),\quad\phi({{\bm{k}}}_{\tau})=\exp\left(\frac{\|{\bm{k}}_{t}\|_{2}^{2}}{2}\right)\cdot\exp(-i{\bm{\Omega}}^{\top}{\bm{k}}_{\tau}),
+with limD→∞ℜ⁡{𝒔^tD}=∑τ=1texp⁡(𝒒t⊤​𝒌τ)⋅𝒗τ\lim_{D\to\infty}\Re\left\{\hat{{\bm{s}}}_{t}^{D}\right\}=\sum_{\tau=1}^{t}\exp\!\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)\cdot{\bm{v}}_{\tau} and 𝛀=[𝝎1,…,𝝎D]{\bm{\Omega}}=[{\bm{\omega}}_{1},...,{\bm{\omega}}_{D}]. Omitting the superscript DD for simplifying the notation, let us focus on one random feature 𝝎j{\bm{\omega}}_{j} and its contribution to the output:
+𝒔^t,j=∑τ=1texp⁡(‖𝒒t‖222)​exp⁡(‖𝒌τ‖222)​exp⁡(i​𝝎j⊤​𝒒t)​exp⁡(−i​𝝎j⊤​𝒌τ)⋅𝒗τ.\hat{{\bm{s}}}_{t,j}=\sum_{\tau=1}^{t}\exp\left(\frac{\|{\bm{q}}_{t}\|_{2}^{2}}{2}\right)\exp\left(\frac{\|{\bm{k}}_{\tau}\|_{2}^{2}}{2}\right)\exp\left(i{\bm{\omega}}_{j}^{\top}{\bm{q}}_{t}\right)\exp\left(-i{\bm{\omega}}_{j}^{\top}{\bm{k}}_{\tau}\right)\cdot{\bm{v}}_{\tau}.
+In this case, we have 𝒔^tD=1D​𝑺^tD​𝟏\hat{{\bm{s}}}_{t}^{D}=\frac{1}{D}\hat{{\bm{S}}}_{t}^{D}\mathbf{1}, where 𝑺^tD=[𝒔^t,1𝒔^t,2…𝒔^t,D]∈ℂd×D\hat{{\bm{S}}}_{t}^{D}=\begin{bmatrix}\hat{{\bm{s}}}_{t,1}&\hat{{\bm{s}}}_{t,2}&\dots&\hat{{\bm{s}}}_{t,D}\end{bmatrix}\in\mathbb{C}^{d\times D}. Now note that we have:
+𝒔^t,j\displaystyle\hat{{\bm{s}}}_{t,j}
+=∑τ=1t−1exp⁡(‖𝒒t‖22−‖𝒒t−1‖222)​exp⁡(i​𝝎j⊤​𝒒t−1)​exp⁡(i​𝝎j⊤​(𝒒t−𝒒t−1))​exp⁡(−i​𝝎j⊤​𝒌τ)⋅𝒗τ\displaystyle=\sum_{\tau=1}^{t-1}\exp\!\left(\tfrac{\|{\bm{q}}_{t}\|_{2}^{2}-\|{\bm{q}}_{t-1}\|_{2}^{2}}{2}\right)\exp\!\left(i{\bm{\omega}}_{j}^{\top}{\bm{q}}_{t-1}\right)\exp\!\left(i{\bm{\omega}}_{j}^{\top}({\bm{q}}_{t}-{\bm{q}}_{t-1})\right)\exp\!\left(-i{\bm{\omega}}_{j}^{\top}{\bm{k}}_{\tau}\right)\cdot{\bm{v}}_{\tau}
+(16)
++exp(‖𝒒t‖222)exp(‖𝒌t‖222)exp(i𝝎j⊤(𝒒t−𝒌t))⋅𝒗t.\displaystyle\quad+\exp\!\left(\tfrac{\|{\bm{q}}_{t}\|_{2}^{2}}{2}\right)\exp\!\left(\tfrac{\|{\bm{k}}_{t}\|_{2}^{2}}{2}\right)\exp\!\left(i{\bm{\omega}}_{j}^{\top}({\bm{q}}_{t}-{\bm{k}}_{t})\right)\cdot{\bm{v}}_{t}.
+(17)
+=exp⁡(‖𝒒t‖22−‖𝒒t−1‖222)​exp⁡(i​𝝎j⊤​(𝒒t−𝒒t−1))​𝒔^t−1j+ϕ𝝎j​(𝒒t)⋅ϕ𝝎j​(𝒌t)⋅𝒗t\displaystyle=\exp\!\left(\tfrac{\|{\bm{q}}_{t}\|_{2}^{2}-\|{\bm{q}}_{t-1}\|_{2}^{2}}{2}\right)\exp\!\left(i{\bm{\omega}}_{j}^{\top}({\bm{q}}_{t}-{\bm{q}}_{t-1})\right)\hat{{\bm{s}}}_{t-1}^{j}+\phi_{{\bm{\omega}}_{j}}({\bm{q}}_{t})\cdot\phi_{{\bm{\omega}}_{j}}({\bm{k}}_{t})\cdot{\bm{v}}_{t}
+(18)
+Note that the real exponential component in Equation 18 can introduce instability to the recurrence. Therefore, following the standard in both linear transformers (Yang et al., 2024b; Yang et al., 2024a; Yang et al., 2025a; Lin et al., 2025) and deep softmax transformers (Henry et al., 2020), we assume L2\text{L}_{2} normalization over the query and the key, i.e., ‖𝒒t‖2=‖𝒒t−1‖2\|{\bm{q}}_{t}\|_{2}=\|{\bm{q}}_{t-1}\|_{2}. Thus, recurrence presented in Equation 18 simplifies to:
+𝒔^t,j=exp⁡(i​𝝎j⊤​(𝒒t−𝒒t−1))​𝒔^t−1,j+ϕ𝝎j​(𝒒t)⋅ϕ𝝎j​(𝒌t)⋅𝒗t,\displaystyle\hat{{\bm{s}}}_{t,j}=\exp\!\left(i{\bm{\omega}}_{j}^{\top}({\bm{q}}_{t}-{\bm{q}}_{t-1})\right)\hat{{\bm{s}}}_{t-1,j}+\phi_{{\bm{\omega}}_{j}}({\bm{q}}_{t})\cdot\phi_{{\bm{\omega}}_{j}}({\bm{k}}_{t})\cdot{\bm{v}}_{t},
+(19)
+with 𝒔^t,j\hat{{\bm{s}}}_{t,j} being the jt​hj^{th} column of 𝑺^tD\hat{{\bm{S}}}_{t}^{D} is scaled by the values exp⁡(i​𝝎j⊤​(𝒒t−𝒒t−1))\exp\left(i{\bm{\omega}}_{j}^{\top}\left({\bm{q}}_{t}-{\bm{q}}_{t-1}\right)\right). Therefore, we can write the recurrence over 𝑺^t\hat{{\bm{S}}}_{t} as:
+𝑺^tD=𝑺^t−1​𝑹¯t+𝒗t​(ϕ⁡(𝒒t)∘ϕ⁡(𝒌t))⊤,𝒔^tD=1D​𝑺^tD​𝟏.\hat{{\bm{S}}}_{t}^{D}=\hat{{\bm{S}}}_{t-1}\bar{\bm{R}}_{t}+{\bm{v}}_{t}\left(\phi({\bm{q}}_{t})\circ\phi({\bm{k}}_{t})\right)^{\top},\quad\hat{{\bm{s}}}_{t}^{D}=\frac{1}{D}\hat{{\bm{S}}}_{t}^{D}\mathbf{1}.
+where ϕ⁡(x)\phi(x) is a vector with its jt​hj^{th} element equal to ϕ𝝎j​(x)\phi_{{\bm{\omega}}_{j}}(x), and 𝑹¯t\bar{\bm{R}}_{t} is:
+𝑹¯t=exp⁡(i​𝛀⊤​(𝒒t−𝒒t−1))\bar{\bm{R}}_{t}=\exp(i{\bm{\Omega}}^{\top}({\bm{q}}_{t}-{\bm{q}}_{t-1}))
+(20)
+Focusing on Equation 20, we observe that exponential kernel in softmax attention implicitly applies a form of input-dependent (Selective) RoPE (see Sec. 2). However, instead of learning the frequencies 𝛀{\bm{\Omega}}, they are randomly sampled from a normal distribution.
+Similarly, we can also approximate the normalizing factor 𝒛t{\bm{z}}_{t} as:
+𝒛^tD=1D​∑τ=1t∑j=1Dexp⁡(‖𝒒t‖22+‖𝒌τ‖222)​exp⁡(i​𝝎j⊤​𝒒t)​exp⁡(−i​𝝎j⊤​𝒌τ).\hat{{\bm{z}}}_{t}^{D}=\frac{1}{D}\sum_{\tau=1}^{t}\sum_{j=1}^{D}\exp\left(\frac{\|{\bm{q}}_{t}\|_{2}^{2}+\|{\bm{k}}_{\tau}\|_{2}^{2}}{2}\right)\exp\left(i{\bm{\omega}}_{j}^{\top}{\bm{q}}_{t}\right)\exp\left(-i{\bm{\omega}}_{j}^{\top}{\bm{k}}_{\tau}\right).
+Separating the contribution of each random feature, we have:
+𝒛^t,j=∑τ=1texp⁡(‖𝒒t‖222)​exp⁡(‖𝒌τ‖222)​exp⁡(i​𝝎j⊤​𝒒t)​exp⁡(−i​𝝎j⊤​𝒌τ).\hat{{\bm{z}}}_{t,j}=\sum_{\tau=1}^{t}\exp\left(\frac{\|{\bm{q}}_{t}\|_{2}^{2}}{2}\right)\exp\left(\frac{\|{\bm{k}}_{\tau}\|_{2}^{2}}{2}\right)\exp\left(i{\bm{\omega}}_{j}^{\top}{\bm{q}}_{t}\right)\exp\left(-i{\bm{\omega}}_{j}^{\top}{\bm{k}}_{\tau}\right).
+Finally, defining 𝒁^tD=[𝒛^t,1𝒛^t,2…𝒛^t,D,]\hat{{\bm{Z}}}_{t}^{D}=\begin{bmatrix}\hat{{\bm{z}}}_{t,1}&\hat{{\bm{z}}}_{t,2}&\ldots&\hat{{\bm{z}}}_{t,D},\end{bmatrix}
+we arrive at a similar result. The full recurrence of softmax attention, therefore, can be written as:
+𝑺^tD=𝑺^t−1D​𝑹¯t+𝒗t​(ϕ⁡(𝒒t)∘ϕ⁡(𝒌t))⊤,𝒁^tD=𝒁^t−1D​𝑹¯t+ϕ⁡(𝒒t)∘ϕ⁡(𝒌t),𝒐^t=𝑺^tD​𝟏𝒛^tD​𝟏.\hat{{\bm{S}}}_{t}^{D}=\hat{{\bm{S}}}_{t-1}^{D}\bar{\bm{R}}_{t}+{\bm{v}}_{t}\left(\phi({\bm{q}}_{t})\circ\phi({\bm{k}}_{t})\right)^{\top},\quad\hat{{\bm{Z}}}_{t}^{D}=\hat{{\bm{Z}}}_{t-1}^{D}\bar{\bm{R}}_{t}+\phi({\bm{q}}_{t})\circ\phi({\bm{k}}_{t}),\quad\hat{{\bm{o}}}_{t}=\frac{\hat{{\bm{S}}}_{t}^{D}\mathbf{1}}{\hat{{\bm{z}}}_{t}^{D}\mathbf{1}}.
+which again highlights the importance of the gate 𝑹¯\bar{\bm{R}} as selective rotation.
+A.3 Optimal variance for Random Fourier Features
+Theorem 1
+Let the expected error of the RFF kernel over 𝛚j∼𝒩⁡(0,σ2​𝐈){\bm{\omega}}_{j}\sim\mathcal{N}\left(0,\sigma^{2}{\bm{I}}\right) be as follows:
+ERR​[𝐪t,𝐤τ]=𝔼𝛚j​[(1D​∑j=1Dϕ𝛚j​(𝐪t)⋅ϕ𝛚j​(𝐤τ)−exp⁡(𝐪t⊤​𝐤τ))2].\text{ERR}\left[{\bm{q}}_{t},{\bm{k}}_{\tau}\right]=\mathbb{E}_{{\bm{\omega}}_{j}}\left[\left(\frac{1}{D}\sum_{j=1}^{D}\phi_{{\bm{\omega}}_{j}}({\bm{q}}_{t})\cdot\phi_{{\bm{\omega}}_{j}}({\bm{k}}_{\tau})-\exp\!\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)\right)^{2}\right].
+Then, for a given a pair of L2\text{L}_{2} normalized query and key, the optimal value of σ\sigma is equal to
+σ=tan⁡(arccos⁡(𝐪t⊤​𝐤τ)2).\sigma=\tan\left(\frac{\arccos\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)}{2}\right).
+Proof 1
+We start by writing down the error:
+ERR​[𝒒t,𝒌τ]=\displaystyle\text{ERR}\left[{\bm{q}}_{t},{\bm{k}}_{\tau}\right]=
+e2D2​∑j,j′=1𝔼⁡[ℜ⁡[exp⁡(i​(ωj+ωj′)⊤​(𝒒t−𝒌τ))]]\displaystyle\frac{e^{2}}{D^{2}}\sum_{j,j^{\prime}=1}\mathbb{E}\left[\Re\left[\exp\!\left(i\left(\omega_{j}+\omega_{j^{\prime}}\right)^{\top}\left({\bm{q}}_{t}-{\bm{k}}_{\tau}\right)\right)\right]\right]
+−2​eD∑j=1𝔼[ℜ[exp(iωj⊤(𝒒t−𝒌τ))]]exp(𝒒t⊤𝒌τ)+const.\displaystyle-\frac{2e}{D}\sum_{j=1}\mathbb{E}\left[\Re\left[\exp\!\left(i\omega_{j}^{\top}\left({\bm{q}}_{t}-{\bm{k}}_{\tau}\right)\right)\right]\right]\exp\!\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)+\text{const.}
+=\displaystyle=
+e2D​𝔼​[cos2⁡(i​ω⊤​(𝒒t−𝒌τ))]+e2​(D2−D)D2​𝔼​[cos⁡(i​ω⊤​(𝒒t−𝒌τ))]2\displaystyle\frac{e^{2}}{D}\mathbb{E}\left[\cos^{2}\left(i\omega^{\top}\left({\bm{q}}_{t}-{\bm{k}}_{\tau}\right)\right)\right]+\frac{e^{2}\left(D^{2}-D\right)}{D^{2}}\mathbb{E}\left[\cos\left(i\omega^{\top}\left({\bm{q}}_{t}-{\bm{k}}_{\tau}\right)\right)\right]^{2}
+−2e⋅𝔼[cos(iω⊤(𝒒t−𝒌τ))]exp(𝒒t⊤𝒌τ)+const.,\displaystyle-2e\cdot\mathbb{E}\left[\cos\left(i\omega^{\top}\left({\bm{q}}_{t}-{\bm{k}}_{\tau}\right)\right)\right]\exp\!\left({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}\right)+\text{const.},
+where the const. term corresponds to the terms constant w.r.t. the variance of the distribution σ2\sigma^{2}. Plugging in the expectation of the cos⁡(⋅)\cos(\cdot) and cos2⁡(⋅)\cos^{2}(\cdot) functions (Choromanski et al., 2021), we get the following optimization problem:
+minσ⁡[e2−4​σ2⋅exp⁡(−4​σ2​ξ)2​D+D−1D​e2−2​σ2​exp⁡(−2​σ2​ξ)−2​e1−σ2​exp⁡((1−σ2)​ξ)],\min_{\sigma}\left[\frac{e^{2-4\sigma^{2}}\cdot\exp\!\left(-4\sigma^{2}\xi\right)}{2D}+\frac{D-1}{D}e^{2-2\sigma^{2}}\exp\!\left(-2\sigma^{2}\xi\right)-2e^{1-\sigma^{2}}\exp\!\left(\left(1-\sigma^{2}\right)\xi\right)\right],
+where for simplicity, we set 𝐪t⊤​𝐤τ=ξ∈[0,1]{\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}=\xi\in[0,1]. Since in most cases, DD is a sizable number, we try to solve this optimization problem in the limit D→∞D\to\infty, which is equivalent to:
+minσ⁡[e2−2​σ2​(1+ξ)−2​e(1−σ2)​(1+ξ)],\min_{\sigma}\left[e^{2-2\sigma^{2}\left(1+\xi\right)}-2e^{\left(1-\sigma^{2}\right)\left(1+\xi\right)}\right],
+with the optimal value equal to:
+σ=1−ξ1+ξ.\sigma=\sqrt{\frac{1-\xi}{1+\xi}}.
+Considering normalized queries and keys ‖𝐤t‖=‖𝐪t‖=1||{\bm{k}}_{t}||=||{\bm{q}}_{t}||=1 we can replace the ξ=𝐪t⊤​𝐤τ\xi={\bm{q}}_{t}^{\top}{\bm{k}}_{\tau} with cos⁡(θ)\cos(\theta) therefore above also simplifies to:
+σ=1−cos⁡(θ)1+cos⁡(θ)=tan⁡(θ/2).\sigma=\sqrt{\frac{1-\cos(\theta)}{1+\cos(\theta)}}=\tan(\theta/2).
+This completes our proof. ■\blacksquare
+A.3.1 Parameterization of the temperatures
+We can generalize the parameterization of our proposed temperatures vs. that of RoPE introduced by Su et al. (2021) as follows. Let ϵ\epsilon be a small enough number. Then, we have:
+RoPE:
+ϕ=arange(1.0, D//2 - 1), D // 2)\displaystyle\quad\quad\phi=\texttt{arange(1.0, D//2 - 1}\texttt{)}\texttt{, D // 2)}
+Θ=\displaystyle\Theta=
+ϵϕ\displaystyle\epsilon^{\phi}
+Selective RoPE:
+ϕ=linspace(0.0, (1-​ϵ​)​π​, D // 2)\displaystyle\quad\quad\phi=\texttt{linspace(0.0, (1-}\epsilon\texttt{)}\pi\texttt{, D // 2)}
+Θ=\displaystyle\Theta=
+tan⁡(ϕ/2)\displaystyle\tan\left(\phi/2\right)
+Here, ϵ\epsilon can be seen as the inverse of the base frequency in RoPE (Su et al., 2021), and the upper-bound on the angle between the queries and keys in our temperature scheme. A visualization of the temperature distribution in Selective RoPE compared to standard RoPE is shown in Figure 2. Our proposed variation of the temperature has an extremely similar distribution, but with a slightly faster decay to 00.
+A.4 Role of Real and Imaginary Parts in Diagonal SSMs
+We start our analysis with non-selective diagonal SSMs and show the distinct roles of the real and imaginary components.
+SSMs can be derived from continuous-time representations, expressed as11
+1
+For consistency within our notation, we replace the common SSM notation for the 𝑩{\bm{B}} and 𝑪{\bm{C}} matrix and the input with our self-attention based notation, i.e., 𝑩{\bm{B}} denoted as the key 𝒌{\bm{k}}, 𝑪{\bm{C}} denoted as the query 𝒒{\bm{q}}, and the input signal uu denoted as the value vv. For a detailed comparison, refer to Table 2 from Yang et al. (2024b).:
+d​𝒔​(t)d​t=𝑨​𝒔​(t)+𝒌​v​(t),𝒐⁡(t)=𝒒⊤​𝒔​(t),K⁡(t)=𝒒⊤​e𝑨​t​𝒌,𝒐⁡(t)=K⁡(t)∗v⁡(t),\frac{d{\bm{s}}{(t)}}{dt}={\bm{A}}{\bm{s}}{(t)}+{\bm{k}}v{(t)},\quad{\bm{o}}{(t)}={\bm{q}}^{\top}{\bm{s}}{(t)},\quad K(t)={\bm{q}}^{\top}e^{{\bm{A}}t}{\bm{k}},\quad{\bm{o}}(t)=K(t)*v(t),
+(21)
+where we assume the continuous value signal v⁡(t)v(t) and the continuous output signal o⁡(t)o(t) to both be scalars. Inspired by S4D (Gu et al., 2022b), which is an SSM with diagonal 𝑨{\bm{A}}, we initialize the imaginary part of the state matrix as 𝑨n=i​ωn{\bm{A}}_{n}=i\omega_{n} (n∈[0,N]n\in[0,N], roots of unity), from which the output is derived as:
+o⁡(t)=∑n=1N𝒌n​𝒒n​ei​ωn​t​∫−∞∞e−i​ωn​τ​v​(τ)​ut​(τ)​𝑑τ,ut​(τ)={1,0≤τ≤t0,o.w.o(t)=\sum_{n=1}^{N}{\bm{k}}_{n}{\bm{q}}_{n}e^{i\omega_{n}t}\int_{-\infty}^{\infty}e^{-i\omega_{n}\tau}v(\tau)u_{t}(\tau)d\tau,\quad u_{t}(\tau)=\begin{cases}1,&0\leq\tau\leq t\\
+0,&\text{o.w.}\end{cases}
+(22)
+where ut​(τ)u_{t}(\tau) is a step-window function.
+The integral in Equation 22 is equivalent to computing the Fourier Transform of the windowed signal v⁡(τ)​ut​(τ)v(\tau)\,u_{t}(\tau) at frequency ωn\omega_{n}. Duality between convolution in the time domain and multiplication in the frequency domain simplifies eq. 22 to:
+o⁡(t)=∑n=1N𝒌n​𝒒n​(Vωn∗Ut,ωn),Ut,2​ω=sin⁡(ω​t)ω​e−i​ω​to(t)=\sum_{n=1}^{N}{\bm{k}}_{n}{\bm{q}}_{n}(V_{\omega_{n}}*U_{t,{\omega_{n}}}),\quad U_{t,{2\omega}}=\frac{\sin(\omega t)}{\omega}e^{-i\omega t}
+(23)
+with VωnV_{\omega_{n}} and Ut,ωnU_{t,\omega_{n}} denoting the Fourier transforms of v⁡(τ)v(\tau) and ut​(τ)u_{t}(\tau), respectively.
+The input spectrum VωV_{\omega} is convolved with the window spectrum Ut,ωU_{t,\omega}, causing distortion, a phenomenon known as spectral leakage. In the discrete domain, the integral in eq. 22 becomes a summation:
+ot=∑n=0N𝒒n​𝒌n​∑τ=0texp⁡(−2​π​i​n​τN)​vτ.o_{t}=\sum_{n=0}^{N}{\bm{q}}_{n}{\bm{k}}_{n}{\sum_{\tau=0}^{t}\exp\!\left(-\tfrac{2\pi in\tau}{N}\right)v_{\tau}}.
+(24)
+where ωn=2​π​n​iN\omega_{n}=\tfrac{2\pi ni}{N} and Δ=1N\Delta=\tfrac{1}{N}.
+Thus, S4D with a purely imaginary state matrix 𝑨{\bm{A}} acts as a spectral analyzer: it accurately computes the NN-point DFT of the value vtv_{t} for t≤Nt\leq N. But for t>Nt>N, this spectral analysis suffers from spectral leakage since the state size can at most represent NN frequencies. Therefore, the higher frequencies are being aliased or overwritten.
+In Signal Processing, spectral leakage is addressed by windowing (Harris, 2005). In S4D, this is achieved implicitly by using a complex state matrix 𝑨{\bm{A}} with the real part acting as a window function, a classical solution to spectral leakage (Oppenheim, 1999).
+Concretely, with 𝑨=exp⁡(−αn​Δ+2​π​i​n​Δ){{\bm{A}}}=\exp(-\alpha_{n}\Delta+2\pi in\Delta), S4D performs a windowed DFT using a Poisson window (III, 2011), thereby avoiding spectral leakage.
+Its output can be written as:
+ot=∑n=0N𝒒n​𝒌n​∑τ=0texp⁡(−2​π​i​n​τN)​vτ​exp⁡(−αn​Δ​τ)⏟wτ,o_{t}=\sum_{n=0}^{N}{\bm{q}}_{n}{\bm{k}}_{n}\sum_{\tau=0}^{t}\exp\!\left(-\tfrac{2\pi in\tau}{N}\right)v_{\tau}\underbrace{\exp(-\alpha_{n}\Delta\tau)}_{w_{\tau}},
+(25)
+where wτw_{\tau} is the Poisson window and Δ=1N\Delta=\tfrac{1}{N} is chosen for clarity in the DFT formulation.
+Thus, the real part of 𝑨{\bm{A}} in S4D acts as a window, suppressing spectral leakage and enabling undistorted spectral representations. Therefore, to summarize: the two real and imaginary parts of state transition matrix 𝐀{\bm{A}} serve distinct but complementary roles;
+Imaginary parts extract spectral information, while Real parts suppress leakage and ensure clean representation of the spectrum.
+A.5 Complex rotations and Householder matrices
+Another approach towards introducing rotations to the queries and keys is using Householder reflection matrices (Yang et al., 2024b; Yang et al., 2025b). In this approach, the rotation of the query and key pair is limited to a single reflection along the direction of an input-dependent vector. Specifically, let 𝒘t{\bm{w}}_{t} be an input-dependent unit vector. Then, the positional information is encoded through the product of Householder reflection matrices as:
+𝒒t⊤𝑹t:τ𝒌τ=𝒒t⊤(∏κ=τ+1t(𝑰−2βκ⋅𝒘κ𝒘κ⊤))𝒌τ.{\bm{q}}_{t}^{\top}{\bm{R}}_{t:\tau}{\bm{k}}_{\tau}={\bm{q}}_{t}^{\top}\left(\prod_{\kappa=\tau+1}^{t}\left({\bm{I}}-2\beta_{\kappa}\cdot{\bm{w}}_{\kappa}{\bm{w}}_{\kappa}^{\top}\right)\right){\bm{k}}_{\tau}.
+Therefore, the positional information between the tt​ht^{th} and τt​h\tau^{th} token is encoded through a rotation consisting of t−τt-\tau reflections.
+Conveniently, we can also write the complex diagonal rotation matrix in Selective RoPE in terms of the product of Householder matrices. Specifically, we can write the realification of the rotation matrix 𝐑𝐭\mathbf{R_{t}} as the product of dd Householder reflections, each of which performs the reflection over a single pair of adjacent elements:
+𝑹t=∏j=1d(𝑰−2⋅[𝟎j10𝟎d−j−2]​[𝟎j10𝟎d−j−2]⊤)​(𝑰−2​[𝟎jcos⁡(ωt,j/2)sin⁡(ωt,j/2)𝟎d−j−2]​[𝟎jcos⁡(ωt,j/2)sin⁡(ωt,j/2)𝟎d−j−2]⊤),{\bm{R}}_{t}=\prod_{j=1}^{d}\left({\bm{I}}-2\cdot\begin{bmatrix}\mathbf{0}_{j}\\
+1\\
+0\\
+\mathbf{0}_{d-j-2}\end{bmatrix}\begin{bmatrix}\mathbf{0}_{j}\\
+1\\
+0\\
+\mathbf{0}_{d-j-2}\end{bmatrix}^{\top}\right)\left({\bm{I}}-2\begin{bmatrix}\mathbf{0}_{j}\\
+\cos\left(\omega_{t,j}/2\right)\\
+\sin\left(\omega_{t,j}/2\right)\\
+\mathbf{0}_{d-j-2}\end{bmatrix}\begin{bmatrix}\mathbf{0}_{j}\\
+\cos\left(\omega_{t,j}/2\right)\\
+\sin\left(\omega_{t,j}/2\right)\\
+\mathbf{0}_{d-j-2}\end{bmatrix}^{\top}\right),
+where we define 𝟎m∈ℝm\mathbf{0}_{m}\in\mathbb{R}^{m} as a vector with all zeros. Assuming we split adjacent elements in the query-key into the real and imaginary components, then Selective RoPE is performing two reflections over each adjacent element pair of the input, with one of them a parametric reflection, and the other negating the first element.
+This interpretation also explains why we gain more expressivity when using Selective RoPE: due to the block-diagonal structure, there is a channel mixing happening between the adjacent query-key elements. Channel mixing is a key component in improving the expressivity of sequence models (Cirone et al., 2024), thus improving the state-tracking abilities of the network (Siems et al., 2025).
+A.6 Relationship between Selective RoPE and FoX
+FoX (Lin et al., 2025) is a softmax transformer that augments attention with a real-valued forget gate inspired by GLA. Its attention can be written as:
+𝒒t,𝒌t,𝒗t=𝑾q​𝒙t,𝑾k​𝒙t,𝑾v​𝒙t,𝒐t=∑τ=1texp⁡(𝒒t⊤​𝒌τ+∏κ=τtaκ)​𝒗τ∑τ=1texp⁡(𝒒t⊤​𝒌τ+∏κ=τtaκ).\displaystyle{\bm{q}}_{t},{\bm{k}}_{t},{\bm{v}}_{t}={\bm{W}}_{q}{\bm{x}}_{t},{\bm{W}}_{k}{\bm{x}}_{t},{\bm{W}}_{v}{\bm{x}}_{t},\qquad{\bm{o}}_{t}=\frac{\sum_{\tau=1}^{t}\exp({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}+\prod_{\kappa=\tau}^{t}a_{\kappa}){\bm{v}}_{\tau}}{\sum_{\tau=1}^{t}\exp({\bm{q}}_{t}^{\top}{\bm{k}}_{\tau}+\prod_{\kappa=\tau}^{t}a_{\kappa})}.
+(26)
+Here, the gate decays the norm of query-key pairs through a selective decay parameterized in log-space, at=log⁡(ft)a_{t}=\log(f_{t}).
+This enhances the forgetting capability of transformers, addressing our earlier observation in section 3.1 that softmax alone preserves norms and thus cannot forget.
+Interestingly, in the softmax setting, Selective RoPE closely parallels FoX: it can be seen as replacing the decay term ata_{t} with a rotation matrix 𝑹t{\bm{R}}_{t}.
+A.7 Gate Spectra
+Gate Type: Gate Formulation
+Selectivity
+Model Examples
+Gate Spectrum
+Decay: 𝑨t=σ⁡(𝑾​𝒙t){\bm{A}}_{t}=\sigma({\bm{W}}{\bm{x}}_{t})
+✔
+Mamba, Mamba2, GLA, HGRN2, RWKV6
+Rotation: 𝑨t=exp⁡(i​𝛀){\bm{A}}_{t}=\exp(i{\bm{\Omega}})
+✗
+RoPE
+Decay+Rotation: 𝑨t=σ⁡(𝑾​𝒙t)⋅exp⁡(i​𝛀){\bm{A}}_{t}=\sigma({\bm{W}}{\bm{x}}_{t})\cdot\exp(i{\bm{\Omega}})
+✔
+FoX+RoPE
+Rotation: 𝑨t=exp⁡(i​𝛀​𝒒t){\bm{A}}_{t}=\exp(i{\bm{\Omega}}{\bm{q}}_{t})
+✔
+Selective RoPE
+Decay+Rotation: 𝑨t=σ⁡(𝑾​𝒙t)⋅exp⁡(i​𝛀​𝒒t){\bm{A}}_{t}=\sigma({\bm{W}}{\bm{x}}_{t})\cdot\exp(i{\bm{\Omega}}{\bm{q}}_{t})
+✔
+Selective RoPE+GLA
+Table 3: Comparison of different Transformers and their corresponding forget gates. Dots indicate the relative position of two query-key pairs on the unit circle, representing their encoded distance.
+Appendix B Experimental Details
+In this section we provide additional details on our experimental setup for the tasks considered in the paper.
+B.1 Language Modeling
+We use PlainLM (Ajroldi, 2024) together with an adapted version of flash-linear-attention for all of our language model trainings. We train on >80>80GB VRAM GPUs including NVIDIA A100, H100 and B200. One model training (370M parameters, 35B tokens) is performed on a single node with 4 to 8 of such GPUs and takes anywhere from 48 hours (on 4 A100) to 9 hours on 8 B200. We use Distributed Data Parallel (DDP) for multi-GPU training.
+Table 4: Optimizer and learning-rate schedule hyperparameters for language modeling.
+Optimizer
+Parameter
+Symbol
+Value
+Base learning rate (candidates)
+η\eta
+[5e-4, 1e-3, 2e-3, 4e-3, 8e-3, 1.6e-2]
+Adam β1\beta_{1}
+β1\beta_{1}
+0.9
+Adam β2\beta_{2}
+β2\beta_{2}
+0.95
+Weight decay
+λ\lambda
+0.1
+Numerical epsilon
+ϵ\epsilon
+1×10−81\times 10^{-8}
+Gradient clipping (global norm)
+clipℓ2\mathrm{clip}_{\ell_{2}}
+1.0
+LR Schedule / Training Horizon
+LR start (schedule)
+ηstart\eta_{\mathrm{start}}
+1e-5
+LR end (schedule)
+ηend\eta_{\mathrm{end}}
+1e-4
+Warmup (fraction of steps)
+–
+0.1
+Total optimizer steps
+TT
+66,758
+B.2 Synthetic Tasks
+B.2.1 MAD
+For MAD, we take the implementation from mad_lab and implement Selective RoPE in GLA. We follow the exact experimental setup outlined in the paper (Poli et al., 2024) and run all variations of task difficulty and optimizer hyperparameters which results in 66 task settings ×\times 6 optimizer settings =396=396 trained models per considered setting (i.e., GLA with Selective RoPE, RoPE or NoPE). We provide the logs from the experiments in our supplementary.
+B.2.2 State Tracking
+For state tracking we adopt the exact experimental setup as described in DeltaProduct (Siems et al., 2025) and Grazzi et al. (2025).
+Table 5: Training state tracking configuration.
+Training Loop
+Parameter
+Value
+Epochs
+100
+Batch size
+4096
+Optimization
+Learning rate
+1e-3
+β1\beta_{1}
+0.9
+β2\beta_{2}
+0.999
+Optimizer ϵ\epsilon
+1e-8
+Weight decay
+1e-6
+LR scheduler
+cosine
+Precision / Compile
+Mixed precision
+true
+DType
+bfloat16
+Data
+Train set size
+2,000,000 sequences
+Train sequence length
+128 tokens
+Eval set size
+500,000 sequences
+Eval sequence length
+512 tokens
+Seeds & Eval
+Seeds
+[555, 666, 777, 888, 999]
+Eval batch size
+128
+B.2.3 MQAR
+We have carefully followed the training recipe of Arora et al. (2024a) for all models including: GLA (Yang et al., 2024a), DeltaNet (Yang et al., 2024b), Mamba2 (Dao & Gu, 2024) and Transformer++ (Touvron et al., 2023). The learning rate for all models was swept within the range of [0.0001,0.01][0.0001,0.01] for 8 different values per each model ranging uniformly from 0.01 to 0.001. All other configuration and the model dimensions were remained the same as original reference Arora et al. (2024a).
+B.2.4 Copying
+Table 6: Optimizer and Data parameters for Copying
+Optimizer
+Learning rate
+5.0e-5
+Weight decay
+0.1
+β1\beta_{1}
+0.9
+β2\beta_{2}
+0.999
+Optimizer ϵ\epsilon
+1.0e-8
+Gradient clipping (global norm)
+1.0
+Scheduler
+Scheduler
+linear
+Warmup (fraction of steps)
+0.1
+Seeds & Eval
+Seed
+42
+Eval batch size
+256
+Data
+Vocab size
+26
+nn-gram
+0
+Answer length
+0
+Train task
+copy
+Eval task
+copy
+Sequence length
+420
+Min length (train)
+2
+Max length (train)
+64
+Min length (eval)
+2
+Max length (eval)
+512
+Sampler type
+sequential
+Sampler seed
+null
+B.3 Implementation
+We provide a PyTorch implementation of Selective RoPE in Figure 9.
+⬇
+from fla.modules.convolution import ShortConvolution
+from einops import rearrange
+import torch
+import torch.nn as nn
+from .chunked_linear import ChunkedLinear
+class SelectiveRoPE(nn.Module):
+def __init__(
+self,
+head_dim: int,
+num_heads: int = 1,
+dtype: torch.dtype | None = None,
+d_conv: int = 4,
+temp_type: str = "rope",
+temp_theta: float = 500000,
+temp_max: float = 1.0,
+temp_grad: bool = False,
+is_softmax: bool = False,
+phi_conv_activation: str | None = None,
+):
+super().__init__()
+self.head_dim = head_dim
+self.num_heads = num_heads
+self.is_softmax = is_softmax
+pe_dim = head_dim
+self.phi_proj = ChunkedLinear(2 * pe_dim, pe_dim,
+num_heads=num_heads, bias=False, random_init=True,
+rank=-1,
+)
+self.phi_conv1d = ShortConvolution(
+hidden_size=num_heads * pe_dim,
+kernel_size=d_conv, bias=False,
+activation=phi_conv_activation, dtype=dtype,
+)
+self.temperature = nn.Parameter(
+rotary_temperature(temp_type, temp_theta, head_dim, temp_max).reshape(1, 1, 1, -1),
+requires_grad=temp_grad,
+)
+self.phase_gate_proj = nn.Linear((num_heads * head_dim), num_heads, bias=True)
+def forward(
+self,
+q: torch.Tensor,
+k: torch.Tensor,
+inputs: torch.Tensor | None = None,
+output_final_state: bool = False,
+cache: None = None,
+cu_seqlens: None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+if self.is_softmax:
+q_norm = l2_norm(q)
+phi = rearrange(
+self.phi_proj(
+rearrange(q_norm if self.is_softmax else q, "b␣t␣h␣d␣->␣(b␣t)␣h␣d")
+),
+"(b␣t)␣h␣d␣->␣b␣(h␣d)␣t",
+b=q.shape[0],
+)
+phi, conv_cache = self.phi_conv1d(
+rearrange(phi, "b␣d␣t␣->␣b␣t␣d"),
+cache=cache, output_final_state=output_final_state, cu_seqlens=cu_seqlens,
+)
+phi = rearrange(phi,"b␣t␣(h␣d)␣->␣b␣t␣h␣d",h=self.num_heads)
+phase_gate = self.phase_gate_proj(l2_norm(inputs)).sigmoid()
+phi = phi * phase_gate.unsqueeze(-1)
+phi_tilde = torch.cumsum(phi, dim=1)
+qk_phi_tilde = torch.cat([phi_tilde, phi_tilde], dim=2)
+qk_r2 = torch.cat([q, k], dim=2).unflatten(dim=-1, sizes=(-1, 2)).float()
+rotated_qk = torch.stack(
+[
+qk_r2[..., 0] * torch.cos(self.temperature * qk_phi_tilde)
+- qk_r2[..., 1] * torch.sin(self.temperature * qk_phi_tilde),
+qk_r2[..., 1] * torch.cos(self.temperature * qk_phi_tilde)
++ qk_r2[..., 0] * torch.sin(self.temperature * qk_phi_tilde),
+],
+-1,
+).flatten(3)
+return torch.split(rotated_qk.type_as(q), q.shape[2], dim=2), conv_cache
+Figure 9: Selective RoPE in PyTorch.
+The Use of Large Language Models (LLMs)
+While preparing this manuscript, we used Large Language Models (LLMs) to a limited extent. Their role was restricted to assisting with editing and polishing the writing, such as improving clarity, grammar, and flow. All conceptual ideas, methods, experiments, and analyses presented in this paper are entirely the work of the authors. No ideas, algorithms, or research contributions were generated by an LLM. The LLM served only as a tool to refine the presentation of the text without influencing the substance of the research.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

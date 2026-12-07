@@ -1,0 +1,1984 @@
+
+
+
+Floor Plan-Guided Visual Navigation Incorporating Depth and Directional Cues
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+Introduction
+
+Related Work
+
+
+Mapping-based Navigation
+
+Mapless Navigation
+
+Navigation with Floor Plan
+
+Diffusion Policy
+
+
+Methodology
+
+
+Depth Cue Module
+
+Localization Module
+
+Directional Cue Module
+
+Diffusion Policy
+
+Training
+
+Implementation
+
+
+Experiments
+
+
+Main Experiments
+
+
+Setup
+
+Quantitative Results
+
+Qualitative Results
+
+
+Ablation Study
+
+
+Ablation Study on Depth and Directional Cues
+
+Ablation Study on GT Perturbation
+
+
+Real World Deployment
+
+
+Conclusion
+
+
+Limitations
+
+
+References
+
+A Failure Case
+
+B Performance of  and F3Loc
+
+C Ablation on Prediction Horizon
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01493v1 [cs.RO] 03 Nov 2025
+
+
+
+Floor Plan-Guided Visual Navigation Incorporating Depth and Directional Cues
+
+
+Weiqi Huang
+
+  
+Jiaxin Li
+
+  
+Zan Wang
+
+  
+Huijun Di
+
+  
+Wei Liang
+
+  
+Zhu Yang
+
+
+Abstract
+    
+
+Guiding an agent to a specific target in indoor environments based solely on RGB inputs and a floor plan is a promising yet challenging problem.
+Although existing methods have made significant progress, two challenges remain unresolved.
+First, the modality gap between egocentric RGB observations and the floor plan hinders the integration of visual and spatial information for both local obstacle avoidance and global planning.
+Second, accurate localization is critical for navigation performance, but remains challenging at deployment in unseen environments due to the lack of explicit geometric alignment between RGB inputs and floor plans.
+We propose a novel diffusion-based policy, denoted as GlocDiff, which integrates global path planning from the floor plan with local depth-aware features derived from RGB observations. The floor plan offers explicit global guidance, while the depth features provide implicit geometric cues, collectively enabling precise prediction of optimal navigation directions and robust obstacle avoidance.
+Moreover, GlocDiff introduces noise perturbation during training to enhance robustness against pose estimation errors, and we find that combining this with a relatively stable  vo (vo) module during inference results in significantly improved navigation performance.
+Extensive experiments on the FloNa benchmark demonstrate GlocDiff’s efficiency and effectiveness in achieving superior navigation performance, and the success of real-world deployments also highlights its potential for widespread practical applications.
+  
+
+
+    
+
+
+† indicates corresponding authors  
+1Beijing Institute of Technology, Beijing, China
+
+2Yangtze Delta Region Academy of Beijing Institute of Technology, Jiaxing, China
+
+{huangweiqi, lijiaxin, wangzan, ajon, liangwei, yangzhu}@bit.edu.cn
+
+  
+
+
+
+
+Introduction
+
+
+
+Indoor visual navigation has long been a prominent topic in embodied AI research, fostering a wide range of downstream applications, including emergency rescue, assistive robotics, and autonomous exploration. At its core, the task requires agents to navigate through diverse, previously unseen environments toward specified goals using visual observations. These observations, often in the form of RGB or RGB-D images, provide only limited egocentric views of the environment, thereby constraining the agent’s ability to plan globally optimal and efficient paths.
+
+
+Figure 1: At each time step, our method extracts the depth cue from the observation frames and derives the directional cue by planning the shortest path to the goal on the floor plan. Both complementary cues facilitate the learning of a navigation policy that integrates obstacle avoidance with efficient goal-reaching behavior.
+
+
+
+To address this limitation, recent work (Li et al. 2021; Ewe et al. 2024; Li et al. 2025; Setalaphruk et al. 2003; Ericson and Jensfelt 2024) has increasingly explored integrating prior floor plans with visual inputs. Floor plans constitute a valuable and widely available source of global spatial knowledge, providing high-level semantic and geometric layouts that remain invariant to dynamic changes such as human activity, temporary obstacles, or furniture rearrangement. This makes them well-suited as priors for supporting localization and navigation in unfamiliar environments. Despite their promise, existing methods still face two key challenges in fully utilizing the structural cues provided by floor plans to guide navigation effectively.
+
+
+
+First, due to the inherent modality inconsistency between RGB observations and floor plans, effectively leveraging complementary clues from these two sources to provide local obstacle avoidance and global path planning guidance remains challenging. While prior approaches bypass this challenge by establishing extra topological or semantic maps, combining them with perceptions from LiDAR (Ewe et al. 2024; Li et al. 2021) and inertial measurement units (Goswami et al. 2024), they also introduce increased system costs. FloDiff (Li et al. 2025) directly fuses latent features from floor plans and visual observations using transformer-based encoders, and performs end-to-end navigation within a diffusion policy framework. However, this straightforward fusion approach suffers from low data utilization efficiency and fails to exploit the critical geometric clues inherent in the inputs effectively.
+
+
+
+Second, prior work (Li et al. 2021; Li et al. 2025) has shown that the accuracy of agent localization on the floor plan significantly affects navigation performance. Meanwhile, the spatial geometry misalignment between visual observations and floor plans makes achieving precise localization particularly challenging. Existing studies (Chen et al. 2024; Boniardi et al. 2019; Howard-Jenkins, Ruiz-Sarmiento, and Prisacariu 2021) tackle this challenge by matching geometric features from visual observations with boundary features of floor plans. However, these methods often struggle in environments with complex furniture arrangements or repetitive layouts, leading to inaccurate localization.
+
+
+
+To address the above challenges, we propose GlocDiff, a diffusion-based policy for floor plan-guided visual navigation.The core idea of GlocDiff lies in leveraging depth and directional cues from RGB observations and the floor plan, respectively, to guide action generation. As shown in Fig. 1, GlocDiff compute the shortest path from the agent’s current location to the goal on the floor plan, which—despite potential intersections with obstacles—serves as a corse yet informative directional prior. Additionally, GlocDiff leverages a pre-trained model (Ke et al. 2024) to produce depth features from RGB observations, enabling a better understanding of local scene geometry and identifying traversable regions, which enables safe navigation in complex environments. The path and depth guidance explicitly exploit geometric clues essential for next-step planning, thus bridging the modality gap inherent in the inputs and improving data efficiency.
+
+
+
+Given the reliance of navigation on high-precision localization, we further improve GlocDiff in two ways. (i) Unlike previous studies, we employ a standard visual feature-based vo algorithm (Luigi 2025) as the localization module, ensuring more stable and reliable localization throughout the navigation process. (ii) We introduce noise into the current pose and path planning results during training to enhance the model’s robustness to localization inaccuracies.
+
+
+
+Extensive experiments on the FloNa (Li et al. 2025) benchmark demonstrate that our approach achieves superior performance even with fewer training pairs, highlighting both its effectiveness and data efficiency. We also conduct comprehensive ablation studies to assess the impact of conditioning on the global shortest path and local depth features, as well as GlocDiff’s robustness to varying localization accuracy. Finally, we validate the practical applicability of GlocDiff by deploying it on an Automated Guided Vehicle (AGV) without any fine-tuning, showcasing its potential for real-world deployment in embodied systems.
+
+
+
+Our contributions are summarized as follows:
+(1) We propose conditioning the navigation policy on global path planning and local depth features to provide more effective guidance, thus enabling efficient and collision-free navigation.
+(2) We deploy an online  vo (vo) system to ensure localization stability and enhance the policy’s robustness by injecting noise into the current pose and shortest path during training.
+(3) Extensive quantitative and qualitative experiments demonstrate that our method achieves state-of-the-art performance on the FloNa benchmark, and the ablation studies highlight the effectiveness of the proposed designs.
+
+
+
+
+
+Related Work
+
+
+
+
+Mapping-based Navigation
+
+
+
+Mapping-based navigation, the prevailing framework, requires building an environmental map first to support subsequent planning and localization. Typically, VSLAM techniques (Mur-Artal, Montiel, and Tardós 2015; Mur-Artal and Tardós 2017) rely on visual observation inputs to construct sparse metric maps of the surrounding environment. In recent years, more researchers have integrated semantic information into map representations. Previous studies (Chaplot et al. 2020a; Ramakrishnan et al. 2022; Guo et al. 2024; Yu et al. 2024) extract semantic categories from observations, associate the categories with each point in the point cloud, and finally generate a semantic map via differentiable projection operations and a denoising network.
+Other approaches integrate point-level features (Huang et al. 2023), image features (Pan et al. 2025; Chen et al. 2022; Wang et al. 2023), and panoramic images (Chaplot et al. 2020b) into the built topological graph. VLFM (Yokoyama et al. 2024) iteratively constructs an occupancy map and a value map to guide the agent toward the out-of-view target object. However, the mapping-based method has to explore unseen areas, which tends to be time-consuming for navigation. Moreover, the dynamic nature of objects in indoor environments necessitates real-time updates to the constructed map, making its reuse difficult and significantly reducing efficiency.
+
+
+Figure 2: Overview of GlocDiff. The depth encoder uses RGB observations to produce depth latent features, which are fed into a multi-head attention module, yielding the depth context. Taking the depth context, the current pose from the localization module, and the floor plan feature from the floor plan encoder as inputs, the MLP outputs the depth cue. The directional cue is obtained by computing the shortest path to the goal using the A∗ algorithm. Conditioned on depth and directional cues, the diffusion-based policy generates future actions.
+
+
+
+
+
+Mapless Navigation
+
+
+
+Without relying on mapping, mapless visual navigation methods directly focus on translating observations into actions. Wijmans et al. (2020) solve the point goal navigation with a near-perfect success rate under idealized settings through large-scale reinforcement learning. Learning-based visual odometry (Partsey et al. 2022; Zhao et al. 2021) is used to address realistic point goal navigation. Wenzel et al.Recent work also leverages LLMs to guide agents in navigation (Zheng et al. 2024; Chen et al. 2025; Zhou, Hong, and Wu 2024). Leveraging the diffusion policy (Chi et al. 2023), NoMaD (Sridhar et al. 2024) produces collision-free actions and flexibly handles goal-conditioned and goal-agnostic navigation via the goal masking technique. Although mapless methods eliminate the need for mapping, they often make myopic decisions due to the lack of global navigable information.
+
+
+
+
+
+Navigation with Floor Plan
+
+
+
+Compared to the two methods mentioned above, floor plan-based navigation eliminates the need for active exploration and instead utilizes the inherent structure and spatial information to perform reliable navigation actions. However, floor plans typically only depict permanent structures such as walls and lack information about obstacles like furniture or other objects. This absence poses challenges for collision-free planning. Setalaphruk et al. (Setalaphruk et al. 2003) extract a Voronoi diagram from the sketch map and subsequently implement localization and navigation based on multiple hypotheses. Li et al. (2021) propose a cognitive navigation solution using floor plans. However, its dependency on pre-collected visual features hinders its practical applicability. To eliminate the dependency, Ewe et al. (Ewe et al. 2024) develop a graph-based navigation framework, enabling navigation without relying on precise scale information. Goswami et al. (2024) leverage stereo-inertial sensors to construct a 2D semantic point cloud, which, in conjunction with the floor plan, enables robot localization and subsequent navigation. These methods all utilize sensors other than monocular cameras. The closest related work to ours is FloNa (Li et al. 2025), which marks the first attempt to navigate unseen environments using only a monocular camera and a floor plan. FloNa utilizes a transformer-based vision encoder to extract observation context from the floor plan and visual inputs. A diffusion policy (Chi et al. 2023), conditioned on the context, is then employed to generate actions.
+Although FloNa demonstrates impressive performance, it fails to effectively integrate complementary geometric clues from observations and floor plans. GlocDiff tackles this issue by independently processing global and local information to derive two distinct types of guidance.
+
+
+
+
+
+Diffusion Policy
+
+
+
+Diffusion-based policies have been successfully applied in various robotic domains, including dexterous manipulation (Simeonov et al. 2023; Chi et al. 2023), locomotion (Huang et al. 2024), and path planning (Sridhar et al. 2024; Li et al. 2025).
+By framing robot behavior generation as a conditional denoising diffusion process, these policies not only offer high training stability but also ensure temporal consistency by generating coherent action sequences as a whole. Building upon these advances, our work focuses on utilizing diffusion policies conditioned on geometric clues derived from both visual observations and floor plans to achieve vision-based floor plan navigation.
+
+
+
+
+
+
+Methodology
+
+
+
+As illustrated in Fig. 2, GlocDiff extracts a global directional cue from the floor plan and a local depth cue primarily from the RGB observation, which together guide the diffusion policy for future action generation. In the following, we detail each key module of the proposed framework.
+
+
+
+
+Depth Cue Module
+
+
+
+To guide GlocDiff in generating collision-free actions, the depth cue module processes RGB frames and produces low-dimensional local geometric guidance.
+
+
+
+Specifically, we employ a depth encoder (Ke et al. 2024) to extract depth features from RGB images. This encoder utilizes a latent diffusion model to model the conditional distribution P⁡(𝐝|𝐨)P(\mathbf{d}|\mathbf{o}), where 𝐝\mathbf{d} and 𝐨\mathbf{o} denote the low-dimensional depth feature and RGB observation, respectively. In our model, the depth encoder takes 55 observations as input, including the current observation and the past 44 observations, denoted as 𝒪={ot−4,ot−3,…,ot}\mathcal{O}=\{o_{t-4},o_{t-3},\ldots,o_{t}\}. Then, the encoder outputs corresponding depth features denoted as 𝒟={dt−4,dt−3,…,dt}\mathcal{D}=\{d_{t-4},d_{t-3},\ldots,d_{t}\}. These features are then passed through the multi-head attention module (Waswani et al. 2017), and the resulting fused features are averaged to derive the depth context. Subsequently, following (Li et al. 2025), we employ a floor plan encoder consisting of an EfficientNet-B0 (Tan and Le 2019) network and a multilayer perceptron (MLP) to encode the floor plan image, obtaining a floor plan feature. Finally, the depth context, the floor plan feature, and the agent’s pose on the floor plan from the localization module are then concatenated and fed into an MLP to produce the local depth cue, ClC_{l}.
+
+
+
+
+
+Localization Module
+
+
+
+In our work, we employ a localization module to determine the current pose of the agent on the floor plan, pfp_{f}, using the current ego-centric observations. pfp_{f} is represented as pf=(qf,r)p_{f}=(q_{f},r), where qf=(xf,yf)q_{f}=(x_{f},y_{f}) denotes the pixel coordinate on the floor plan, and rr represents the orientation. In this task, the floor plan is scaled to the environment, enabling the following equation to relate world coordinates to pixel coordinates:
+
+
+
+
+
+pw=(qw,r)=(μ×xf+δx,μ×yf+δy,r),p_{w}=(q_{w},r)=(\mu\times x_{f}+\delta_{x},\mu\times y_{f}+\delta_{y},r),
+
+(1)
+
+
+where μ\mu denotes the floor plan resolution (i.e., physical distance per pixel) and δ\delta represents the offset.
+
+
+
+During training, we use the ground truth (GT) poses from FloNa (Li et al. 2025) as the localization results. For testing and deployment, we utilize a visual odometry or a floor plan-based visual localization module to estimate the current pose.
+
+
+
+
+
+Directional Cue Module
+
+
+
+The directional cue module provides the policy with global shortest path guidance.
+Specifically, we employ the A∗ algorithm to compute the shortest path from the current position to the target within the floor plan. The path is represented as 𝒯s={qf,0,qf,1,⋯,qf,i,⋯qf,t}\mathcal{T}_{s}=\{q_{f,0},q_{f,1},\cdots,q_{f,i},\cdots\,q_{f,t}\}, where qf,0q_{f,0} denotes the pixel coordinates of the current position and qf,tq_{f,t} corresponds to the target point.
+Then, we convert each point in 𝒯s\mathcal{T}_{s} into metric coordinate using μ\mu and δ\delta in Eq. 1, represented as 𝒯w,s={qw,0,qw,1,⋯,qw,i,⋯qw,t}\mathcal{T}_{w,s}=\{q_{w,0},q_{w,1},\cdots,q_{w,i},\cdots\,q_{w,t}\}.
+Next, we transform each point in 𝒯w,s\mathcal{T}_{w,s} to the current agent coordinate system by utilizing the formula
+
+
+
+
+
+qa,i=(qw,i−qw,0)⋅R,q_{a,i}=(q_{w,i}-q_{w,0})\cdot R,
+
+(2)
+
+
+resulting in 𝒯a,s={qa,0,qa,1,⋯,qa,i,⋯,qa,t}\mathcal{T}_{a,s}=\{q_{a,0},q_{a,1},\cdots,q_{a,i},\cdots,q_{a,t}\}.
+Here, R=(cos⁡r0−sin⁡r0sin⁡r0cos⁡r0)R=\bigl(\begin{smallmatrix}\cos{r_{0}}&-\sin{r_{0}}\\
+\sin{r_{0}}&\cos{r_{0}}\end{smallmatrix}\bigr), r0r_{0} denotes the orientation of the first point in the shortest path. In the agent coordinate system, the agent’s current position serves as the coordinate origin, the current orientation aligns with the positive X-axis, while the leftward direction aligns with the positive Y-axis. Notably, we assume the agent does not experience height variation during navigation, and thus, we only consider a 2D coordinate system (without the Z-axis).
+Finally, we empirically take the first 3232 points of 𝒯a,s\mathcal{T}_{a,s} (about 1.21.2 m) as the path guidance CgC_{g}.
+
+
+
+
+
+Diffusion Policy
+
+
+
+Diffusion policy (Chi et al. 2023) leverages the Denoising
+Diffusion Probabilistic Models (DDPMs) (Ho, Jain, and Abbeel 2020) to formulate visuomotor robot policies. In our work, using the depth and directional cues, ClC_{l} and CgC_{g}, the diffusion policy learns to approximate the conditional distribution P⁡(At|Cl,Cg)P(A_{t}|C_{l},C_{g}) through a forward and reverse process, where AtA_{t} is a 32×232\times 2 vector representing the generated sequence of future 3232 actions at time step tt. Each action corresponds to an approximate movement of 44 cm, and the agent executes the first 20 steps (i.e., around 0.80.8 cm) of the predicted sequence during deployment.
+
+
+
+In the forward process, diffusion policy iteratively adds Gaussian noise and converts the At0A_{t}^{0} to AtKA_{t}^{K}, where At0A_{t}^{0} is the initial action sequence, and KK is the total steps. The entire process is given by P(At1:K|At0)=∏k=1KP(Atk|Atk−1)P(A^{1:K}_{t}|A_{t}^{0})=\prod_{k=1}^{K}P(A_{t}^{k}|A_{t}^{k-1}).
+
+
+
+In the reverse process, diffusion policy learns the conditional distribution P⁡(Atk−1|Atk,Cl,Cg)P(A_{t}^{k-1}|A_{t}^{k},C_{l},C_{g}). Specifically, the diffusion policy employs a noise prediction network of UNet (Ronneberger, Fischer, and Brox 2015) architecture to predict the added noise, ϵ′\epsilon^{\prime}, and utilizes the noise scheduler to carry out the denoising operation. The process can be described as:
+
+
+
+
+
+ϵ′=εθ​(Atk,Cl,Cg,k),\epsilon^{\prime}=\varepsilon_{\theta}(A_{t}^{k},C_{l},C_{g},k),
+
+(3)
+
+
+
+
+
+
+Atk−1=𝒮⁡(ϵ′,Atk,k),A_{t}^{k-1}=\mathcal{S}(\epsilon^{\prime},A_{t}^{k},k),
+
+(4)
+
+
+where ε\varepsilon denotes the noise prediction network with parameters θ\theta and 𝒮\mathcal{S} is the DDPM noise scheduler.
+
+
+Figure 3: Conditional UNet. The directional cue and the time step are fed into the first down module and the second up module, while the depth cue and the time step are fed into each module.
+
+
+
+As shown in Fig. 3, our noise prediction network includes three downsample modules, one bottleneck module, two upsample modules, and a 1D convolutional layer. Each module consists of several 1D convolutional blocks, activation functions, and residual connections. The network takes noisy actions of size 32×232\times 2, along with depth and path guidance, ClC_{l} and CgC_{g}, as input and outputs a predicted noise of size 32×232\times 2. ClC_{l} and the time step serve as inputs to each module. Meanwhile, CgC_{g} and time step are first processed through two identical residual blocks, producing two features: f1f_{1} and f2f_{2}. f1f_{1} is added to the output of the first residual block in the final upsample module, while f2f_{2} is added to the output of the first residual block. Notably, we apply positional encoding to the time step before feeding it into the network. During training, we use the following loss function:
+
+
+
+
+
+ℒ=MSE​(ϵ,ϵ′),\mathcal{L}=\texttt{MSE}(\epsilon,\epsilon^{\prime}),
+
+(5)
+
+
+where MSE​(⋅)\texttt{MSE}(\cdot) denotes the mean square error function, and ϵ\epsilon denotes the added noise at the forward process. During inference, our model iteratively predicts and removes noise to recover a clean action sequence At0A_{t}^{0} from Gaussian noise.
+
+
+
+
+
+Training
+
+
+
+We use the data provided by FloNa (Li et al. 2025), collected from 6767 Gibson simulation environments. Each scene contains 150150, 180180, or 200200 episodes, depending on the scene size, resulting in a total of 20,21420,214 episodes. We sample training data from this dataset, with each sample consisting of five consecutive frames, the current and goal positions, and a floor plan image.
+
+
+
+To improve the model’s robustness to localization noise, we introduce perturbations to both the shortest path 𝒯s\mathcal{T}_{s} and the ground truth current pose pwp_{w} during training. Specifically, we perturb the shortest path using the following formula:
+
+
+
+
+
+𝒯n=𝒯s+u,\mathcal{T}_{n}=\mathcal{T}_{s}+u,
+
+(6)
+
+
+where 𝒯n\mathcal{T}_{n} denotes noisy path and u∼𝒰⁡(0,B)u\sim\mathcal{U}(0,B) represents the perturbation. BB represents the upper bound of the perturbation, which increases with each epoch ii, as shown by the following formula:
+
+
+
+
+
+ℬi=α⋅s​i​n​(iN⋅π2),\mathcal{B}_{i}=\alpha\cdot sin(\frac{i}{N}\cdot\frac{\pi}{2}),
+
+(7)
+
+
+where α\alpha is the maximum perturbation value, while NN represents the total epochs. Meanwhile, we add Gaussian noise, np∼𝒩⁡(0,0.1)n_{p}\sim\mathcal{N}(0,0.1) and nr∼𝒩⁡(0,π36)n_{r}\sim\mathcal{N}(0,\frac{\pi}{36}), to the ground truth position and orientation.
+
+
+
+
+
+Implementation
+
+
+
+In our implementation, the multi-head attention consists of four heads, each with four layers. We choose Square Cosine Noise Schedule (Nichol and Dhariwal 2021) to train the diffusion policy. We use the AdamW optimizer, with the learning rate controlled by PyTorch’s CosineAnnealingLR scheduler. The maximum learning rate is set to 0.00010.0001, and the maximum number of iterations is 2020. We set α\alpha to 0.10.1. The training of GlocDiff is performed on 88 NVIDIA 40904090 GPUs, with a batch size of 6464 per GPU. GlocDiff is trained for N=20N=20 epochs and reaches convergence.
+
+
+
+
+
+
+Experiments
+
+
+
+To evaluate our approach thoroughly, we conduct extensive experiments within the simulation environment, including baseline comparisons and ablation studies. Furthermore, we deploy our policy on a real AGV, demonstrating its practical utility, robustness, and generalization capabilities in real-world settings.
+
+
+
+
+Main Experiments
+
+
+Table 1: The details of the baselines with respective localization and planning modules, as well as training data size.
+
+
+
+
+Model
+Localization
+Planner
+Train Set Size
+
+
+Loc-A∗ (GT)
+GT Pose
+A∗
+-
+
+
+Loc-FloDiff (F3) (Li et al. 2025)
+F3Loc (Chen et al. 2024)
+Loc-FloDiff
+180180M
+
+
+Loc-FloDiff (GT) (Li et al. 2025)
+GT Pose
+Loc-FloDiff
+180180M
+
+
+GlocDiff (F3)
+F3Loc
+GlocDiff
+1.21.2M
+
+
+GlocDiff (GT)
+GT Pose
+GlocDiff
+1.21.2M
+
+
+GlocDiff (VO)
+Visual Odometry
+GlocDiff
+1.21.2M
+
+
+
+
+
+
+Setup
+
+
+
+We conduct our experiments in the Gibson (Xia et al. 2018) simulator. The testing episodes are sourced from FloNa (Li et al. 2025), comprising fifty unseen scenes, with each scene containing ten episodes.
+To ensure safe navigation, we check whether the proposed action would cause a collision before execution. If so, we intervene by instructing the agent to perform a 45° left turn and re-plan a new action sequence.
+The navigation is deemed successful if the final agent position falls within τd\tau_{d} meters of the goal and the total number of interventions does not exceed τc\tau_{c}.
+
+
+
+In our experiments, we select six baselines, with their specific components outlined in Tab. 1. Both Loc-FloDiff (F3) and GlocDiff (F3) employ F3Loc (Chen et al. 2024), an SOTA end-to-end floor plan localization model, as their localization module. Both Loc-FloDiff (GT) and GlocDiff (GT) use the ground truth (GT) pose as localization results. The Loc-A∗ (GT) leverages ground-truth localization and directly follows the shortest path computed by the A∗ algorithm on the floor plan. In GlocDiff (VO), a VO algorithm (Luigi 2025) is used to track the agent’s pose, serving as the localization module. Due to the lack of scale information, we manually set the scale to 0.040.04m, based on the average inter-frame displacement in our dataset.
+
+
+
+Unlike the dense sampling strategy used for collecting data when training Loc-FloDiff, we sample every five frames to ensure that each observation in a trajectory is sampled only once. As a result, GlocDiff is trained on 1.21.2 million samples, whereas Loc-FloDiff is trained on 180180 million samples.
+For evaluation, we adopt Success Rate (SR) and Success Weighted by Path Length (SPL) as our metrics. We evaluate all baselines using the distance threshold values (τd\tau_{d}) of 0.250.25, 0.300.30, and 0.350.35, as well as the intervention count values (τc\tau_{c}) of 1010, 3030, 5050, and ∞\infty.
+
+
+Table 2: Performance of different baselines under various thresholds. Bold numbers indicate the best results.
+
+
+
+
+Method
+Loc-FloDiff (F3)
+GlocDiff (F3)
+GlocDiff (VO)
+Loc-A∗ (GT)
+Loc-FloDiff (GT)
+GlocDiff (GT)
+
+
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+
+
+0.250.25
+0.300.30
+0.350.35
+0.250.25
+0.300.30
+0.350.35
+0.250.25
+0.300.30
+0.350.35
+0.250.25
+0.300.30
+0.350.35
+0.250.25
+0.300.30
+0.350.35
+0.250.25
+0.300.30
+0.350.35
+
+
+SR(%) ↑\uparrow
+τc\tau_{c}
+1010
+4.804.80
+6.006.00
+6.406.40
+53.4053.40
+56.0056.00
+57.8057.80
+68.6068.60
+69.8069.80
+70.2070.20
+16.6016.60
+25.4025.40
+38.6038.60
+39.0039.00
+44.2044.20
+44.6044.60
+79.6079.60
+80.4080.40
+80.6080.60
+
+
+3030
+11.6011.60
+14.0014.00
+15.0015.00
+69.2069.20
+70.0070.00
+71.8071.80
+80.8080.80
+82.2082.20
+82.8082.80
+18.2018.20
+28.4028.40
+43.8043.80
+53.4053.40
+60.8060.80
+61.0061.00
+92.8092.80
+92.8092.80
+93.2093.20
+
+
+5050
+17.8017.80
+20.6020.60
+22.4022.40
+77.8077.80
+78.8078.80
+80.6080.60
+86.6086.60
+87.6087.60
+87.8087.80
+18.5018.50
+29.4029.40
+45.6045.60
+59.2059.20
+68.4068.40
+68.4068.40
+94.2094.20
+94.2094.20
+94.2094.20
+
+
+∞\infty
+26.8026.80
+30.8030.80
+33.0033.00
+86.4086.40
+87.4087.40
+89.4089.40
+89.8089.80
+90.4090.40
+90.6090.60
+18.6018.60
+29.6029.60
+45.8045.80
+66.0066.00
+75.8075.80
+76.0076.00
+97.6097.60
+97.6097.60
+97.6097.60
+
+
+SPL(%)↑\uparrow
+τc\tau_{c}
+1010
+4.024.02
+5.245.24
+5.545.54
+41.6741.67
+45.0845.08
+46.8546.85
+52.8852.88
+55.5155.51
+56.9856.98
+16.5016.50
+25.3025.30
+38.5138.51
+36.3036.30
+41.4041.40
+42.1042.10
+62.6262.62
+64.8564.85
+66.4466.44
+
+
+3030
+6.406.40
+8.258.25
+8.988.98
+49.3549.35
+52.3552.35
+54.1654.16
+59.0759.07
+61.9161.91
+63.5963.59
+18.1018.10
+28.3028.30
+43.5143.51
+44.1044.10
+50.4050.40
+51.2051.20
+70.3870.38
+72.5772.57
+74.0674.06
+
+
+5050
+8.078.07
+9.989.98
+10.8010.80
+52.6152.61
+55.7755.77
+57.5557.55
+61.3161.31
+63.9063.90
+65.5065.50
+18.5018.50
+29.3029.30
+45.1145.11
+46.6046.60
+53.4053.40
+54.1054.10
+70.9870.98
+72.9872.98
+74.4874.48
+
+
+∞\infty
+9.589.58
+11.7011.70
+12.5012.50
+54.7754.77
+57.9457.94
+59.7559.75
+62.5762.57
+65.0465.04
+66.6466.64
+18.5018.50
+29.4029.40
+45.3145.31
+48.2048.20
+55.2055.20
+56.0056.00
+72.3672.36
+74.3674.36
+75.8675.86
+
+
+
+
+Figure 4: Trajectory visualization. The visualization of trajectories for four baselines across six episodes.
+
+
+
+
+
+Quantitative Results
+
+
+
+Tab. 2 presents the quantitative results on the FloNa test set. We discuss three key observations:
+
+
+• 
+
+
+GlocDiff demonstrates a consistent and substantial performance improvement over both Loc-FloDiff and Loc-A∗ in terms of SR and SPL, irrespective of whether ground-truth or estimated poses are employed. This performance gap becomes increasingly pronounced under stricter thresholds of τd\tau_{d} and τc\tau_{c}. Such notable gains underscore GlocDiff’s ability to effectively exploit the complementary nature of floor plan priors and visual observations, thereby markedly enhancing the agent’s capacity for obstacle avoidance and efficient path planning.
+
+
+• 
+
+
+When the localization results shift from GT poses to predictions from the F3Loc module, Loc-FloDiff experiences a significant decline in performance, with the SR dropping in the range of 34.2%34.2\% to 47.8%47.8\% and the SPL dropping in the range of 32.38%32.38\% to 43.60%43.60\%. In contrast, the performance of GlocDiff shows a more moderate decline, with the SR falling by 28.20%28.20\% to 39.80%39.80\% and the SPL decreasing by 28.56%28.56\% to 32.68%32.68\%. This highlights that our model exhibits greater robustness to localization noise.
+
+
+• 
+
+
+The SR of GlocDiff (VO) is approximately 50%50\% higher than that of GlocDiff (F3), indicating that visual odometry (VO) is a more suitable localization module for floor plan navigation compared to F3Loc. Since VO can continuously track the agent’s pose, it remains relatively stable for indoor navigation tasks, despite cumulative errors. In contrast, F3Loc maps observations to poses, introducing room-level errors, which are unacceptable for floor plan navigation. We quantitatively evaluate the localization accuracy of both VO and F3Loc to support this claim; please refer to the supplementary material for details. Moreover, as the τc\tau_{c} increases, the SPL gap between GlocDiff (VO) and GlocDiff (GT) gradually narrows, indicating the accumulated error of VO does not significantly affect the planning ability.
+
+
+
+
+
+
+
+Qualitative Results
+
+
+
+Fig. 4 visualizes the trajectories of different models across six episodes.
+
+
+
+
+
+
+Ablation Study
+
+
+
+
+Ablation Study on Depth and Directional Cues
+
+
+
+We further evaluate the effects of different guidance on the policy. To assess the impact of the local depth guidance, we use an EfficientNet to directly encode the RGB observations, obtaining RGB context to replace the original depth context, while keeping other design aspects consistent with those of GlocDiff. The resulting ablation model is denoted as w/o depth. To analyze the influence of the directional guidance, we directly utilize the target point to replace the shortest path, while also keeping other aspects consistent with GlocDiff. This modification results in another ablation model, referred to as w/o path. The two models described above are both trained for 2020 epochs and reach convergence. We evaluate SR, SPL, and the mean Number of Collisions (NoC) of two models using GT poses.
+
+
+Table 3: Ablation results. Bold and underlined numbers indicate the best and second-best results, respectively.
+
+
+
+
+Model
+w/o depth
+w/o path
+GlocDiff (GT)
+
+
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+
+
+0.250.25
+0.300.30
+0.350.35
+0.400.40
+0.250.25
+0.300.30
+0.350.35
+0.400.40
+0.250.25
+0.300.30
+0.350.35
+0.400.40
+
+
+SR(%) ↑\uparrow
+τc\tau_{c}
+1010
+64.2064.20
+65.0065.00
+66.4066.40
+66.8066.80
+70.6070.60
+71.4071.40
+72.4072.40
+72.8072.80
+79.6079.60
+80.4080.40
+80.6080.60
+80.8080.80
+
+
+3030
+81.0081.00
+81.6081.60
+82.8082.80
+83.0083.00
+82.0082.00
+82.4082.40
+83.0083.00
+83.2083.20
+92.8092.80
+92.8092.80
+93.2093.20
+93.2093.20
+
+
+5050
+85.6085.60
+87.0087.00
+88.0088.00
+88.2088.20
+85.0085.00
+85.6085.60
+86.0086.00
+86.2086.20
+94.2094.20
+94.2094.20
+94.2094.20
+94.2094.20
+
+
+∞\infty
+92.2092.20
+93.0093.00
+93.4093.40
+93.4093.40
+89.0089.00
+89.4089.40
+89.6089.60
+89.8089.80
+97.6097.60
+97.6097.60
+97.6097.60
+97.6097.60
+
+
+SPL(%) ↑\uparrow
+τc\tau_{c}
+1010
+47.2247.22
+49.8349.83
+52.2052.20
+53.6053.60
+50.4450.44
+52.7452.74
+54.8454.84
+55.9055.90
+62.6262.62
+64.8564.85
+66.4466.44
+67.7167.71
+
+
+3030
+55.9855.98
+58.7058.70
+60.9860.98
+62.4062.40
+55.9055.90
+58.0758.07
+60.0960.09
+61.2161.21
+70.3870.38
+72.5772.57
+74.0674.06
+75.3475.34
+
+
+5050
+58.0758.07
+60.8460.84
+63.1163.11
+64.5864.58
+57.2457.24
+59.4959.49
+61.4261.42
+62.5462.54
+70.9870.98
+72.9872.98
+74.4874.48
+75.7675.76
+
+
+∞\infty
+60.1560.15
+62.9362.93
+64.9064.90
+66.3066.30
+58.5158.51
+60.7160.71
+62.5362.53
+63.6663.66
+72.3672.36
+74.3674.36
+75.8675.86
+77.1677.16
+
+
+NoC ↓\downarrow
+τc\tau_{c}
+1010
+4.464.46
+4.344.34
+4.234.23
+4.174.17
+3.703.70
+3.633.63
+3.523.52
+3.493.49
+3.093.09
+2.992.99
+2.952.95
+2.892.89
+
+
+3030
+9.469.46
+9.199.19
+8.848.84
+8.718.71
+7.877.87
+7.777.77
+7.547.54
+7.467.46
+5.385.38
+5.165.16
+5.105.10
+5.015.01
+
+
+5050
+12.6612.66
+12.1912.19
+11.6311.63
+11.4511.45
+11.0611.06
+10.9610.96
+10.6310.63
+10.5110.51
+6.656.65
+6.396.39
+6.346.34
+6.246.24
+
+
+∞\infty
+21.7821.78
+20.4120.41
+19.6119.61
+19.4219.42
+31.9331.93
+31.8231.82
+31.0631.06
+30.4130.41
+10.8110.81
+10.5510.55
+10.4910.49
+10.3910.39
+
+
+
+
+Figure 5: Performance of different baselines on the test episodes in Mobridge (left) and Spotswodd (right). The left column illustrates the traversed trajectory, while the right column showcases the diverse actions generated by different models based on the same observation. 
+
+
+Figure 6: Three real-world test episodes. The left columns present the top-down view of successful episodes, with 11 and 55 indicating the start and goal positions. The right columns show the AGV’s first-person RGB observations at the corresponding positions.
+
+
+
+As outlined in Tab. 3, GlocDiff (GT) achieves the best performance across all cases. Three key conclusions can be drawn.
+First, the removal of either the local guidance or the global guidance significantly degrades the model’s performance. This indicates that both global and local guidance contribute to enhancing the robot’s ability to navigate safely in complex environments. Specifically, the global guidance provides essential support for efficient navigation across the floor plan, while the local guidance improves the understanding of the scene’s geometric structure, thereby aiding in the identification of traversable regions.
+Second, the performance of the w/o depth model is lower than that of the w/o path model under low τc\tau_{c} thresholds in terms of SR and SPL, but the trend reverses as the threshold increases. This indicates that removing depth features impairs the agent’s ability to avoid obstacles, which in turn leads to more frequent interventions and reduced performance at lower τc\tau_{c} thresholds. However, as the intervention threshold increases, planning ability becomes more critical, leading to a performance drop for the w/o path model due to the lack of global planning guidance.
+Third, when τc\tau_{c} approaches infinity, the w/o path model surprisingly incurs more collisions than the w/o depth variant, which appears counterintuitive. We hypothesize that the absence of shortest path guidance compels the agent to follow unnecessarily prolonged and circuitous trajectories, thereby increasing the likelihood of collisions.
+
+
+
+We select two episodes, each from a different unseen scene, and visualize the results in Fig. 5. When the agent navigates to the same goal, different models generate distinct actions due to their varying capabilities. The w/o depth model encounters collisions with walls and furniture in both cases, indicating the role of local guidance in generating collision-free navigation actions. In Mobridge, the w/o path model generates incorrect actions at the intersection due to the lack of guidance from the optimal path.
+
+
+Table 4: Performance comparison of w/o perturbation and GlocDiff under two levels of noise.
+
+
+
+
+Model
+w/o perturbation
+GlocDiff
+
+
+τd​(m)\tau_{d}(m)
+τd​(m)\tau_{d}(m)
+
+
+0.250.25
+0.350.35
+0.250.25
+0.350.35
+
+
+SR(%) ↑\uparrow
+u1​(m)u_{1}(m)
+τc\tau_{c}
+1010
+61.0061.00
+69.0069.00
+73.0073.00
+75.0075.00
+
+
+3030
+73.0073.00
+75.0075.00
+86.0086.00
+88.0088.00
+
+
+5050
+80.0080.00
+82.0082.00
+92.0092.00
+93.0093.00
+
+
+5050
+86.0086.00
+90.0090.00
+96.0096.00
+96.0096.00
+
+
+u2​(m)u_{2}(m)
+τc\tau_{c}
+1010
+42.0042.00
+45.0045.00
+65.0065.00
+65.0065.00
+
+
+3030
+52.0052.00
+57.0057.00
+69.0069.00
+72.0072.00
+
+
+5050
+60.0060.00
+65.0065.00
+77.0077.00
+83.0083.00
+
+
+∞\infty
+77.0077.00
+78.0078.00
+86.0086.00
+87.0087.00
+
+
+SPL(%) ↑\uparrow
+u1​(m)u_{1}(m)
+τc\tau_{c}
+1010
+42.0842.08
+46.3846.38
+53.9553.95
+57.3957.39
+
+
+3030
+57.1557.15
+60.8060.80
+61.8661.86
+65.6165.61
+
+
+5050
+61.7961.79
+62.2462.24
+64.8464.84
+68.7968.79
+
+
+∞\infty
+63.4163.41
+65.8265.82
+65.6365.63
+69.5869.58
+
+
+u2​(m)u_{2}(m)
+τc\tau_{c}
+1010
+29.9029.90
+33.3833.38
+44.4044.40
+44.4044.40
+
+
+3030
+34.4134.41
+39.9339.93
+52.0752.07
+56.7756.77
+
+
+5050
+37.7337.73
+40.8440.84
+57.2357.23
+59.2159.21
+
+
+∞\infty
+41.6141.61
+46.1946.19
+61.1461.14
+63.7563.75
+
+
+
+
+
+
+
+Ablation Study on GT Perturbation
+
+
+
+We retrain our model with the GT perturbation trick removed and refer to this revised version as w/o perturbation. We then assess the robustness of GlocDiff and w/o perturbation to localization noise across ten unseen environments. Specifically, we introduce two levels of noise, u1​(m)∼𝒰⁡(0.0,0.5)u_{1}(m)\sim\mathcal{U}(0.0,0.5) and u2​(m)∼𝒰⁡(1.0,2.0)u_{2}(m)\sim\mathcal{U}(1.0,2.0), to the GT localization results and evaluate the performance of GlocDiff and w/o perturbation under both conditions. As shown in Tab. 4, GlocDiff outperforms w/o perturbation across all conditions, and the performance of w/o perturbation degrades more severely than that of GlocDiff as the noise level increases. This highlights that incorporating noise during training significantly enhances the model’s robustness to localization errors.
+
+
+
+
+
+
+Real World Deployment
+
+
+
+This section presents the results of deploying the GlocDiff on an AGV in a real apartment without any fine-tuning. The AGV is equipped with a mobile base, an RGB camera, and an NVIDIA Jetson AGX Orin for model execution. We scan the apartment using Scaniverse and apply post-processing to generate a floor plan with characteristics consistent with those in the dataset. For reliable localization, we employ the AGV’s single-line LiDAR-based odometry for pose estimation, with the robot’s initial pose pre-calibrated to ensure stable performance. On the Orin device, the model achieves an inference speed of approximately 1.21​Hz1.21\text{Hz}. The actions generated by GlocDiff are converted into linear and angular velocities via a PD controller.
+
+
+
+We evaluate the system on 1010 episodes, with τc=0\tau_{c}=0 and τd=20​cm\tau_{d}=20\text{cm}. Each pair is tested three times to ensure reliability, resulting in a final success rate of 40%40\%. Fig. 6 showcases three navigation episodes, highlighting the generalization of obstacle avoidance and planning capabilities to unseen real-world environments. Please refer to the attached demo for a more intuitive illustration.
+
+
+
+
+
+
+Conclusion
+
+
+
+In summary, we propose an efficient and practical visual navigation framework based on floor plans, leveraging local and global condition extraction alongside a diffusion policy. Our method addresses the challenge of efficiently integrating visual information with the floor plan for optimal path planning. Meanwhile, visual odometry ensures stable localization, enhancing real-world applicability. Looking forward, we foresee the integration of multi-modal data, such as language or object information, further improving adaptability and robustness, paving the way for intelligent indoor service robots in complex environments.
+
+
+
+
+Limitations
+
+
+
+Despite the promising results, our approach has certain limitations. First, we assume a consistent scale between the floor plan and the real-world environment. However, in real scenarios, floor plans may exhibit distortions or scale mismatches, which could undermine navigation accuracy. Second, although our diffusion-based policy improves the agent’s obstacle avoidance ability, it still cannot guarantee fully collision-free behavior. To enable reliable deployment in practical applications, this issue must be further addressed.
+
+
+
+
+
+
+References
+
+
+      
+
+Boniardi et al. (2019)
+
+Boniardi, F.; Valada, A.; Mohan, R.; Caselitz, T.; and Burgard, W. 2019.
+
+
+Robot Localization in Floor Plans Using a Room Layout Edge Extraction Network.
+
+
+In International Conference on Intelligent Robots and Systems (IROS).
+
+
+      
+
+Chaplot et al. (2020a)
+
+Chaplot, D. S.; Gandhi, D. P.; Gupta, A.; and Salakhutdinov, R. R. 2020a.
+
+
+Object Goal Navigation using Goal-Oriented Semantic Exploration.
+
+
+In Advances in Neural Information Processing Systems (NeurIPS).
+
+
+      
+
+Chaplot et al. (2020b)
+
+Chaplot, D. S.; Salakhutdinov, R.; Gupta, A.; and Gupta, S. 2020b.
+
+
+Neural Topological SLAM for Visual Navigation.
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Chen et al. (2024)
+
+Chen, C.; Wang, R.; Vogel, C.; and Pollefeys, M. 2024.
+
+
+F3Loc: Fusion and Filtering for Floorplan Localization.
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Chen et al. (2025)
+
+Chen, J.; Lin, B.; Liu, X.; Ma, L.; Liang, X.; and Wong, K.-Y. K. 2025.
+
+
+Affordances-oriented planning using foundation models for continuous vision-language navigation.
+
+
+In AAAI Conference on Artificial Intelligence (AAAI).
+
+
+      
+
+Chen et al. (2022)
+
+Chen, S.; Guhur, P.-L.; Tapaswi, M.; Schmid, C.; and Laptev, I. 2022.
+
+
+Think Global, Act Local: Dual-Scale Graph Transformer for Vision-and-Language Navigation.
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Chi et al. (2023)
+
+Chi, C.; Feng, S.; Du, Y.; Xu, Z.; Cousineau, E.; Burchfiel, B.; and Song, S. 2023.
+
+
+Diffusion Policy: Visuomotor Policy Learning via Action Diffusion.
+
+
+In Robotics: Science and Systems (RSS).
+
+
+      
+
+Ericson and Jensfelt (2024)
+
+Ericson, L.; and Jensfelt, P. 2024.
+
+
+Beyond the Frontier: Predicting Unseen Walls from Occupancy Grids by Learning from Floor Plans.
+
+
+IEEE Robotics and Automation Letters (RA-L), 9(8): 6832–6839.
+
+
+      
+
+Ewe et al. (2024)
+
+Ewe, Z. L.; Chang, F.-H.; Huang, Y.-S.; and Fu, L.-C. 2024.
+
+
+Spatial Graph-Based Localization and Navigation on Scaleless Floorplan.
+
+
+IEEE Robotics and Automation Letters (RA-L), 9(4): 3932–3939.
+
+
+      
+
+Goswami et al. (2024)
+
+Goswami, R.; Sinha, H.; Amith, P.; Hari, J.; Krishnamurthy, P.; Rizzo, J.; and Khorrami, F. 2024.
+
+
+Floor Plan Based Active Global Localization and Navigation Aid for Persons with Blindness and Low Vision.
+
+
+IEEE Robotics and Automation Letters (RA-L), 9(12): 11058–11065.
+
+
+      
+
+Guo et al. (2024)
+
+Guo, Y.; Sun, J.; Zhang, R.; Jiang, Z.; Mi, Z.; Yao, C.; Ban, X.; and Obaidat, M. S. 2024.
+
+
+An Object-driven Navigation Strategy based on Active Perception and Semantic Association.
+
+
+IEEE Robotics and Automation Letters (RA-L), 9(8): 7110–7117.
+
+
+      
+
+Ho, Jain, and Abbeel (2020)
+
+Ho, J.; Jain, A.; and Abbeel, P. 2020.
+
+
+Denoising Diffusion Probabilistic Models.
+
+
+In Advances in Neural Information Processing Systems (NeurIPS).
+
+
+      
+
+Howard-Jenkins, Ruiz-Sarmiento, and Prisacariu (2021)
+
+Howard-Jenkins, H.; Ruiz-Sarmiento, J.-R.; and Prisacariu, V. A. 2021.
+
+
+LaLaLoc: Latent Layout Localisation in Dynamic, Unvisited Environments.
+
+
+In International Conference on Computer Vision (ICCV).
+
+
+      
+
+Huang et al. (2023)
+
+Huang, C.; Mees, O.; Zeng, A.; and Burgard, W. 2023.
+
+
+Visual Language Maps for Robot Navigation.
+
+
+In International Conference on Robotics and Automation (ICRA).
+
+
+      
+
+Huang et al. (2024)
+
+Huang, X.; Chi, Y.; Wang, R.; Li, Z.; Peng, X. B.; Shao, S.; Nikolic, B.; and Sreenath, K. 2024.
+
+
+DiffuseLoco: Real-Time Legged Locomotion Control with Diffusion from Offline Datasets.
+
+
+arXiv preprint arXiv:2404.19264.
+
+
+      
+
+Ke et al. (2024)
+
+Ke, B.; Obukhov, A.; Huang, S.; Metzger, N.; Daudt, R. C.; and Schindler, K. 2024.
+
+
+Repurposing diffusion-based image generators for monocular depth estimation.
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Li et al. (2021)
+
+Li, J.; Chan, C. L.; Le Chan, J.; Li, Z.; Wan, K. W.; and Yun Yau, W. 2021.
+
+
+Cognitive Navigation for Indoor Environment Using Floorplan.
+
+
+In International Conference on Intelligent Robots and Systems (IROS).
+
+
+      
+
+Li et al. (2025)
+
+Li, J.; Huang, W.; Wang, Z.; Liang, W.; Di, H.; and Liu, F. 2025.
+
+
+FloNa: Floor Plan Guided Embodied Visual Navigation.
+
+
+In AAAI Conference on Artificial Intelligence (AAAI).
+
+
+      
+
+Luigi (2025)
+
+Luigi, F. 2025.
+
+
+pySLAM: An Open-Source, Modular, and Extensible Framework for Visual SLAM.
+
+
+      
+
+Mur-Artal, Montiel, and Tardós (2015)
+
+Mur-Artal, R.; Montiel, J. M. M.; and Tardós, J. D. 2015.
+
+
+ORB-SLAM: A Versatile and Accurate Monocular SLAM System.
+
+
+Transactions on Robotics (T-RO), 31(5): 1147–1163.
+
+
+      
+
+Mur-Artal and Tardós (2017)
+
+Mur-Artal, R.; and Tardós, J. D. 2017.
+
+
+ORB-SLAM2: An Open-Source SLAM System for Monocular, Stereo, and RGB-D Cameras.
+
+
+Transactions on Robotics (T-RO), 33(5): 1255–1262.
+
+
+      
+
+Nichol and Dhariwal (2021)
+
+Nichol, A. Q.; and Dhariwal, P. 2021.
+
+
+Improved denoising diffusion probabilistic models.
+
+
+In International Conference on Machine Learning (ICML).
+
+
+      
+
+Pan et al. (2025)
+
+Pan, Y.; Xu, Y.; Liu, Z.; and Wang, H. 2025.
+
+
+Planning from imagination: Episodic simulation and episodic memory for vision-and-language navigation.
+
+
+In AAAI Conference on Artificial Intelligence (AAAI).
+
+
+      
+
+Partsey et al. (2022)
+
+Partsey, R.; Wijmans, E.; Yokoyama, N.; Dobosevych, O.; Batra, D.; and Maksymets, O. 2022.
+
+
+Is Mapping Necessary for Realistic PointGoal Navigation?
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Ramakrishnan et al. (2022)
+
+Ramakrishnan, S. K.; Chaplot, D. S.; Al-Halah, Z.; Malik, J.; and Grauman, K. 2022.
+
+
+PONI: Potential Functions for ObjectGoal Navigation With Interaction-Free Learning.
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Ronneberger, Fischer, and Brox (2015)
+
+Ronneberger, O.; Fischer, P.; and Brox, T. 2015.
+
+
+U-net: Convolutional networks for biomedical image segmentation.
+
+
+In International Conference on Medical Image Computing and Computer-Assisted Intervention (MICCAI).
+
+
+      
+
+Setalaphruk et al. (2003)
+
+Setalaphruk, V.; Ueno, A.; Kume, I.; Kono, Y.; and Kidode, M. 2003.
+
+
+Robot navigation in corridor environments using a sketch floor map.
+
+
+In International Symposium on Computational Intelligence in Robotics and Automation.
+
+
+      
+
+Simeonov et al. (2023)
+
+Simeonov, A.; Goyal, A.; Manuelli, L.; Yen-Chen, L.; Sarmiento, A.; Rodriguez, A.; Agrawal, P.; and Fox, D. 2023.
+
+
+Shelving, Stacking, Hanging: Relational Pose Diffusion for Multi-modal Rearrangement.
+
+
+In Conference on Robot Learning (CoRL).
+
+
+      
+
+Sridhar et al. (2024)
+
+Sridhar, A.; Shah, D.; Glossop, C.; and Levine, S. 2024.
+
+
+NoMaD: Goal Masked Diffusion Policies for Navigation and Exploration.
+
+
+In International Conference on Robotics and Automation (ICRA).
+
+
+      
+
+Tan and Le (2019)
+
+Tan, M.; and Le, Q. 2019.
+
+
+Efficientnet: Rethinking model scaling for convolutional neural networks.
+
+
+In International Conference on Machine Learning (ICML).
+
+
+      
+
+Wang et al. (2023)
+
+Wang, H.; Liang, W.; Van Gool, L.; and Wang, W. 2023.
+
+
+DREAMWALKER: Mental Planning for Continuous Vision-Language Navigation.
+
+
+In International Conference on Computer Vision (ICCV).
+
+
+      
+
+Waswani et al. (2017)
+
+Waswani, A.; Shazeer, N.; Parmar, N.; Uszkoreit, J.; Jones, L.; Gomez, A.; Kaiser, L.; and Polosukhin, I. 2017.
+
+
+Attention is all you need.
+
+
+In Advances in Neural Information Processing Systems (NeurIPS).
+
+
+      
+
+Wijmans et al. (2020)
+
+Wijmans, E.; Kadian, A.; Morcos, A.; Lee, S.; Essa, I.; Parikh, D.; Savva, M.; and Batra, D. 2020.
+
+
+DD-PPO: Learning Near-Perfect PointGoal Navigators from 2.5 Billion Frames.
+
+
+In International Conference on Learning Representations (ICLR).
+
+
+      
+
+Xia et al. (2018)
+
+Xia, F.; Zamir, A. R.; He, Z.; Sax, A.; Malik, J.; and Savarese, S. 2018.
+
+
+Gibson env: Real-world perception for embodied agents.
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Yokoyama et al. (2024)
+
+Yokoyama, N.; Ha, S.; Batra, D.; Wang, J.; and Bucher, B. 2024.
+
+
+VLFM: Vision-Language Frontier Maps for Zero-Shot Semantic Navigation.
+
+
+In International Conference on Robotics and Automation (ICRA).
+
+
+      
+
+Yu et al. (2024)
+
+Yu, X.; Zhang, S.; Song, X.; Qin, X.; and Jiang, S. 2024.
+
+
+Trajectory diffusion for objectgoal navigation.
+
+
+      
+
+Zhao et al. (2021)
+
+Zhao, X.; Agrawal, H.; Batra, D.; and Schwing, A. G. 2021.
+
+
+The Surprising Effectiveness of Visual Odometry Techniques for Embodied PointGoal Navigation.
+
+
+In International Conference on Computer Vision (ICCV).
+
+
+      
+
+Zheng et al. (2024)
+
+Zheng, D.; Huang, S.; Zhao, L.; Zhong, Y.; and Wang, L. 2024.
+
+
+Towards Learning a Generalist Model for Embodied Navigation.
+
+
+In Conference on Computer Vision and Pattern Recognition (CVPR).
+
+
+      
+
+Zhou, Hong, and Wu (2024)
+
+Zhou, G.; Hong, Y.; and Wu, Q. 2024.
+
+
+Navgpt: Explicit reasoning in vision-and-language navigation with large language models.
+
+
+In AAAI Conference on Artificial Intelligence (AAAI).
+
+
+    
+
+
+
+
+Figure A1: Failure case. The left column presents the GT path and the generated path on the floor plan. The right column showcases
+an RGB observation along with the predicted depth and visualizes the GT path, the generated path, and the shortest path on the observation.
+
+
+Table A1: Error Comparison of Localization Methods
+
+
+
+
+localization method
+Translation (m)
+Orientation (∘)
+
+
+mean
+median
+max
+mean
+median
+max
+
+
+vo
+1.531.53
+1.661.66
+4.284.28
+13.3513.35
+18.7218.72
+22.5122.51
+
+
+F3Loc
+3.443.44
+2.172.17
+9.479.47
+18.1418.14
+17.9617.96
+30.6430.64
+
+
+
+
+
+
+Appendix A Failure Case
+
+
+
+Fig. A1 illustrates a typical failure case where our model generates a path (red line) that deviates from the optimal path (green line), despite the global guidance (blue line) being correct. This occurs because, from current viewpoint, the region suggested by global guidance exhibits low depth. Consequently, GlocDiff produces a detour toward a region with higher depth to avoid a perceived collision risk. However, this perceived low depth is merely an illusion caused by the narrow field of view (FOV) and does not reflect that the suggested area is truly impassable. This indicates that a larger FOV could help generate more accurate actions.
+
+
+
+
+
+Appendix B Performance of vo and F3Loc
+
+
+
+We additionally evaluate the accuracy of two localization modules, i.e. vo (Luigi 2025) and F3Loc (Chen et al. 2024). The input images for localization are of size 512×512×3512\times 512\times 3, with both the vertical and horizontal fields of view set to 9090 degrees. We employ the multi-frame inference mode of the pre-trained F3Loc model to estimate camera poses. For vo, we initialize the camera pose of the first frame using the ground truth. Due to the lack of an absolute scale, we manually specify the initial displacement between the first and second frames as 0.040.04 m, corresponding to the average inter-frame motion observed in our dataset. We randomly sample a total of fifty episodes from ten scenes and compute the mean and median errors between the predicted and ground-truth poses at each time step. As shown in Tab. A1, vo demonstrates a higher average accuracy compared to F3Loc. Moreover, F3Loc exhibits occasional outliers, suggesting that its estimated poses abruptly jump to distant locations within the environment. Such discontinuous pose estimations are intolerable for GlocDiff. In contrast, although vo is susceptible to cumulative drift, the noise introduced remains within a range that GlocDiff can robustly tolerate, making vo a more suitable choice in practice.
+
+
+Table A2: Performance Comparison of Different Prediction Horizons on GlocDiff (GT).
+
+
+
+
+
+Steps
+
+
+1616
+3232
+4848
+
+
+SR(%) ↑\uparrow
+τc\tau_{c}
+1010
+77.4077.40
+79.6079.60
+79.0079.00
+
+
+3030
+89.8089.80
+92.8092.80
+91.8091.80
+
+
+5050
+94.0094.00
+94.2094.20
+94.4094.40
+
+
+∞\infty
+97.8097.80
+97.6097.60
+97.4097.40
+
+
+SPL(%) ↑\uparrow
+τc\tau_{c}
+1010
+62.6962.69
+66.6066.60
+65.0065.00
+
+
+3030
+67.8367.83
+70.3870.38
+69.0969.09
+
+
+5050
+68.6268.62
+70.9870.98
+70.3270.32
+
+
+∞\infty
+71.8971.89
+72.3672.36
+72.2372.23
+
+
+
+
+
+
+
+Appendix C Ablation on Prediction Horizon
+
+
+
+We examine how different action prediction horizons affect the performance of GlocDiff (GT). Specifically, we evaluate three configurations with prediction lengths of 16, 32, and 48 steps. All models are trained for 20 epochs until convergence. We evaluate all three models using a fixed distance threshold τd=0.25\tau_{d}=0.25, and vary the intervention count threshold τc\tau_{c} among 10, 30, 50, ∞\infty. According to Tab. A2, all three configurations yield comparable performance, with the 32-step model performing slightly better. Thus, we select a prediction horizon of 32 steps for evaluation.
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

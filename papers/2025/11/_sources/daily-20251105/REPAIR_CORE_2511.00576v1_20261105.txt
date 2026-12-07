@@ -1,0 +1,2660 @@
+
+
+
+FlashEVA: Accelerating LLM inference via Efficient Attention
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Background
+
+
+2.1 Softmax Attention
+
+2.2 Random Feature Attention
+
+
+2.2.1 Randomized Attention
+
+
+2.3 EVA Attention
+
+2.4 FlashAttention
+
+2.5 FlashEVA
+
+
+3 Experimental setup
+
+4 Results
+
+
+4.1 Finetuning Performance
+
+4.2 Inference throughput and Memory usage
+
+4.3 FlashEVA inference performance tradeoff
+
+4.4 FlashEVA Attention speedup
+
+
+5 Conclusion
+
+References
+
+A Related Work
+
+B Ablations
+
+
+B.1 EVA Local Window Attention Variants
+
+B.2 Impact of random feature sampling distribution
+
+B.3 Warming up new weights before finetuning
+
+B.4 Finetuning Duration
+
+
+C Additional results
+
+
+C.1 EVA kernel speedup
+
+
+D Additional experiments
+
+
+D.1 Increased finetuning duration
+
+D.2 Hybrid models
+
+D.3 Distillation experiments
+
+
+
+
+
+  
+    License: CC BY-NC-ND 4.0
+  
+  
+arXiv:2511.00576v1 [cs.CL] 01 Nov 2025
+
+
+
+FlashEVA: Accelerating LLM inference via Efficient Attention
+
+
+Juan Gabriel KostelecHuawei Technologies
+
+Email: juan.gabriel.kostelec@huawei.com
+
+  
+Qinghai GuoHuawei Technologies
+
+Email: guoqinghai@huawei.com
+
+
+Abstract
+    
+
+Transformer models have revolutionized natural language processing, achieving state-of-the-art performance and demonstrating remarkable scalability. However, their memory demands, particularly due to maintaining full context in memory, pose significant challenges for inference. In this paper, we present FlashEVA, an efficient implementation of EVA (Efficient Attention via Control Variates), and demonstrate how to finetune transformers to adapt to FlashEVA attention. Our method enables fine-tuning of Transformer models with as few as 1.5B tokens while preserving effectiveness across various downstream tasks. Notably, FlashEVA achieves up to 6.7x higher throughput and 5x lower peak GPU memory usage during inference compared to standard Transformer implementations. Despite these improvements, we observe limitations in retrieval-focused tasks. Our implementation offers control over the trade-off between throughput and accuracy through adjustable hyperparameters, providing flexibility for diverse use cases. This work represents a significant step towards more efficient and adaptable Transformer-based models for inference.
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Transformer models have become ubiquitous in the field of natural language processing, achieving state-of-the-art performance across a wide range of tasks (Dosovitskiy et al., 2021; Wang et al., 2019; Radford et al., 2019; Dong et al., 2018). Their success can be attributed to their ability to scale effectively and the possibility of parallel training, which has led to significant improvements in model capabilities (Kaplan et al., 2020; Gadre et al., 2024). However, these advancements come at a cost: Transformers have high memory requirements during inference, particularly due to the need for an ever-increasing cache to keep the full history in context (Pope et al., 2022).
+
+
+
+This memory constraint poses a significant challenge, especially as new use cases emerge that demand higher throughput. Such applications include inference on long contexts (e.g. Q&A over long documents or large codebases) (Rozière et al., 2024; Li et al., 2023; Guo et al., 2022; Shaham et al., 2022), agentic workflows that require exploring multiple trajectories in parallel (Yang et al., 2024a; Yao et al., 2023b), as well as workflows combining search algorithms with LLMs (Chen et al., 2023; Yao et al., 2023a; Wang & Zhou, 2024)
+
+
+
+As these demands grow, it becomes increasingly important to address the limitations of Transformer models. A crucial consideration is the desire to leverage the existing pre-trained Transformer models, avoiding the need for resource-intensive retraining from scratch. There are different approaches that aim to address these issues:
+
+
+• 
+
+
+Distributed KV cache storage, as shown by Liu et al. (2023a), can be achieved without communication overhead, due to the fact that the attention operation can be computed in a blockwise fashion (Dao et al., 2022). This allows the computation of different blocks to be done on separate devices and can in principle support an infinite context length provided enough GPUs are available.
+
+
+• 
+
+
+KV cache compression techniques aim to compress the existing KV cache Zhao et al. (2024); Yue et al. (2024), or discard uninformative tokens from the cache (Jiang et al., 2023; Han et al., 2024) to minimize the memory cost without sacrificing model performance.
+
+
+• 
+
+
+State-Space Models (SSMs) are an alternative class of models that have shown to be competitive with transformers on small to medium scale (Gu & Dao, ; Yang et al., 2023; Qin et al., 2024b; Peng et al., 2023). Recent works Wang et al. (2024); Bick et al. (2024) have shown that transformers can be efficiently distilled into Mamba, keeping most of the downstream performance.
+
+
+• 
+
+
+Linearized attention approaches aim to replace the Softmax attention in the transformer with linearized variants, which promises to reduce the computational and memory requirements of the attention (Zheng et al., 2023; Qin et al., 2022; Peng et al., 2021). Previous works attempting to adapt pretrained transformers into linearized transformers have not scaled or maintained model performance on downstream tasks (Chen et al., 2024; Mao, 2022; Kasai et al., 2021a).
+
+
+
+
+
+In this paper, we propose to revisit and enhance the Efficient Attention via Control Variates (EVA) method (Zheng et al., 2023) to address these challenges. We present an efficient implementation of EVA attention using custom CUDA and Triton kernels, which allows us to maintain the benefits of Transformer models while reducing their memory and computational footprint.
+
+
+
+Our approach demonstrates that Transformers can be fine-tuned with as little as 1.5 billion tokens, recovering most of the original performance on downstream tasks. Nevertheless, the performance still suffers on retrieval focused tasks, similar to previous approaches with linearized attention and state space models (Waleffe et al., 2024).
+
+
+
+While FlashEVA attention still requires to keep a cache of (compressed) past context, this overhead is less than the memory overhead for computing the prefix during model inference, and is thus does not represent a limitation for the inference. Notably, compared to vanilla transformers, our method achieves significant improvements in inference scenarios of particular interest, such as generating content with long prompts, handling extended generations, and maximizing parallel throughput. We report up to 6.7​x6.7x inference throughput increase on long sequence generation, and up to 5​x5x reduction in peak GPU memory usage on long sequence generation. Additionally, EVA attention allows for trading off memory and model performance in a principled manner, through two hyperparameters, allowing up to 50%50\% lower memory usage with 0.5%0.5\% accuracy impact on downstream task performance.
+
+
+
+The remainder of this paper is structured as follows: In Section 2, we review the theoretical foundations of EVA attention and introduce our efficient implementation, which we call FlashEVA. Section 3 details our experimental setup, including model architecture, training procedures, and evaluation metrics. Section 4 presents our results, comparing FlashEVA’s performance to existing methods across various tasks and inference scenarios. We also provide an in-depth analysis of the trade-offs between speed, accuracy, and memory usage. Finally, Section 5 concludes the paper, summarizing our findings and discussing potential avenues for future research in efficient attention mechanisms for large language models. An extended review of related works, as well as ablation studies are in the Appendix.
+
+
+
+
+
+2 Background
+
+
+
+This section provides a comprehensive review of key attention mechanisms, establishing the foundation for our work. We begin by revisiting the Softmax attention mechanism and elucidating its relationship to Random Feature Attention. Subsequently, we examine the Efficient Vision Attention (EVA) framework, which reinterprets Randomized Attention through the lens of control variates. Finally, we highlight the practical implementation challenges associated with EVA attention and demonstrate how these limitations can be addressed by reformulating the approach as Softmax attention over a modified set of keys and values.
+
+
+
+
+2.1 Softmax Attention
+
+
+
+Softmax attention is a fundamental component of transformer architectures. Let 𝑸∈ℝN×D{\bm{Q}}\in\mathbb{R}^{N\times D}, 𝑲∈ℝM×D{\bm{K}}\in\mathbb{R}^{M\times D}, and 𝑽∈ℝM×D{\bm{V}}\in\mathbb{R}^{M\times D} denote the query, key, and value matrices, respectively, where NN is the number of queries, MM is the number of keys and values, and DD is the dimensionality of the embedding space.11
+              1
+              
+              
+              
+            For simplicity, we omit the batch and head dimensions in our formulations. The Softmax attention mechanism for a single query vector 𝒒n{\bm{q}}_{n} (the nn-th row of 𝑸{\bm{Q}}) can be expressed as:
+
+
+
+
+
+SoftmaxAttn​(𝒒n,𝑲,𝑽):=∑m=1Mexp⁡(𝒒n⊤​𝒌m)∑m′=1Mexp⁡(𝒒n⊤​𝒌m′)​𝒗m⊤=∑m=1Msim​(𝒒n,𝒌m)∑m′=1Msim​(𝒒n,𝒌m′)​𝒗m⊤\text{SoftmaxAttn}({\bm{q}}_{n},{\bm{K}},{\bm{V}}):=\sum_{m=1}^{M}\frac{\exp({\bm{q}}_{n}^{\top}{\bm{k}}_{m})}{\sum_{m^{\prime}=1}^{M}\exp({\bm{q}}_{n}^{\top}{\bm{k}}_{m^{\prime}})}{\bm{v}}_{m}^{\top}=\sum_{m=1}^{M}\frac{\text{sim}({\bm{q}}_{n},{\bm{k}}_{m})}{\sum_{m^{\prime}=1}^{M}\text{sim}({\bm{q}}_{n},{\bm{k}}_{m^{\prime}})}{\bm{v}}_{m}^{\top}
+
+(1)
+
+
+where 𝒌m{\bm{k}}_{m} and 𝒗m{\bm{v}}_{m} are the mm-th rows of 𝑲{\bm{K}} and 𝑽{\bm{V}}, respectively, and sim​(⋅,⋅)\text{sim}(\cdot,\cdot) denotes the similarity function, typically implemented as a dot product.
+In the case of causal attention, the summation is restricted to m≤nm\leq n, ensuring that each token attends only to previous tokens and itself. It is important to note that computing the attention output for the latest query necessitates a summation over all previous timesteps, which is the reason why it is memory intensive to run inference with Softmax attention.
+
+
+
+
+
+2.2 Random Feature Attention
+
+
+
+Random Feature Attention, introduced by Peng et al. (2021) and Choromanski et al. (2022), leverages random feature methods (Rahimi & Recht, 2007) to linearize the exponential kernel in attention mechanisms. This approach approximates the exponential kernel using the following expectation:
+
+
+
+
+
+
+
+exp⁡(𝐱⊤​𝐲)=𝔼ω∼𝒩⁡(0,𝐈)​[ξ​(𝐱,ω)⊤​ξ​(𝐲,ω)]≈1S​∑s=1Sξ​(𝐱,ωs)⊤​ξ​(𝐲,ωs)\exp(\mathbf{x}^{\top}\mathbf{y})=\mathbb{E}_{\omega\sim\mathcal{N}(0,\mathbf{I})}\left[\xi(\mathbf{x},\omega)^{\top}\xi(\mathbf{y},\omega)\right]\approx\frac{1}{S}\sum_{s=1}^{S}\xi(\mathbf{x},\omega_{s})^{\top}\xi(\mathbf{y},\omega_{s})
+
+(2)
+
+
+
+
+where ξ⁡(⋅,⋅):ℝD×ℝD→ℝl\xi(\cdot,\cdot):\mathbb{R}^{D}\times\mathbb{R}^{D}\rightarrow\mathbb{R}^{l} is a randomized mapping that projects the input into a random feature space. While the exact formulation of this mapping differs slightly between Peng et al. (2021) and Choromanski et al. (2022), we adopt the latter’s approach, defining ξ⁡(𝐱,ω)=exp⁡(ω⊤​𝐱−12​‖𝐱‖2)\xi(\mathbf{x},\omega)=\exp\left(\omega^{\top}\mathbf{x}-\frac{1}{2}\|\mathbf{x}\|^{2}\right). Employing this random feature mapping, we can reformulate the standard attention mechanism as Random Feature Attention:
+
+
+
+
+
+
+
+∑m=1Mexp⁡(𝐪n⊤​𝐤m)∑m′=1Mexp⁡(𝐪n⊤​𝐤m′)​𝐯m⊤≈∑s=1Sξ​(𝐪n,ωs)⊤​∑m=1Mξ⁡(𝐤m,ωs)​𝐯m⊤∑s=1Sξ​(𝐪n,ωs)⊤​∑m′=1Mξ⁡(𝐤m′,ωs):=RFA​(𝐪n,𝐊,𝐕)\sum_{m=1}^{M}\frac{\exp(\mathbf{q}_{n}^{\top}\mathbf{k}_{m})}{\sum_{m^{\prime}=1}^{M}\exp(\mathbf{q}_{n}^{\top}\mathbf{k}_{m^{\prime}})}\mathbf{v}_{m}^{\top}\approx\frac{\sum_{s=1}^{S}\xi(\mathbf{q}_{n},\omega_{s})^{\top}\sum_{m=1}^{M}\xi(\mathbf{k}_{m},\omega_{s})\mathbf{v}_{m}^{\top}}{\sum_{s=1}^{S}\xi(\mathbf{q}_{n},\omega_{s})^{\top}\sum_{m^{\prime}=1}^{M}\xi(\mathbf{k}_{m^{\prime}},\omega_{s})}:=\text{RFA}(\mathbf{q}_{n},\mathbf{K},\mathbf{V})
+
+(3)
+
+
+
+
+
+2.2.1 Randomized Attention
+
+
+
+Furthermore, Zheng et al. (2022) demonstrate that the Softmax attention can be expressed as the following expectation:
+
+
+
+
+
+SoftmaxAttn​(𝐪n,𝐊,𝐕)=𝔼pn​(ω)​[fn​(ω)]=𝔼pn​(ω)​[ξ​(𝐪n,ω)T​∑m=1Mξ⁡(𝐤m,ω)​𝐯mTξ​(𝐪n,ω)T​∑m′=1Mξ⁡(𝐤m′,ω)]\text{SoftmaxAttn}(\mathbf{q}_{n},\mathbf{K},\mathbf{V})=\mathbb{E}_{p_{n}(\omega)}[f_{n}(\omega)]=\mathbb{E}_{p_{n}(\omega)}\left[\frac{\xi(\mathbf{q}_{n},\omega)^{T}\sum_{m=1}^{M}\xi(\mathbf{k}_{m},\omega)\mathbf{v}_{m}^{T}}{\xi(\mathbf{q}_{n},\omega)^{T}\sum_{m^{\prime}=1}^{M}\xi(\mathbf{k}_{m^{\prime}},\omega)}\right]
+
+(4)
+
+
+where pn​(ω)=∑m=1Mπm​𝒩​(ω,𝐪n+𝐤m,𝐈)p_{n}(\omega)=\sum_{m=1}^{M}\pi_{m}\mathcal{N}(\omega;\mathbf{q}_{n}+\mathbf{k}_{m},\mathbf{I}) represents the proposal distribution and πm=exp⁡(𝐪nT​𝐤m)∑m′=1Mexp⁡(𝐪nT​𝐤m′)\pi_{m}=\frac{\exp(\mathbf{q}_{n}^{T}\mathbf{k}_{m})}{\sum_{m^{\prime}=1}^{M}\exp(\mathbf{q}_{n}^{T}\mathbf{k}_{m^{\prime}})} denotes the component weight. The RFA attention can thus be interpreted as performing self-normalized importance sampling of Equation 4, utilizing q⁡(ω)=𝒩⁡(ω,0,𝐈)q(\omega)=\mathcal{N}(\omega;0,\mathbf{I}) as the proposal distribution. Consequently, the equivalent RFA formulation can be expressed as:
+
+
+
+
+
+
+
+RFA​(𝐪n,𝐊,𝐕)=𝔼q⁡(ω)​[pn​(ω)q⁡(ω)​fn​(ω)]𝔼q⁡(ω)​[pn​(ω)q⁡(ω)]≈∑s=1Spn​(ωs)q⁡(ωs)​fn​(ωs)∑s=1Spn​(ωs)q⁡(ωs)\text{RFA}(\mathbf{q}_{n},\mathbf{K},\mathbf{V})=\frac{\mathbb{E}_{q(\omega)}\left[\frac{p_{n}(\omega)}{q(\omega)}f_{n}(\omega)\right]}{\mathbb{E}_{q(\omega)}\left[\frac{p_{n}(\omega)}{q(\omega)}\right]}\approx\frac{\sum_{s=1}^{S}\frac{p_{n}(\omega_{s})}{q(\omega_{s})}f_{n}(\omega_{s})}{\sum_{s=1}^{S}\frac{p_{n}(\omega_{s})}{q(\omega_{s})}}
+
+(5)
+
+
+
+
+
+
+
+2.3 EVA Attention
+
+
+
+Zheng et al. (2023) demonstrate that RFA attention in the SNIS formulation (Equation 5) can be rewritten as a sum of control variate estimates. By altering the order of summation, we obtain:
+
+
+
+
+
+g⁡(ω)=∑s=1Spn​(ωs)q⁡(ωs)​fn​(ωs)=∑s=1S1S​∑m=1M𝒩⁡(ωs,0,I)Z​q​(ωs)​ξ​(qn,ωs)​ξ​(km,ωs)​vm=∑m=1Mgm​(ω)g(\omega)=\sum_{s=1}^{S}\frac{p_{n}(\omega_{s})}{q(\omega_{s})}f_{n}(\omega_{s})=\sum_{s=1}^{S}\frac{1}{S}\sum_{m=1}^{M}\frac{\mathcal{N}(\omega_{s};0,I)}{Zq(\omega_{s})}\xi(q_{n},\omega_{s})\xi(k_{m},\omega_{s})v_{m}=\sum_{m=1}^{M}g_{m}(\omega)
+
+(6)
+
+
+
+
+
+
+h⁡(ω)=∑s=1Spn​(ωs)q⁡(ωs)=∑s=1S1S​∑m=1M𝒩⁡(ωs,0,I)Z​q​(ωs)​ξ​(qn,ωs)​ξ​(km,ωs)=∑m=1Mhm​(ω)h(\omega)=\sum_{s=1}^{S}\frac{p_{n}(\omega_{s})}{q(\omega_{s})}=\sum_{s=1}^{S}\frac{1}{S}\sum_{m=1}^{M}\frac{\mathcal{N}(\omega_{s};0,I)}{Zq(\omega_{s})}\xi(q_{n},\omega_{s})\xi(k_{m},\omega_{s})=\sum_{m=1}^{M}h_{m}(\omega)
+
+(7)
+
+
+This simplification leads to a control variates formulation of RFA as a sum of control variate estimates for each token:
+
+
+
+
+
+RFA​(qn,K,V)=g⁡(ω)−β^​(ω)​(h⁡(ω)−𝔼⁡[h⁡(ω)])=∑m=1Mgm​(ω)−β^​(ω)​(hm​(ω)−𝔼⁡[hm​(ω)])\text{RFA}(q_{n},K,V)=g(\omega)-\hat{\beta}(\omega)\left(h(\omega)-\mathbb{E}\left[h(\omega)\right]\right)=\sum_{m=1}^{M}g_{m}(\omega)-\hat{\beta}(\omega)\left(h_{m}(\omega)-\mathbb{E}\left[h_{m}(\omega)\right]\right)
+
+(8)
+
+
+
+
+While RFA employs a single β⁡(ω)\beta(\omega) shared across all tokens, this approach can be generalized to utilize multiple coefficients. In the limit, where each token has its own coefficient, each control variate coefficient can be independently optimized to minimize variances, resulting in an exact recovery of Softmax attention. To balance approximation quality and computational efficiency, Zheng et al. (2023) propose locally shared coefficients.
+
+
+
+EVA attention incorporates a local attention component (for m∈Em\in E), which can be interpreted as locally optimizing the coefficients for individual tokens, as well as local RFA estimates of subsets of tokens (m∈𝒫cm\in\mathcal{P}_{c}) reweighed by their corresponding true attention score. The local set EE and the disjoint subsets {𝒫c}c=1C\{\mathcal{P}_{c}\}_{c=1}^{C} collectively comprise the full set of tokens over which attention is applied. Thus, EVA attention is formulated as:
+
+
+
+
+
+EVA​(qn,K,V):=g~​(ω)\displaystyle\text{EVA}(q_{n},K,V):=\tilde{g}(\omega)
+=∑m∈Eg~m​(ω)+∑c=1C∑m∈𝒫cg~m​(ω)\displaystyle=\sum_{m\in E}\tilde{g}_{m}(\omega)+\sum_{c=1}^{C}\sum_{m\in\mathcal{P}_{c}}\tilde{g}_{m}(\omega)
+
+(9)
+
+
+
+
+=∑m∈Eexp⁡(𝒒nT​𝒌m)Z​𝒗m+∑c=1C∑m∈𝒫cexp⁡(𝒒nT​𝒌m)Z​∑m∈𝒫c𝒈m​(ω)∑m∈𝒫c𝒉m​(ω)\displaystyle=\sum_{m\in E}\frac{\exp({\bm{q}}_{n}^{T}{\bm{k}}_{m})}{Z}{\bm{v}}_{m}+\sum_{c=1}^{C}\frac{\sum_{m\in\mathcal{P}_{c}}\exp({\bm{q}}_{n}^{T}{\bm{k}}_{m})}{Z}\frac{\sum_{m\in\mathcal{P}_{c}}{\bm{g}}_{m}(\omega)}{\sum_{m\in\mathcal{P}_{c}}{\bm{h}}_{m}(\omega)}
+
+
+
+
+
+For practical implementation, the normalization constant requires approximation, as computing it would necessitate summing over all Keys in the context, leading to quadratic complexity in the attention:
+
+
+
+
+
+Z=∑m∈Eexp⁡(qnT​km)+∑c=1C∑m∈𝒫cexp⁡(qnT​km)≈∑m∈Eexp⁡(qnT​km)+∑c=1Cexp⁡(qnT​k~c)Z=\sum_{m\in E}\exp(q_{n}^{T}k_{m})+\sum_{c=1}^{C}\sum_{m\in\mathcal{P}_{c}}\exp(q_{n}^{T}k_{m})\approx\sum_{m\in E}\exp(q_{n}^{T}k_{m})+\sum_{c=1}^{C}\exp(q_{n}^{T}\tilde{k}_{c})
+
+(10)
+
+
+Furthermore, to efficiently compute βc​(ω)\beta_{c}(\omega), EVA attention employs a single random sample (i.e., S=1S=1), which eliminates the dependency of βc​(ω)\beta_{c}(\omega) on the query qnq_{n}, allowing for precomputation across all queries. For a comprehensive derivation and detailed explanation of term calculations, we refer the reader to Zheng et al. (2023).
+
+
+
+
+
+2.4 FlashAttention
+
+
+
+The standard Softmax attention algorithm is split into the following operations:
+
+
+
+
+
+S=QK⊤∈ℝN×NP=softmax​(S)∈ℝN×NO=PV∈ℝN×d\textbf{S}=\textbf{Q}\textbf{K}^{\top}\in\mathbb{R}^{N\times N}\quad\textbf{P}=\text{softmax}(\textbf{S})\in\mathbb{R}^{N\times N}\quad\textbf{O}=\textbf{P}\textbf{V}\in\mathbb{R}^{N\times d}
+
+(11)
+
+
+This means that each intermediate step gets written back to High Bandwidth Memory in the GPU, which has a much lower bandwidth than the much faster on-chip SRAM. Dao et al. (2022) introduce FlashAttention, an IO-aware algorithm for exactly computing the Softmax attention (equation 1). It leverages tiling and recomputation to avoid writing any of the intermediate steps into HBM. Specifically, the attention matrix P gets recomputed in the backward pass. This allows significant speedup of the Softmax attention operation, especially for longer sequences.
+
+
+
+
+
+2.5 FlashEVA
+
+
+
+We now demonstrate that EVA attention can be reformulated as Softmax attention over a modified set of keys and values, encompassing both the original keys from the local chunk and derived keys and values from the random feature approximation. By substituting the normalization constant ZZ from Equation 10 into Equation 9, we can express EVA attention as:
+
+
+
+
+
+
+
+EVA​(𝐪n,𝐊,𝐕)≈∑m∈Eexp⁡(𝐪n⊤​𝐤m)​𝐯m+∑c=1Cexp⁡(𝐪n⊤​𝐤~c)​β^c​(ω)∑m∈Eexp⁡(𝐪n⊤​𝐤m)+∑c=1Cexp⁡(𝐪n⊤​𝐤~c)=SoftmaxAttn​(𝐪n,𝐊~,𝐕~)\text{EVA}(\mathbf{q}_{n},\mathbf{K},\mathbf{V})\approx\frac{\sum_{m\in E}\exp(\mathbf{q}_{n}^{\top}\mathbf{k}_{m})\mathbf{v}_{m}+\sum_{c=1}^{C}\exp(\mathbf{q}_{n}^{\top}\tilde{\mathbf{k}}_{c})\hat{\beta}_{c}(\omega)}{\sum_{m\in E}\exp(\mathbf{q}_{n}^{\top}\mathbf{k}_{m})+\sum_{c=1}^{C}\exp(\mathbf{q}_{n}^{\top}\tilde{\mathbf{k}}_{c})}=\text{SoftmaxAttn}(\mathbf{q}_{n},\tilde{\mathbf{K}},\tilde{\mathbf{V}})
+
+(12)
+
+
+
+
+where ii ranges over both m∈Em\in E and c∈{1,…,C}c\in\{1,\ldots,C\}. We define the augmented key and value sets as:
+
+
+
+
+
+
+
+𝐊~\displaystyle\tilde{\mathbf{K}}
+={𝐤m∣m∈E}∪{𝐤~c∣c∈{1,…,C}}\displaystyle=\{\mathbf{k}_{m}\mid m\in E\}\cup\{\tilde{\mathbf{k}}_{c}\mid c\in\{1,\ldots,C\}\}
+
+(13)
+
+
+
+𝐕~\displaystyle\tilde{\mathbf{V}}
+={𝐯m∣m∈E}∪{β^c​(ω)∣c∈{1,…,C}}\displaystyle=\{\mathbf{v}_{m}\mid m\in E\}\cup\{\hat{\beta}_{c}(\omega)\mid c\in\{1,\ldots,C\}\}
+
+(14)
+
+
+
+
+Note, in the rest of the paper, we refer to the 𝐤~c\tilde{\mathbf{k}}_{c} and β^c​(ω)\hat{\beta}_{c}(\omega) as RFA keys and values, or simply random feature-based tokens. This reformulation allows us to leverage existing optimized attention implementations. In the non-causal setting, we can directly utilize the FlashAttention CUDA kernels (Dao et al., 2022) to optimize FlashEVA’s performance. The causal setting, however, presents additional challenges. It necessitates attending separately to past keys and random-feature based keys, requiring a custom attention mask not supported by the standard FlashAttention implementation. To address this, we adapt the FlashAttention Triton kernels22
+              2
+              
+              
+              
+            Available at: https://github.com/Dao-AILab/flash-attention/blob/main/flash_attn/flash_attn_triton.py to accommodate the required attention mask.
+
+
+
+This adaptation facilitates a significant enhancement to the original EVA attention mechanism. Specifically, it enables the implementation of a sliding window for local attention, which has the potential to improve model performance by providing an effectively larger context window for the deeper attention layers in the model.
+
+
+
+
+
+
+3 Experimental setup
+
+
+
+Our main experiments leverage the open-source Pythia checkpoints (Biderman et al., 2023) for fine-tuning. This choice provides a consistent family of models at various scales, enabling us to evaluate our method’s scalability while maintaining architectural and pretraining consistency.
+
+
+
+Pythia was pretrained on the Pile (Gao et al., 2020), an 825 GB corpus of English text designed for language model pretraining. To minimize discrepancies between pretraining and fine-tuning setups that could impact the efficiency of adaptation to a different attention mechanism, we utilize the same dataset for model fine-tuning. Due to copyright disputes rendering the original dataset unavailable, we employ the uncopyrighted version accessible on HuggingFace33
+            3
+            
+            
+            
+          https://huggingface.co/datasets/monology/pile-uncopyrighted.
+
+
+
+We fine-tune the models for 50​k50k steps with a sequence length of 20482048 and a total batch size of 16, amounting to approximately 1.6​B1.6B tokens. For larger models, we initially warm up the attention layers for 2​k2k steps (using a constant learning rate of 3​e−43e-4) before continuing the fine-tuning of all weights for an additional 48​k48k steps (using a one-cycle cosine decay schedule). This approach mitigates the risk of large gradients disrupting the pre-learned weights and enhances training stability.
+
+
+
+To accelerate training, we employ custom-implemented Triton kernels for FlashEVA, torch compile, and mixed precision. As these optimizations can cause instabilities in larger models during the initial stages of training due to large gradients, we conduct the first 2​k2k steps without mixed precision or custom Triton kernels.
+
+
+
+We adapt the Pythia model to incorporate gated output projection in the attention layer, similar to Sun et al. (2023) and Chen et al. (2024). To stabilize training, we clip the values and reduce the variance of the random weights in EVA attention. Additionally, we employ RoPE positional encoding (Su et al., 2023) during fine-tuning with FlashEVA, applied to all tokens prior to the random feature projections. Detailed ablation studies on various model and training choices are presented in the Appendix.
+
+
+
+For downstream model performance evaluation, we utilize the LM evaluation harness (Gao et al., 2024) to conduct reproducible assessments. Following prior work (Chen et al., 2024; Biderman et al., 2023), we select six tasks: PIQA (Bisk et al., 2019), WinoGrande (Sakaguchi et al., 2019), WSC (Sakaguchi et al., 2019), ARC-C and ARC-E (Clark et al., 2018), and LogiQA (Liu et al., 2020). To further assess the model’s retrieval capabilities, we include two additional tasks: FDA (Arora et al., 2023) and SWDE (Arora et al., 2024a).
+
+
+
+To assess inference throughput, we consider a fixed prefix/prompt of 20482048 tokens, similar to Gu & Dao (), with varying numbers of generated tokens ranging from 10241024 to 1024010240. To measure maximum throughput, we explore batch sizes up to 32. For the EVA hyperparameters inference performance trade-off analysis, we constrain the setting to a prefix of 20482048 tokens and 10241024 generated tokens.
+
+
+
+
+
+4 Results
+
+
+
+
+4.1 Finetuning Performance
+
+
+Table 1: Comparison of downstream task performance for various attention mechanisms across different model sizes. Results show accuracy scores for six general language understanding tasks (left) and two long-context tasks (right). Bold indicates the best performance for each model size, while underlined values represent the second-best. FlashEVA demonstrates competitive performance with Pythia (full attention) on general tasks while outperforming DiJiang and sliding window attention in most cases.
+
+
+
+
+Model
+WinoGrande
+PiQA
+WSC
+ARC-E
+ARC-C
+LogiQA
+Avg.
+SWDE
+FDA
+
+
+Pythia-1B
+0.521
+0.610
+0.590
+0.407
+0.253
+0.272
+0.442
+0.635
+0.579
+
+
+FlashEVA-1B
+0.500
+0.608
+0.557
+0.407
+0.240
+0.261
+0.429
+0.112
+0.012
+
+
+DiJiang-1B
+0.497
+0.590
+0.513
+0.356
+0.221
+0.226
+0.401
+0.032
+0.000
+
+
+Pythia-410M
+0.509
+0.596
+0.559
+0.392
+0.231
+0.269
+0.426
+0.629
+0.517
+
+
+FlashEVA-410M
+0.510
+0.597
+0.566
+0.379
+0.237
+0.250
+0.423
+0.074
+0.004
+
+
+FlashEVA-410M (dist.)
+0.521
+0.664
+0.619
+0.435
+0.248
+0.261
+0.458
+0.137
+0.005
+
+
+DiJiang-410M
+0.506
+0.588
+0.533
+0.348
+0.221
+0.232
+0.405
+0.029
+0.000
+
+
+FlashEVA-160M
+0.512
+0.582
+0.510
+0.347
+0.225
+0.251
+0.405
+0.060
+0.001
+
+
+Pythia-160M
+0.493
+0.570
+0.532
+0.331
+0.210
+0.281
+0.403
+0.152
+0.247
+
+
+DiJiang-160M
+0.488
+0.568
+0.523
+0.326
+0.226
+0.234
+0.394
+0.010
+0.000
+
+
+FlashEVA-70M
+0.506
+0.567
+0.522
+0.328
+0.222
+0.250
+0.399
+0.011
+0.000
+
+
+Pythia-70M
+0.502
+0.560
+0.516
+0.325
+0.216
+0.278
+0.399
+0.094
+0.120
+
+
+DiJiang-70M
+0.506
+0.558
+0.512
+0.325
+0.217
+0.238
+0.393
+0.001
+0.000
+
+
+
+
+
+The experimental results demonstrate that FlashEVA effectively recovers the performance of Pythia on the majority of downstream tasks across various model sizes, ranging from 70M to 1B parameters. Notably, the average performance across six downstream tasks is nearly identical to the Pythia baseline, despite utilizing only 1.6B tokens for finetuning. Furthermore, FlashEVA consistently outperforms DiJiang across all model sizes, suggesting that the random feature approach employed by FlashEVA provides a more effective approximation of Softmax attention.
+
+
+
+However, an exception is observed in retrieval-focused tasks, where the pairwise interaction facilitated by full Softmax attention appears to be crucial. In these tasks, while FlashEVA marginally outperforms DiJiang, it exhibits significantly lower performance compared to both the Softmax and sliding window attention baselines. This suboptimal performance can be attributed to the absence of a sliding window mechanism in FlashEVA’s architecture. Although we have implemented a FlashEVA variant incorporating sliding window attention (detailed in the Appendix), it was not employed in the current experiments due to training instabilities on larger models, likely stemming from the custom Triton kernel implementation.
+
+
+
+Interestingly, the sliding window attention baseline exhibits remarkably robust performance, recovering a substantial portion of Softmax attention’s capabilities, with a more pronounced performance gap in retrieval tasks (but higher than FlashEVA or DiJiang). This phenomenon may be partially explained by the limited finetuning of 1.6B tokens, which, while sufficient for adaptation to sliding window attention, may be suboptimal for larger models to fully leverage the FlashEVA or DiJiang attention mechanisms. It is noteworthy that FlashEVA outperforms sliding window attention on smaller models, with this performance differential diminishing as model size increases. Additionally, the sliding window in the attention effectively expands the context window of deeper attention layers, resulting in a more expressive model.
+
+
+
+Bick et al. (2024) recently proposed distilling transformers into Mamba architectures. To compare their approach with our method, we fine-tuned the Phi-1.5-1.3B model into FlashEVA and DiJiang architectures. As evident from the results in Table 2, the distillation approach significantly outperforms our fine-tuning method. However, it is important to note several key differences in the experimental setup. Firstly, their method used twice the amount tokens for training. Secondly, their approach leveraged multiple stages in the process and employed a specialized distillation objective, potentially enabling more effective learning. FlashEVA’s improvements are orthogonal to the training setup employed in the training approach, so we hypothesize that combining FlashEVA with a distillation training objective could yield competitive performance.
+
+
+Table 2: Downstream task performance comparison of Phi-1.5 model variants. Results show accuracy percentages for various benchmarks, as well as their average.
+
+
+
+
+Model
+WinoG.
+ARC-E
+ARC-C
+PiQA
+HellaS.
+Lamb.
+Avg.
+
+
+
+
+Phi-1.5-1.3B
+73.4
+75.6
+48.0
+76.6
+62.6
+53.4
+64.9
+
+
+Phi-Mamba-1.5B
+71.7
+74.0
+44.1
+75.5
+60.2
+50.1
+62.6
+
+
+Phi-Mamba-1.5B (stage 3)
+62.8
+64.3
+27.8
+75.6
+52.6
+43.8
+54.5
+
+
+Phi-FlashEVA
+54.7
+47.8
+28.9
+72.5
+51.1
+34.3
+48.2
+
+
+Phi-FlashEVA-Stage2 (take 2)
+57.3
+60.0
+30.7
+70.2
+43.2
+22.1
+47.3
+
+
+Phi-FlashEVA-Stage3
+54.9
+51.9
+27.1
+67.1
+38.1
+17.4
+42.7
+
+
+Phi-DiJiang
+51.2
+43.1
+26.3
+69.2
+41.8
+19.3
+41.8
+
+
+
+
+
+
+
+4.2 Inference throughput and Memory usage
+
+
+
+Figure 1 presents a comparative analysis of inference throughput and peak GPU memory utilization across various attention mechanisms for different generation lengths. Despite FlashEVA’s theoretical design incorporating a cache that scales with sequence length, our empirical observations reveal that peak memory consumption occurs during prefix computation. In practical scenarios, FlashEVA thus exhibits peak memory usage comparable to Sliding Window Attention, while DiJiang Attention demonstrates the lowest memory footprint. Notably, FlashEVA achieves a significant reduction in peak memory usage, up to 5-fold—compared to the vanilla Transformer.
+
+
+
+Our results further indicate that FlashEVA surpasses DiJiang Attention in terms of throughput, while marginally underperforming Sliding Window Attention. This performance differential can be attributed to two factors: (1) the reduced number of sequential operations required for token computation in Sliding Window Attention, and (2) the generally memory-bound nature of inference tasks. Nevertheless, FlashEVA demonstrates substantial throughput improvements over the vanilla Transformer, achieving a 2-fold increase when generating 1024 tokens and up to a 6.7-fold improvement for 10240 token generation tasks.
+
+
+Figure 1: Comparative analysis of maximum throughput and peak GPU memory usage across different attention mechanisms and generation lengths.
+
+
+
+
+
+4.3 FlashEVA inference performance tradeoff
+
+
+
+(Flash)EVA introduces two key hyperparameters that influence its performance and computational requirements: the local attention window size and the number of keys/values compressed into a single random feature-based token. Generally, larger local attention windows or reduced token compression result in increased computational costs.
+
+
+
+Our findings demonstrate that FlashEVA can substantially reduce peak memory usage while maintaining competitive performance. Certain configurations decrease peak memory by up to 50% with only a 0.5% reduction in average performance on downstream tasks (excluding retrieval-focused tasks). Moreover, we observe up to a 50% increase in total inference throughput with minimal performance degradation. It is noteworthy that configurations with larger local attention windows exhibit superior performance on retrieval-focused tasks. However, we do not include these tasks in the reported average accuracy, hypothesizing that hybrid models may offer a more favorable trade-off for retrieval task performance.
+
+
+
+Interestingly, the configuration used for our main results (local window size 256, RFA chunk size 16) is suboptimal in terms of inference performance. Our analysis suggests that configurations (256,8)(256,8) or (512,8)(512,8) may offer a more optimal balance between performance and computational efficiency.
+
+
+Figure 2: Performance trade-offs between average downstream accuracy and generation throughput or peak GPU memory for various FlashEVA-410M configurations. Each point represents a unique combination of local attention window size and RFA chunk size.
+
+
+
+
+
+4.4 FlashEVA Attention speedup
+
+
+
+We benchmark the time to run a forward and backward pass of the (Flash)EVA attention layer and compare it to FlashAttention2 kernels. We evaluate at different sequence lengths, adjusting batch sizes to maintain a constant total token count. FlashEVA used a local attention window of size 256 and another 128 random-feature based tokens.
+
+
+
+Despite its theoretical promise of improved computational complexity, EVA attention encounters challenges similar to previous linear attention implementations, where practical performance gains fail to materialize, particularly when compared to the efficient FlashAttention implementation. FlashEVA attention does achieve speedups over FlashAttention2 for longer sequences due to its lower computational complexity, up to 2.2x on for the 16k sequence length. However, for shorter sequences, the overhead associated with random feature computation results in slower performance.
+
+
+Figure 3: Comparison of forward and backward pass execution times for (Flash)EVA attention layer and FlashAttention2, including both causal and non-causal attention variants. Results are reported for a constant number of chunks CC across different sequence lengths, varying chunk size accordingly. Additional results with fixed chunk size and varying CC are presented in the Appendix, yielding qualitatively similar outcomes.
+
+
+
+
+
+
+5 Conclusion
+
+
+
+This paper presents FlashEVA, an efficient implementation of EVA attention, demonstrating its application for addressing memory constraints in traditional Transformer models during inference. Our experiments reveal that EVA attention enables effective fine-tuning of Transformer models with minimal performance degradation, particularly when retaining a few attention layers.
+
+
+
+Unlike state-space models such as Mamba, EVA attention still requires maintaining a cache that grows with sequence length, however, it is orthogonal to other KV cache compression techniques. As the compression in EVA attention is integral to the forward pass rather than a post-hoc operation, we anticipate high compatibility with existing KV cache compression methods, potentially leading to further reductions in KV cache overhead. This synergistic exploration remains a promising avenue for future work.
+
+
+
+Our work on FlashEVA attention represents a significant advancement towards more efficient Transformer models, addressing critical challenges in large language model inference. By balancing performance preservation with memory efficiency, we contribute to ongoing efforts to enhance the accessibility and applicability of advanced language models across diverse computational environments and use cases.
+
+
+
+
+
+References
+
+
+      
+
+Akyürek et al. (2024)
+
+Ekin Akyürek, Bailin Wang, Yoon Kim, and Jacob Andreas.
+
+
+In-Context Language Learning: Architectures and Algorithms, January 2024.
+
+
+URL http://arxiv.org/abs/2401.12973.
+
+
+arXiv:2401.12973 [cs].
+
+
+      
+
+Arora et al. (2023)
+
+Simran Arora, Brandon Yang, Sabri Eyuboglu, Avanika Narayan, Andrew Hojel, Immanuel Trummer, and Christopher Ré.
+
+
+Language models enable simple systems for generating structured views of heterogeneous data lakes, 2023.
+
+
+      
+
+Arora et al. (2024a)
+
+Simran Arora, Sabri Eyuboglu, Michael Zhang, Aman Timalsina, Silas Alberti, Dylan Zinsley, James Zou, Atri Rudra, and Christopher Ré.
+
+
+Simple linear attention language models balance the recall-throughput tradeoff, 2024a.
+
+
+      
+
+Arora et al. (2024b)
+
+Simran Arora, Sabri Eyuboglu, Michael Zhang, Aman Timalsina, Silas Alberti, Dylan Zinsley, James Zou, Atri Rudra, and Christopher Ré.
+
+
+Simple linear attention language models balance the recall-throughput tradeoff, February 2024b.
+
+
+URL http://arxiv.org/abs/2402.18668.
+
+
+arXiv:2402.18668 [cs].
+
+
+      
+
+Beck et al. (2024)
+
+Maximilian Beck, Korbinian Pöppel, Markus Spanring, Andreas Auer, Oleksandra Prudnikova, Michael Kopp, Günter Klambauer, Johannes Brandstetter, and Sepp Hochreiter.
+
+
+xLSTM: Extended Long Short-Term Memory, May 2024.
+
+
+URL http://arxiv.org/abs/2405.04517.
+
+
+arXiv:2405.04517 [cs, stat].
+
+
+      
+
+Bick et al. (2024)
+
+Aviv Bick, Kevin Y. Li, Eric P. Xing, J. Zico Kolter, and Albert Gu.
+
+
+Transformers to SSMs: Distilling Quadratic Knowledge to Subquadratic Models, August 2024.
+
+
+URL http://arxiv.org/abs/2408.10189.
+
+
+arXiv:2408.10189 [cs].
+
+
+      
+
+Biderman et al. (2023)
+
+Stella Biderman, Hailey Schoelkopf, Quentin Anthony, Herbie Bradley, Kyle O’Brien, Eric Hallahan, Mohammad Aflah Khan, Shivanshu Purohit, USVSN Sai Prashanth, Edward Raff, Aviya Skowron, Lintang Sutawika, and Oskar van der Wal.
+
+
+Pythia: A suite for analyzing large language models across training and scaling, 2023.
+
+
+URL https://arxiv.org/abs/2304.01373.
+
+
+      
+
+Bisk et al. (2019)
+
+Yonatan Bisk, Rowan Zellers, Ronan Le Bras, Jianfeng Gao, and Yejin Choi.
+
+
+Piqa: Reasoning about physical commonsense in natural language, 2019.
+
+
+URL https://arxiv.org/abs/1911.11641.
+
+
+      
+
+Chen et al. (2024)
+
+Hanting Chen, Zhicheng Liu, Xutao Wang, Yuchuan Tian, and Yunhe Wang.
+
+
+Dijiang: Efficient large language models through compact kernelization, 2024.
+
+
+URL https://arxiv.org/abs/2403.19928.
+
+
+      
+
+Chen et al. (2023)
+
+Wenhu Chen, Xueguang Ma, Xinyi Wang, and William W. Cohen.
+
+
+Program of thoughts prompting: Disentangling computation from reasoning for numerical reasoning tasks, 2023.
+
+
+URL https://arxiv.org/abs/2211.12588.
+
+
+      
+
+Choromanski et al. (2022)
+
+Krzysztof Choromanski, Valerii Likhosherstov, David Dohan, Xingyou Song, Andreea Gane, Tamas Sarlos, Peter Hawkins, Jared Davis, Afroz Mohiuddin, Lukasz Kaiser, David Belanger, Lucy Colwell, and Adrian Weller.
+
+
+Rethinking Attention with Performers, November 2022.
+
+
+URL http://arxiv.org/abs/2009.14794.
+
+
+arXiv:2009.14794 [cs, stat].
+
+
+      
+
+Clark et al. (2018)
+
+Peter Clark, Isaac Cowhey, Oren Etzioni, Tushar Khot, Ashish Sabharwal, Carissa Schoenick, and Oyvind Tafjord.
+
+
+Think you have solved question answering? try arc, the ai2 reasoning challenge, 2018.
+
+
+URL https://arxiv.org/abs/1803.05457.
+
+
+      
+
+Dao & Gu (2024)
+
+Tri Dao and Albert Gu.
+
+
+Transformers are SSMs: Generalized Models and Efficient Algorithms Through Structured State Space Duality, May 2024.
+
+
+URL http://arxiv.org/abs/2405.21060.
+
+
+arXiv:2405.21060 [cs].
+
+
+      
+
+Dao et al. (2022)
+
+Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, and Christopher Ré.
+
+
+Flashattention: Fast and memory-efficient exact attention with io-awareness, 2022.
+
+
+URL https://arxiv.org/abs/2205.14135.
+
+
+      
+
+De et al. (2024)
+
+Soham De, Samuel L. Smith, Anushan Fernando, Aleksandar Botev, George Cristian-Muraru, Albert Gu, Ruba Haroun, Leonard Berrada, Yutian Chen, Srivatsan Srinivasan, Guillaume Desjardins, Arnaud Doucet, David Budden, Yee Whye Teh, Razvan Pascanu, Nando De Freitas, and Caglar Gulcehre.
+
+
+Griffin: Mixing Gated Linear Recurrences with Local Attention for Efficient Language Models, February 2024.
+
+
+URL http://arxiv.org/abs/2402.19427.
+
+
+arXiv:2402.19427 [cs].
+
+
+      
+
+Dong et al. (2018)
+
+Linhao Dong, Shuang Xu, and Bo Xu.
+
+
+Speech-transformer: A no-recurrence sequence-to-sequence model for speech recognition.
+
+
+2018 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP), pp.  5884–5888, 2018.
+
+
+URL https://api.semanticscholar.org/CorpusID:52287921.
+
+
+      
+
+Dosovitskiy et al. (2021)
+
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby.
+
+
+An image is worth 16x16 words: Transformers for image recognition at scale, 2021.
+
+
+URL https://arxiv.org/abs/2010.11929.
+
+
+      
+
+Fu et al. (2023)
+
+Daniel Y. Fu, Tri Dao, Khaled K. Saab, Armin W. Thomas, Atri Rudra, and Christopher Ré.
+
+
+Hungry Hungry Hippos: Towards Language Modeling with State Space Models, April 2023.
+
+
+URL http://arxiv.org/abs/2212.14052.
+
+
+arXiv:2212.14052 [cs].
+
+
+      
+
+Gadre et al. (2024)
+
+Samir Yitzhak Gadre, Georgios Smyrnis, Vaishaal Shankar, Suchin Gururangan, Mitchell Wortsman, Rulin Shao, Jean Mercat, Alex Fang, Jeffrey Li, Sedrick Keh, Rui Xin, Marianna Nezhurina, Igor Vasiljevic, Jenia Jitsev, Luca Soldaini, Alexandros G. Dimakis, Gabriel Ilharco, Pang Wei Koh, Shuran Song, Thomas Kollar, Yair Carmon, Achal Dave, Reinhard Heckel, Niklas Muennighoff, and Ludwig Schmidt.
+
+
+Language models scale reliably with over-training and on downstream tasks, 2024.
+
+
+URL https://arxiv.org/abs/2403.08540.
+
+
+      
+
+Gao et al. (2020)
+
+Leo Gao, Stella Biderman, Sid Black, Laurence Golding, Travis Hoppe, Charles Foster, Jason Phang, Horace He, Anish Thite, Noa Nabeshima, Shawn Presser, and Connor Leahy.
+
+
+The pile: An 800gb dataset of diverse text for language modeling, 2020.
+
+
+URL https://arxiv.org/abs/2101.00027.
+
+
+      
+
+Gao et al. (2024)
+
+Leo Gao, Jonathan Tow, Baber Abbasi, Stella Biderman, Sid Black, Anthony DiPofi, Charles Foster, Laurence Golding, Jeffrey Hsu, Alain Le Noac’h, Haonan Li, Kyle McDonell, Niklas Muennighoff, Chris Ociepa, Jason Phang, Laria Reynolds, Hailey Schoelkopf, Aviya Skowron, Lintang Sutawika, Eric Tang, Anish Thite, Ben Wang, Kevin Wang, and Andy Zou.
+
+
+A framework for few-shot language model evaluation, 07 2024.
+
+
+URL https://zenodo.org/records/12608602.
+
+
+      
+
+Glorioso et al. (2024)
+
+Paolo Glorioso, Quentin Anthony, Yury Tokpanov, James Whittington, Jonathan Pilault, Adam Ibrahim, and Beren Millidge.
+
+
+Zamba: A Compact 7B SSM Hybrid Model, May 2024.
+
+
+URL http://arxiv.org/abs/2405.16712.
+
+
+arXiv:2405.16712 [cs].
+
+
+      
+
+(23)
+
+Albert Gu and Tri Dao.
+
+
+Mamba: Linear-Time Sequence Modeling with Selective State Spaces.
+
+
+      
+
+Guo et al. (2022)
+
+Mandy Guo, Joshua Ainslie, David Uthus, Santiago Ontanon, Jianmo Ni, Yun-Hsuan Sung, and Yinfei Yang.
+
+
+Longt5: Efficient text-to-text transformer for long sequences, 2022.
+
+
+URL https://arxiv.org/abs/2112.07916.
+
+
+      
+
+Han et al. (2024)
+
+Chi Han, Qifan Wang, Hao Peng, Wenhan Xiong, Yu Chen, Heng Ji, and Sinong Wang.
+
+
+LM-Infinite: Zero-Shot Extreme Length Generalization for Large Language Models, June 2024.
+
+
+URL http://arxiv.org/abs/2308.16137.
+
+
+arXiv:2308.16137 [cs].
+
+
+      
+
+Hua et al. (2022)
+
+Weizhe Hua, Zihang Dai, Hanxiao Liu, and Quoc V. Le.
+
+
+Transformer Quality in Linear Time, June 2022.
+
+
+URL http://arxiv.org/abs/2202.10447.
+
+
+arXiv:2202.10447 [cs].
+
+
+      
+
+Jelassi et al. (2024)
+
+Samy Jelassi, David Brandfonbrener, Sham M. Kakade, and Eran Malach.
+
+
+Repeat After Me: Transformers are Better than State Space Models at Copying, February 2024.
+
+
+URL http://arxiv.org/abs/2402.01032.
+
+
+arXiv:2402.01032 [cs].
+
+
+      
+
+Jiang et al. (2023)
+
+Huiqiang Jiang, Qianhui Wu, Chin-Yew Lin, Yuqing Yang, and Lili Qiu.
+
+
+LLMLingua: Compressing Prompts for Accelerated Inference of Large Language Models, December 2023.
+
+
+URL http://arxiv.org/abs/2310.05736.
+
+
+arXiv:2310.05736 [cs].
+
+
+      
+
+Jiang et al. (2024)
+
+Huiqiang Jiang, Qianhui Wu, Xufang Luo, Dongsheng Li, Chin-Yew Lin, Yuqing Yang, and Lili Qiu.
+
+
+LongLLMLingua: Accelerating and Enhancing LLMs in Long Context Scenarios via Prompt Compression, August 2024.
+
+
+URL http://arxiv.org/abs/2310.06839.
+
+
+arXiv:2310.06839 [cs].
+
+
+      
+
+Kaplan et al. (2020)
+
+Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B. Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec Radford, Jeffrey Wu, and Dario Amodei.
+
+
+Scaling laws for neural language models, 2020.
+
+
+URL https://arxiv.org/abs/2001.08361.
+
+
+      
+
+Kasai et al. (2021a)
+
+Jungo Kasai, Hao Peng, Yizhe Zhang, Dani Yogatama, Gabriel Ilharco, Nikolaos Pappas, Yi Mao, Weizhu Chen, and Noah A. Smith.
+
+
+Finetuning pretrained transformers into rnns, 2021a.
+
+
+URL https://arxiv.org/abs/2103.13076.
+
+
+      
+
+Kasai et al. (2021b)
+
+Jungo Kasai, Hao Peng, Yizhe Zhang, Dani Yogatama, Gabriel Ilharco, Nikolaos Pappas, Yi Mao, Weizhu Chen, and Noah A. Smith.
+
+
+Finetuning Pretrained Transformers into RNNs, September 2021b.
+
+
+URL http://arxiv.org/abs/2103.13076.
+
+
+arXiv:2103.13076 [cs].
+
+
+      
+
+Katharopoulos et al. (2020)
+
+Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pappas, and François Fleuret.
+
+
+Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention, August 2020.
+
+
+URL http://arxiv.org/abs/2006.16236.
+
+
+arXiv:2006.16236 [cs, stat].
+
+
+      
+
+Li et al. (2023)
+
+Raymond Li, Loubna Ben Allal, Yangtian Zi, Niklas Muennighoff, Denis Kocetkov, Chenghao Mou, Marc Marone, Christopher Akiki, Jia Li, Jenny Chim, Qian Liu, Evgenii Zheltonozhskii, Terry Yue Zhuo, Thomas Wang, Olivier Dehaene, Mishig Davaadorj, Joel Lamy-Poirier, João Monteiro, Oleh Shliazhko, Nicolas Gontier, Nicholas Meade, Armel Zebaze, Ming-Ho Yee, Logesh Kumar Umapathi, Jian Zhu, Benjamin Lipkin, Muhtasham Oblokulov, Zhiruo Wang, Rudra Murthy, Jason Stillerman, Siva Sankalp Patel, Dmitry Abulkhanov, Marco Zocca, Manan Dey, Zhihan Zhang, Nour Fahmy, Urvashi Bhattacharyya, Wenhao Yu, Swayam Singh, Sasha Luccioni, Paulo Villegas, Maxim Kunakov, Fedor Zhdanov, Manuel Romero, Tony Lee, Nadav Timor, Jennifer Ding, Claire Schlesinger, Hailey Schoelkopf, Jan Ebert, Tri Dao, Mayank Mishra, Alex Gu, Jennifer Robinson, Carolyn Jane Anderson, Brendan Dolan-Gavitt, Danish Contractor, Siva Reddy, Daniel Fried, Dzmitry Bahdanau, Yacine Jernite, Carlos Muñoz Ferrandis, Sean Hughes, Thomas Wolf, Arjun Guha, Leandro von
+Werra, and Harm de Vries.
+
+
+Starcoder: may the source be with you!, 2023.
+
+
+URL https://arxiv.org/abs/2305.06161.
+
+
+      
+
+Liu et al. (2023a)
+
+Hao Liu, Matei Zaharia, and Pieter Abbeel.
+
+
+Ring attention with blockwise transformers for near-infinite context, 2023a.
+
+
+URL https://arxiv.org/abs/2310.01889.
+
+
+      
+
+Liu et al. (2020)
+
+Jian Liu, Leyang Cui, Hanmeng Liu, Dandan Huang, Yile Wang, and Yue Zhang.
+
+
+Logiqa: A challenge dataset for machine reading comprehension with logical reasoning, 2020.
+
+
+URL https://arxiv.org/abs/2007.08124.
+
+
+      
+
+Liu et al. (2023b)
+
+Zirui Liu, Jiayi Yuan, Hongye Jin, Shaochen Zhong, Zhaozhuo Xu, Vladimir Braverman, Beidi Chen, and Xia Hu.
+
+
+KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache.
+
+
+2023b.
+
+
+doi: 10.13140/RG.2.2.28167.37282.
+
+
+URL http://arxiv.org/abs/2402.02750.
+
+
+arXiv:2402.02750 [cs].
+
+
+      
+
+Ma et al. (2023)
+
+Xuezhe Ma, Chunting Zhou, Xiang Kong, Junxian He, Liangke Gui, Graham Neubig, Jonathan May, and Luke Zettlemoyer.
+
+
+Mega: Moving Average Equipped Gated Attention, January 2023.
+
+
+URL http://arxiv.org/abs/2209.10655.
+
+
+arXiv:2209.10655 [cs].
+
+
+      
+
+Mao (2022)
+
+Huanru Henry Mao.
+
+
+Fine-tuning pre-trained transformers into decaying fast weights, 2022.
+
+
+URL https://arxiv.org/abs/2210.04243.
+
+
+      
+
+Mehta et al. (2022)
+
+Harsh Mehta, Ankit Gupta, Ashok Cutkosky, and Behnam Neyshabur.
+
+
+Long Range Language Modeling via Gated State Spaces, July 2022.
+
+
+URL http://arxiv.org/abs/2206.13947.
+
+
+arXiv:2206.13947 [cs].
+
+
+      
+
+Merrill et al. (2024)
+
+William Merrill, Jackson Petty, and Ashish Sabharwal.
+
+
+The Illusion of State in State-Space Models, April 2024.
+
+
+URL http://arxiv.org/abs/2404.08819.
+
+
+arXiv:2404.08819 [cs].
+
+
+      
+
+Orvieto et al. (2023)
+
+Antonio Orvieto, Samuel L. Smith, Albert Gu, Anushan Fernando, Caglar Gulcehre, Razvan Pascanu, and Soham De.
+
+
+Resurrecting Recurrent Neural Networks for Long Sequences, March 2023.
+
+
+URL http://arxiv.org/abs/2303.06349.
+
+
+arXiv:2303.06349 [cs].
+
+
+      
+
+Peng et al. (2023)
+
+Bo Peng, Eric Alcaide, Quentin Anthony, Alon Albalak, Samuel Arcadinho, Stella Biderman, Huanqi Cao, Xin Cheng, Michael Chung, Matteo Grella, Kranthi Kiran GV, Xuzheng He, Haowen Hou, Jiaju Lin, Przemyslaw Kazienko, Jan Kocon, Jiaming Kong, Bartlomiej Koptyra, Hayden Lau, Krishna Sri Ipsit Mantri, Ferdinand Mom, Atsushi Saito, Guangyu Song, Xiangru Tang, Bolun Wang, Johan S. Wind, Stanislaw Wozniak, Ruichong Zhang, Zhenyuan Zhang, Qihang Zhao, Peng Zhou, Qinghua Zhou, Jian Zhu, and Rui-Jie Zhu.
+
+
+RWKV: Reinventing RNNs for the Transformer Era, December 2023.
+
+
+URL http://arxiv.org/abs/2305.13048.
+
+
+arXiv:2305.13048 [cs].
+
+
+      
+
+Peng et al. (2021)
+
+Hao Peng, Nikolaos Pappas, Dani Yogatama, Roy Schwartz, Noah A. Smith, and Lingpeng Kong.
+
+
+Random Feature Attention, March 2021.
+
+
+URL http://arxiv.org/abs/2103.02143.
+
+
+arXiv:2103.02143 [cs].
+
+
+      
+
+Pope et al. (2022)
+
+Reiner Pope, Sholto Douglas, Aakanksha Chowdhery, Jacob Devlin, James Bradbury, Anselm Levskaya, Jonathan Heek, Kefan Xiao, Shivani Agrawal, and Jeff Dean.
+
+
+Efficiently Scaling Transformer Inference, November 2022.
+
+
+URL http://arxiv.org/abs/2211.05102.
+
+
+arXiv:2211.05102 [cs].
+
+
+      
+
+Qin et al. (2022)
+
+Zhen Qin, Weixuan Sun, Hui Deng, Dongxu Li, Yunshen Wei, Baohong Lv, Junjie Yan, Lingpeng Kong, and Yiran Zhong.
+
+
+cosFormer: Rethinking Softmax in Attention, February 2022.
+
+
+URL http://arxiv.org/abs/2202.08791.
+
+
+arXiv:2202.08791 [cs].
+
+
+      
+
+Qin et al. (2024a)
+
+Zhen Qin, Dong Li, Weigao Sun, Weixuan Sun, Xuyang Shen, Xiaodong Han, Yunshen Wei, Baohong Lv, Xiao Luo, Yu Qiao, and Yiran Zhong.
+
+
+TransNormerLLM: A Faster and Better Large Language Model with Improved TransNormer, January 2024a.
+
+
+URL http://arxiv.org/abs/2307.14995.
+
+
+arXiv:2307.14995 [cs].
+
+
+      
+
+Qin et al. (2024b)
+
+Zhen Qin, Songlin Yang, Weixuan Sun, Xuyang Shen, Dong Li, Weigao Sun, and Yiran Zhong.
+
+
+HGRN2: Gated Linear RNNs with State Expansion, April 2024b.
+
+
+URL http://arxiv.org/abs/2404.07904.
+
+
+arXiv:2404.07904 [cs].
+
+
+      
+
+Radford et al. (2019)
+
+Alec Radford, Jeff Wu, Rewon Child, David Luan, Dario Amodei, and Ilya Sutskever.
+
+
+Language models are unsupervised multitask learners.
+
+
+2019.
+
+
+URL https://api.semanticscholar.org/CorpusID:160025533.
+
+
+      
+
+Rahimi & Recht (2007)
+
+Ali Rahimi and Benjamin Recht.
+
+
+Random features for large-scale kernel machines.
+
+
+In Neural Information Processing Systems, 2007.
+
+
+URL https://api.semanticscholar.org/CorpusID:877929.
+
+
+      
+
+Rozière et al. (2024)
+
+Baptiste Rozière, Jonas Gehring, Fabian Gloeckle, Sten Sootla, Itai Gat, Xiaoqing Ellen Tan, Yossi Adi, Jingyu Liu, Romain Sauvestre, Tal Remez, Jérémy Rapin, Artyom Kozhevnikov, Ivan Evtimov, Joanna Bitton, Manish Bhatt, Cristian Canton Ferrer, Aaron Grattafiori, Wenhan Xiong, Alexandre Défossez, Jade Copet, Faisal Azhar, Hugo Touvron, Louis Martin, Nicolas Usunier, Thomas Scialom, and Gabriel Synnaeve.
+
+
+Code llama: Open foundation models for code, 2024.
+
+
+URL https://arxiv.org/abs/2308.12950.
+
+
+      
+
+Sakaguchi et al. (2019)
+
+Keisuke Sakaguchi, Ronan Le Bras, Chandra Bhagavatula, and Yejin Choi.
+
+
+Winogrande: An adversarial winograd schema challenge at scale, 2019.
+
+
+URL https://arxiv.org/abs/1907.10641.
+
+
+      
+
+Shaham et al. (2022)
+
+Uri Shaham, Elad Segal, Maor Ivgi, Avia Efrat, Ori Yoran, Adi Haviv, Ankit Gupta, Wenhan Xiong, Mor Geva, Jonathan Berant, and Omer Levy.
+
+
+Scrolls: Standardized comparison over long language sequences, 2022.
+
+
+URL https://arxiv.org/abs/2201.03533.
+
+
+      
+
+Su et al. (2023)
+
+Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen, and Yunfeng Liu.
+
+
+Roformer: Enhanced transformer with rotary position embedding, 2023.
+
+
+URL https://arxiv.org/abs/2104.09864.
+
+
+      
+
+Sun et al. (2023)
+
+Yutao Sun, Li Dong, Shaohan Huang, Shuming Ma, Yuqing Xia, Jilong Xue, Jianyong Wang, and Furu Wei.
+
+
+Retentive Network: A Successor to Transformer for Large Language Models, July 2023.
+
+
+URL http://arxiv.org/abs/2307.08621.
+
+
+arXiv:2307.08621 [cs].
+
+
+      
+
+Team et al. (2024)
+
+Jamba Team, Barak Lenz, Alan Arazi, Amir Bergman, Avshalom Manevich, Barak Peleg, Ben Aviram, Chen Almagor, Clara Fridman, Dan Padnos, Daniel Gissin, Daniel Jannai, Dor Muhlgay, Dor Zimberg, Edden M. Gerber, Elad Dolev, Eran Krakovsky, Erez Safahi, Erez Schwartz, Gal Cohen, Gal Shachaf, Haim Rozenblum, Hofit Bata, Ido Blass, Inbal Magar, Itay Dalmedigos, Jhonathan Osin, Julie Fadlon, Maria Rozman, Matan Danos, Michael Gokhman, Mor Zusman, Naama Gidron, Nir Ratner, Noam Gat, Noam Rozen, Oded Fried, Ohad Leshno, Omer Antverg, Omri Abend, Opher Lieber, Or Dagan, Orit Cohavi, Raz Alon, Ro’i Belson, Roi Cohen, Rom Gilad, Roman Glozman, Shahar Lev, Shaked Meirom, Tal Delbari, Tal Ness, Tomer Asida, Tom Ben Gal, Tom Braude, Uriya Pumerantz, Yehoshua Cohen, Yonatan Belinkov, Yuval Globerson, Yuval Peleg Levy, and Yoav Shoham.
+
+
+Jamba-1.5: Hybrid Transformer-Mamba Models at Scale, August 2024.
+
+
+URL http://arxiv.org/abs/2408.12570.
+
+
+arXiv:2408.12570 [cs].
+
+
+      
+
+Waleffe et al. (2024)
+
+Roger Waleffe, Wonmin Byeon, Duncan Riach, Brandon Norick, Vijay Korthikanti, Tri Dao, Albert Gu, Ali Hatamizadeh, Sudhakar Singh, Deepak Narayanan, Garvit Kulshreshtha, Vartika Singh, Jared Casper, Jan Kautz, Mohammad Shoeybi, and Bryan Catanzaro.
+
+
+An Empirical Study of Mamba-based Language Models, June 2024.
+
+
+URL http://arxiv.org/abs/2406.07887.
+
+
+arXiv:2406.07887 [cs].
+
+
+      
+
+Wang et al. (2023)
+
+Junxiong Wang, Jing Nathan Yan, Albert Gu, and Alexander M. Rush.
+
+
+Pretraining Without Attention, May 2023.
+
+
+URL http://arxiv.org/abs/2212.10544.
+
+
+arXiv:2212.10544 [cs].
+
+
+      
+
+Wang et al. (2024)
+
+Junxiong Wang, Daniele Paliotta, Avner May, Alexander M. Rush, and Tri Dao.
+
+
+The Mamba in the Llama: Distilling and Accelerating Hybrid Models, August 2024.
+
+
+URL http://arxiv.org/abs/2408.15237.
+
+
+arXiv:2408.15237 [cs].
+
+
+      
+
+Wang et al. (2019)
+
+Qiang Wang, Bei Li, Tong Xiao, Jingbo Zhu, Changliang Li, Derek F. Wong, and Lidia S. Chao.
+
+
+Learning deep transformer models for machine translation, 2019.
+
+
+URL https://arxiv.org/abs/1906.01787.
+
+
+      
+
+Wang & Zhou (2024)
+
+Xuezhi Wang and Denny Zhou.
+
+
+Chain-of-thought reasoning without prompting, 2024.
+
+
+URL https://arxiv.org/abs/2402.10200.
+
+
+      
+
+Wen et al. (2024)
+
+Kaiyue Wen, Xingyu Dang, and Kaifeng Lyu.
+
+
+RNNs are not Transformers (Yet): The Key Bottleneck on In-context Retrieval, February 2024.
+
+
+URL http://arxiv.org/abs/2402.18510.
+
+
+arXiv:2402.18510 [cs, stat].
+
+
+      
+
+Yang et al. (2024a)
+
+John Yang, Carlos E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao, Karthik Narasimhan, and Ofir Press.
+
+
+Swe-agent: Agent-computer interfaces enable automated software engineering, 2024a.
+
+
+URL https://arxiv.org/abs/2405.15793.
+
+
+      
+
+Yang et al. (2023)
+
+Songlin Yang, Bailin Wang, Yikang Shen, Rameswar Panda, and Yoon Kim.
+
+
+Gated Linear Attention Transformers with Hardware-Efficient Training, December 2023.
+
+
+URL http://arxiv.org/abs/2312.06635.
+
+
+arXiv:2312.06635 [cs].
+
+
+      
+
+Yang et al. (2024b)
+
+Songlin Yang, Bailin Wang, Yu Zhang, Yikang Shen, and Yoon Kim.
+
+
+Parallelizing Linear Transformers with the Delta Rule over Sequence Length, June 2024b.
+
+
+URL http://arxiv.org/abs/2406.06484.
+
+
+arXiv:2406.06484 [cs].
+
+
+      
+
+Yao et al. (2023a)
+
+Shunyu Yao, Dian Yu, Jeffrey Zhao, Izhak Shafran, Thomas L. Griffiths, Yuan Cao, and Karthik Narasimhan.
+
+
+Tree of thoughts: Deliberate problem solving with large language models, 2023a.
+
+
+URL https://arxiv.org/abs/2305.10601.
+
+
+      
+
+Yao et al. (2023b)
+
+Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, and Yuan Cao.
+
+
+React: Synergizing reasoning and acting in language models, 2023b.
+
+
+URL https://arxiv.org/abs/2210.03629.
+
+
+      
+
+Yue et al. (2024)
+
+Yuxuan Yue, Zhihang Yuan, Haojie Duanmu, Sifan Zhou, Jianlong Wu, and Liqiang Nie.
+
+
+WKVQuant: Quantizing Weight and Key/Value Cache for Large Language Models Gains More, February 2024.
+
+
+URL http://arxiv.org/abs/2402.12065.
+
+
+arXiv:2402.12065 [cs].
+
+
+      
+
+Zancato et al. (2024)
+
+Luca Zancato, Arjun Seshadri, Yonatan Dukler, Aditya Golatkar, Yantao Shen, Benjamin Bowman, Matthew Trager, Alessandro Achille, and Stefano Soatto.
+
+
+B’MOJO: Hybrid State Space Realizations of Foundation Models with Eidetic and Fading Memory, July 2024.
+
+
+URL http://arxiv.org/abs/2407.06324.
+
+
+arXiv:2407.06324 [cs].
+
+
+      
+
+Zhang et al. (2024)
+
+Michael Zhang, Kush Bhatia, Hermann Kumbong, and Christopher Ré.
+
+
+The Hedgehog & the Porcupine: Expressive Linear Attentions with Softmax Mimicry, February 2024.
+
+
+URL http://arxiv.org/abs/2402.04347.
+
+
+arXiv:2402.04347 [cs].
+
+
+      
+
+Zhang et al. (2023)
+
+Zhenyu Zhang, Ying Sheng, Tianyi Zhou, Tianlong Chen, Lianmin Zheng, Ruisi Cai, Zhao Song, Yuandong Tian, Christopher Ré, Clark Barrett, Zhangyang Wang, and Beidi Chen.
+
+
+H$_2$O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models, December 2023.
+
+
+URL http://arxiv.org/abs/2306.14048.
+
+
+arXiv:2306.14048 [cs].
+
+
+      
+
+Zhao et al. (2024)
+
+Yilong Zhao, Chien-Yu Lin, Kan Zhu, Zihao Ye, Lequn Chen, Size Zheng, Luis Ceze, Arvind Krishnamurthy, Tianqi Chen, and Baris Kasikci.
+
+
+Atom: Low-bit Quantization for Efficient and Accurate LLM Serving, April 2024.
+
+
+URL http://arxiv.org/abs/2310.19102.
+
+
+arXiv:2310.19102 [cs].
+
+
+      
+
+Zheng et al. (2022)
+
+Lin Zheng, Chong Wang, and Lingpeng Kong.
+
+
+Linear Complexity Randomized Self-attention Mechanism, June 2022.
+
+
+URL http://arxiv.org/abs/2204.04667.
+
+
+arXiv:2204.04667 [cs].
+
+
+      
+
+Zheng et al. (2023)
+
+Lin Zheng, Jianbo Yuan, Chong Wang, and Lingpeng Kong.
+
+
+Efficient Attention via Control Variates, February 2023.
+
+
+URL http://arxiv.org/abs/2302.04542.
+
+
+arXiv:2302.04542 [cs].
+
+
+    
+
+
+
+
+
+
+Appendix A Related Work
+
+
+
+Linear transformers
+Linear transformers were introduced by (Katharopoulos et al., 2020) where they also showed their formulation as RNNs. Following works Peng et al. (2021); Zheng et al. (2022); Qin et al. (2022); Choromanski et al. (2022), focused on improving the features maps used in linear transformers to close the gap to Vanilla transformer. Subsequent works added also architectural improvements, such as output gating of the attention Qin et al. (2024a); Sun et al. (2023); Hua et al. (2022), and (learned) decay of the hidden state Yang et al. (2023); Ma et al. (2023); Peng et al. (2023). Despite closing the performance gap to transformers on most tasks, there are still fundamental limitations of linear transformers, especially when it comes to retrieval tasks and in context learning (Arora et al., 2024b; Merrill et al., 2024; Akyürek et al., 2024). Finally, (Dao & Gu, 2024) also showed that there exists a connection between linear transformers and specific subset of SSM models. 
+State Space Models Deep State Space Models were introduced as an efficient architecture to model long sequences. S4, DSS showed promising results on long range synthetic tasks. Later models such as GSS (Mehta et al., 2022), BiGS (Wang et al., 2023), and H3 (Fu et al., 2023) introduced gating as a way to increase the expressivity of the model (i.e. increase the interactivity between tokens). The newest generation of models (Mamba (Gu & Dao, ), GLA Yang et al. (2023), DeltaNet (Yang et al., 2024b), HGRNN (Qin et al., 2024b), xLSTM(Beck et al., 2024)) introduce input dependent SSM parameters, which does not allow the SSM to be expressed as a convolution over the input, however, it can still be computed efficiently with parallel scan. These models are achieving comparable performance to Transformers on language modeling tasks, and crucially, have significantly higher throughput, thanks to the fact, that they do not require to store the full past context on inference, but rather only the hidden state.
+
+
+
+Hybrid Models
+Currently, the biggest gap in performance between SSMs/Linear transformer models and Transformer models is the performance on (in context) retrieval tasks (Wen et al., 2024; Jelassi et al., 2024). Consequently, many of the recent models propose to use a combination of attention and recurrent layers in the same model Zancato et al. (2024). Griffin (De et al., 2024) uses a combination of Linear Recurrent Units (Orvieto et al., 2023) with sliding window attention layers, matching the performance of Llama-2, while achieving lower latency and higher throughput on inference in models of size up to 14B parameters. Similarly, Dao & Gu (2024); Waleffe et al. (2024); Glorioso et al. (2024) use a combination of Mamba layers and Attention layers to achieve same or better performance than transformer based baselines.
+
+
+
+Distilling transformers into RNNs
+This idea has been initially investigated by Kasai et al. (2021b), where they replaced the Sofmax in the attention with learnable feature maps for the queries and keys, composed of a one layer MLP with ReLU activation and then finetuned the pretrained transformer model. They obtained substantial memory savings and inference speedup, however, the performance lagged the pretrained transformer performance on language modelling and machine translation tasks.
+(Zhang et al., 2024) improved on this by finetuning the transformer into a linearized transformers, where an additional loss terms is used to match the linearized attention to the softmax attention. However, this method required having access to teh full attention matrix of the base transformer during training, which is computationally expensive. Instead, recent works (Bick et al., 2024; Wang et al., 2024) apply more involved distillation methods to distill Transformers into (hybrid) Mamba based models with as few as 3B tokens. They show competitive performance to Transformer on downstream tasks on models up to 7B parameters.
+
+
+
+KV cache compression The autoregressive nature of language models requires storing the full past context to produce the next new token. To speed up inference, caching key-value states (KV-Cache) in memory is a simple yet effective technique Pope et al. (2022), however, this necessitates a large amount of memory. Consequently, there are several lines of research that looked into compressing KV cache. Quantization based techniques 
+            (
+            )
+           Zhao et al. (2024); Yue et al. (2024); Zhang et al. (2023); Liu et al. (2023b) aim to reduce the memory footprint needed by each token in the cache. Eviction based techniques seek ways to keep only a subset of tokens in the KV cache without sacrificing model performance significantly Jiang et al. (2024); Jiang et al. (2023); Han et al. (2024). Additionally, some works looked at compressing the cache via low rank projection of the tokens. Unlike these approaches, our method compresses the cache through summarizing chunks of tokens into single tokens as part of the attention mechanism itself.
+
+
+
+
+
+
+Appendix B Ablations
+
+
+
+
+B.1 EVA Local Window Attention Variants
+
+
+
+While the original EVA implementation employs local attention with potentially overlapping windows, recent approaches favor sliding window attention due to its ability to extend the model’s effective context window with depth. Our Triton kernel implementations support both variants, prompting a comparative analysis of their performance.
+
+
+
+We finetuned the Pythia-70M checkpoint on the Pile dataset for 50​k50k steps, utilizing a learning rate of 3​e−43e-4 with a one-cycle cosine decay schedule and 10001000 steps of warmup. The AdamW optimizer was employed with parameters (0.9,0.95)(0.9,0.95) and a weight decay of 0.10.1. The total batch size was set to 16, with a sequence length of 20482048.
+
+
+Figure 4: Comparison of training loss and gradient norm during finetuning of CausalEVA with local attention and sliding window attention. The sliding window variant achieves marginally lower loss for the 70M model, but exhibits more unstable gradients with frequent large spikes in norm. The local attention variant demonstrates occasional loss spikes, potentially attributable to the random weight sampling in EVA attention.
+
+
+
+
+
+B.2 Impact of random feature sampling distribution
+
+
+
+While Zheng et al. (2023) employ a standard normal distribution centered around the μc\mu_{c} vector for each group as the proposal distribution for random features, we observed that this approach leads to instabilities during the training of larger models. To mitigate this issue and stabilize the training process, we introduce a clipping and downscaling mechanism for the distribution width. This modification results in smoother training trajectories with fewer spikes. We define the modified sampling distribution qc​(ω)q_{c}(\omega) as:
+
+
+
+
+
+qc​(ω):=λ⋅clip[−1,1]​(𝒩⁡(ω,μc,I))q_{c}(\omega):=\lambda\cdot\text{clip}_{[-1,1]}\left(\mathcal{N}(\omega;\mu_{c},I)\right)
+
+(15)
+
+
+where λ=0.1\lambda=0.1 is the scaling parameter, and clip[−1,1]​(⋅)\text{clip}_{[-1,1]}(\cdot) denotes the clipping operation that constrains values to the interval [−1,1][-1,1]. Figure 5 illustrates the effectiveness of our proposed sampling method by comparing the training loss trajectories of models initialized with clipped and unclipped weight distributions.
+
+
+Figure 5: Comparison of training loss trajectories for models initialized with clipped and unclipped weight distributions, demonstrating the stabilizing effect of our proposed sampling method.
+
+
+
+
+
+B.3 Warming up new weights before finetuning
+
+
+
+During the transition from a standard transformer to a linearized variant, we observed that while the MLP is directly transferable, the attention layer undergoes significant changes. This discrepancy can lead to large gradients, potentially pushing weights away from their learned optima and, in larger models, causing numerical instabilities manifesting as NaN values during training. To mitigate these issues, we investigated various strategies for warming up the new weights utilized by FlashEVA or DiJiang attention mechanisms.
+
+
+
+We conducted experiments using the 70M Pythia model with CausalEVA attention, employing random weight clipping as defined in Equation equation 15. Our warmup protocol consisted of 2000 steps with a ’warmup and constant’ learning rate schedule, followed by 48​k48k steps using the configuration from our main experiments. Similar outcomes were observed for DiJiang finetuning, hence we omit those results for brevity. Based on these findings, we adopted the practice of warming up attention layer weights with full precision for experiments involving larger model sizes.
+
+
+Figure 6: Comparison of training loss stability and gradient norms across different training strategies. Warming up attention layers prior to finetuning yields the most stable training and minimizes gradient norm spikes, informing our approach for larger-scale model experiments.
+
+
+
+Figure 6 illustrates the comparative stability of training loss across various training configurations. We also present gradient norm trajectories for three key options, as their training curves exhibit notable similarities. The results demonstrate that warming up attention layers before proceeding with finetuning leads to the most stable training process and minimizes gradient norm fluctuations. Consequently, we adopted this approach for our experiments with larger model architectures.
+
+
+
+
+
+B.4 Finetuning Duration
+
+
+
+Recent work by Bick et al. (2024) demonstrated effective performance when distilling a transformer into a Mamba model using 3B tokens for finetuning. Motivated by this, we investigate the impact of finetuning duration on FlashEVA’s performance. We finetune the Pythia 70M model using consistent training setups and hyperparameters across experiments, varying the total steps: [50​k,100​k,200​k,350​k,500​k][50k,100k,200k,350k,500k]. We evaluate the minimum training loss achieved and the average accuracy on the downstream tasks (excluding retrieval focused tasks).
+
+
+Figure 7: Comparison of minimal training loss and average downstream task performance across varying finetuning durations. While extended finetuning leads to continued decrease in training loss, downstream performance remains relatively stable, suggesting limited benefits from prolonged training.
+
+
+
+Our results, illustrated in Figure 7, reveal that downstream performance remains relatively consistent across all tested finetuning durations, with variations falling within the range of random seed fluctuations. Consequently, we conduct our main experiments using 50k steps, corresponding to approximately 1.6B tokens.
+
+
+
+
+
+
+Appendix C Additional results
+
+
+
+
+C.1 EVA kernel speedup
+
+
+
+For the attention layer speed comparison, we consider sequence lengths [512,1024,2048,4096,8192,16384][512,1024,2048,4096,8192,16384], and we vary the batch size B=16384​Bm​i​nLB=\frac{16384B_{min}}{L}, where LL is the sequence length and Bm​i​nB_{min} is the minimum batch size at the longest sequence length. We considered Bm​i​n∈[1,2,4,8]B_{min}\in[1,2,4,8], and report the results for Bm​i​n=8B_{min}=8 (however, the results are qualitatively the same, only the exact speedup values differ slightly)
+
+
+
+We report here also the results for the attention layer speedup for the setting where the size of the chunk that is used to compute the local control variates is kept fixed as the sequence length is varied.
+
+
+Figure 8: Time to run the forward and backward pass of the (Flash)EVA attention layer compared to FlashAttention2 for the setting where the chunk size is kept constant.
+
+
+
+
+
+
+
+Appendix D Additional experiments
+
+
+
+
+D.1 Increased finetuning duration
+
+
+
+In the 3 we observe a gap in the performance of the FlashEVA finetuned model versus the baseline full attention model. One hypothesis is that the FlashEVA needs longer to adapt a larger model, and the 1.6B tokens used for finetuning are not enough to fully adapt to the ”linearized” attention. We thus run another set of experiments with an increased finetuning budget of 100k gradient updated steps, roughly 3.2B tokens. This is also more in line with the finetuning budget used by previous works (Bick et al., 2024). We include also additonal downstream tasks that are also evaluated in their work.
+
+
+Table 3: Comparison of dowstream task performance for Pythia finetuned with various attention mechanisms for 100k steps. Results show the accuracy on the tasks,
+
+
+
+
+Tasks
+FlashEVA-1B
+Pythia-1B
+
+
+WinoGrande
+0.519
+0.515
+
+
+PiQA
+0.615
+0.633
+
+
+WSC
+0.579
+0.586
+
+
+ARC-E
+0.404
+0.408
+
+
+ARC-C
+0.240
+0.239
+
+
+LogiQA
+0.264
+0.260
+
+
+HellaSwag
+0.334
+0.345
+
+
+Lambada
+0.251
+0.271
+
+
+Average
+0.401
+0.407
+
+
+(excl. FDA, SWDE)
+
+
+FDA
+0.012
+0.663
+
+
+SWDE
+0.146
+0.700
+
+
+
+
+
+The results, as shown in Table 3, indicate that increasing the finetuning duration reduces the performance gap with the full attention model. Specifically, on the same tasks, the gap narrows to 0.437 versus 0.440, compared to the previous 0.429 versus 0.444. We additionally evaluate performance also on HellaSwag and Lambada, in line with previous work (Bick et al., 2024). Including these tasks, the average FlashEVA-finetuned model is almost on par with the Softmax Attention baseline model. However, it is important to note that the performance on retrieval-focused tasks, such as FDA and SWDE, does not improve. This confirms a fundamental limitation of the FlashEVA model (and linear attention models in general) in handling such tasks.
+
+
+
+
+
+D.2 Hybrid models
+
+
+
+Following the approach of several recent studies (Team et al., 2024; Waleffe et al., 2024; Bick et al., 2024), we investigate hybrid models incorporating a limited number of attention layers to enhance performance on retrieval-focused tasks. First, we re-evaluate the claim that Hybrid models with few attention layers recover Softmax Attention performance. For this, we evaluate the models on the retrieval focused tasks, which are the fundamental limitation of SSM/linear attention based models. We report these results in Table 4.
+
+
+Table 4: Performance comparison of Phi-1.5B model finetuned with different sequence mixer mechanisms, evaluated on retrieval focused tasks.
+
+
+
+
+Task
+FDA
+SWDE
+
+
+
+
+Model
+
+
+
+
+Phi
+0.508
+0.747
+
+
+Hybrid-Phi-Mamba
+0.123
+0.620
+
+
+Phi-Mamba
+0.056
+0.313
+
+
+Phi-FlashEVA
+0.002
+0.144
+
+
+Phi-DiJiang
+0.000
+0.053
+
+
+
+
+
+The experiment shows that Hybrid models close the gap to vanilla transformer, but not completely. Specifically, the Hybrid-Phi-Mamba model closes substantially the gap on the SWDE tasks, while on the FDA task the gap remains significant. Additionally, the Phi-Mamba outperforms the Phi-FlashEVA, which might be related to the different learning objectives used (i.e. multi stage distillation versus finetuning of the full model directly).
+
+
+
+We take a closer look at hybrid configurations of FlashEVA finetuned models. We use the Pythi-410M checkpoint, and test different hybrid models configurations with 2 or 4 attention layers. As baselines, we consider the original Pythia-410M finetuned model and the FlashEVA-410M model (using only FlashEVA sequence mixers). Results are reported in Table 5. The results follow the same pattern as reported by Bick et al. (2024). Adding 4 interleaved attention layers recovers performance to the Attention-only baseline model on the typical evaluation tasks. However, looking in detail at retrieval focused tasks, we note that the gap remains substantial. This further illustrates that there remains a gap in performance between SSM and Attention based models, and certain tasks that require precise retrieval from context might be difficult for SSM based models.
+
+
+Table 5: Performance comparison of hybrid models with varying attention layer configurations. The table presents average accuracy on downstream tasks, and specific accuracies for SWDE and FDA retrieval tasks. We write in parenthesis the indeces of layers in the Hybrid models that use attention as sequence mixers.
+
+
+
+
+Model
+WinoG.
+PiQA
+WSC
+ARC-E
+ARC-C
+LogiQA
+HellaS.
+Lambada
+Avg.
+FDA
+SWDE
+
+
+
+
+Pythia
+0.507
+0.595
+0.568
+0.394
+0.230
+0.266
+0.310
+0.229
+0.387
+0.526
+0.700
+
+
+Hybrid (0,6,12,18)
+0.528
+0.601
+0.568
+0.390
+0.238
+0.266
+0.301
+0.197
+0.386
+0.101
+0.280
+
+
+Hybrid (5,12,17,23)
+0.530
+0.604
+0.538
+0.381
+0.234
+0.267
+0.299
+0.183
+0.380
+0.090
+0.344
+
+
+Hybrid (5,17)
+0.505
+0.591
+0.564
+0.382
+0.222
+0.273
+0.297
+0.172
+0.376
+0.051
+0.239
+
+
+EVA
+0.515
+0.589
+0.560
+0.387
+0.230
+0.257
+0.293
+0.174
+0.376
+0.007
+0.078
+
+
+Hybrid (22-23)
+0.520
+0.584
+0.542
+0.370
+0.244
+0.275
+0.292
+0.176
+0.375
+0.087
+0.192
+
+
+Hybrid (0,12)
+0.494
+0.589
+0.575
+0.370
+0.233
+0.269
+0.295
+0.156
+0.373
+0.097
+0.257
+
+
+Hybrid (0-1)
+0.507
+0.589
+0.542
+0.378
+0.221
+0.267
+0.293
+0.171
+0.371
+0.003
+0.109
+
+
+Hybrid (20-23)
+0.507
+0.590
+0.535
+0.362
+0.238
+0.260
+0.293
+0.179
+0.370
+0.085
+0.142
+
+
+
+
+
+
+
+D.3 Distillation experiments
+
+
+Table 6: Comparison of downstream task performance for various attention mechanisms across different model sizes. Results show accuracy scores for six general language understanding tasks (left) and two retrieval focused (right). Bold indicates the best performance for each model size.
+
+
+
+
+Model
+WinoGrande
+PiQA
+WSC
+ARC-E
+ARC-C
+LogiQA
+Avg.
+SWDE
+FDA
+
+
+Pythia-1B
+0.521
+0.610
+0.590
+0.407
+0.253
+0.272
+0.442
+0.635
+0.579
+
+
+FlashEVA-1B
+0.500
+0.608
+0.557
+0.407
+0.240
+0.261
+0.429
+0.112
+0.012
+
+
+Pythia-410M
+0.542
+0.674
+0.648
+0.457
+0.245
+0.290
+0.476
+0.777
+0.682
+
+
+FlashEVA-410M (dist.)
+0.521
+0.664
+0.619
+0.435
+0.248
+0.261
+0.458
+0.137
+0.005
+
+
+Pythia-160M
+0.511
+0.611
+0.568
+0.396
+0.241
+0.240
+0.428
+0.544
+0.424
+
+
+FlashEVA-160M
+0.518
+0.602
+0.531
+0.378
+0.235
+0.255
+0.420
+0.062
+0.000
+
+
+Pythia-70M
+0.529
+0.590
+0.487
+0.346
+0.226
+0.266
+0.407
+0.186
+0.208
+
+
+FlashEVA-70M
+0.490
+0.582
+0.520
+0.343
+0.211
+0.254
+0.400
+0.03
+0.00
+
+
+FlashEVA-70M (cannot repr.)
+0.514
+0.582
+0.557
+0.351
+0.215
+0.261
+0.413
+0.05
+0.00
+
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

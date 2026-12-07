@@ -1,0 +1,1282 @@
+## PDF page 1
+Preprint
+DISCRETEBAYESIANSAMPLEINFERENCE FOR
+GRAPHGENERATION
+Ole Petersen∗4 Marcel Kollovieh∗1,2,3 Marten Lienen1,2 Stephan G ¨unnemann1,2,3
+1 School of Computation, Information and Technology, Technical University of Munich
+2 Munich Data Science Institute 3 Munich Center for Machine Learning 4 Listen Labs
+Correspondence to:m.kollovieh@tum.de
+ABSTRACT
+Generating graph-structured data is crucial in applications such as molecular gen-
+eration, knowledge graphs, and network analysis. However, their discrete, un-
+ordered nature makes them difficult for traditional generative models, leading to
+the rise of discrete diffusion and flow matching models. In this work, we in-
+troduceGraphBSI, a novel one-shot graph generative model based on Bayesian
+Sample Inference (BSI). Instead of evolving samples directly, GraphBSI itera-
+tively refines abeliefover graphs in the continuous space of distribution param-
+eters, naturally handling discrete structures. Further, we state BSI as a stochastic
+differential equation (SDE) and derive a noise-controlled family of SDEs that pre-
+serves the marginal distributions via an approximation of the score function. Our
+theoretical analysis further reveals the connection to Bayesian Flow Networks and
+Diffusion models. Finally, in our empirical evaluation, we demonstrate state-of-
+the-art performance on molecular and synthetic graph generation, outperforming
+existing one-shot graph generative models on the standard benchmarks Moses and
+GuacaMol.
+1 INTRODUCTION
+Graph structures appear in various domains ranging from molecular chemistry to transportation and
+social networks. Generating realistic graphs enables simulation of real-world scenarios, augmenting
+incomplete datasets, and discovering new materials and drugs (Guo & Zhao, 2022; Zhu et al., 2022).
+However, their unique and complex structure poses challenges to traditional generative models that
+are designed for continuous data such as images. This has resulted in a diverse landscape of graph
+generative models, featuring autoregressive models (You et al., 2018) and one-shot models (Kipf &
+Welling, 2016), including a range of diffusion-based models (Ho et al., 2020).
+Recently, Bayesian Flow Networks (BFNs) (Graves et al., 2025) have emerged as a novel class of
+models that operate on the parameters of a distribution over samples rather than on the samples them-
+selves. This approach is particularly appealing for discrete data, as the parameters of a probability
+distribution evolve smoothly even when the underlying samples remain discrete. Graph generative
+models based on BFNs have shown competitive performance in molecule generation (Song et al.,
+2025). However, operating in parameter space and being motivated through information theory adds
+a layer of complexity to the BFN framework that hinders its accessibility.
+Bayesian Sample Inference(BSI) (Lienen et al., 2025) offers a simplified interpretation and gener-
+alizes continuous BFNs by viewing generation as a sequence of Bayesian updates that iteratively
+refine a belief over the unknown sample. The model is trained by optimizing its corresponding
+ELBO.
+This work introducesGraphBSI, extending BSI to discrete graphs. Instead of operating on discrete
+states, GraphBSI evolves on the probability simplex of node and edge categories. We derive BSI
+for categorical data and show how to generate variably-sized graphs with it. Next, we formulate
+∗Equal contribution
+1
+arXiv:2511.03015v1  [cs.LG]  4 Nov 2025
+
+## PDF page 2
+Preprint
+t = 0.00 t = 0.25 t = 0.50 t = 0.75 t = 1.00
+p(x | zt) = softmax( zt), with dzt = β′(t)fθ(zt, t)dt +
+√
+β′(t)dWt
+Figure 1: Illustration of GraphBSI’s generative process. Nodes and edges are modeled as indepen-
+dent categorical variables. One edge-type is used to represent the non-existence of an edge. The
+latent variablez t represents adistribution over graphsrather than a graph itself. The neural network
+fθ smoothly steers this distribution from a random initial distributionz 0 to a distribution concen-
+trated on valid graphsz 1, which is modeled as a Stochastic Differential Equation (SDE).
+categorical BSI as an SDE and, via the Fokker–Planck equation, derive a noise-controlled family
+of SDEs that preserves marginals while interpolating between a deterministic probability-flow ODE
+and a highly stochastic sampler. Empirically, we demonstrate that GraphBSI achieves state-of-the-
+art results on the GuacaMol (Brown et al., 2019) and Moses (Polykovskiy et al., 2020) benchmarks
+for molecule generation. In extensive ablation studies, we show that noise control is a crucial factor
+for optimizing performance. An overview of our method is shown in Fig. 1.
+Ourmain contributionscan be summarized as follows:
+• We derive BSI for categorical data, including graphs. The result generalizes the Bayesian
+Flow Network (BFN) framework with a simplified interpretation while avoiding limit ap-
+proximations in the Bayesian update.
+• We formulate categorical BSI as an SDE. Through the Fokker-Planck equation, we derive
+a generalized SDE with a noise-controlling parameter and identical marginals, allowing us
+to interpolate between a deterministic probability flow ODE and a sampling scheme that
+overrides all previous predictions with the most recent one.
+• We demonstrate that GraphBSI achieves SOTA results across most metrics in the Moses
+and GuacaMol molecule generation benchmarks with as few as 50 function evaluations,
+and further gains substantial improvements with 500 function evaluations.
+2 THEBAYESIANSAMPLEINFERENCEFRAMEWORK FORGRAPHS
+Bayesian Sample Inference (BSI) (Lienen et al., 2025) is a novel generative modeling framework
+simplifying and generalizing Bayesian Flow Networks (BFNs) (Graves et al., 2025). While BSI
+was originally presented for continuous data, we develop a theoretical framework extending BSI
+to categorical data analogously. We start by introducing the required background knowledge. All
+proofs are shown in Sec. C.
+Background.Bayesian Sample Inference (BSI) (Lienen et al., 2025) generates samples by iter-
+atively refining an initial beliefp(x)about the samplexto be generated through noisy measure-
+mentsyofx. The initial beliefp(x|z 0)follows a broad isotropic Gaussian with parameters
+z0 = (µ0, σ0). The belief is then refined by a sequence of noisy measurementsy 0, . . . ,yk−1 that
+follow Gaussians centered aroundx. After receiving the measurementy i, the information contained
+in it is integrated into our next beliefz i+1 through a Bayesian update. Once the belief ofxis suffi-
+ciently sharp, we return a sample from it. We train a neural networkf θ to predict the train sample
+xfrom the information collected about it in the beliefz i for each timestepi∈0, . . . , k−1. The
+trained neural network allows us to generate new samples during inference by creating the noisy
+measurements through an approximation ˆxi =f θ(zi, i)of the samplexin each timestepi.
+Extension to categorical data.Now, we will focus on the case that our data lies on the simplex,
+i.e., we have a categorical belief forxovercpossible categories, i.e.,x∈∆ n
+c−1 ⊂[0,1] n×c. If we
+2
+
+## PDF page 3
+Preprint
+have access to noisy measurementsy i ∼ N(x,Σ 2 =α −1
+i I)of the samplex, we can inferxfrom
+the measurements using Bayes’ theorem in a similar fashion to the continuous case. We start with
+an initial beliefp(x|z 0)∼Cat(softmax(z 0)), wherez 0 ∈R n×c are the logits of a categorical
+distribution withnindependent components. Then, we can update the belief parameterszafter
+observingy i using Bayes’ theorem.
+Theorem 1.Given a prior beliefp(x|z) = Cat(x|softmax(z)), after observingy∼ N(y|µ=
+x,Σ 2 =α −1I)at precisionα, the posterior belief isp(x|z,y, α) = Cat(x|softmax(z post))
+with
+zpost =z+αy.(1)
+Now, we can iterate over multiple noisy measurements and update our belief untilp(x|y 1, . . . ,yk)
+identifiesxwith high probability. Through Theorem 1, we encode the information contained in
+all these measurements in our updated belief parametersz k asp(x|y 1, . . . ,yk) =p(x|z k)∼
+Cat(softmax(zk))withz k =z 0 +P
+i αiyi.
+We process each observationy i sequentially, inducing a notion of time. We measurey i at time
+ti = ∆t·i∈[0,1]with∆t= 1/(k+ 1), and the subsequent Bayesian update takes us tot i+1.
+To control the total amount of information added to the beliefp(x|z t)up to timet, we define
+a monotonically increasingprecision scheduleβ: [0,1]→R +. The measurementy i contains the
+information added in the time interval[t i, ti+1], and therefore we chooseα i =β(t i+1)−β(t i).
+Generative model construction.We build a generative model for categorical data given the above
+procedure, similarly as done for BSI with continuous data (Lienen et al., 2025). We begin with a logit
+z0 defining the initial belief of the samplexthat we will generate in the end, withz 0 ∼ N(µ 0, β0)
+sampled from a simple prior distribution. Asxis unknown a priori, we cannot measure it, so
+instead we estimate it from the information we have gathered so far encoded in our latest belief. Let
+fθ :R n×c ×[0,1]7→∆ n
+c−1 be a neural network with parametersθestimating the unknown sample
+xbehind our observations given our current beliefz t and timet. We estimatexas ˆxi =f θ(zi, t),
+followed by a noisy measurementy i ∼ N( ˆxi,Σ 2 =α −1
+i )centered around ˆxi with precisionα i.
+Then, we update our belief withy i via Theorem 1. Now, we repeatedly predict ˆxi, measurey i, and
+update the belief parametersz i+1 ←z i +α iyi until our belief is sufficiently sharp att= 1. Finally,
+we return a sample fromCat(x|softmax(z 1)). See Alg. 1 for a formal description.
+Evidence Lower Bound.To train our neural network, we interpret CatBSI as a hierarchical la-
+tent variable model to derive an evidence lower bound (ELBO) of the sample likelihood (Kingma
+& Welling, 2013), providing a natural training target. As latent variables, we choose the beliefs
+z0, . . . ,zk. Their distribution in Alg. 1 factorizes, allowing us to write
+p(x) =E
+p(z0) Qk
+i=1 p(zi|zi−1,θ)
+[p(x|z k)].(2)
+As encoding distributionq(z 0,z 1, . . . ,zk |x), we choose the distribution induced under Alg. 1 with
+a fixed reconstructionf θ(z, t) =x. Thanks to the simple form of Theorem 1, it is straightforward
+to compute the marginalq(z i |x):
+zi =z 0 +
+i−1X
+j=0
+αjyj ∼ N(µ 0 +β(t i)x,Σ 2 =β 0 +β(t i))(3)
+Equipped with this, we can derive the following ELBO:
+Theorem 2.F or categorical BSI, the log-likelihood ofxunder Alg. 1 is lower bounded by
+logp(x)≥E
+zk∼q(z|x,tk)
+[logp(x|z k)]− k
+2 E
+i∼U(0,k−1)
+zi∼q(z|x,ti)
+[(β(ti+1)−β(t i))||fθ(zi, ti)−x|| 2
+2],(4)
+whereq(z|x, t) =N(z|µ 0 +β(t)x, β 0 +β(t)I)andp(x|z k) = Cat(x|softmax(z k)).
+The first term does not depend onθand therefore cannot be optimized; we only need to minimize
+the second term. Fork→ ∞, we have thatk(β(t i+1)−β(t i))→β ′(ti)since∆t=t i+1 −t i =
+3
+
+## PDF page 4
+Preprint
+t = 0.00 t = 0.33 t = 0.67 t = 1.00
+p(x | zt) γ = 0.0 (ODE) γ = 0.1 γ = 1.0 (Vanilla) γ = 2.0
+Figure 2: Trajectories of the SDE Theorem 4 for different values ofγwith three classes and fixed
+reconstructionf θ(zt, t) = ˆe2. Atγ= 0, the sampler resembles a probability flow ODE as in flow
+matching. Increasingγleads to noisier trajectories. Atγ= 1, the original SDE in Theorem 3 is
+recovered, and increasing the noise further makes the trajectories even more volatile. The density
+function of the marginal distributionp(x|z t)(shown in the background) is identical for allγ.
+1/(k+ 1)≈1/k, andt i ∼ U(0,1). Maximizing the ELBO fork→ ∞over the dataset above is
+therefore equivalent to minimizing
+L ≡E
+x∼p(x)
+t∼U(0,1)
+z∼q(z|x,t)
+[β′(t)/2· ||f θ(z, t)−x|| 2
+2](5)
+The loss above immediately yields the training procedure Alg. 2. This matches the continuous-time
+categorical BFN loss up to a constant whenβ 0 →0, i.e., the prior is a Dirac delta att= 0.
+Adaptation for graphs.We represent graphs withNnodes as tuples(X, A), whereX∈
+∆N
+cX −1 ⊂[0,1] N×c X are the one-hot encoded categories of each node andA∈∆ N×N
+cA−1 ⊂
+[0,1] N×N×c A the one-hot encoded categories of each edge, with the first category denoting the
+absence of an edge. We treat each node and edge as an independent component of the categorical
+belief, allowing us to apply the categorical BSI framework to graphs. Note that dependence between
+edges is introduced via our networkf. We choose a permutation invariant reconstruction network
+fθ, resulting in a permutation invariant generative model when the noise is isotropic.
+To enable a varying number of nodes in the graph, we first sample a number of nodesNfrom the
+marginal node count distribution, and subsequently generate the node and edge values. In practice,
+this is achieved by masking out inactive nodes and edges for train graphs with fewer nodes.
+Algorithm 1Sampling with Categorical BSI
+Require:reconstructorf θ, discretizationk,
+precision scheduleβ: [0,1]→R +
+z0 ∼ N(µ 0, β0I)
+fori= 0, . . . , k−1do
+ˆxi ←f θ(zi, ti)
+αi ←β(t i+1)−β(t i)
+yi ∼ N(µ= ˆxi,Σ 2 =α −1
+i ·I)
+zi+1 ←z i +α iyi
+end for
+x∼Cat(softmax(z k))
+returnx
+Algorithm 2Training Categorical BSI
+whilenot convergeddo
+x∼p(x)
+z0 ∼ N(µ 0, β0I)
+t∼ U(0,1)
+α=β(t)−β(0)
+y∼ N(µ=x,Σ 2 = 1/α·I)
+z=z 0 +α·y
+ˆx=f θ(z, t)
+L=β ′(t)/2· ∥ ˆx−x∥ 2
+2
+θ=θ−η∇ θL
+end while
+3 CATEGORICALBSIAS ASTOCHASTICDIFFERENTIALEQUATION
+In this section, we analyze the update equation in Theorem 1 and take the infinite-step limit, ob-
+taining an SDE. We then introduce a parameter that controls the stochasticity and yields a family of
+SDEs with identical marginals.
+4
+
+## PDF page 5
+Preprint
+SDE Dynamics.First, we notice that as the number of stepskincreases, i.e.,∆t:= 1/(k+1)→0,
+the updates in Theorem 1 converge to the following SDE.
+Theorem 3.As∆t→0, the update equation in Theorem 1 converges to the following SDE:
+dzt =β ′(t)fθ(zt, t)dt+
+p
+β′(t)dWt (6)
+wheredW t is a Wiener process andz 0 ∼ N(µ 0, β0 ·I).
+Note that while the distribution ofz0 is not required to be normal for Theorem 3 itself, it is necessary
+for the following steps. Phrasing the evolution of the latent variablez t as an SDE enables the use of
+more advanced sampling schemes and allows us to derive a generalized SDE family. The original
+discrete update in Theorem 1 is recovered by applying an Euler-Maruyama discretization of Eq. (6).
+Generalized SDE.We now generalize Eq. (6) to a family that preserves the marginal probability
+pathsp t(zt)while controlling stochasticity via the parameterγ, similar to Karras et al. (2022):
+Theorem 4.The SDE in Theorem 3 is generalized by the following family of SDEs with equal
+marginal densitiesp t(zt):
+dzt =β ′(t)fθ(zt, t)dt+ γ−1
+2 β′(t)∇zt logp t(zt)dt+
+p
+γβ ′(t)dWt (7)
+wheredW t is a Wiener process andz 0 ∼ N(µ 0, β0 ·I).
+Settingγ= 0yields a deterministic probability flow ODE, equivalent to Xue et al. (2024). Unlike
+BFNs, however, CatBSI samples the prior beliefp(z|t= 0)rather than choosing a fixed prior,
+naturally avoiding the discontinuity aroundt= 0. Further, choosingγ= 1recovers the original
+SDE in Theorem 3, and largerγproduces more stochastic trajectories. We visualize in Fig. 2 how
+varyingγaffects the dynamics for three classes. Although the marginal distributions are equal for
+allγin theory, the empirical performance varies as∇ zt logp t(zt)is not available in closed form.
+Higher stochasticity allows the model to correct errors made in previous sampling steps but requires
+a finer discretization (see Sec. 4.3). In the limitγ→ ∞, the sampler effectively overwrites the
+current state completely in every step (see Sec. B.3). To turn Eq. (7) into a practical sampling
+algorithm, we approximate the score function∇ zt logp t(zt), as described in the following.
+Theorem 5.The BSI loss Eq.(5)also is a score matching loss with the score models θ(z, t)param-
+eterized as
+sθ(z, t)≡ µ0 +β(t)f θ(z, t)−z
+β(t) +β 0
+!
+≈ ∇ z logp t(z)(8)
+Discretization and integration.As the SDE is not solvable in closed form, we resort to numerical
+sampling. While a simple Euler-Maruyama (EM) approach performs well on sufficiently fine time
+grids, we find that integrating a locally linearized SDE within each step can improve sample quality
+for low numbers of neural function evaluations (see Sec. 4.3). More specifically, we freeze the
+reconstructor ˆx=f θ(zt, t)over the time interval[t, t+ ∆t], representing an Ornstein-Uhlenbeck
+process. This allows us to solve the SDE analytically within this interval.
+Theorem 6.Fixing the prediction ˆx=f θ(zt, t)and the valuesβ=β(t+∆t/2),β ′ =β ′(t+∆t/2)
+in Eq.(7)in a time interval[t, t+ ∆t]yields an Ornstein-Uhlenbeck (OU) process with the exact
+marginal
+zt+∆t ∼m+ (z t −m)e −κ∆t +
+r
+γβ ′
+2κ (1−e −2κ∆t)· N(0, I),(9)
+whereκ= (γ−1)β ′
+2(β0+β) ,m=µ 0 + (β+β ′/κ)ˆx.
+Note that the OU discretization converges towards the EM scheme for∆t→0(see Sec. B.1).
+Employing the discretization schemes yields Algs. 3 and 4.
+5
+
+## PDF page 6
+Preprint
+Algorithm 3Euler-Maruyama Sampling
+Require:reconstructorf θ, discretization∆t,
+precision scheduleβ: [0,1]→R +,γ≥0
+z∼ N(µ 0, β0I)
+fort= 0,∆t,2∆t, . . . ,1−∆tdo
+ˆx←f θ(z, t)
+sθ ← µ0+β(t)ˆx−z
+β(t)+β0
+µ←β ′(t)(ˆx+ γ−1
+2 sθ)
+σ←
+p
+γβ ′(t)
+z←z+µ∆t+σ
+√
+∆t· N(0, I)
+end for
+returnQuantize(f θ(z, t= 1))
+Algorithm 4Ornstein-Uhlenbeck Sampling
+Require:reconstructorf θ, discretization∆t,
+precision scheduleβ: [0,1]→R +,γ >1
+z∼ N(µ 0, β0I)
+fort= ∆t/2,∆t+ ∆t/2, . . . ,1−∆t/2do
+ˆx←f θ(z, t)
+κ← (γ−1)β ′(t)
+2(β0+β(t))
+m←µ 0 + (β(t) +β ′(t)/κ)ˆx
+σ2 ← γβ ′(t)
+2κ (1−e −2κ∆t)
+z←m+ (z−m)e −κ∆t +
+√
+σ2 · N(0, I)
+end for
+returnQuantize(f θ(z, t= 1))
+We also allow a nonuniform time grid. Following Karras et al. (2022), we introduce a parameterρ
+that controls the distribution of function evaluations over the time grid:
+ti =
+ i
+k
+ρ
+, i= 0,1, . . . , k.(10)
+Here,ρ= 1recovers a uniform grid; largerρconcentrates steps near the beginning (t≈0), whereas
+smallerρconcentrates them near the end (t≈1).
+4 EXPERIMENTS
+In this section, we present our empirical results. We benchmark our model against state-of-the-art
+baselines from the diffusion and flow-matching literature on unconditional molecular and synthetic
+graph generation. The GuacaMol and Moses benchmarks for molecular generation (Brown et al.,
+2019; Polykovskiy et al., 2020) serve as our primary evaluation datasets. Additionally, we conduct
+ablation studies to analyze the impact of various components and hyperparameters on the model’s
+performance. Further, we report results on the synthetic planar, tree, and stochastic block model
+graph generation tasks (Bergmeister et al., 2024; Martinkus et al., 2022).
+4.1 EXPERIMENTALSETUP
+Datasets.To test performance on real-world graphs, we train GraphBSI on the Moses
+(Polykovskiy et al., 2020) and GuacaMol (Brown et al., 2019) datasets for molecular generation.
+Further, we include results for the planar, tree, and stochastic block model (Martinkus et al., 2022;
+Bergmeister et al., 2024) synthetic graph generation datasets. Find a summary in Tab. 6.
+Evaluation metrics.We follow the standard evaluation practices as established by Polykovskiy
+et al. (2020); Brown et al. (2019); Preuer et al. (2018) for molecule generation and Martinkus et al.
+(2022); Bergmeister et al. (2024) for synthetic graph generation. Find a detailed description in
+Tabs. 7 and 8.
+Practical considerations.The reconstruction networkf θ is parameterized using the same graph
+transformer architecture as Qin et al. (2025); Vignac et al. (2023), with the node- and edge logits
+and class probabilities, entropy, random walk features, and sinusoidal embeddings (Vaswani et al.,
+2017) of the timesteptwith frequencies proposed by Lienen et al. (2024) as features. Empirically,
+we find that an exponential precision schedule with a final precision that allows for a near-perfect re-
+construction maximizes performance (see Tab. 5). For both latent node- and edge classes, we choose
+a normal prior with the marginal distribution over the dataset and a small variance of1.0. Finally,
+we apply a preconditioning scheme where the neural network predicts the difference between the
+belief and the true sample, settingf θ(z, t) = softmax(z+ ˜fθ(z, t)).
+EvaluationAfter training to convergence, we evaluate the benchmark metrics for both discretiza-
+tion schemes Algs. 3 and 4. For both molecule generation benchmarks, we report results with a
+6
+
+## PDF page 7
+Preprint
+compute budget of 50 and 500 discretization steps. In each of the four configurations (2 discretiza-
+tion schemes, 2 numbers of steps), we optimize the noise levelγand report the best result. Find
+the final configurations in Tab. 5. For the synthetic graph generation benchmarks, we report results
+with the best-performing noise level and the Ornstein-Uhlenbeck discretization with 1000 function
+evaluations.
+4.2 RESULTS
+Molecule Generation.As illustrated in Tab. 1, GraphBSI is competitive with 50 steps with both
+discretization schemes for both molecule benchmarks, achieving state-of-the-art results on the ma-
+jority of the metrics. Notably, GraphBSI outperforms DeFoG with both discretization schemes on
+all metrics except novelty on Moses. On most metrics, the OU discretization performs better than
+the EM scheme. At the full 500 steps, GraphBSI with the OU discretization outperforms all existing
+models on all metrics except novelty with Moses, saturating validity and consistently exceeding the
+state-of-the-art. The EM scheme performs slightly worse than OU on most metrics, but remarkably
+pushes the state-of-the art on the FCD metric from1.07to0.26on Moses.
+Table 1: Results on the GuacaMol and Moses benchmarks for molecular generation with 50 and 500
+sampling steps and the Euler-Maruyama (EM) and Ornstein-Uhlenbeck (OU) discretization.
+GuacaMol MosesModel Steps Val. ↑ V .U. ↑ V .U.N. ↑ KL ↑ FCD ↑ Val. ↑ Uniq. ↑ Nov. ↑ Filters ↑ FCD ↓ SNN ↑ Scaf ↑
+Train set 100.0 100.0 0.0 99.9 92.8 100.0 100.0 0.0 100.0 0.01 0.64 99.1
+DiGress 500 85.2 85.2 85.1 92.9 68.0 85.7 100.0 95.0 97.1 1.19 0.52 14.8
+DisCo 500 86.6 86.6 86.5 92.6 59.7 88.3 100.0 97.7 95.6 1.44 0.50 15.1
+Cometh 500 98.9 98.9 97.6 96.7 72.7 90.5 99.9 92.6 99.1 1.27 0.54 16.0
+DeFoG 50 91.7 91.7 91.2 92.3 57.9 83.9 99.9 96.9 96.5 1.87 0.50 23.5
+DeFoG 500 99.0 99.0 97.9 97.7 73.8 92.8 99.9 92.1 98.9 1.95 0.55 14.4
+GraphBFN 500 - - - - - 98.5 99.8 89.0 98.3 1.07 0.59 10.0
+GraphBSI (EM) 50 97.5 97.5 97.2 90.7 65.6 99.4 100.0 96.2 97.3 0.50 0.53 86.2
+GraphBSI (OU) 50 99.2 99.2 98.7 93.7 71.3 99.7 100.0 94.3 98.5 0.60 0.55 88.0
+GraphBSI (EM) 500 98.8 98.8 98.3 94.6 82.6 99.8 100.0 92.3 99.1 0.26 0.57 86.8
+GraphBSI (OU) 500 99.6 99.6 98.2 98.4 80.3 99.9 100.0 90.3 99.3 0.41 0.59 88.2
+Synthetic Benchmarks.As shown in Tab. 2, GraphBSI achieves competitive results on the syn-
+thetic graph generation benchmarks. Our model saturates validity on the planar- and tree graph
+generation tasks, and achieves adequate validity on the stochastic block model graphs. The mean
+ratio as a measure of distribution similarity is competitive on all three datasets, even though the
+metric should be taken with a grain of salt due to the small dataset size of only128graphs, resulting
+in high uncertainty in the evaluation.
+Table 2: Results on the synthetic graph generation benchmarks. Like DeFoG, we generate 40 graphs
+five times and report the mean and standard deviation over the runs.
+Planar Tree SBMModel Steps V .U. ↑ Ratio ↓ V .U. ↑ Ratio ↓ V .U. ↑ Ratio ↓
+Train set 100.0 1.0 100.0 1.0 85.9 1.0
+HSpectre 256 95.0 2.1 100.0 4.0 75.0 10.5
+DiGress 1000 77.5 5.1 90.0 1.6 60.0 1.7
+DeFoG 50 95.0 ± 3.2 3.2 ± 1.1 73.5 ± 9.0 2.5 ± 1.0 86.5 ± 5.3 2.2 ± 0.3
+DeFoG 1000 99.5 ± 1.0 1.6 ± 1.0 96.5 ± 2.6 1.6 ± 0.4 90.0 ± 5.1 4.9 ± 1.3
+GraphBSI (EM) 1000 100.0 ± 0.0 3.8 ± 1.0 96.5 ± 3.7 1.3 ± 0.4 50.5 ± 4.6 11.3 ± 1.4
+GraphBSI (OU) 1000 100.0 ± 0.0 3.2 ± 0.6 100.0 ± 0.0 1.8 ± 0.5 77.5 ± 2.7 4.6 ± 1.1
+4.3 ABLATIONSTUDIES
+Noise level.To test the effect of the compute budget, noise level, and discretization scheme
+on performance, we conduct a grid search over the number of function evaluations (NFEs) in
+{25,50,100,200,500}, noise levelsγin{0.0,5.0,20.0,100.0,250.0,1000.0}, and both discretiza-
+tion schemes on the Moses dataset. As shown in Fig. 3, performance in both discretization schemes
+7
+
+## PDF page 8
+Preprint
+0 5 20 100 250 1000
+Noise Level (γ)
+−2
+−1
+0
+1
+2
+Normalized Score
+FCD (↓)
+0 5 20 100 250 1000
+Noise Level (γ)
+SNN Score (↑)
+0 5 20 100 250 1000
+Noise Level (γ)
+Scaffolds Similarity (↑)
+25 FE 50 FE 100 FE 200 FE 500 FE OU Euler
+Figure 3: Normalized metrics (zero mean, unit variance) vs. noise levelγfor different numbers of
+function evaluations (FE) and discretization schemes. Our custom Ornstein-Uhlenbeck discretiza-
+tion scheme is denoted as OU, while the standard Euler-Maruyama scheme is written as Euler. Some
+values for the Euler scheme are missing since the sampler becomes unstable ifγ·∆tbecomes too
+large (see Sec. B.2).
+0.5 1.0 1.5 2.0
+ρ
+−15
+−10
+−5
+0
+5
+10
+15
+Change vs ρ = 1 in %
+50 Steps
+0.5 1.0 1.5 2.0
+ρ
+500 Steps
+SNN (↑)
+FCD (↓)
+Scaf (↑)
+OU
+Euler
+Figure 4: Performance change for changes in the non-uniform timestepping parameterρint i =
+(i/k)ρ fori= 0,1, . . . , kcompared to the uniform caseρ= 1.ρ <1results in a finer discretization
+at later timesteps, whileρ >1corresponds to finer discretization at earlier steps.
+is closely related at low noise levels, which is to be expected since both discretize the same SDE.
+Higher compute budgets lead to better performance on all metrics except novelty. However, the
+Euler-Maruyama scheme becomes unstable at higher noise levels, leading to a significant drop in
+performance (see Sec. B.2). In contrast, the Ornstein-Uhlenbeck scheme remains stable, and both
+the SNN score and scaffold similarity benefit from higher noise levels. The FCD metric, however,
+is optimal at a medium noise level between20and100. With a few exceptions, the Ornstein-
+Uhlenbeck scheme matches or outperforms the Euler-Maruyama scheme at all compute budgets and
+noise levels. Novelty suffers from increased noise levels and compute budgets, which is consistent
+with the model generating samples closer to the training data distribution. Notably, all metrics per-
+form poorly at a noise level of0.0, which corresponds to the probability flow ODE (equivalent to
+Xue et al. (2024)).
+Non-uniform timesteps.To test whether a fine discretization is more important at some timesteps
+compared to others, we analyze the effect of non-uniform timestepping, putting a finer discretization
+at either earlier or later timesteps. As shown in Fig. 4, SNN and Scaffold similarity remain mostly
+unaffected by the choice ofρ; only the FCD varies significantly. A finer discretization at later
+timesteps (ρ <1) improves the FCD at50function evaluations in both discretization schemes and
+at500evaluations in the Ornstein-Uhlenbeck scheme.
+5 RELATEDWORK
+Graph generation presents three main challenges compared to image and text generation: (1) graphs
+are discrete structures, unlike images, which are continuous; (2) graphs have a variable shape, with
+8
+
+## PDF page 9
+Preprint
+both the number and arrangement of nodes and edges changing across samples, unlike the fixed
+dimensions of images; and (3) nodes in graphs lack a natural order, in contrast to text, where tokens
+follow a well-defined sequence. Various approaches have been proposed to tackle these challenges.
+Autoregressive modelshave proven successful in text generation by sequentially predicting the
+next token based on previous ones Brown et al. (2020). Applied to graphs, these models generate
+nodes and edges one by one, maintaining the graph structure as they proceed. This approach has
+been used for tasks such as molecule and social-network generation You et al. (2018); Liao et al.
+(2020). However, autoregressive models violate permutation invariance by relying on a specific
+node ordering.
+One-shot modelsaddress the ordering challenge by generating the entire graph in a single step,
+without relying on a specific node ordering. Examples include Variational Autoencoders Kingma &
+Welling (2013), GANs Cao & Kipf (2022), normalizing flows Liu et al. (2019), and discrete flow
+matching Gat et al. (2024); Qin et al. (2025).
+Diffusion modelshave emerged as a powerful class of one-shot generative models for continuous
+data such as images Sohl-Dickstein et al. (2015); Ho et al. (2020). Their core idea is to learn a gen-
+erative process that gradually transforms noise into clean data by reversing a diffusion process with
+a neural network. Noise is typically applied independently to each pixel in images or to each node
+in graphs, naturally resulting in a permutation-invariant model when combined with a Graph Neural
+Network (GNN) Niu et al. (2020). A variable number of nodes can be handled by conditioning the
+diffusion process on the node count, e.g., by first sampling a node mask and then applying diffusion
+to the masked graph Niu et al. (2020); Qin et al. (2025). To improve scalability, hybrid methods
+that reverse a coarsening process and generate local structures with a diffusion model have also been
+proposed Bergmeister et al. (2024).
+Discrete diffusionaddresses the discreteness of graphs. The most straightforward approach relaxes
+discrete data to a continuous space, applies diffusion, and quantizes the generated outputs back to
+the discrete space in a final step Niu et al. (2020); Jo et al. (2022; 2024). Alternatively, one can use
+discrete diffusion in which the state is perturbed via a Markovian transition matrix in discrete time
+steps (often including an absorbing state) Austin et al. (2023); this has been applied to graphs Vignac
+et al. (2023); Haefeli et al. (2023). A related recent approach uses a continuous-time Markov chain
+for the discrete diffusion process (see Campbell et al. (2022)), which allows more flexible sampling
+on graphs Siraudin et al. (2024); Xu et al. (2024).
+Bayesian Flow Networks(Graves et al., 2025) propose a conceptually distinct approach to dis-
+crete generative models: diffusion is applied to theparameters of a distribution over samplesrather
+than to the samples themselves. BFNs can be interpreted as an SDE, enabling more efficient sam-
+pling algorithms Xue et al. (2024). This provides a solid theoretical foundation for diffusion on
+discrete data while retaining the benefits of smooth parameter changes, and it achieves competitive
+performance on protein and graph generation Atkinson et al. (2025); Song et al. (2025); Tao & Abe
+(2025). The flexible design of BFNs also permits joint generation of continuous and discrete quan-
+tities, for example the 3D positions, atom types, and charges in molecular generation Song et al.
+(2024).Bayesian Sample InferenceLienen et al. (2025) extends BFNs by adding a prior over the
+distribution parameters and offers a simplified interpretation for the continuous-data case.
+6 CONCLUSION
+In this work, we introduceGraphBSI, a novel generative model for graphs based on Bayesian Sam-
+ple Inference with state-of-the-art performance in large molecule generation benchmarks. Similar to
+Bayesian Flow Networks, GraphBSI iteratively refines a belief over the graph structure, modeled as
+a categorical distribution over adjacency matrices, through Bayesian updates. We show that in the
+limit of infinitesimal time steps, GraphBSI converges to a Stochastic Differential Equation (SDE).
+Further, we employ the Fokker-Planck equation to derive a generalized SDE with a tunable noise pa-
+rameter, allowing us to interpolate between a deterministic probability flow ODE, the original SDE,
+and a substantially more volatile sampler. We demonstrate that GraphBSI achieves state-of-the-art
+performance on the GuacaMol and Moses benchmarks for large molecule generation, outperform-
+ing existing models on nearly all metrics. Finally, in our ablations we empirically show that noise
+control critically influences performance.
+9
+
+## PDF page 10
+Preprint
+Limitations and Future Work.GraphBSI, in its current implementation, suffers from the
+quadratic scaling of compute and memory requirements in the number of nodes that comes with
+the application of a graph transformer. Exploring a more memory-efficient graph neural network ar-
+chitecture to generate larger graphs would be a promising avenue for future research. Further, while
+GraphBSI allows for variable-sized graphs, the number of nodes is sampled beforehand instead of
+jointly generated with the graph features. Allowing for nodes to appear or disappear while gener-
+ating the graph, similar to jump diffusion (Campbell et al., 2023), might result in a more flexible
+generative process.
+REFERENCES
+Timothy Atkinson, Thomas D. Barrett, Scott Cameron, Bora Guloglu, Matthew Greenig, Char-
+lie B. Tan, Louis Robinson, Alex Graves, Liviu Copoiu, and Alexandre Laterre. Protein se-
+quence modelling with bayesian flow networks.Nature Communications, 16(1):3197, 2025.
+ISSN 2041-1723. doi: 10.1038/s41467-025-58250-2. URLhttps://doi.org/10.1038/
+s41467-025-58250-2.
+Jacob Austin, Daniel D. Johnson, Jonathan Ho, Daniel Tarlow, and Rianne van den Berg. Structured
+denoising diffusion models in discrete state-spaces, 2023. URLhttps://arxiv.org/abs/
+2107.03006.
+Andreas Bergmeister, Karolis Martinkus, Nathana ¨el Perraudin, and Roger Wattenhofer. Efficient
+and scalable graph generation through iterative local expansion, 2024. URLhttps://arxiv.
+org/abs/2312.11529.
+Nathan Brown, Marco Fiscato, Marwin H.S. Segler, and Alain C. Vaucher. Guacamol: Bench-
+marking models for de novo molecular design.Journal of Chemical Information and Model-
+ing, 59(3):1096–1108, March 2019. ISSN 1549-960X. doi: 10.1021/acs.jcim.8b00839. URL
+http://dx.doi.org/10.1021/acs.jcim.8b00839.
+Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, . . . Ilya Sutskever, et al. Language
+models are few-shot learners. InNeurIPS, 2020.
+Andrew Campbell, Joe Benton, Valentin De Bortoli, Tom Rainforth, George Deligiannidis, and
+Arnaud Doucet. A continuous time framework for discrete denoising models, 2022. URL
+https://arxiv.org/abs/2205.14987.
+Andrew Campbell, William Harvey, Christian Weilbach, Valentin De Bortoli, Tom Rainforth, and
+Arnaud Doucet. Trans-dimensional generative modeling via jump diffusion models, 2023. URL
+https://arxiv.org/abs/2305.16261.
+Nicola De Cao and Thomas Kipf. Molgan: An implicit generative model for small molecular graphs,
+2022. URLhttps://arxiv.org/abs/1805.11973.
+Itai Gat, Tal Remez, Neta Shaul, Felix Kreuk, Ricky T. Q. Chen, Gabriel Synnaeve, Yossi Adi,
+and Yaron Lipman. Discrete flow matching, 2024. URLhttps://arxiv.org/abs/2407.
+15595.
+Alex Graves, Rupesh Kumar Srivastava, Timothy Atkinson, and Faustino Gomez. Bayesian flow
+networks, 2025. URLhttps://arxiv.org/abs/2308.07037.
+Xiaojie Guo and Liang Zhao. A systematic survey on deep generative models for graph generation,
+2022. URLhttps://arxiv.org/abs/2007.06686.
+Kilian Konstantin Haefeli, Karolis Martinkus, Nathana¨el Perraudin, and Roger Wattenhofer. Diffu-
+sion models for graphs benefit from discrete state spaces, 2023. URLhttps://arxiv.org/
+abs/2210.01549.
+Jonathan Ho, Ajay Jain, and Pieter Abbeel. Denoising diffusion probabilistic models, 2020. URL
+https://arxiv.org/abs/2006.11239.
+10
+
+## PDF page 11
+Preprint
+Jaehyeong Jo, Seul Lee, and Sung Ju Hwang. Score-based generative modeling of graphs via the
+system of stochastic differential equations, 2022. URLhttps://arxiv.org/abs/2202.
+02514.
+Jaehyeong Jo, Dongki Kim, and Sung Ju Hwang. Graph generation with diffusion mixture, 2024.
+URLhttps://arxiv.org/abs/2302.03596.
+Tero Karras, Miika Aittala, Timo Aila, and Samuli Laine. Elucidating the design space of diffusion-
+based generative models, 2022. URLhttps://arxiv.org/abs/2206.00364.
+Diederik P Kingma and Max Welling. Auto-encoding variational bayes, 2013. URLhttps:
+//arxiv.org/abs/1312.6114.
+Thomas N. Kipf and Max Welling. Variational graph auto-encoders, 2016. URLhttps:
+//arxiv.org/abs/1611.07308.
+Renjie Liao, Yujia Li, Yang Song, Shenlong Wang, Charlie Nash, William L. Hamilton, David
+Duvenaud, Raquel Urtasun, and Richard S. Zemel. Efficient graph generation with graph recurrent
+attention networks, 2020. URLhttps://arxiv.org/abs/1910.00760.
+Marten Lienen, David L ¨udke, Jan Hansen-Palmus, and Stephan G ¨unnemann. From zero to turbu-
+lence: Generative modeling for 3d flow simulation. InICLR, 2024.
+Marten Lienen, Marcel Kollovieh, and Stephan G ¨unnemann. Generative modeling with bayesian
+sample inference, 2025. URLhttps://arxiv.org/abs/2502.07580.
+Jenny Liu, Aviral Kumar, Jimmy Ba, Jamie Kiros, and Kevin Swersky. Graph normalizing flows,
+2019. URLhttps://arxiv.org/abs/1905.13177.
+Karolis Martinkus, Andreas Loukas, Nathana¨el Perraudin, and Roger Wattenhofer. Spectre: Spectral
+conditioning helps to overcome the expressivity limits of one-shot graph generators, 2022. URL
+https://arxiv.org/abs/2204.01613.
+Chenhao Niu, Yang Song, Jiaming Song, Shengjia Zhao, Aditya Grover, and Stefano Ermon. Per-
+mutation invariant graph generation via score-based generative modeling, 2020. URLhttps:
+//arxiv.org/abs/2003.00638.
+Daniil Polykovskiy, Alexander Zhebrak, Benjamin Sanchez-Lengeling, Sergey Golovanov, Oktai
+Tatanov, Stanislav Belyaev, Rauf Kurbanov, Aleksey Artamonov, Vladimir Aladinskiy, Mark
+Veselov, Artur Kadurin, Simon Johansson, Hongming Chen, Sergey Nikolenko, Alan Aspuru-
+Guzik, and Alex Zhavoronkov. Molecular Sets (MOSES): A Benchmarking Platform for Molec-
+ular Generation Models.Frontiers in Pharmacology, 2020.
+Kristina Preuer, Philipp Renz, Thomas Unterthiner, Sepp Hochreiter, and G ¨unter Klambauer.
+Fr´echet chemnet distance: A metric for generative models for molecules in drug discovery.Jour-
+nal of Chemical Information and Modeling, 58(9):1736–1741, 2018. doi: 10.1021/acs.jcim.
+8b00234. URLhttps://doi.org/10.1021/acs.jcim.8b00234. PMID: 30118593.
+Yiming Qin, Manuel Madeira, Dorina Thanou, and Pascal Frossard. Defog: Discrete flow matching
+for graph generation, 2025. URLhttps://arxiv.org/abs/2410.04263.
+Antoine Siraudin, Fragkiskos D. Malliaros, and Christopher Morris. Cometh: A continuous-
+time discrete-state graph diffusion model, 2024. URLhttps://arxiv.org/abs/2406.
+06449.
+Jascha Sohl-Dickstein, Eric A. Weiss, Niru Maheswaranathan, and Surya Ganguli. Deep unsuper-
+vised learning using nonequilibrium thermodynamics, 2015. URLhttps://arxiv.org/
+abs/1503.03585.
+Yang Song, Jascha Sohl-Dickstein, Diederik P. Kingma, Abhishek Kumar, Stefano Ermon, and Ben
+Poole. Score-based generative modeling through stochastic differential equations, 2021. URL
+https://arxiv.org/abs/2011.13456.
+11
+
+## PDF page 12
+Preprint
+Yuxuan Song, Jingjing Gong, Hao Zhou, Mingyue Zheng, Jingjing Liu, and Wei-Ying Ma. Unified
+generative modeling of 3d molecules with bayesian flow networks. InThe Twelfth International
+Conference on Learning Representations, 2024. URLhttps://openreview.net/forum?
+id=NSVtmmzeRB.
+Yuxuan Song, Juntong Shi, Jingjing Gong, Minkai Xu, Stefano Ermon, Hao Zhou, and Wei-Ying
+Ma. Smooth interpolation for improved discrete graph generative models. InF orty-second In-
+ternational Conference on Machine Learning, 2025. URLhttps://openreview.net/
+forum?id=OYUG5SCg6k.
+Nianze Tao and Minori Abe. Bayesian flow network framework for chemistry tasks.Journal of
+Chemical Information and Modeling, 65(3):1178–1187, 2025. doi: 10.1021/acs.jcim.4c01792.
+George Eugene Uhlenbeck and Leonard Salomon Ornstein. On the theory of the brownian motion.
+Physical Review, 36(5):823–841, 1930.
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez,
+Łukasz Kaiser, and Illia Polosukhin. Attention is all you need.Advances in neural informa-
+tion processing systems, 30, 2017.
+Clement Vignac, Igor Krawczuk, Antoine Siraudin, Bohan Wang, V olkan Cevher, and Pascal
+Frossard. Digress: Discrete denoising diffusion for graph generation, 2023. URLhttps:
+//arxiv.org/abs/2209.14734.
+Zhe Xu, Ruizhong Qiu, Yuzhong Chen, Huiyuan Chen, Xiran Fan, Menghai Pan, Zhichen Zeng,
+Mahashweta Das, and Hanghang Tong. Discrete-state continuous-time diffusion for graph gener-
+ation, 2024. URLhttps://arxiv.org/abs/2405.11416.
+Kaiwen Xue, Yuhao Zhou, Shen Nie, Xu Min, Xiaolu Zhang, Jun Zhou, and Chongxuan Li. Unify-
+ing bayesian flow networks and diffusion models through stochastic differential equations, 2024.
+URLhttps://arxiv.org/abs/2404.15766.
+Jiaxuan You, Rex Ying, Xiang Ren, William L. Hamilton, and Jure Leskovec. Graphrnn: Generating
+realistic graphs with deep auto-regressive models, 2018. URLhttps://arxiv.org/abs/
+1802.08773.
+Yanqiao Zhu, Yuanqi Du, Yinkai Wang, Yichen Xu, Jieyu Zhang, Qiang Liu, and Shu Wu. A survey
+on deep graph generation: Methods and applications, 2022. URLhttps://arxiv.org/
+abs/2203.06714.
+12
+
+## PDF page 13
+Preprint
+A RELATIONSHIP BETWEENCATEGORICALBSIANDCATEGORICALBFNS
+There is a close equivalence between Categorical Bayesian Sample Inference (BSI) and Categorical
+Bayesian Flow Networks (BFNs). In fact, Categorical BFNs can be seen as a special case of Cate-
+gorical BSI with a specific choice of prior distribution and noise schedule. To illustrate this, we will
+show the relationship between the components of both frameworks.
+Input DistributionBoth BFNs and categorical BSI parameterize the distribution over the datax
+using a categorical distribution. The logits are denoted aszin BSI and asθin BFNs. In BSI,
+the parameterszare the logits of a categorical distribution, i.e.,p(x|z)∼Cat(softmax(z)). In
+BFNs, the parametersθare the probabilities of each category, i.e.,p(x|θ)∼Cat(θ). The two
+parameterizations are equivalent sinceθ= softmax(z)andz= log(θ)(up to an additive constant).
+Output DistributionThe output distribution in BFNs is an intermediate distribution that is not
+needed in BSI.
+Prior DistributionWhile Categorical BSI includes a normal prior distribution over the logits of
+the categorical distribution(p(z|t= 0)∼ N(µ 0, β0I)), Categorical BFNs fix the parameters
+toθ 0 = 1/K. Therefore, categorical BFNs can be seen as a special case of categorical BSI with
+µ0 = 0andβ 0 = 0.
+Sender DistributionThe sender distribution in categorical BFNs is an intermediate distribution that
+is not required in categorical BSI.
+Receiver DistributionThe sender distribution in categorical BFNs is given as
+pR(y|x, α)∼
+X
+k
+softmax(Ψ(θ))kN(α(Kˆek −1), αKI)
+It corresponds to the noisy measurement distribution in categorical BSI,p(y|x, α)∼ N( ˆx,1/αI).
+Note that forα→0, it holds that:
+pR(y|x, α)∼ N(α(Ksoftmax(Ψ(θ))−1), αKI)
+The sender distribution forα→0is an affine transformation of the noisy observation function
+for BSI: If we sety∼p(y|x, α) =N( ˆx,1/αI)and computey ′ =α(Ky−1), theny ′ ∼
+ps(y′ |x, α), wheresoftmax(Ψ(θ))corresponds to the sample reconstruction ˆx. Thus, the two
+distributions are equivalent up to an affine transformation of the variable and therefore contain the
+same information. However, in the formulation of categorical BSI, we can directly see thatyis a
+noisy observation ofxand we do not require computing the distribution as a limit of a multinomial
+distribution as in BFNs.
+Bayesian Update FunctionThe Bayesian update function in categorical BFNs (Graves et al., 2025,
+Eq. 171) is the equivalent of Theorem 1 in categorical BSI. The update is simplified for BSI since
+the belief parameters are in logit space instead of probability space. Furthermore, the scaling of the
+receiver distribution leads to an extra factor ofαin categorical BSI.
+Bayesian Update DistributionThis is an intermediate that is not required in categorical BSI.
+Accuracy ScheduleThe accuracy schedule can be chosen freely in categorical BSI. In categorical
+BFNs, the accuracy schedule is fixed toβ(t) =t 2β(1).
+Bayesian Flow DistributionThe Bayesian flow distribution in categorical BFNs corresponds to
+Eq. (3) in categorical BSI. The two distributions are equivalent up to an affine transformation of the
+variable, as explained above.
+Continuous Time LossThe continuous time loss in categorical BFNs (Graves et al., 2025, Eq. 205)
+corresponds to Eq. (5) in categorical BSI. Both are the L2 loss between the reconstruction and the
+one-hot encoded data.
+SDE formulationBoth BSI and BFN sampling can be formulated as SDEs. Here, Theorem 3
+corresponds to (Xue et al., 2024, Eq. 24). To do so, the authors also operate on the logits of the
+categorical distribution instead of the probabilities.
+13
+
+## PDF page 14
+Preprint
+Score function approximationThe score function approximation for categorical BFNs (Xue et al.,
+2024, Eq. 28) corresponds to Theorem 5 forβ 0 = 0up to a constant. Note that a value ofβ 0 >0
+avoids the division by zero in the score function approximation att= 0.
+B ANALYSIS OFSDE-BASEDSAMPLINGALGORITHMS
+In this section, we analyze the behavior of the SDE-based sampling methods Algs. 3 and 4.
+B.1 EQUIVALENCE OF THE TWOSAMPLINGALGORITHMS FORINFINITESTEPS
+It is worth noting that for∆t→0, the Ornstein-Uhlenbeck discretization and the Euler-Maruyama
+discretization of Eq. (7) converge to the same update step:
+zt+∆t ∼m+ (z t −m)e −κ∆t +
+r
+γβ ′
+2κ (1−e −2κ∆t)· N(0,1)(11)
+→m+ (z t −m)(1−κ∆t) +
+r
+γβ ′
+2κ (1−(1−2κ∆t))· N(0,1)(12)
+=z t +κ(m−z t)∆t+
+p
+γβ ′∆t· N(0,1)(13)
+=z t +κ(µ 0 + (β+β ′/κ)ˆx−z t)∆t+
+p
+γβ ′∆t· N(0,1)(14)
+=z t +β ′ˆx∆t+ γ−1
+2 β′ µ0 +β ˆx−z t
+β+β 0
+∆t+
+p
+γβ ′∆t· N(0,1)(15)
+=z t +β ′fθ(zt, t)∆t+ γ−1
+2 β′∇zt logp t(zt)∆t+
+p
+γβ ′∆t· N(0,1)(16)
+B.2 STABILITY OFEULER-MARUYAMASAMPLING
+Let us explicitly write out the update step of the Euler-Maruyama discretization of Eq. (7):
+zt+∆t ∼z t +β ′ˆx∆t+ γ−1
+2 β′ µ0 +β ˆx−z t
+β+β 0
+∆t+
+p
+γβ ′∆t· N(0,1)(17)
+=
+
+1− (γ−1)β ′
+2(β+β 0)∆t
+
+zt +β ′ˆx∆t+ (γ−1)β ′(µ0 +β ˆx)
+2(β+β 0) ∆t+
+p
+γβ ′∆t· N(0,1)
+(18)
+As a rule of thumb, the coefficient in front ofzt should not be negative, i.e., the previous step should
+not be over-corrected. This yields the condition
+1− (γ−1)β ′
+2(β+β 0)∆t≥0(19)
+⇐ ⇒∆t·(γ−1)≤ 2(β+β 0)
+β′ (20)
+For our precision schedule on moses (βstart = 3.0, βend = 12.0, β0 = 1.0), we find that
+min
+t∈[0,1]
+2(β(t) +β 0)
+β′(t) ≈0.48(21)
+The resulting maximum stable noise levelγfor different numbers of sampling steps in Tab. 3 predicts
+the observed behavior in Fig. 3 surprisingly well.
+B.3 BEHAVIOR OFORNSTEIN-UHLENBECKSAMPLING WITHINFINITENOISE
+Taking the limitγ→ ∞in Alg. 4 yields an interesting sampling algorithm (see Alg. 5). In this limit,
+the update step becomes independent of the previous stepzt, replacing all previous information with
+14
+
+## PDF page 15
+Preprint
+Table 3: Maximum stableγfor different numbers of sampling steps with the Euler-Maruyama
+discretization, following Eq. (21).
+Number of Timesteps∆tMaximum Stableγ
+25 0.040000 12.938480
+50 0.020000 24.876960
+100 0.010000 48.753920
+200 0.005000 96.507840
+500 0.002000 239.769601
+the current prediction ˆx. Empirically, we find that fixing the prior value after the initial sampling
+step, as shown in Alg. 6, works better in practice (see Tab. 4). This algorithm matches the Flowback
+algorithm from Song et al. (2025). We find that with a budget of 50 sampling steps, this algorithm
+performs surprisingly well on molecule generation. However, a higher compute budget drastically
+reduces performance. We hypothesize that this is because an excessive amount of stochasticity is
+introduced. Song et al. (2025) address this by adaptively alternating between vanilla BFN steps and
+Flowback steps, effectively mixing Alg. 1 with Alg. 5.
+Algorithm 5Sampling withγ→ ∞
+Require:reconstructorf θ, discretization∆t,
+precision scheduleβ: [0,1]→R +
+z0 ∼ N(µ 0, β0I)
+z←z 0
+fort= 0. . .1in steps of∆tdo
+ˆx←f θ(z, t)
+α←β 0 +β(t+ ∆t/2)
+y∼ N(µ= ˆx,Σ 2 = 1/α·I)
+▷Go from prior totin single step
+z←µ 0 +α·y
+end for
+returnQuantize(f θ(z,1))
+Algorithm 6Fixed-prior sampling withγ→ ∞
+Require:reconstructorf θ, discretization∆t,
+precision scheduleβ: [0,1]→R +
+z0 ∼ N(µ 0, β0I)
+z←z 0
+fort= 0. . .1in steps of∆tdo
+ˆx←f θ(z, t)
+α←β(t+ ∆t/2)
+y∼ N(µ= ˆx,Σ 2 = 1/α·I)
+▷Go from prior totin single step
+z←z 0 +α·y
+end for
+returnQuantize(f θ(z,1))
+Table 4: Results on the GuacaMol and Moses benchmarks for molecular generation with 50 and 500
+sampling steps and the Euler- (EM) and Ornstein-Uhlenbeck (OU) discretization, and with Alg. 5
+(γ→ ∞) and Alg. 6 (γ→ ∞, FP)
+GuacaMol MosesModel Steps Val. ↑ V .U. ↑V .U.N. ↑ KL ↑ FCD ↑ Val. ↑ Uniq. ↑ Nov. ↑ Filters ↑ FCD ↓ SNN ↑ Scaf ↑
+Train set 100.0 100.0 0.0 99.9 92.8 100.0 100.0 0.0 100.0 0.01 0.64 99.1
+DiGress 500 85.2 85.2 85.1 92.9 68.0 85.7 100.0 95.0 97.1 1.19 0.52 14.8
+DisCo 500 86.6 86.6 86.5 92.6 59.7 88.3 100.0 97.7 95.6 1.44 0.50 15.1
+Cometh 500 98.9 98.9 97.6 96.7 72.7 90.5 99.9 92.6 99.1 1.27 0.54 16.0
+DeFoG 50 91.7 91.7 91.2 92.3 57.9 83.9 99.9 96.9 96.5 1.87 0.50 23.5
+DeFoG 500 99.0 99.0 97.9 97.7 73.8 92.8 99.9 92.1 98.9 1.95 0.55 14.4
+GraphBFN 500 - - - - - 98.5 99.8 89.0 98.3 1.07 0.59 10.0
+GraphBSI (EM) 50 97.5 97.5 97.2 90.7 65.6 99.4 100.0 96.2 97.3 0.50 0.53 86.2
+GraphBSI (OU) 50 99.2 99.2 98.7 93.7 71.3 99.7 100.0 94.3 98.5 0.60 0.55 88.0
+GraphBSI (EM) 500 98.8 98.8 98.3 94.6 82.6 99.8 100.0 92.3 99.1 0.26 0.57 86.8
+GraphBSI (OU) 500 99.6 99.6 98.2 98.4 80.3 99.9 100.0 90.3 99.3 0.41 0.59 88.2
+GraphBSI (𝛾 → ∞) 50 99.6 99.6 98.3 95.1 61.4 99.9 99.9 89.8 99.2 0.98 0.59 88.7
+GraphBSI (𝛾 → ∞,FP) 50 99.6 99.6 98.3 97.4 75.1 99.9 99.9 90.1 99.1 0.78 0.59 81.6
+C PROOFS
+Theorem 1.Given a prior beliefp(x|z) = Cat(x|softmax(z)), after observingy∼ N(y|µ=
+x,Σ 2 = 1/αI)at precisionα, the posterior belief isp(x|z,y, α) = Cat(x|softmax(z post))
+15
+
+## PDF page 16
+Preprint
+with
+zpost =z+α·y(22)
+Proof.We need to compute the Bayesian update of the belief parameters. Each dimension can be
+considered independently since the noise is isotropic. Let us start with a single-variable prior belief
+Cat(softmax(z))withz∈R c, and a noisy observationy|x, α∼ N(µ=x,Σ 2 = 1/α·I)of the
+true samplex∈∆ c−1 at precisionα. Let us now consider any classl∈1, . . . , c. We writeˆe l for the
+one-hot encoding of classl. Since we are only interested in the ratio of the posterior probabilities,
+we can ignore any factors that do not depend onland normalize at the end. We have:
+p(x= ˆel |z) = softmax(z) l ∝exp(z l)(23)
+p(y|x= ˆe l, α) =N(y|µ= ˆe l,Σ 2 = 1/α·I)(24)
+p(x= ˆel |z,y, α) =∝p(y|x= ˆe l, α)·p(x= ˆe l |z)(25)
+=N(y|µ= ˆe l,Σ 2 = 1/α·I)·softmax(z) l (26)
+∝exp
+
+− ||y−ˆel||2
+2·1/α
+
+·exp(z l)(27)
+= exp
+
+− ||y||2 −2· ⟨y,ˆe l⟩+||ˆel||2
+2·1/α +z l
+
+(28)
+∝exp (α·y l +z l)(29)
+Let us now normalize the results to obtain the posterior probabilities:
+p(x= ˆel |z,y, α) = exp (α·y l +z l)Pc
+l′=1 exp (α·y l′ +z l′) = softmax(z+α·y) l (30)
+Putting everything together, we find that the posterior belief isp(x|z,y, α) = Cat(x|
+softmax(zpost))with
+zpost =z+α·y(31)
+Theorem 2.F or categorical BSI, the log-likelihood ofxunder Alg. 1 is lower-bounded by
+logp(x)≥E
+zk∼q(z|x,tk)
+[logp(x|z k)]− k
+2 E
+i∼U(0,k−1)
+zi∼q(z|x,ti)
+[(β(ti+1)−β(t i))||fθ(zi, ti)−x|| 2
+2],(32)
+whereq(z|x, t) =N(z|µ 0 +β(t)x, β 0 +β(t)I).
+Proof.For any distributionp(x)and any latent variablez, i.e. any choice of priorp(z), encoding
+distributionp(z|x), and likelihoodp(x|z), we have the variational lower bound
+logp(x)≥E
+z∼p(z|x)
+[logp(x|z)]−KL(p(z|x)∥p(z))(33)
+onlogp(x)Kingma & Welling (2013). We choose the beliefsz 0, . . . ,zk as latent variables at the
+discretized time stepst 0, . . . , tk. We choose the encoding distribution to be the distribution of the
+beliefs under Alg. 1 with the reconstruction networkf θ replaced by the true samplex:
+p(z0, . . . ,zk |x) =N(z 0 |µ 0, β0I)
+k−1Y
+i=0
+p(zi+1 |z i,x, t i)(34)
+The transition distributionp(z i+1 |z i,x, t i)can be computed from Theorem 1:
+zi+1 =z i +α i ·y i ∼z i +α i · N(y|µ=x,1/α iI) =N(z i+1 |z i +α i ·x, α iI)(35)
+The distribution ofp(z)following Alg. 1 factorizes similarly:
+p(z0, . . . ,zk) =N(z 0 |µ 0, β0I)
+k−1Y
+i=0
+p(zi+1 |z i, ti, θ)(36)
+16
+
+## PDF page 17
+Preprint
+with the transition distribution
+p(zi+1 |z i, ti, θ) =N(z i+1 |z i +α i ·f θ(zi, ti), αiI)(37)
+Let us now compute the KL divergence:
+KL(p(z0, . . . ,zk |x)∥p(z 0, . . . ,zk))(38)
+=E z0,...,zk∼
+p(z0,...,zk|x)
+
+log p(z0, . . . ,zk |x)
+p(z0, . . . ,zk)
+
+(39)
+=E z0,...,zk∼
+p(z0,...,zk|x)
+"
+log N(z 0 |µ 0, β0I)Qk−1
+i=0 p(zi+1 |z i,x, t i)
+N(z 0 |µ 0, β0I)Qk−1
+i=0 p(zi+1 |z i, ti, θ)
+#
+(40)
+=E z0,...,zk∼
+p(z0,...,zk|x)
+"k−1X
+i=0
+log p(zi+1 |z i,x, t i)
+p(zi+1 |z i, ti, θ)
+#
+(41)
+=
+k−1X
+i=0
+E
+zi∼p(zi|x)
+[KL(p(zi+1 |z i,x, t i)∥p(zi+1 |z i, ti, θ))](42)
+=
+k−1X
+i=0
+E
+zi∼p(zi|x)
+[KL(N(z i+1 |z i +α i ·x, α iI)∥N(z i+1 |z i +α i ·f θ(zi, ti), αiI))](43)
+=
+k−1X
+i=0
+E
+zi∼p(zi|x)
+ 1
+2αi
+||zi +α i ·x−(z i +α i ·f θ(zi, ti))||2
+2
+
+(44)
+=
+k−1X
+i=0
+E
+zi∼p(zi|x)
+h αi
+2 ||x−f θ(zi, ti)||2
+2
+i
+(45)
+=
+k−1X
+i=0
+E
+zi∼p(zi|x)
+
+(β(ti+1)−β(t i))/2||x−f θ(zi, ti)||2
+2
+
+(46)
+=E
+i∼U(0,k−1)
+zi∼p(zi|x)
+ k
+2 (β(ti+1)−β(t i))||x−f θ(zi, ti)||2
+2
+
+(47)
+Sincep(x|z 0, . . . ,zk) =p(x|z k) = Cat(x|softmax(z k)), we can plug in Eq. (3) to obtain the
+final result:
+logp(x)≥E
+zk∼q(z|x,tk)
+[logp(x|z k)]− k
+2 E
+i∼U(0,k−1)
+zi∼q(z|x,ti)
+[(β(ti+1)−β(t i))||fθ(zi, ti)−x|| 2
+2],(48)
+whereq(z|x, t) =N(z|µ 0 +β(t)x, β 0 +β(t)I).
+Theorem 3.As∆t→0, the update equation in Theorem 1 converges to the following SDE:
+dzt =β ′(t)fθ(zt, t)dt+
+p
+β′(t)dWt (49)
+wheredW t is a Wiener process andz 0 ∼ N(µ 0, β0 ·I).
+Proof.Take the update equation Theorem 1 with an infinitesimal time step∆t→0, it holds that
+α= (β(t+ ∆t)−β(t))→β ′(t)∆t(50)
+Therefore, we have:
+zt+∆t =z t +αy(51)
+∼z t +αN( ˆx,Σ 2 = 1/αI)(52)
+=z t +N(α ˆx,Σ 2 =αI)(53)
+→z t +β ′(t)ˆx∆t+
+p
+β′(t)
+√
+∆t· N(0,I)(54)
+We identify this as the Euler-Maruyama discretization of the SDE above.
+17
+
+## PDF page 18
+Preprint
+Theorem 4.The SDE in Theorem 3 is generalized by the following family of SDEs with equal
+marginal densitiesp t(zt):
+dzt =β ′(t)fθ(zt, t)dt+ γ−1
+2 β′(t)∇zt logp t(zt)dt+
+p
+γβ ′(t)dWt (55)
+wheredW t is a Wiener process andz 0 ∼p(z|t= 0).
+Proof.We need to show that the evolution of the probability densityp t(zt)of Eq. (6) matches that
+of Eq. (7). The evolution is characterized by the Fokker-Planck equation:
+∂pt(zt)
+∂t =
+X
+j
+−∇zj
+
+β′(t)fθ(zt, t) + γ−1
+2 β′(t)∇zt logp t(zt)
+
+pt(zt) + 1
+2 γβ ′(t)∇2
+zj pt(zt)
+=
+X
+j
+−∇zj (β′(t)fθ(zt, t)pt(zt))− γ−1
+2 β′(t)∇zj
+ 
+pt(zt)∇zj logp t(zt)
+
++ 1
+2 γβ ′(t)∇2
+zj pt(zt)
+=
+X
+j
+−∇zj (β′(t)fθ(zt, t)pt(zt))− γ−1
+2 β′(t)∇2
+zj pt(zt) + 1
+2 γβ ′(t)∇2
+zj pt(zt)
+=
+X
+j
+−∇zj (β′(t)fθ(zt, t)pt(zt)) + 1
+2 β′(t)∇2
+zj pt(zt)
+Which equals the Fokker-Planck equation of the SDE in Eq. (6).
+Theorem 5.The BSI loss Eq.(5)also is a score matching loss with the score models θ(z, t)param-
+eterized as
+sθ(z, t)≡ µ0 +β(t)f θ(z, t)−z
+β(t) +β 0
+!
+≈ ∇ z logp t(z)(56)
+Proof.Score matching Song et al. (2021) is a generative model that learns to approximate the score
+function∇ z logp t(z)of a distributionp t(z)by minimizing the score matching loss:
+Lscore ≡E t∼U(0,1)[λ(t)Ep(x)Ept(z|x)
+
+∥sθ(z, t)− ∇ z logp t(z|x)∥ 2
+2
+
+](57)
+whereλ: [0,1]7→R + is a positive weighting function. The distributionp t(z|x)is the distribution
+of the latent variable at timetgiven the true samplex. For categorical BSI, we have from Eq. (3):
+pt(z|x) =N(z|µ 0 +β(t)x,(β 0 +β(t))I)(58)
+The score function of an isotropic Gaussian can be computed in closed form:
+∇z logN(z|µ, σ 2I) =∇ z
+
+− ||z−µ|| 2
+2σ2
+
+=− z−µ
+σ2 (59)
+(60)
+Plugging in the parameters ofp t(z|x), we find:
+∇z logp t(z|x) =− z−(µ 0 +β(t)x)
+β0 +β(t) = µ0 +β(t)x−z
+β0 +β(t) (61)
+With the proposed score model parameterizations θ(z, t), we find:
+Lscore =E t∼U(0,1)[λ(t)Ep(x)Ept(z|x)
+
+∥sθ(z, t)− ∇ z logp t(z|x)∥ 2
+2
+
+](62)
+=E t∼U(0,1)[λ(t)Ep(x)Ept(z|x)
+"
+µ0 +β(t)f θ(z, t)−z
+β(t) +β 0
+− µ0 +β(t)x−z
+β0 +β(t)
+
+2
+2
+#
+](63)
+=E t∼U(0,1)[λ(t)Ep(x)Ept(z|x)
+"
+β(t)(fθ(z, t)−x)
+β(t) +β 0
+
+2
+2
+#
+](64)
+=E t∼U(0,1)[λ(t) β(t)2
+(β(t) +β 0)2 Ep(x)Ept(z|x)
+h
+∥(fθ(z, t)−x)∥ 2
+2
+i
+](65)
+(66)
+Choosing the weightingλ(t) =β ′(t) (β(t)+β0)2
+β(t)2 , we find that the score matching loss equals the BSI
+loss in Eq. (5).
+18
+
+## PDF page 19
+Preprint
+QM9 (without H) QM9 (with H)Model Steps Val. ↑ Uniq. ↑ FCD ↓ Val. ↑ Uniq. ↑ FCD ↓
+Train set 100.0 100.0 0.05 100.0 100.0 0.05
+DiGress 500 99.0 96.2 - 95.4 ± 1.1 97.6 ± 0.4 -
+DisCo 500 99.3 ± 0.6 - - - - -
+Cometh 500 99.6 ± 0.1 96.8 ± 0.2 0.25 ± 0.01 - - -
+DeFoG 50 98.9 ± 0.1 96.2 ± 0.2 0.26 ± 0.00 - - -
+DeFoG 500 99.3 ± 0.0 96.3 ± 0.3 0.12 ± 0.00 98.0 ± 0.0 96.7 ± 0.0 0.05 ± 0.00
+Ours 50 99.9 93.7 0.30 - - -
+Ours 500 99.9 96.2 0.09 99.8 96.6 0.08
+Figure 5: Results on the QM9 dataset.
+Theorem 6.Fixing the prediction ˆx=f θ(zt, t)and the valuesβ=β(t+∆t/2),β ′ =β ′(t+∆t/2)
+in Eq.(7)in a time interval[t, t+∆t]yields an Ornstein-Uhlenbeck process with the exact marginal
+zt+∆t ∼m+ (z t −m)e −κ∆t +
+r
+γβ ′
+2κ (1−e −2κ∆t)· N(0, I),(67)
+whereκ= (γ−1)β ′
+2(β0+β) ,m=µ 0 + (β+β ′/κ)ˆx.
+Proof.The SDE in Eq. (7) with fixed parametersβ, β ′, ˆxis given as
+dzt =β ′ˆxdt+ γ−1
+2 β′∇zt logp t(zt)dt+
+p
+γβ ′dWt (68)
+wheredW t is a Wiener process andz t ∼p(z|t). Let us insert Theorem 5 to obtain
+dzt =β ′ˆxdt+ γ−1
+2 β′ µ0 +βf θ(zt, t)−z t
+β+β 0
+dt+
+p
+γβ ′dWt (69)
+= (γ−1)β ′
+2(β0 +β)
+
+µ0 +
+
+β+ 2(β0 +β)
+γ−1
+
+ˆx−z t
+
+dt+
+p
+γβ ′dWt (70)
+Settingκ= (γ−1)β ′
+2(β0+β) andm=µ 0 + (β+β ′/κ)ˆx, we find
+dzt =κ(m−z t)dt+
+p
+γβ ′dWt (71)
+which is an Ornstein-Uhlenbeck process. The exact marginal distribution of an Ornstein-Uhlenbeck
+process is given as Uhlenbeck & Ornstein (1930):
+zt+∆t ∼m+ (z t −m)e −κ∆t +
+r
+γβ ′
+2κ (1−e −2κ∆t)· N(0, I)(72)
+D ADDITIONALRESULTS
+Fig. 5 shows our method is competitive on the QM9 dataset with removed hydrogen atoms, achieving
+state-of-the-art results on validity and FCD. We explicitly model charges on the nodes, enabling high
+validity scores.
+19
+
+## PDF page 20
+Preprint
+Table 5: Hyperparameters used for the results in Tabs. 1 and 2. The precision schedule is parame-
+terized asβ(t) =β start ·(exp(t·log(β end/βstart))−1).
+Belief Parameters Sampler 10% steps Sampler 100% steps)
+Dataset
+𝛽start 𝛽end 𝛽(0) 𝛾 (OU) 𝛾 (Euler) 𝛾 (OU) 𝛾 (Euler)
+GuacaMol 20.0 10.0 250.0 200.0
+12.0
+Moses 10.0 20.0 90.0 120.0
+Planar
+200.0
+SBM
+3.0 1.0
+20.0 - 200.0
+Tree 100.0
+Table 6: Datasets with training samples and maximum number of nodes.
+Dataset Train samples Max. Nodes
+GuacaMol (Brown et al., 2019) 1.3M 88
+Moses (Polykovskiy et al., 2020) 1.6M 30
+Planar (Martinkus et al., 2022) 128 64
+SBM (Martinkus et al., 2022) 128 187
+Tree (Bergmeister et al., 2024) 128 64
+Table 7: Molecular metrics
+Metric Short Description
+Validity Val. The fraction of generated molecules that are
+chemically valid according to RDKit.
+Uniqueness Uniq. The number of unique molecules generated (counting
+permutations as the same molecule) divided by the
+total number of generated molecules when
+generating 10,000 molecules.
+Novelty Nov. The fraction of generated molecules that are not
+present in the training set.
+Valid & Unique V .U. The fraction of generated molecules that are both
+valid and unique.
+Valid, Unique & Novel V .U.N. The fraction of generated molecules that are valid,
+unique, and novel.
+KL Divergence KL. The normalized KL-Diveregence between the
+distributions of various physicochemical descriptors
+between the generated set and the training set.
+Fréchet ChemNet Distance (Moses) FCD Distance between the distributions of learned
+features of the generated molecules and those of the
+validation set, as computed by a pretrained ChemNet
+model.
+Fréchet ChemNet Distance (GuacaMol) FCD Same as for Moses, but normalized with the
+transform 𝑥 → exp(−0.2𝑥)
+Similarity to Nearest Neighbor SNN The average Tanimoto similarity between each
+generated molecule and its nearest neighbor in the
+test set
+Scaffold Similarity Scaf. Cosine similarity between the frequencies of scaffold
+substructures in the generated set and the test set
+20
+
+## PDF page 21
+Preprint
+Table 8: Synthetic graph metrics metrics
+Metric Short Description
+Valid & Unique V .U. The fraction of generated graphs that are both valid and unique among 40
+generated graphs. For the planar and tree datasets, we check if the generated
+graphs are planar/tree graphs. The SBM dataset does not have a
+straightforward validity criterion, therefore a test with Bayesian inference is
+used with a likelihood threshold.
+Average Ratio Ratio For each of several metrics, ratio is defined as the Maximum Mean
+Discrepancy (MMD) between the generated and training set divided by the
+MMD between the training set and the test set. The average ratio is the ratio
+metric averaged over all metrics. The metrics are degree, clustering
+coefficient, orbit counts, spectral-, and wavelet metrics.
+21

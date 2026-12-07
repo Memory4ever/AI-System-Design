@@ -1,0 +1,455 @@
+0001 Step-Audio-EditX Technical Report Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Architecture
+
+0009 2.1 Overview
+
+0010 2.2 Audio Tokenizer
+
+0011 2.3 Audio LLM
+
+0012 2.4 Audio Decoder
+
+0013 3 Data
+
+0014 3.1 SFT Data
+
+0015 3.1.1 Zero-shot Text to Speech
+
+0016 3.1.2 Emotion and Speaking Style Editing
+
+0017 3.1.3 Paralinguistic Editing
+
+0018 3.2 Reinforcement Learning Data
+
+0019 4 Training
+
+0020 4.1 Supervised Fine-tuning
+
+0021 4.2 Reinforcement Learning
+
+0022 5 Evaluation
+
+0023 5.1 Evaluation Benchmark
+
+0024 5.2 Evaluation Results
+
+0025 5.2.1 Emotion and Speaking Style Editing Results
+
+0026 5.2.2 Paralinguistic Results
+
+0027 6 Extensions
+
+0028 6.1 Speed Editing
+
+0029 6.2 Denoising and Silence Trimming
+
+0030 7 Conclusion
+
+0031 References
+
+0032 License: arXiv.org perpetual non-exclusive license arXiv:2511.03601v1 [cs.CL] 05 Nov 2025 †† * Core Contribution†† †Corresponding Author: yanchao@stepfun.com
+
+0033 Step-Audio-EditX Technical Report
+
+0034 Chao Yan, Boyong Wu*, Peng Yang, Pengfei Tan, Guoqiang Hu, Yuxin Zhang, Xiangyu(Tony) Zhang, Fei Tian, Xuerui Yang, Xiangyu Zhang, Daxin Jiang, Gang Yu Abstract
+
+0035 We present Step-Audio-EditX, the first open-source LLM-based audio model excelling at expressive and iterative audio editing—encompassing emotion, speaking style, and paralinguistics—alongside robust zero-shot text-to-speech (TTS) capabilities.Our core innovation lies in leveraging only large-margin synthetic data, which circumvents the need for embedding-based priors or auxiliary modules. This large-margin learning approach enables both iterative control and high expressivity across voices, and represents a fundamental pivot from the conventional focus on representation-level disentanglement. Evaluation results demonstrate that Step-Audio-EditX surpasses both MiniMax-2.6-hd and Doubao-Seed-TTS-2.0 in emotion editing and other fine-grained control tasks. Our code and models are available at https://github.com/stepfun-ai/Step-Audio-EditX.
+
+0036 Figure 1: Comparison between Step-Audio-EditX and Closed-Source models.(a) Step-Audio-EditX demonstrates superior performance over Minimax and Doubao in both zero-shot cloning and emotion control.(b) Emotion editing of Step-Audio-EditX significantly improves the emotion-controlled audio outputs of all three models after just one iteration. With further iterations, their overall performance continues to improve.
+
+0037 1 Introduction
+
+0038 In recent years, TTS technology has advanced significantly. A notable development is zero-shot TTS models, which can generate high-quality, natural-sounding speech by mimicking the timbre, prosody, and style of a reference speech prompt. Generally, current zero-shot TTS systems fall into three main categories: those that utilize LLMs to model discrete or continuous acoustic tokens [5, 4, 25, 30, 29], those employing diffusion or flow matching models to learn direct text-to-speech mapping [19, 14, 24, 1, 6, 26], and hybrid coarse-to-fine systems, where LLMs first convert text tokens into coarse speech tokens, which are then refined by a diffusion or flow matching model to render fine-grained speech details[9, 13, 11, 31, 32, 10, 15, 8].
+
+0039 Despite considerable progress in zero-shot TTS synthesis, attributes such as emotion, style, accent, and timbre in the synthesized speech are still derived directly from the reference audio. This inherent limitation restricts independent control over these attributes. Although prepending style or emotion instructions to the input text offers a certain degree of controllability and often performs well for in-domain speakers [1, 9, 13, 11], this approach faces challenges in disentangling speech attributes. In particular, the cloned voice often fails to effectively follow the provided style or emotion instructions.
+
+0040 Many previous studies on speech disentanglement have relied on approaches such as adversarial training[17, 21], feature engineering[7, 2], and innovative network architectures[16] to achieve attribute decoupling. In contrast, we propose a simple yet stable data-driven method. Specifically, we design a pipeline for generating high-quality data pairs that preserve identical linguistic content while exhibiting clearly distinguishable variations in one or a few attributes, such as emotion, style, accent, and paralinguistic features. By training models on such data pairs, we achieve effective attribute disentanglement, enabling to edit the attribute of input speech. Moreover, by applying multiple iterative "editing" steps, the intensity of a target attribute can be progressively enhanced or reduced. Beyond emotion, style and paralinguistic editing, we demonstrate that this approach can be extended to other applications, including speed rate adjustment, speech denoising, and silence trimming. In this report, we outline our contributions and findings:
+
+0041 •
+
+0042 We present Step-Audio-EditX, the first open-source LLM-based audio model excelling at expressive and iterative audio editing, encompassing emotion, speaking style, and paralinguistics, alongside robust zero-shot TTS capabilities.
+
+0043 •
+
+0044 Our results show that emotion and speaking style can be controlled through post-training with large-margin data alone, eliminating the need for extra presentation modeling or adapter modules.
+
+0045 •
+
+0046 We find that post-training with large-margin data enables iterative control and high expressivity across voices, which represents a fundamental pivot from conventional representation-level disentanglement methods.
+
+0047 2 Architecture
+
+0048 2.1 Overview
+
+0049 In our prior work, we introduced an Audio-Edit synthesis model in Step-Audio[12] for nuanced emotional expressions and diverse speaking styles data generation. In this report, we retain the previous model along with the same audio tokenizer. The key modifications include an expanded range of emotions and speaking styles, the addition of zero-shot TTS and paralinguistic editing capabilities, as well as a reduction in model parameters from 130B to 3B. Leveraging large-margin synthetic data, our 3B model demonstrates superior and more stable performance compared to the previous version. Our system comprises three primary components: (1) a dual-codebook audio tokenizer, which converts reference or input audio into discrete tokens; (2) an audio LLM that generates dual-codebook token sequences; and (3) an audio decoder, which converts the dual-codebook token sequences predicted by the audio LLM back into audio waveforms using a flow matching approach.This integrated architecture enables the Step-Audio-EditX to perform zero-shot TTS and diverse editing tasks within a unified framework. Thus, it can directly capitalize on the rich ecosystem of post-training techniques developed for text LLMs.
+
+0050 Figure 2: An overview of the architechture of Step-Audio-EditX
+
+0051 2.2 Audio Tokenizer
+
+0052 We investigate the effect of LLMs post-training with large-margin data by retaining the dual-codebook tokenization framework from our previous Step-Audio model, which employs parallel linguistic (16.7 Hz, 1024-codebook) and semantic (25 Hz, 4096-codebook) tokenizers in a 2:3 interleaving ratio. Based on a series of downstream audio tokenizer reconstruction experiments, we observed that the dual-codebook tokenizer retains a considerable amount of emotional, prosodic, and other non-linguistic information, indicating suboptimal disentanglement. This shortcoming makes it particularly suitable for validating the effectiveness of our LLM post-training strategy and the proposed large-margin data-driven methodology.
+
+0053 2.3 Audio LLM
+
+0054 The audio LLM uses the same architecture as our prior Audio-Edit model, differing only in its smaller parameter size of 3B. To capitalize on the powerful language capabilities of pre-trained text LLMs, the 3B model is initialized with a text-based LLM, followed by training on a blended dataset with a 1:1 ratio of text data to audio dual-codebook tokens. The audio LLM processes text tokens along with their corresponding dual-codebook audio tokens in a chat format, subsequently generating dual-codebook tokens as the sole output.
+
+0055 2.4 Audio Decoder
+
+0056 The audio decoder consists of a Flow Matching module and a BigVGANv2[20] vocoder. The flow matching module generates Mel spectrograms, given output audio tokens, reference audio, and speaker embedding as conditions, while the BigVGANv2 vocoder further converts the Mel spectrograms into waveforms. For the flow matching module, we adopt the diffusion transformer (DiT) as the backbone, and train the model on 200,000 hours of high-quality speech. This enhancement significantly improves its Mel spectrogram reconstruction capability, leading to substantial gains in both pronunciation accuracy and timbre similarity.
+
+0057 3 Data
+
+0058 Consistent with prior work on StepAudio’s pre-training dataset and methodology, this report focus on the post-training dataset and the corresponding methods.
+
+0059 3.1 SFT Data
+
+0060 We employ SFT to enable the Step-Audio-EditX model for zero-shot TTS and diverse audio editing tasks. The SFT data can be categorized into several parts: zero-shot TTS, emotion editing, speaking style editing and paralinguistic editing. Notably, the large-margin dataset targets editing tasks, particularly on the aspects of emotion and speaking style.
+
+0061 3.1.1 Zero-shot Text to Speech
+
+0062 We employ a high-quality, professionally annotated in-house dataset, primarily in Chinese and English, for zero-shot TTS. Furthermore, a minimal amount of Cantonese and Sichuanese data is employed to elicit dialect capabilities. To ensure diverse and highly expressive styles and emotions in the synthesized speech, as well as robust zero-shot performance, The dataset captures vocal variations within individual speakers as well as across a broad speaker population, comprising approximately 60,000 unique individuals.
+
+0063 3.1.2 Emotion and Speaking Style Editing
+
+0064 Emotion and speaking style present significant challenges for expressive text-to-speech systems, due to the inherent difficulties in both defining their categorical characteristics and collecting high-quality data. We propose a straightforward and efficient large-margin synthetic data approach, which performs zero-shot voice cloning across different emotions and speaking styles for the same speaker, while ensuring a sufficiently large margin between contrastive sample pairs. Only one prompt audio segment per emotion or speaking style is required, eliminating the need for costly data collection. Moreover, this method ingeniously converts complex emotion and style descriptions into a comparative pair-based data construction format. In the following, we introduce the proposed approach:
+
+0065 Voice Actor Recording. Voice actors recorded expressive emotions and speaking styles. For each actor, a single audio clip of approximately 10 seconds was captured for every emotion and style combination.
+
+0066 Zero-shot Cloning. A triplet [TEX: \langle text\textsubscript{prompt},audio\textsubscript{neutral},audio\textsubscript{emotion,style}\rangle] ⟨t​e​x​t​prompt,a​u​d​i​o​neutral,a​u​d​i​o​emotion,style⟩\langle text\textsubscript{prompt},audio\textsubscript{neutral},audio\textsubscript{emotion,style}\rangle is constructed for each emotion and speaking style by selecting corresponding emotional and neutral audio clips from the same speaker as the prompt audio and processing them with the StepTTS voice cloning interface, using a text instruction that describes the target attribute.
+
+0067 Margin Scoring. To evaluate the triplet generated, we developed a scoring model using a small, human-annotated dataset. The model evaluates audio pairs on a 1-10 scale, with higher margin scores corresponding to more desirable outcomes.
+
+0068 Margin Selection. Samples were selected based on a margin score threshold. This threshold was adjusted for different emotions and styles, with a score of 6 serving as the universal lower bound.
+
+0069 Notably, the audio clips in each triplet are generated using the same emotional or stylistic text prompt, which encourages the model to focus solely on the variations in emotion and style itself during the SFT training process.
+
+0070 3.1.3 Paralinguistic Editing
+
+0071 Paralinguistic cues, such as breathing, laughter, and filled pauses (e.g., "uhm"), are crucial for enhancing the naturalness and expressiveness of synthesized speech. We achieved paralinguistic editing capability by using a "semi-synthetic" strategy, which leverages the NVSpeech dataset[22], a highly expressive speech corpus whose rich annotations for numerous paralinguistic types enabled the construction of comparative quadruplets for model training. The quadruplet [TEX: \langle text\textsubscript{without\_tags},audio\textsubscript{without\_tags},text\textsubscript{nv\_source},audio\textsubscript{nv\_source}\rangle] ⟨t​e​x​t​without_tags,a​u​d​i​o​without_tags,t​e​x​t​nv_source,a​u​d​i​o​nv_source⟩\langle text\textsubscript{without\_tags},audio\textsubscript{without\_tags},text\textsubscript{nv\_source},audio\textsubscript{nv\_source}\rangle construction differs from the triplet by using the NVSpeech original audio and transcript as the target output and the StepTTS voice cloning generated audio as the input, which is synthesized using the original transcript after paralinguistic tag removal.
+
+0072 As paralinguistic editing is an editing task performed in the time domain and exhibits substantial intrinsic margin differences, a margin scoring model is not required for data selection. A small set of quadruplet data is sufficient to effectively elicit the model’s paralinguistic editing capabilities.
+
+0073 3.2 Reinforcement Learning Data
+
+0074 To align our model with human preferences, we construct two distinct types of preference datasets using different approaches: one based on human annotation, and the other employing the LLM-as-a-Judge method.
+
+0075 Human Annotation. We first collected real-world prompt audio and corresponding text prompts from users, and generated 20 candidate responses using the SFT model. We then constructed chosen/rejected pairs by having human annotators rate each of the 20 responses on a 5-point scale based on the criteria of correctness, prosody, and naturalness. Only pairs with a score margin greater than 3 were selected.
+
+0076 LLM-as-a-Judge. Model responses were scored on a 1-10 scale for emotion and speaking style editing by a comprehension model. Preference pairs were then generated from these scores, retaining only pairs with a score margin greater than 8 points in the final dataset.
+
+0077 These selected large-margin pairs will be used to train the reward model and PPO.
+
+0078 4 Training
+
+0079 Our post-training process aligns the model’s outputs with zero-shot TTS, a variety of editing tasks, and human preferences. This alignment is accomplished through a two-stage approach: SFT followed by proximal policy optimization.
+
+0080 4.1 Supervised Fine-tuning
+
+0081 The SFT stage enhances the model’s zero-shot text-to-speech synthesis and editing capabilities through the use of distinct system prompts in a chat format. In the zero-shot TTS task, the prompt waveform is encoded into dual-codebook tokens, which are subsequently detokenized into string format and incorporated into the speaker information within the system prompt. The text to be synthesized serves as the user prompt in a chat-based format, and the generated dual-code tokens are returned as the system’s response. For the editing task, all operations are defined under a unified system prompt. The user prompt includes both the original audio and a descriptive command for the editing operation, and the system response delivers the resulting edited audio tokens. The model is finetuned for one epoch with learning rate from [TEX: 1\times 10^{-5}] 1×10−51\times 10^{-5} to [TEX: 1\times 10^{-6}] 1×10−61\times 10^{-6}.
+
+0082 4.2 Reinforcement Learning
+
+0083 Reinforcement learning has further amplified the model’s stability in zero-shot TTS, as well as its capability and expressiveness in following editing instructions. These enhancements are particularly noticeable when there is a substantial divergence between the emotional and stylistic characteristics of the source prompt waveform and the target editing output, such as generating sad speech from a happy prompt or converting loud speech into a whisper. This reinforcement learning approach offers a novel perspective to address these challenges by shifting the focus from achieving ideal speech representation disentanglement to improving both the construction of large-margin pairs and the efficacy of the reward model evaluation.
+
+0084 Reward Model Training. The reward model is initialized from a 3B SFT model and is trained using a combination of human-annotated and LLM-as-a-judge-generated large-margin data, optimized with the Bradley-Terry loss. The model is a token-level reward model trained directly on large-margin dual-codebook token pairs. This approach obviates the need to convert tokens back into waveform using an audio decoder during reward computation. The model is finetuned for one epoch and the learning rate is adjusted using a cosine decay strategy, initialized at [TEX: 2\times 10^{-5}] 2×10−52\times 10^{-5} with a lower bound set at [TEX: 1\times 10^{-5}] 1×10−51\times 10^{-5}.
+
+0085 PPO Training. Following the acquisition of the reward model, we employ the PPO algorithm for further training, using the same prompt seeds as in the reward model training, except for the selection of only the most challenging prompts for the SFT model. In the PPO training stage, the critic model is warmed up for 80 steps ahead of the actor. The optimizer uses an initial learning rate of [TEX: 1\times 10^{-6}] 1×10−61\times 10^{-6}, which follows a cosine decay schedule with a lower bound of [TEX: 2\times 10^{-7}] 2×10−72\times 10^{-7}. A PPO clip threshold of [TEX: \epsilon=0.2] ϵ=0.2\epsilon=0.2 and a KL divergence penalty with a coefficient of [TEX: \beta=0.05] β=0.05\beta=0.05 are applied.
+
+0086 5 Evaluation
+
+0087 The accurate and comprehensive evaluation of a model’s performance in synthesizing emotional, stylistic, and paralinguistic speech represents a substantial challenge. To address this, we first introduce the construction of a comprehensive and reproducible benchmark in Section 5.1. We then employ this benchmark in Section 5.2 to demonstrate the advantages of our Step-Audio-EditX model.
+
+0088 5.1 Evaluation Benchmark
+
+0089 We introduce Step-Audio-Edit-Test, a benchmark that leverages LLM-as-a-judge model to evaluate model performance on emotion, speaking style, and paralinguistics. All evaluation audio is generated via zero-shot voice cloning and subsequently scored using the Gemini-2.5-Pro11 1 https://blog.google/products/gemini/gemini-2-5-pro-latest-preview/ model.
+
+0090 Speaker Selection. The speaker set for zero-shot cloning consisted of eight speakers (2 male and 2 female per language, for both Chinese and English). The Chinese speakers were sourced from the Wenet-Speech4TTS[23] corpus, whereas the English speakers were sourced from the open-source GLOBE-V2[28] and Libri-Light[18] datasets, respectively.
+
+0091 Emotion. The emotional test set covers five categories: happiness, anger, sadness, fear, and surprise. Each category includes 50 Chinese and 50 English prompts, with the textual content of each prompt designed to be consistent with its corresponding target emotion.
+
+0092 Speaking Style. The test set includes seven speaking styles: childlike, elderly, exaggerated, recitative, passionate, coquettish, and whisper. Each style contains 50 Chinese and 50 English prompts, with content matched to its target style.
+
+0093 Paralinguistic. The paralinguistic test set includes ten paralinguistic labels per speaker: breathing, laughter, surprise-oh, confirmation-en, uhm, surprise-ah, surprise-wa, sigh, question-ei, and dissatisfaction-hnn. Each label contains 50 relevant LLM-generated samples in Chinese and 50 in English.
+
+0094 Emotion and Speaking Style Evaluation. To evaluate emotion and speaking style, predefined category sets (5 emotions and 7 styles) are provided to the Gemini-2.5-Pro model in the prompts, instructing it to classify the audio. The final accuracy for each category is calculated as the average across all speakers.
+
+0095 Paralinguistic Style Evaluation. To evaluate the performance of paralinguistic editing, a specialized evaluation prompt has been designed for the Gemini-2.5-Pro model, employing a rigorous 1–3 scoring scale (3 = perfect, 2 = flawed, 1 = failed). The prompt directs the model to actively examine specific assessment points in the audio—such as whether annotations like [laughter] or [sigh] have been accurately inserted. Particular emphasis is placed on the most common failure mode, “omission,” where the audio may remain fluent but lacks required paralinguistic elements specified in the instructions. Finally, model performance in the paralinguistic editing task is assessed by calculating the overall average score generated by Gemini-2.5-Pro model.
+
+0096 5.2 Evaluation Results
+
+0097 This section details our model’s performance on the Step-Audio-Edit-Test, benchmark and demonstrates its superior editing accuracy and scalability when used to edit audio generated by various closed-source TTS systems.
+
+0098 5.2.1 Emotion and Speaking Style Editing Results
+
+0099 This evaluation employs an iterative approach to audio editing for emotion and speaking style. The process begins with a zero-shot clone as the initial audio [TEX: iteration_{0}] i​t​e​r​a​t​i​o​n0iteration_{0}, which then undergoes [TEX: N] NN rounds of iterative editing. The output of the N-th round is denoted as [TEX: iteration_{N}] i​t​e​r​a​t​i​o​nNiteration_{N}. In this specific setup, N is configured as 3. For most use cases, two editing iterations are sufficient to meet the desired criteria.
+
+0100 Iterative Editing Results. As shown in Table 1, there was a significant boost in both emotion and speaking style accuracy after the initial edit of the Iter0 audio. Furthermore, with successive iterations of editing, the accuracy for both emotion and speaking style was further enhanced.
+
+0101 Table 1: Performance of Step-Audio-EditX on Emotion and Speaking Style Editing.
+
+0102 Emotion [TEX: \uparrow] ↑\uparrow Style [TEX: \uparrow] ↑\uparrow
+
+0103 Language Iter0 Iter1 Iter2 Iter3 Iter0 Iter1 Iter2 Iter3
+
+0104 Chinese 57.0 71.7 74.5 77.7 41.6 62.1 65.8 69.2
+
+0105 English 49.9 60.5 61.5 63.7 50.3 62.4 64.3 63.1
+
+0106 Average 53.5 66.1 68.0 70.7 46.0 62.3 65.1 66.2
+
+0107 Chinese (Prompt-Fixed) 57.0 72.8 73.6 74.0 41.6 61.8 62.4 62.6
+
+0108 English (Prompt-Fixed) 49.9 60.4 61.3 61.3 50.3 65.1 63.1 64.0
+
+0109 Average 53.5 66.6 67.5 67.7 46.0 63.5 62.8 63.3
+
+0110 Prompt Audio Ablation. Since the performance improvement in later iterations (starting from Iter2) were attributed to both the dual-code and the prompt audio. To isolate the effect of the prompt audio, we conducted an ablation study in which the prompt audio was held constant across all iterations. As presented in the Prompt-Fixed section of Table 1, the accuracy for both emotion and speaking style continues to improve with an increasing number of editing iterations. This clearly demonstrates the effectiveness of our large-margin method.
+
+0111 Table 2: Generalization of Emotion and Speaking Style Editing on Closed-Source Models.
+
+0112 Emotion [TEX: \uparrow] ↑\uparrow Style [TEX: \uparrow] ↑\uparrow
+
+0113 Language Model Iter0 Iter1 Iter2 Iter3 Iter0 Iter1 Iter2 Iter3
+
+0114 Chinese MiniMax-2.6-hd 71.6 78.4 77.6 82.4 37.9 58.6 64.0 66.9
+
+0115 Doubao-Seed-TTS-2.0 67.4 77.8 80.4 81.8 39.6 60.7 68.0 67.1
+
+0116 GPT-4o-mini-TTS 62.6 75.6 79.2 81.4 47.2 66.0 67.8 71.8
+
+0117 ElevenLabs-v2 60.4 70.8 79.0 76.8 43.1 61.8 69.4 70.9
+
+0118 English MiniMax-2.6-hd 55.0 64.8 64.6 66.0 50.9 62.1 63.1 64.3
+
+0119 Doubao-Seed-TTS-2.0 53.8 66.0 69.0 65.2 49.0 60.4 61.3 63.6
+
+0120 GPT-4o-mini-TTS 56.8 61.6 63.2 62.4 53.6 63.3 62.9 62.4
+
+0121 ElevenLabs-v2 51.0 61.6 64.0 64.0 49.0 63.0 63.7 62.0
+
+0122 Average MiniMax-2.6-hd 63.3 71.6 71.1 74.2 44.4 60.4 63.6 65.6
+
+0123 Doubao-Seed-TTS-2.0 60.6 71.9 74.7 73.5 44.3 60.6 64.7 65.4
+
+0124 GPT-4o-mini-TTS 59.7 68.6 71.2 71.9 50.4 64.7 65.4 67.1
+
+0125 ElevenLabs-v2 55.7 66.2 71.5 70.4 46.1 62.4 66.6 66.5
+
+0126 Generalization on Closed-Source Models. The emotion and speaking style generalization of the Step-Audio-EditX model was evaluated on several leading closed-source TTS systems, including GPT-4o-mini-TTS22 2 https://platform.openai.com/docs/guides/text-to-speech, Eleven_Multilingual_v233 3 https://elevenlabs.io/docs/api-reference/text-to-speech/convert, Doubao-Seed-TTS-2.044 4 https://www.volcengine.com/docs/6561/1871062, and MiniMax-speech-2.6-hd55 5 https://platform.minimaxi.com/docs/api-reference/speech-t2a-http. For each TTS system, one male and one female built-in voice were selected for direct speech synthesis of the source text. Subsequently, three iterations of editing were applied to the resultant audio outputs. As presented in Table 2, the built-in voices of these closed-source systems possess considerable in-context capabilities, allowing them to partially convey the emotions in the text. After a single editing round with Step-Audio-EditX, the emotion and style accuracy across all voice models exhibited significant improvement. Further enhancement was observed over the next two iterations, robustly demonstrating our model’s strong generalization.
+
+0127 Emotion Control on Closed-Source Models. Due to the limited availability of closed-source systems with emotion and speaking style control, this section presents a comparative evaluation of Doubao-Seed-TTS-2.0 and MiniMax-speech-2.6-hd, selected for their capability in both zero-shot cloning and emotion control. To meet the minimum audio length constraints of the closed-source models and to ensure a fair evaluation, the prompt audios for all the speakers in the Step-Audio-Edit-Test were extended in duration. These extended audios were employed for zero-shot cloning followed by two emotion editing iterations. Additionally, the cloned voices were used to generate emotional speech via each closed-source model’s native emotion control.The outputs from this native emotion control subsequently underwent one round of editing with our model. It can be observed from Table 3 that:
+
+0128 •
+
+0129 Our Step-Audio-EditX demonstrates better emotional accuracy in its zero-shot cloning capability compared to the other two models.
+
+0130 •
+
+0131 The emotional accuracy of all audio samples was significantly improved after just one editing iteration.
+
+0132 •
+
+0133 One emotional editing iteration applied to the zero-shot cloned audio outperformed the results generated by the native emotion control functions of the closed-source models.
+
+0134 Table 3: Performance Comparison Between Step-Audio-EditX and Closed-Source Models on Emotion Editing.
+
+0135 Emotion [TEX: \uparrow] ↑\uparrow
+
+0136 Language Model Iter0 Iter1 Iter2 Iter3
+
+0137 Chinese Step-Audio-EditX 57.4 71.7 76.1 75.6
+
+0138 MiniMax-2.6-hd (Clone) 49.4 70.9 74.2 75.9
+
+0139 MiniMax-2.6-hd (Emotion Control) - 59.9 73.2 76.5
+
+0140 Doubao-Seed-TTS-2.0 (Clone) 50.8 68.8 75.0 77.2
+
+0141 Doubao-Seed-TTS-2.0 (Emotion Control) - 51.8 71.0 72.9
+
+0142 English Step-Audio-EditX 48.3 60.4 64.5 64.6
+
+0143 MiniMax-2.6-hd (Clone) 50.6 60.0 61.8 63.2
+
+0144 MiniMax-2.6-hd (Emotion Control) - 54.0 59.5 62.0
+
+0145 Doubao-Seed-TTS-2.0 (Clone) 47.1 58.3 60.9 62.1
+
+0146 Doubao-Seed-TTS-2.0 (Emotion Control) - 47.9 58.4 61.4
+
+0147 Average Step-Audio-EditX 52.9 66.1 70.3 70.1
+
+0148 MiniMax-2.6-hd (Clone) 50.0 65.5 68.8 69.6
+
+0149 MiniMax-2.6-hd (Emotion Control) - 57.0 66.4 69.3
+
+0150 Doubao-Seed-TTS-2.0 (Clone) 49.0 63.6 68.0 69.7
+
+0151 Doubao-Seed-TTS-2.0 (Emotion Control) - 49.9 64.7 67.2
+
+0152 5.2.2 Paralinguistic Results
+
+0153 Paralinguistic editing can be considered a time-domain operation. We evaluated the effect of a single editing iteration using Step-Audio-EditX and assessed its generalization across other closed-source models.
+
+0154 Paralinguistic Editing Results. As shown in Table 4, a significant performance gain is obtained by adding paralinguistic tags in a single editing iteration.
+
+0155 Table 4: Performance of Step-Audio-EditX on Paralinguistic Editing. (Evaluated by LLM-Judge on a 1-3 scale)
+
+0156 Paralinguistic [TEX: \uparrow] ↑\uparrow
+
+0157 Language Iter0 Iter1
+
+0158 Chinese 1.80 2.89
+
+0159 English 2.02 2.88
+
+0160 Average 1.91 2.89
+
+0161 Generalization on Closed-Source Models. The generalization evaluation was conducted identically to the prior one. For each closed-source model, we employed one female and one male built-in voice to synthesize speech from texts with paralinguistic labels removed. The resultant audio then underwent a single editing iteration. Additionally, for comparison, extra audio samples were synthesized by substituting paralinguistic tags with onomatopoeic words (e.g., "[Laughter]" → "haha"). After one iteration of paralinguistic editing with Step-Audio-EditX, the performance of paralinguistic reproduction is comparable to that achieved by the built-in voices of closed-source models when synthesizing native paralinguistic content directly.
+
+0162 Table 5: Generalization of Paralinguistic Editing on Close-Source Models. (Evaluated by LLM-Judge on a 1-3 scale)
+
+0163 Paralinguistic [TEX: \uparrow] ↑\uparrow
+
+0164 Language Model Iter0 Substitution Iter1
+
+0165 Chinese MiniMax-speech-2.6-hd 1.73 2.80 2.88
+
+0166 Doubao-Seed-TTS-2.0 1.67 2.81 2.88
+
+0167 GPT-4o-mini-TTS 1.71 2.88 2.86
+
+0168 ElevenLabs-v2 1.70 2.71 2.87
+
+0169 English MiniMax-speech-2.6-hd 1.72 2.87 2.86
+
+0170 Doubao-Seed-TTS-2.0 1.72 2.75 2.90
+
+0171 GPT-4o-mini-TTS 1.90 2.90 2.85
+
+0172 ElevenLabs-v2 1.93 2.87 2.83
+
+0173 Average MiniMax-speech-2.6-hd 1.73 2.84 2.87
+
+0174 Doubao-Seed-TTS-2.0 1.70 2.78 2.89
+
+0175 GPT-4o-mini-TTS 1.81 2.89 2.86
+
+0176 ElevenLabs-v2 1.82 2.79 2.85
+
+0177 The evaluation results across emotion, speaking style, and paralinguistic editing tasks confirm that our simple yet powerful approach—large-margin learning with reinforcement learning enhancement—delivers high accuracy and strong generalization. This methodology demonstrates considerable promise for both advancing research and enabling practical applications.
+
+0178 6 Extensions
+
+0179 This large-margin learning method can be straightforwardly extended to various downstream applications. By enforcing a sufficiently large margin between paired data samples, the model can rapidly acquire target editing capabilities through SFT. Reinforcement learning can then be seamlessly integrated to further enhance performance on challenging cases. This section details two practical extensions: (1) speed editing for speech rate control, and (2) denoising and silence trimming.
+
+0180 6.1 Speed Editing
+
+0181 Speed editing addresses the need for adjustable speech rates across different speakers and scenarios. This is achieved by constructing [TEX: \langle text,audio\textsubscript{source},audio\textsubscript{faster,slower}\rangle] ⟨t​e​x​t,a​u​d​i​o​source,a​u​d​i​o​faster,slower⟩\langle text,audio\textsubscript{source},audio\textsubscript{faster,slower}\rangle triplet, where the speed-modified versions for a given speaker are generated through controlled speed perturbation using the SoX-toolkit[3]. Since speech rate variations directly lead to substantial disparities in token sequence lengths, even SFT alone is sufficient for effective speed editing.
+
+0182 6.2 Denoising and Silence Trimming
+
+0183 Background noise and silence segments in prompt audio can substantially influence the performance of zero-shot voice cloning. The model tends to interpret these acoustic features as part of the speaker’s characteristics, subsequently reproducing them in synthesized audio. While such imitation is desirable in some use cases, it is undesirable in others. To address this, we integrated denoising and silence trimming using a generative approach, which enables targeted editing of both the prompt and the synthesized audio.
+
+0184 Denoising. The triplet [TEX: \langle text,audio\textsubscript{augment},audio\textsubscript{source}\rangle] ⟨t​e​x​t,a​u​d​i​o​augment,a​u​d​i​o​source⟩\langle text,audio\textsubscript{augment},audio\textsubscript{source}\rangle is constructed for denoising, with audiosource serving as the ground-truth reference and audioaugment being generated through additive noise and reverberation simulation.
+
+0185 Silence Trimming. The triplet is defined as [TEX: \langle text,audio\textsubscript{source},audio\textsubscript{trimming}\rangle] ⟨t​e​x​t,a​u​d​i​o​source,a​u​d​i​o​trimming⟩\langle text,audio\textsubscript{source},audio\textsubscript{trimming}\rangle, where audiosource corresponds to the source audio containing silent segments, and audiotrimming refers to the processed version generated by extracting and concatenating speech segments according to the timestamps produced by Silero-VAD[27].
+
+0186 7 Conclusion
+
+0187 In this work, we present Step-Audio-EditX, an LLM-based audio model trained on large-margin data and enhanced through reinforcement learning. The model enables zero-shot TTS, iterative editing of emotion and speaking style, and paralinguistic editing. We have identified that the capabilities of LLMs and the use of large-margin data, which have often been overlooked in previous studies, allow the model to overcome the limitations of audio representations. Furthermore, the proposed framework can be easily extended to a variety of tasks, including dialect editing, accent editing, vocal editing, and imitation. Finally, it should be noted that our audio editing process is not strictly conventional "editing" in the traditional sense. Instead, it functions as a form of conditional regeneration or transfer. For tasks that require partial modifications while preserving the rest of the content, our approach provides a straightforward yet effective mask-based editing method by reconstructing paired data to ensure only specific portions of the edited tokens differ from the original sequence.
+
+0188 References
+
+0189 [1] P. Anastassiou, J. Chen, J. Chen, Y. Chen, Z. Chen, Z. Chen, J. Cong, L. Deng, C. Ding, L. Gao, M. Gong, P. Huang, Q. Huang, Z. Huang, Y. Huo, D. Jia, C. Li, F. Li, H. Li, J. Li, X. Li, X. Li, L. Liu, S. Liu, S. Liu, X. Liu, Y. Liu, Z. Liu, L. Lu, J. Pan, X. Wang, Y. Wang, Y. Wang, Z. Wei, J. Wu, C. Yao, Y. Yang, Y. Yi, J. Zhang, Q. Zhang, S. Zhang, W. Zhang, Y. Zhang, Z. Zhao, D. Zhong, and X. Zhuang (2024) Seed-tts: A family of high-quality versatile speech generation models. CoRR abs/2406.02430. Cited by: §1, §1.
+
+0190 [2] P. Anastassiou, Z. Tang, K. Peng, D. Jia, J. Li, M. Tu, Y. Wang, Y. Wang, and M. Ma (2024) VoiceShop: a unified speech-to-speech framework for identity-preserving zero-shot voice editing. ArXiv abs/2404.06674. External Links: Link Cited by: §1.
+
+0191 [3] cbagwell mansr robs rrt uklauer (2024) SoX-sound exchange. GitHub. Note: https://github.com/chirlu/sox Cited by: §6.1.
+
+0192 [4] S. Chen, S. Liu, L. Zhou, Y. Liu, X. Tan, J. Li, S. Zhao, Y. Qian, and F. Wei (2024) VALL-E 2: neural codec language models are human parity zero-shot text to speech synthesizers. CoRR abs/2406.05370. Cited by: §1.
+
+0193 [5] S. Chen, C. Wang, Y. Wu, Z. Zhang, L. Zhou, S. Liu, Z. Chen, Y. Liu, H. Wang, J. Li, L. He, S. Zhao, and F. Wei (2025) Neural codec language models are zero-shot text to speech synthesizers. IEEE Transactions on Audio, Speech and Language Processing 33 (), pp. 705–718. External Links: Document Cited by: §1.
+
+0194 [6] Y. Chen, Z. Niu, Z. Ma, K. Deng, C. Wang, J. Zhao, K. Yu, and X. Chen (2024) F5-TTS: A fairytaler that fakes fluent and faithful speech with flow matching. CoRR abs/2410.06885. Cited by: §1.
+
+0195 [7] H. Choi, S. Lee, and S. Lee (2023) DDDM-vc: decoupled denoising diffusion models with disentangled representation and prior mixup for verified robust voice conversion. External Links: 2305.15816, Link Cited by: §1.
+
+0196 [8] W. Deng, S. Zhou, J. Shu, J. Wang, and L. Wang (2025) IndexTTS: an industrial-level controllable and efficient zero-shot text-to-speech system. arXiv preprint arXiv:2502.05512. Cited by: §1.
+
+0197 [9] Z. Du, Q. Chen, S. Zhang, K. Hu, H. Lu, Y. Yang, H. Hu, S. Zheng, Y. Gu, Z. Ma, Z. Gao, and Z. Yan (2024) CosyVoice: A scalable multilingual zero-shot text-to-speech synthesizer based on supervised semantic tokens. CoRR abs/2407.05407. Cited by: §1, §1.
+
+0198 [10] Z. Du, C. Gao, Y. Wang, F. Yu, T. Zhao, H. Wang, X. Lv, H. Wang, C. Ni, X. Shi, K. An, G. Yang, Y. Li, Y. Chen, Z. Gao, Q. Chen, Y. Gu, M. Chen, Y. Chen, S. Zhang, W. Wang, and J. Ye (2025) CosyVoice 3: towards in-the-wild speech generation via scaling-up and post-training. External Links: 2505.17589, Link Cited by: §1.
+
+0199 [11] Z. Du, Y. Wang, Q. Chen, X. Shi, X. Lv, T. Zhao, Z. Gao, Y. Yang, C. Gao, H. Wang, et al. (2024) Cosyvoice 2: scalable streaming speech synthesis with large language models. arXiv preprint arXiv:2412.10117. Cited by: §1, §1.
+
+0200 [12] A. H. et al. (2025) Step-audio: unified understanding and generation in intelligent speech interaction. External Links: 2502.11946, Link Cited by: §2.1.
+
+0201 [13] H. Guo, K. Liu, F. Shen, Y. Wu, F. Xie, K. Xie, and K. Xu (2024) FireRedTTS: A foundation text-to-speech framework for industry-level generative speech applications. CoRR abs/2409.03283. Cited by: §1, §1.
+
+0202 [14] Y. Guo, C. Du, Z. Ma, X. Chen, and K. Yu (2023) VoiceFlow: efficient text-to-speech with rectified flow matching. CoRR abs/2309.05027. External Links: Link, Document, 2309.05027 Cited by: §1.
+
+0203 [15] D. Jia, Z. Chen, J. Chen, C. Du, J. Wu, J. Cong, X. Zhuang, C. Li, Z. Wei, Y. Wang, et al. (2025) DiTAR: diffusion transformer autoregressive modeling for speech generation. arXiv preprint arXiv:2502.03930. Cited by: §1.
+
+0204 [16] D. Jia, Q. Tian, K. Peng, J. Li, Y. Chen, M. Ma, Y. Wang, and Y. Wang (2022) Zero-shot accent conversion using pseudo siamese disentanglement network. In Interspeech, External Links: Link Cited by: §1.
+
+0205 [17] Z. Ju, Y. Wang, K. Shen, X. Tan, D. Xin, D. Yang, E. Liu, Y. Leng, K. Song, S. Tang, Z. Wu, T. Qin, X. Li, W. Ye, S. Zhang, J. Bian, L. He, J. Li, and S. Zhao (2024) NaturalSpeech 3: zero-shot speech synthesis with factorized codec and diffusion models. In ICML, Cited by: §1.
+
+0206 [18] J. Kahn, M. Riviere, W. Zheng, E. Kharitonov, Q. Xu, P.E. Mazare, J. Karadayi, V. Liptchinsky, R. Collobert, C. Fuegen, T. Likhomanenko, G. Synnaeve, A. Joulin, A. Mohamed, and E. Dupoux (2020) Libri-light: a benchmark for asr with limited or no supervision. In ICASSP 2020 - 2020 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP), pp. 7669–7673. External Links: Link, Document Cited by: §5.1.
+
+0207 [19] M. Le, A. Vyas, B. Shi, B. Karrer, L. Sari, R. Moritz, M. Williamson, V. Manohar, Y. Adi, J. Mahadeokar, et al. (2024) Voicebox: text-guided multilingual universal speech generation at scale. Advances in neural information processing systems 36. Cited by: §1.
+
+0208 [20] S. Lee, W. Ping, B. Ginsburg, B. Catanzaro, and S. Yoon (2023) BigVGAN: a universal neural vocoder with large-scale training. External Links: 2206.04658, Link Cited by: §2.4.
+
+0209 [21] T. Li, X. Wang, Q. Xie, Z. Wang, and L. Xie (2022) Cross-speaker emotion disentangling and transfer for end-to-end speech synthesis. External Links: 2109.06733, Link Cited by: §1.
+
+0210 [22] H. Liao, Q. Ni, Y. Wang, Y. Lu, H. Zhan, P. Xie, Q. Zhang, and Z. Wu (2025) NVSpeech: an integrated and scalable pipeline for human-like speech modeling with paralinguistic vocalizations. arXiv preprint arXiv:2508.04195. Cited by: §3.1.3.
+
+0211 [23] L. Ma, D. Guo, K. Song, Y. Jiang, S. Wang, L. Xue, W. Xu, H. Zhao, B. Zhang, and L. Xie (2024) WenetSpeech4TTS: a 12,800-hour mandarin tts corpus for large speech generation model benchmark. External Links: 2406.05763, Link Cited by: §5.1.
+
+0212 [24] S. Mehta, R. Tu, J. Beskow, É. Székely, and G. E. Henter (2024) Matcha-tts: A fast TTS architecture with conditional flow matching. In ICASSP, pp. 11341–11345. Cited by: §1.
+
+0213 [25] L. Meng, L. Zhou, S. Liu, S. Chen, B. Han, S. Hu, Y. Liu, J. Li, S. Zhao, X. Wu, H. Meng, and F. Wei (2024) Autoregressive speech synthesis without vector quantization. CoRR abs/2407.08551. Cited by: §1.
+
+0214 [26] X. Sun, R. Xiao, J. Mo, B. Wu, Q. Yu, and B. Wang (2025) F5R-tts: improving flow matching based text-to-speech with group relative policy optimization. arXiv preprint arXiv:2504.02407. Cited by: §1.
+
+0215 [27] S. Team (2024) Silero vad: pre-trained enterprise-grade voice activity detector (vad), number detector and language classifier. GitHub. Note: https://github.com/snakers4/silero-vad Cited by: §6.2.
+
+0216 [28] W. Wang, Y. Song, and S. Jha (2024) GLOBE: a high-quality english corpus with global accents for zero-shot speaker adaptive text-to-speech. External Links: 2406.14875, Link Cited by: §5.1.
+
+0217 [29] X. Wang, M. Jiang, Z. Ma, Z. Zhang, S. Liu, L. Li, Z. Liang, Q. Zheng, R. Wang, X. Feng, et al. (2025) Spark-tts: an efficient llm-based text-to-speech model with single-stream decoupled speech tokens. arXiv preprint arXiv:2503.01710. Cited by: §1.
+
+0218 [30] Y. Wang, H. Zhan, L. Liu, R. Zeng, H. Guo, J. Zheng, Q. Zhang, S. Zhang, and Z. Wu (2024) MaskGCT: zero-shot text-to-speech with masked generative codec transformer. CoRR abs/2409.00750. Cited by: §1.
+
+0219 [31] K. Xie, F. Shen, J. Li, F. Xie, X. Tang, and Y. Hu (2025) FireRedTTS-2: towards long conversational speech generation for podcast and chatbot. External Links: 2509.02020, Link Cited by: §1.
+
+0220 [32] X. Zhang, D. Liu, H. Liu, Q. Zhang, H. Meng, L. P. G. Perera, E. Chng, and L. Yao (2024) Speaking in wavelet domain: a simple and efficient approach to speed up speech diffusion model. In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, pp. 159–171. Cited by: §1.
+
+0221 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0222 Instructions for reporting errors
+
+0223 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0224 Click the "Report Issue" ( ) button, located in the page header.
+
+0225 Tip: You can select the relevant text first, to include it in your report.
+
+0226 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0227 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0228 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

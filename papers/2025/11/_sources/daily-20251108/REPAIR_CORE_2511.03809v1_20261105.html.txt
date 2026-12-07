@@ -1,0 +1,1029 @@
+1Introduction
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related works
+2.1 Adaptive Batch size Scheduling
+2.2 Gradient-Based Training Monitoring
+2.3 Architecture-Specific Optimization
+2.4 Our Approach
+3 THE DEBA ALGORITHM
+3.1 Overview and Design Philosophy
+3.2 Signal Computation
+3.3 Decision Logic
+3.4 Batch Size Update Mechanism
+3.5 Cooldown Period
+3.6 Architecture-Specific Threshold Calibration
+3.7 Computational Overhead
+4 RQ1: Does architecture fundamentally determine the effectiveness of adaptive batch size methods?
+4.1 Motivation and Hypothesis
+4.2 Experimental Setup
+4.3 Results: Architecture-Dependent Patterns
+4.4 Mechanistic Interpretation
+5 RQ2: Can gradient stability metrics predict architecture compatibility with adaptive batch scheduling?
+5.1 Motivation and Hypothesis
+5.2 Methodology: Stability Profiling Framework
+5.3 Results and Analysis
+5.3.1 Predictive Framework
+6 RQ3: What implementation choices critically affect adaptive scheduler robustness across architectures?
+6.1 Motivation
+6.2 Methodology
+6.3 Results
+6.3.1 Ablation 1: Threshold Calibration Strategy
+6.3.2 Ablation 2: Stabilization Period Between Adaptations
+6.3.3 Ablation 3: Temporal Scope of Gradient Statistics
+6.4 Design Principles for Robust Adaptive Scheduling
+7 Discussion
+7.1 Key Insights and Generalization
+7.2 Practical Implications
+7.3 Limitations and Interactions
+7.4 Future Directions
+8 Threats to Validity
+8.1 Internal validity
+8.2 External validity
+8.3 Statistical validity
+9 Conclusion
+References
+A Appendix
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.03809v1 [cs.LG] 05 Nov 2025
+[p1]
+marginparsep has been altered.
+topmargin has been altered.
+marginparwidth has been altered.
+marginparpush has been altered.
+[p2]
+The page layout violates the ICML style.
+[p3]
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+[p4]
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+[p5]
+One Size Does Not Fit All: Architecture-Aware Adaptive Batch Scheduling with DEBA
+[p6]
+François Belias 1
+Naser Ezzati-Jivan 2
+Foutse Khomh 1
+[p7]
+Preprint. Under review at MLSys 2025.
+††footnotetext: 1Department of Computer Engineering and Software Engineering, Polytechnique Montréal, Montréal, QC, Canada
+2Department of Computer Science, Brock University, St. Catharines, ON, Canada.
+Correspondence to: François Belias <francois-philippe.ossim-belias@polymtl.ca>, Naser Ezzati-Jivan <nezzatijivan@brocku.ca>, Foutse Khomh <foutse.khomh@polymtl.ca>.
+Proceedings of the
+8t​h\mathit{8}^{th} MLSys Conference,
+Santa Clara, CA, USA, 2025.
+Copyright 2025 by the author(s).
+[abstract1] Abstract
+Adaptive batch size methods aim to accelerate neural network training, but existing approaches apply identical adaptation strategies across all architectures, assuming a one-size-fits-all solution. We introduce DEBA (Dynamic Efficient Batch Adaptation), an adaptive batch scheduler that monitors gradient variance, gradient norm variation and loss variation to guide batch size adaptations. Through systematic evaluation across six architectures (ResNet-18/50, DenseNet–121, EfficientNet–B0, MobileNet-V3, ViT-B16) on CIFAR-10 and CIFAR-100 with five random seeds per configuration, we show that architecture fundamentally determines adaptation efficacy. Our findings reveal that: (1) lightweight and medium-depth architectures (MobileNet-V3, DenseNet–121, EfficientNet–B0) achieve a 45-62% training speedup with simultaneous accuracy improvements of 1-7%; (2) shallow residual networks (ResNet-18) show consistent gains of +2.4 - 4.0% in accuracy, 36 - 43% in speedup, while deep residual networks (ResNet-50) exhibit high variance and occasional degradation; (3) already-stable architectures (ViT-B16) show minimal speedup ( 6%) despite maintaining accuracy, indicating that adaptation benefits vary with baseline optimization characteristics. We introduce a baseline characterization framework using gradient stability metrics (stability score, gradient norm variation) that predicts which architectures will benefit from adaptive scheduling. Our ablation studies reveal critical design choices often overlooked in prior work: sliding window statistics (vs. full history) and sufficient cooldown periods (5+ epochs) between adaptations are essential for success. This work challenges the prevailing assumption that adaptive methods generalize across architectures and provides the first systematic evidence that batch size adaptation requires an architecture-aware design.
+[S1]
+1 Introduction
+[S1.p1]
+Deep learning has achieved remarkable success across numerous domains, yet training inefficiency remains a critical bottleneck. State-of-the-art models often require weeks of computation on hundreds of GPUs, creating concerns about productivity, cost, and environmental impact He et al. (2021); Strubell et al. (2019). A key algorithmic limitation lies in fixed optimization hyperparameters that fail to adapt as learning dynamics evolve throughout training.
+Batch size plays a pivotal role in determining both convergence speed and generalization He et al. (2021). While fixed schedules remain dominant Lau et al. (2025), they ignore evolving gradient noise and loss landscape curvature. Prior work shows that increasing batch size over time can reduce gradient variance Smith et al. (2020), accelerate convergence Goyal et al. (2017), and improve hardware utilization You et al. (2017). However, overly large batches degrade generalization, suggesting that effective training requires schedules that adapt to changing optimization conditions.
+[S1.p2]
+Recent methods like AdaScale Johnson et al. (2020) and GradTailor Xu et al. (2020) exploit gradient statistics as feedback signals for adaptation. Gradients convey fine-grained information about learning stability, enabling decisions beyond coarse metrics like validation loss. Yet a crucial assumption remains unexamined: that a single adaptive strategy generalizes across architectures. Most methods are evaluated on one or two families (typically ResNets or Transformers) and implicitly assume transferability. This overlooks fundamental architectural differences. Architectures vary in optimization landscape smoothness Li et al. (2018). They exhibit distinct gradient flow patterns Wu et al. (2020). They differ in hyperparameter sensitivity Liao et al. (2022).
+[S1.p3]
+In this work, we challenge the architecture-agnostic assumption underlying adaptive batch size methods. We present DEBA (Dynamic Efficient Batch Adaptation), an adaptive scheduler that adjusts batch size based on training dynamics rather than following a fixed or uniform policy.
+We systematically evaluate DEBA across six diverse architectures—convolutional networks (ResNets, DenseNet, EfficientNet, MobileNet) and Vision Transformer—on CIFAR-10/100 with a rigorous experimental design. This cross-architecture design enables us to ask three research questions: (1) whether architecture fundamentally determines the effectiveness of adaptive batch scheduling, (2) whether baseline stability profiles predict adaptive performance, and (3) whether implementation decisions such as cooldown periods or statistical windows generalize across models.
+[S1.p4]
+Our results reveal that architecture fundamentally governs adaptation efficacy. Lightweight and medium-depth models achieve substantial speedup (up to 62%) while improving accuracy (up to +7%). Shallow residual networks yield consistent though smaller gains. Deeper residual networks exhibit unstable behaviour with occasional accuracy degradation. Already-stable architectures like ViT-B16 show minimal improvement, confirming that adaptation benefits diminish when gradient dynamics are inherently smooth.
+We further demonstrate that an architecture’s compatibility with DEBA can be predicted through lightweight baseline profiling. A single fixed-batch run provides stability metrics that forecast whether adaptive scheduling will help or harm, enabling informed decisions about when to apply adaptation.
+Finally, our ablations reveal that implementation details are critical to success. Sliding-window statistics (vs. full-history averages), cooldown periods of at least five epochs between adjustments, and architecture-specific threshold tuning proved essential across all architectures, preventing oscillations and instability.
+[S1.p5]
+In summary, our contributions are:
+1.
+[S1.I1.i1.p1]
+A systematic cross-architecture study demonstrating that architecture fundamentally determines adaptive batch size efficacy, challenging one-size-fits-all assumptions in prior work.
+2.
+[S1.I1.i2.p1]
+DEBA: A multi-signal adaptive scheduler achieving simultaneous speedup (37-62%) and accuracy gains (up to +7%) on CIFAR datasets when configured adequately for target architectures.
+3.
+[S1.I1.i3.p1]
+Predictive characterization framework enabling a priori compatibility prediction through lightweight baseline profiling before expensive training.
+4.
+[S1.I1.i4.p1]
+Critical design principles identifying essential implementation choices: sliding window statistics, sufficient stabilization periods (5+ epochs), and architecture-specific threshold tuning.
+Our findings suggest that adaptive batch-size methods benefit from architecture-specific tuning and baseline profiling rather than assuming universal applicability. They also indicate that future evaluations of adaptive techniques should include diverse architectures beyond the commonly used ResNets or Transformers. By bridging optimization dynamics with architectural characteristics, this work provides evidence for architecture-aware adaptive training. Code and experimental logs will be released in our replication package Anonymous (2025).
+[S2]
+2 Related works
+[S2.p1]
+Batch size is a critical hyperparameter that governs the trade-off between convergence speed, gradient noise, and generalization in stochastic optimization. Small batches introduce noise that helps escape sharp minima and improve generalization Keskar et al. (2017), while large batches reduce variance and enable efficient parallelism Goyal et al. (2017). This fundamental tension has motivated extensive research on batch size scheduling, yet the role of architecture in determining adaptation effectiveness remains largely unexplored.
+[S2.SS1]
+2.1 Adaptive Batch size Scheduling
+[S2.SS1.p1]
+Dynamic batch size adjustment has emerged as a method to accelerate training while maintaining generalization. Early work established that increasing batch size can substitute for learning rate decay by reducing gradient noise Smith et al. (2018). Goyal et al. (2017) introduced the linear scaling rule with warmup schedules, enabling large-batch training for ResNet-50 on ImageNet without accuracy loss. Shallue et al. (2019) studied the limits of batch-size scaling and found that architectures with different connectivity or normalization schemes exhibit varying tolerance to batch growth.
+[S2.SS1.p2]
+Recent methods propose adaptive schedules based on training dynamics. You et al. (2020) introduced LAMB for layer-wise learning rate adaptation in large-batch settings. Xu et al. (2020) adjusted the batch size on gradient cosine similarity in Transformers, exploiting the intuition that early training benefits from noisy gradients for exploration while later stages profit from larger batches for refinement. McCandlish et al. (2018) investigated the relationship between gradient noise scale and optimal batch sizes, establishing theoretical bounds on efficient gains.
+[S2.SS1.p3]
+However, these works focus on demonstrating general applicability rather than systematically investigating how architectural characteristics determine adaptation effectiveness. While methods like LAMB perform layer-wise adaptation within architectures and validate across ResNets and Transformers, they treat architectural design as a given rather than analyzing how global architectural properties, such as residual depth, connectivity patterns, and normalization schemes, influence the effectiveness of batch-size adaptation. No prior work compares how the same adaptive policy performs across diverse architectural families (residual, dense, efficient, attention-based designs) or provides a framework to predict which architectures will benefit from adaptive scheduling before expensive training runs.
+[S2.SS2]
+2.2 Gradient-Based Training Monitoring
+[S2.SS2.p1]
+Gradient statistics provide fine-grained signals for training decisions. Umeda and Iiduka (2025) used gradient norm monitoring to detect training stagnation and adjust optimization strategies accordingly. Xu et al. (2020) employed gradient cosine similarity as a gating mechanism for batch size adjustment, measuring alignment between consecutive updates to gauge convergence stability.
+[S2.SS2.p2]
+Other work has applied gradient monitoring to different optimization problems. Liu et al. (2021) leveraged gradient variance estimation for adaptive learning rate schedules. Vogels et al. (2020) used gradient structure analysis for communication-efficient distributed training. Yu et al. (2020) exploited cosine similarity to resolve gradient conflicts in multi-task learning scenarios.
+[S2.SS2.p3]
+While these methods demonstrate the value of gradient-based monitoring, they rely on a single signal and do not account for the fundamental differences in gradient dynamics across architectures. Architectures with residual connections, for instance, maintain more stable gradient flow than vanilla networks, potentially altering the effectiveness of variance-based adaptation.
+[S2.SS3]
+2.3 Architecture-Specific Optimization
+[S2.SS3.p1]
+The optimization dynamics of neural networks vary substantially with architectural design Kaplan et al. (2020); Zhang et al. (2019). Residual connections improve gradient flow and tolerance to noise He et al. (2021), dense connectivity smooths the loss landscape Huang et al. (2018), and attention mechanisms alter curvature patterns Xiong et al. (2020). Consequently, architectures exhibit different optimization behaviours under identical training protocols.
+[S2.SS3.p2]
+Recent work has begun to recognize these differences. He et al. (2021) showed that ResNets and Transformers have different scaling properties in distributed settings. You et al. (2017) introduced LARS specifically for ResNets with large batches, acknowledging that layer-wise adaptation needs vary across depth. Research on neural architecture search has revealed varying sensitivity to hyperparameters across designs Zoph and Le (2017); Real et al. (2019), suggesting that optimization strategies should account for architectural characteristics.
+[S2.SS3.p3]
+Studies on specific architectural patterns have documented their impact on training dynamics. Skip connections stabilize gradient magnitudes He et al. (2021), batch normalization reduces internal covariate shift Ioffe and Szegedy (2015), and depthwise separable convolutions in efficient architectures create different parameter-gradient relationships Howard et al. (2017). Despite this evidence, adaptive batch size methods treat architecture as a fixed background variable rather than a determining factor in adaptation effectiveness.
+[S2.SS4]
+2.4 Our Approach
+[S2.SS4.p1]
+DEBA differs from prior adaptive batch scheduling methods in three key aspects.
+First, we conduct a systematic evaluation across six architectures, two datasets, and five random seeds, revealing clear architecture-dependent behaviour that challenges the assumption of universal applicability.
+Second, DEBA integrates three complementary gradient-based signals—variance, norm variation, and loss variation—combined with architecture-specific thresholds. This multi-signal design captures distinct aspects of training dynamics such as noise level, stability, and convergence behaviour, whereas no single metric proves sufficient across architectures.
+Third, through extensive ablation experiments, we identify critical design principles that govern adaptive scheduler robustness: sliding-window statistics for reliable estimation, stabilization periods of at least five epochs to prevent premature scaling, and architecture-aware threshold calibration.
+Together, these findings establish that adaptive batch sizing is inherently architecture-dependent and provide practical guidelines for assessing compatibility through lightweight baseline profiling.
+[S3]
+3 THE DEBA ALGORITHM
+[S3.p1]
+This section provides a complete specification of the DEBA scheduler, addressing the algorithmic details necessary for reproducibility.
+[S3.SS1]
+3.1 Overview and Design Philosophy
+[S3.SS1.p1]
+DEBA operates on the principle that batch size should adapt to the current optimization state rather than follow a fixed schedule. Unlike prior work that relies on single signals (e.g., gradient cosine similarity Xu et al. (2020) or gradient noise scale McCandlish et al. (2018)), DEBA combines three complementary signals that capture different aspects of training dynamics:
+[S3.SS1.p2]
+•
+[S3.I1.i1.p1]
+Gradient variance (σg2\sigma^{2}_{g}): Measures stochastic gradient noise, indicating confidence in the current update direction.
+•
+[S3.I1.i2.p1]
+Gradient norm variation (Δ​‖∇L‖\Delta\|\nabla L\|): Tracks magnitude changes in gradients across iterations, signaling optimization stability.
+•
+[S3.I1.i3.p1]
+Loss variation (Δ​L\Delta L): Monitors objective function changes, detecting convergence patterns or instability.
+[S3.SS1.p3]
+By jointly monitoring these signals, DEBA distinguishes between beneficial exploration noise (which should be preserved with smaller batches) and unnecessary variance (which can be reduced with larger batches). The scheduler incorporates a cooldown mechanism to prevent premature adaptations and uses architecture-specific thresholds derived from baseline profiling.
+[S3.SS2]
+3.2 Signal Computation
+[S3.SS2.p1]
+At each epoch tt, DEBA computes three signals from the training state. Let LtL_{t} denote the training loss and ∇t\nabla_{t} the flattened gradient vector at epoch tt.
+[S3.SS2.p2]
+Signal 1: Gradient Variance. This measures the spread of gradient components, reflecting SGD confidence:
+[S3.E1]
+σg,t2=Var​(∇t)=1|∇t|​∑i=1|∇t|(∇t(i)−∇¯t)2\sigma^{2}_{g,t}=\text{Var}(\nabla_{t})=\frac{1}{|\nabla_{t}|}\sum_{i=1}^{|\nabla_{t}|}(\nabla_{t}^{(i)}-\bar{\nabla}_{t})^{2}
+(1)
+where ∇t(i)\nabla_{t}^{(i)} is the ii-th component of the flattened gradient and ∇¯t\bar{\nabla}_{t} is the mean. High variance indicates noisy gradients beneficial for exploration; low variance suggests stable convergence suitable for larger batches.
+[S3.SS2.p3]
+Signal 2: Gradient Norm Variation. This tracks relative changes in gradient magnitude:
+[S3.E2]
+Δ​‖∇L‖t=|‖∇t‖−‖∇t−1‖||‖∇t−1‖|+ϵ\Delta\|\nabla L\|_{t}=\frac{|\|\nabla_{t}\|-\|\nabla_{t-1}\||}{|\|\nabla_{t-1}\||+\epsilon}
+(2)
+where ϵ=10−8\epsilon=10^{-8} prevents division by zero. Large variations indicate unstable optimization, potentially from sharp minima or batch size incompatibility.
+[S3.SS2.p4]
+Signal 3: Loss Variation. This measures objective function stability:
+[S3.E3]
+Δ​Lt=|Lt−Lt−1||Lt−1|+ϵ\Delta L_{t}=\frac{|L_{t}-L_{t-1}|}{|L_{t-1}|+\epsilon}
+(3)
+Rapid loss fluctuations suggest the current batch size may be inappropriate for the loss landscape geometry.
+[S3.SS2.p5]
+All three signals are tracked in a sliding window of 15 epochs to capture recent dynamics while discarding stale information from earlier training phases.
+[S3.SS3]
+3.3 Decision Logic
+[S3.SS3.p1]
+DEBA employs a rule-based decision system that interprets the three signals to classify the current optimization state. The decision at epoch tt depends on two normalized metrics:
+[S3.SS3.p2]
+Confidence Score. This quantifies gradient stability relative to recent history:
+[S3.E4]
+ct=σg,t2median​({σg,t−142,…,σg,t2})+ϵc_{t}=\frac{\sigma^{2}_{g,t}}{\text{median}(\{\sigma^{2}_{g,t-14},\ldots,\sigma^{2}_{g,t}\})+\epsilon}
+(4)
+A confidence score ct>θconfc_{t}>\theta_{\text{conf}} indicates gradients are noisier than typical, suggesting the batch size should remain small or decrease.
+[S3.SS3.p3]
+Stability Indicators. Two binary flags assess optimization stability:
+[S3.EGx1]
+stable_gradients
+=𝕀[Δ∥∇L∥t<θstab]\displaystyle=\mathbb{I}[\Delta\|\nabla L\|_{t}<\theta_{\text{stab}}]
+(5)
+stable_loss
+=𝕀[ΔLt<θstab]\displaystyle=\mathbb{I}[\Delta L_{t}<\theta_{\text{stab}}]
+(6)
+where 𝕀⁡[⋅]\mathbb{I}[\cdot] is the indicator function, θconf\theta_{\text{conf}} is the confidence threshold, and θstab\theta_{\text{stab}} is the stability threshold.
+[S3.SS3.p4]
+The decision rule combines these indicators:
+[S3.E7]
+decisiont={increase,if ​ct≤θconf∧stable_gradients∧stable_lossrollback,if ​ct>θconf∨Δ​‖∇L‖t>3​θstabhold,otherwise.\text{decision}_{t}=\begin{cases}\text{increase},&\begin{aligned} &\text{if }c_{t}\leq\theta_{\text{conf}}\land\text{stable\_gradients}\\
+&\land\text{stable\_loss}\end{aligned}\\[10.00002pt]
+\text{rollback},&\begin{aligned} &\text{if }c_{t}>\theta_{\text{conf}}\lor\Delta\|\nabla L\|_{t}>3\theta_{\text{stab}}\end{aligned}\\[10.00002pt]
+\text{hold},&\text{otherwise.}\end{cases}
+(7)
+[S3.SS3.p5]
+This logic encodes three behavioural patterns:
+•
+[S3.I2.i1.p1]
+Increase: Low gradient variance with stable norms and loss indicates the model can handle larger batches, improving throughput without sacrificing exploration.
+•
+[S3.I2.i2.p1]
+Rollback: High variance or severe gradient instability suggests the current batch size exceeds the architecture’s tolerance, risking convergence to sharp minima. The batch size is reduced to restore beneficial noise.
+•
+[S3.I2.i3.p1]
+Hold: Ambiguous signals warrant maintaining the current configuration until clearer evidence emerges.
+[S3.SS4]
+3.4 Batch Size Update Mechanism
+[S3.SS4.p1]
+Based on the decision decisiont\text{decision}_{t}, DEBA updates the batch size according to:
+[S3.E8]
+Bt+1={min⁡(Bmax,⌊αgrow⋅Bt⌋)if decisiont=increasemax⁡(Bmin,⌊αroll⋅Bt⌋)if decisiont=rollbackBtif decisiont=holdB_{t+1}=\begin{cases}\min(B_{\max},\lfloor\alpha_{\text{grow}}\cdot B_{t}\rfloor)&\text{if decision}_{t}=\text{increase}\\
+\max(B_{\min},\lfloor\alpha_{\text{roll}}\cdot B_{t}\rfloor)&\text{if decision}_{t}=\text{rollback}\\
+B_{t}&\text{if decision}_{t}=\text{hold}\end{cases}
+(8)
+where BtB_{t} is the batch size at epoch tt, αgrow=1.5\alpha_{\text{grow}}=1.5 is the growth factor, αroll=0.8\alpha_{\text{roll}}=0.8 is the rollback factor, Bmin=16B_{\min}=16, and Bmax=2048B_{\max}=2048. These bounds prevent degenerate cases (tiny batches causing slow training or memory overflow due to excessive growth).
+[S3.SS5]
+3.5 Cooldown Period
+[S3.SS5.p1]
+To prevent oscillations and allow the model to stabilize after batch size changes, DEBA enforces a cooldown period TcoolT_{\text{cool}} between consecutive adaptations. After any increase or rollback at epoch tlastt_{\text{last}}, no further adaptations occur until epoch t>tlast+Tcoolt>t_{\text{last}}+T_{\text{cool}}. During cooldown, signals are still computed and logged, but decisions default to ”hold.”
+[S3.SS5.p2]
+Empirically, we find Tcool=5T_{\text{cool}}=5 epochs provides sufficient time for BatchNormalization statistics and optimizer momentum to recalibrate (Section 6). Shorter cooldowns (Tcool=2T_{\text{cool}}=2) cause ”decision thrashing” with accuracy losses of 2.3–12.6 points, while longer cooldowns (Tcool=10T_{\text{cool}}=10) improve accuracy at modest speedup cost.
+[S3.SS6]
+3.6 Architecture-Specific Threshold Calibration
+[S3.SS6.p1]
+The thresholds θconf\theta_{\text{conf}} and θstab\theta_{\text{stab}} are architecture-dependent, reflecting fundamental differences in gradient scale and loss landscape properties. Table 1 presents the calibrated values used in our experiments.
+These thresholds are obtained through the baseline profiling procedure described in Section 5. A fixed-batch run measures natural gradient statistics, and thresholds are set at the 75th percentile of observed gradient-norm variation and at the median of gradient-variance ratios. This calibration is computationally inexpensive (a single training run) and substantially outperforms universal thresholds, which degrade performance across 3/6 architectures by 1.7–3.3 points (Section 6).
+[S3.SS7]
+3.7 Computational Overhead
+[S3.SS7.p1]
+DEBA’s per-epoch overhead consists of three operations: (1) computing gradient variance via a single pass over the flattened gradient vector (𝒪⁡(P)\mathcal{O}(P) where PP is parameter count), (2) computing gradient norm (𝒪⁡(P)\mathcal{O}(P)), and (3) maintaining sliding window statistics (𝒪⁡(1)\mathcal{O}(1) deque operations). The total overhead is 𝒪⁡(P)\mathcal{O}(P) per epoch, which is negligible compared to the 𝒪⁡(P⋅N⋅E)\mathcal{O}(P\cdot N\cdot E) cost of forward-backward passes over NN samples for EE epochs. In practice, signal computation adds <1%<1\% to wall-clock training time on all tested architectures.
+[S4]
+4 RQ1: Does architecture fundamentally determine the effectiveness of adaptive batch size methods?
+[S4.SS1]
+4.1 Motivation and Hypothesis
+[S4.SS1.p1]
+Conventional wisdom suggests a universal trade-off between batch size, training speed, and generalization. Larger batches improve throughput by leveraging parallelism, yet they reduce stochastic gradient noise, which can limit exploration and lead to poorer generalization Keskar et al. (2017); Hoffer et al. (2018); Smith et al. (2020). However, recent evidence indicates that this trade-off is not universal but instead architecture-dependent. Deep residual and transformer architectures are typically more sensitive to reductions in gradient noise due to their highly non-linear composition, which increases the likelihood of converging to sharp minima Keskar et al. (2017); Goyal et al. (2017). Conversely, lightweight or densely connected convolutional networks such as MobileNet, EfficientNet, and DenseNet tend to exhibit smoother loss landscapes and greater tolerance to large batch sizes You et al. (2017); Shallue et al. (2019). These observations suggest that adaptive batch size strategies may yield architecture-specific benefits.
+[S4.SS1.p2]
+We hypothesize that the effectiveness of adaptive batch size methods such as DEBA is governed primarily by each architecture’s intrinsic gradient stability and its sensitivity to variance reduction. Architectures characterized by smoother loss surfaces and higher noise tolerance should benefit more consistently from batch size adaptation, realizing both faster training and better generalization. In contrast, deeper or more sensitive architectures may experience diminishing returns or even degradation when batch size grows too aggressively.
+[S4.SS2]
+4.2 Experimental Setup
+[S4.SS2.p1]
+We evaluate DEBA against a fixed batch size regime using five random seeds (2, 7, 42, 123, 199) across CIFAR-10 and CIFAR-100. Six architectures: ResNet-18, ResNet-50, MobileNet-V3, DenseNet–121, EfficientNet–B0, and ViT-B16 are chosen to cover a broad spectrum of depth, parameterization, and stability characteristics. All models are trained for 100 epochs with SGD (momentum 0.9, weight decay 5×10−45\times 10^{-4}) and an initial batch size of 64. Under DEBA, batch size is adapted every 10 epochs according to training stability metrics (see Section 6). All experiments are conducted on a single NVIDIA H100 GPU, and we report wall-clock time and final test accuracy.
+[S4.SS3]
+4.3 Results: Architecture-Dependent Patterns
+[S4.SS3.p1]
+Table 4 summarizes results across all twelve configuration pairs. The outcomes reveal clear architecture-dependent trends that directly address our RQ1. The speedup ranges from 8% to 62%, while accuracy variations span from a 0.6% drop to a 7.0% improvement.
+[S4.SS3.p2]
+Three consistent behavioural groups emerge. High-benefit architectures such as MobileNet-V3, DenseNet–121, and EfficientNet–B0 achieve between 45–62% faster training while simultaneously improving accuracy by 0.4–7.0%. These gains are stable across both datasets, with MobileNet-V3 showing a particularly pronounced improvement on CIFAR-10 (+7.0% accuracy) and DenseNet–121 achieving a 3.2% gain on CIFAR-100 with 62.4% speedup. ResNet-18 shows moderate but reliable benefits, improving by 2–4% in accuracy and 36–43% in speed, likely because its relatively shallow depth enables stable adaptation without over-regularization. In contrast, ResNet-50 and ViT-B16 exhibit limited or unstable benefits. ViT-B16 achieves only marginal speedup (5–8%) with unchanged accuracy, while ResNet-50, despite a 43% speedup, shows a 0.6% accuracy drop on CIFAR-10 and high variance across seeds on CIFAR-100, indicating sensitivity to initialization and training dynamics.
+[S4.SS4]
+4.4 Mechanistic Interpretation
+[S4.SS4.p1]
+The speedup mechanism is straightforward: as illustrated in Figure 1, time per epoch decreases exponentially with batch size due to improved GPU utilization. DEBA exploits this by starting with small batches to preserve exploratory noise, then gradually increasing the batch size to leverage hardware parallelism, achieving 30–50% reductions in wall-clock time.
+[S4.SS4.p2]
+Accuracy improvements stem from gradient dynamics. As shown in Figure 2, gradient variance exhibits a U-shaped relation with batch size, where moderate ranges (BS=128–512) balance stability and stochastic regularization. In high-benefit architectures (ResNet-18, DenseNet-121, EfficientNet-B0, MobileNet-V3), DEBA reduces gradient variance by 65–85%, achieving smoother convergence while maintaining beneficial stochasticity through periodic rollback corrections when variance becomes excessively low.
+[S4.SS4.p3]
+ResNet-50 exposes the principal failure mode: excessive gradient stabilization (65% variance reduction) suppresses stochasticity required for generalization, leading to sharper minima (stability score: 0.203→0.159, gradient norm oscillations: 2.4× increase). This produces highly seed-dependent outcomes ranging from +2.17% to -3.89% accuracy, confirming that deeper architectures amplify noise imbalances from aggressive batch scaling.
+[S4.SS4.p4]
+The temporal evolution follows three phases: early epochs (1–30) preserve high variance (10−510^{-5}–10−610^{-6}) with small batches (64–216) for exploration; mid-training (30–70) stabilizes convergence with gradual increases (216–729); late stages (70–100) use large batches (≥\geq1024) for acceleration, with occasional rollbacks to sustain generalization. These dynamics enable 36–62% speedup with accuracy gains in 9/12 cases, while revealing architectural boundaries for excessively deep or variance-sensitive models.
+[S4.SS4.p5]
+Summary: Overall, RQ1 demonstrates that the efficacy of adaptive batch size scheduling is not universal but fundamentally shaped by architectural characteristics. The interplay between loss landscape smoothness, gradient variance tolerance, and exploration-exploitation balance dictates whether DEBA yields synergy or instability.
+Figure 1: Impact of batch size on training speed.
+Table 1: Architecture-specific thresholds derived from baseline profiling.
+[S4.T1.2]
+Architecture
+θstab\theta_{\text{stab}}
+θconf\theta_{\text{conf}}
+MobileNet-V3
+0.25
+0.5
+EfficientNet–B0
+0.60
+0.8
+ResNet-18
+0.55
+0.6
+ResNet-50
+12.0
+0.8
+DenseNet–121
+0.55
+0.6
+ViT-B16
+0.40
+0.7
+[S5]
+5 RQ2: Can gradient stability metrics predict architecture compatibility with adaptive batch scheduling?
+[S5.SS1]
+5.1 Motivation and Hypothesis
+[S5.SS1.p1]
+The success of adaptive optimization techniques often depends on their compatibility with architectural characteristics that shape optimization dynamics. Prior work has shown that neural network architectures differ markedly in their loss landscape geometry Li et al. (2018), gradient flow properties Wu et al. (2020), and sensitivity to hyperparameter choices Liao et al. (2022). Consequently, hyperparameter configurations that perform well for one architecture, such as ResNet, can fail dramatically for another, such as MobileNet. This variability complicates both tuning and the deployment of adaptive methods, raising an important question: can we predict in advance whether an architecture will respond positively to adaptive batch scheduling?
+[S5.SS1.p2]
+We hypothesize that architectural compatibility with adaptive batch size methods such as DEBA is not arbitrary, but instead emerges from the model’s intrinsic training stability under standard (fixed-batch) conditions. Specifically, we posit that an architecture’s natural stability profile captured through gradient and loss dynamics across multiple random seeds acts as a reliable predictor of its adaptive behaviour. Architectures with moderate stability are expected to benefit most from DEBA, balancing responsiveness to adaptation with robustness to perturbations. Overly stable architectures may profit from DEBA’s controlled disruption, which injects beneficial noise to escape flat or stagnant regions. Conversely, inherently unstable architectures are expected to show seed-dependent or inconsistent results, as DEBA cannot compensate for fundamental gradient instability.
+[S5.SS2]
+5.2 Methodology: Stability Profiling Framework
+[S5.SS2.p1]
+To operationalize this hypothesis, we introduce a quantitative stability profiling procedure based on fixed-batch training. For each architecture, we measure per-epoch gradient variance σg2\sigma^{2}_{g}, variation in gradient norm Var​(‖∇ℒ‖)\text{Var}(\|\nabla\mathcal{L}\|), and variation in loss Var​(ℒ)\text{Var}(\mathcal{L}). These quantities are aggregated into a composite stability score SS, defined as:
+[S5.SS2.p2]
+[S5.E9]
+S=11+CV​(σg2)+Var​(‖∇ℒ‖)¯+Var​(ℒ)¯,S=\frac{1}{1+\text{CV}(\sigma^{2}_{g})+\overline{\text{Var}(\|\nabla\mathcal{L}\|)}+\overline{\text{Var}(\mathcal{L})}},
+(9)
+[S5.SS2.p3]
+where CV denotes the coefficient of variation and ⋅¯\overline{\cdot} indicates mean values across epochs. By construction, higher SS values correspond to smoother, more stable optimization trajectories, while lower scores reflect volatile or chaotic training behaviour.
+[S5.SS2.p4]
+Each architecture is trained for 100 epochs under two conditions: (1) a fixed batch size of 64, establishing a baseline stability profile, and (2) the DEBA regime, which adapts batch size dynamically according to gradient statistics. We run three random seeds (2, 42, 199) to estimate both the mean stability μS\mu_{S} and seed sensitivity σS\sigma_{S}. DEBA-specific metrics such as decision aggressiveness, i.e the rate of batch size change, and convergence stability (standard deviation of loss over time) are also recorded. Architectures are categorized by their baseline μS\mu_{S} values and analyzed for consistency between fixed-batch stability and DEBA performance.
+[S5.SS3]
+5.3 Results and Analysis
+[S5.SS3.p1]
+Table 2 summarizes the profiling outcomes, revealing four distinct stability archetypes that correspond closely to DEBA compatibility patterns.
+[S5.SS3.p2]
+Overly Stable Architectures.
+MobileNet-V3 and ViT-B-16 achieve high baseline stability (μS>0.54\mu_{S}>0.54, σS<0.03\sigma_{S}<0.03), yet their adaptive responses diverge sharply. MobileNet-V3 gains +5.3% accuracy as DEBA’s negative decision aggressiveness (-0.39) triggers frequent rollbacks, intentionally destabilizing the model (μS\mu_{S}: 0.590→0.258) to escape suboptimal minima. Conversely, ViT-B-16’s extremely low gradient variance (σg2≈5×10−7\sigma^{2}_{g}\approx 5\times 10^{-7}) and smooth attention-based landscape leave minimal room for improvement (+0.2%), as its near-deterministic optimization path remains largely unaffected by batch size changes.
+[S5.SS3.p3]
+Moderately Stable Architectures.
+ResNet-18 and DenseNet-121 fall within the optimal stability range (0.48≤μS≤0.500.48\leq\mu_{S}\leq 0.50), achieving consistent gains (2–3% accuracy, 36–43% speedup). DEBA reduces gradient variance by 69–85% and gradient norm variation by 73%, smoothing convergence without eliminating stochasticity. Their high decision aggressiveness (0.52–0.7) demonstrates tolerance to rapid batch scaling, facilitated by residual/dense connections that preserve gradient flow. These results validate the ”sweet spot” hypothesis, in which DEBA reinforces convergence efficiency without destabilization.
+[S5.SS3.p4]
+Dynamically Stable Architecture
+EfficientNet-B0 exhibits intermediate stability (μS=0.331\mu_{S}=0.331) but extreme seed sensitivity (σS=0.182\sigma_{S}=0.182). DEBA consistently improves accuracy by 1.5–2.4% through responsive rollback mechanisms (aggressiveness -0.02 to -0.12) that counteract volatility, demonstrating intelligent navigation of chaotic dynamics rather than pure stabilization.
+[S5.SS3.p5]
+Naturally Unstable Architecture
+ResNet-50 (μS=0.185\mu_{S}=0.185, σS=0.079\sigma_{S}=0.079) exhibits highly seed-dependent outcomes: favourable initializations yield +2.17% accuracy, while unstable ones cause -1.6% degradation. Its depth amplifies gradient interactions, causing DEBA’s aggressiveness (0.28–0.4) to exacerbate rather than correct instability, confirming that naturally unstable architectures are unreliable candidates for adaptive scheduling.
+[S5.SS3.SSS1]
+5.3.1 Predictive Framework
+[S5.SS3.SSS1.p1]
+Baseline stability scores reliably predict DEBA outcomes: architectures within μS∈[0.45,0.55]\mu_{S}\in[0.45,0.55] consistently benefit; those above 0.55 improve only with convergence stability << 0.20 (indicating stagnation); models below 0.26 show seed-dependent behaviour. EfficientNet-B0 is correctly identified as ”dynamically stable” via σS>0.15\sigma_{S}>0.15. Decision aggressiveness metrics further confirm DEBA’s implicit architecture detection: stable models tolerate rapid scaling (0.52–0.7), while sensitive ones require caution (0.28–0.45), with negative values (-0.39 to -0.10) indicating active rollback cycles.
+[S5.SS3.SSS1.p2]
+Summary: RQ2 demonstrates that an architecture’s intrinsic training stability provides a strong prior for predicting its response to adaptive batch size scheduling. The stability score SS computed from fixed-batch runs captures the essential dynamics that govern DEBA’s effectiveness: moderate-stability architectures benefit consistently, overly stable ones gain from controlled disruption, dynamically stable ones profit from adaptive correction, and naturally unstable ones remain unreliable. This predictive framework offers an alternative to trial-and-error adaptive training, enabling architecture-aware deployment of batch size adaptation strategies.
+Table 2: Architecture Stability Taxonomy (Fixed BS Profiling)
+[S5.T2.2]
+[S5.T2.2.1]
+Architecture
+𝝁𝑺\boldsymbol{\mu_{S}}
+𝝈𝑺\boldsymbol{\sigma_{S}}
+Class
+Δ\DeltaAcc
+MobileNet-V3
+0.590
+0.028
+Overly Stable
++5.3%
+ViT-B-16
+0.546
+0.012
+Overly Stable
++0.2%
+DenseNet-121
+0.495
+0.019
+Moderately Stable
++1.9%
+ResNet-18
+0.487
+0.015
+Moderately Stable
++2.6%
+EfficientNet-B0
+0.331
+0.182
+Dynamically Stable
++1.9%
+ResNet-50
+0.185
+0.079
+Naturally Unstable
+-0.3%
+[S6]
+6 RQ3: What implementation choices critically affect adaptive scheduler robustness across architectures?
+[S6.SS1]
+6.1 Motivation
+[S6.SS1.p1]
+Section 4 demonstrates that architecture fundamentally determines adaptive batch size effectiveness, with speedup varying from 8% to 62% and accuracy changes from -0.6% to +7.0%. We investigate whether these outcomes reflect intrinsic architectural properties or scheduler implementation artifacts through systematic ablations of: (1) threshold tuning strategy, (2) stabilization period, and (3) observation window for gradient statistics.
+[S6.SS2]
+6.2 Methodology
+[S6.SS2.p1]
+Our baseline DEBA uses architecture-specific thresholds from profiling (Table 1), cooldown=10 epochs, sliding window=15 epochs, and growth/rollback factors of 1.5×/0.8×, achieving 36-62% speedup with accuracy gains on 5/6 architectures. All experiments use CIFAR-10, 100 epochs, 5 random seeds, with fixed BS=64 as comparison.
+[S6.SS3]
+6.3 Results
+[S6.SS3.p1]
+Table 3 reveals three patterns: (1) threshold calibration and cooldown critically affect all architectures, (2) observation window has moderate, architecture-dependent effects, and (3) no single configuration succeeds universally.
+[S6.SS3.SSS1]
+6.3.1 Ablation 1: Threshold Calibration Strategy
+[S6.SS3.SSS1.p1]
+Our baseline derives architecture-specific thresholds through profiling (Table 1), revealing a 48× range: θstab\theta_{\text{stab}} spans 0.25 (MobileNet-V3) to 12.0 (ResNet-50). Universal thresholds (θstab=0.1\theta_{\text{stab}}=0.1, θconf=0.5\theta_{\text{conf}}=0.5) catastrophically degrade half the architectures: ResNet-18 loses all benefits (Δ\DeltaAcc: +2.43→-0.16, speedup: -10.8%), while DenseNet–121 and EfficientNet–B0 drop 1.7-3.3 points with speedup regressions to -25.5%. The failure reflects gradient scale mismatch—architectures with moderate gradient norm variation (0.4-0.6) find θstab=0.1\theta_{\text{stab}}=0.1 too restrictive, triggering excessive rollbacks. Conversely, MobileNet-V3’s success (+7.02%) is coincidental, as its gradient scale (0.2-0.3) happens to match defaults. The 48× threshold range reflects fundamental architectural differences in gradient behaviour, not tuning artifacts.
+[S6.SS3.SSS2]
+6.3.2 Ablation 2: Stabilization Period Between Adaptations
+[S6.SS3.SSS2.p1]
+Cooldown=2 universally degrades performance, with 5/6 architectures losing >1>1 accuracy point. ResNet-50 suffers catastrophic collapse (-12.62 points despite 58.7% speedup), while even high-benefit MobileNet-V3 retains only marginal gains (+0.64 vs. +6.98 baseline). Training curves reveal ”decision thrashing” where batch size oscillates every 2-3 epochs, preventing convergence.
+[S6.SS3.SSS2.p2]
+Cooldown=5 recovers most architectures (+0.24 to +5.24 points, 50-67% speedup), though ResNet-50 remains problematic (-2.35 points). Cooldown=10 provides incremental accuracy improvements (ResNet-18: +2.43 vs. +0.83; MobileNet-V3: +6.98 vs. +5.24) at modest speedup cost (DenseNet–121: 67%→55%), representing a fundamental speed-accuracy tradeoff.
+[S6.SS3.SSS2.p3]
+Three processes require stabilization: BatchNormalization recalibration, momentum buffer adjustment, and loss landscape navigation after effective learning rate changes. Cooldown=2 violates all requirements, causing ”adaptation shock.” Cooldowns ≥5\geq 5 provide sufficient recovery, with 10 epochs offering additional stability margin.
+[S6.SS3.SSS3]
+6.3.3 Ablation 3: Temporal Scope of Gradient Statistics
+[S6.SS3.SSS3.p1]
+Full history (vs. sliding window=15) produces heterogeneous outcomes. EfficientNet–B0 and DenseNet–121 experience severe speedup collapse (52%→7%, 67%→37%) as stale statistics cause overly conservative decisions. Conversely, ResNet-18 and ResNet-50 show slight accuracy improvements (+1.94, +0.14) with reduced speedup—full history’s conservatism prevents harmful scaling but sacrifices efficiency. MobileNet-V3 and ViT-B16 remain unaffected due to stable, slowly-varying gradient distributions.
+[S6.SS3.SSS3.p2]
+The failure stems from two mechanisms: (1) stale reference statistics inflate baselines, triggering false rollback alarms, and (2) adaptation lag where historical averages dilute recent signals from qualitatively different training phases. Sliding windows detect regime transitions within 15 epochs, enabling responsive adaptation.
+[S6.SS4]
+6.4 Design Principles for Robust Adaptive Scheduling
+[S6.SS4.p1]
+Universal requirements. Sufficient stabilization period (cooldown ≥5\geq 5 epochs) is architecture-invariant. Cooldown=2 causes 2.3-12.6 point losses across all models due to optimization fundamentals: BatchNorm statistics, momentum buffers, and loss landscape trajectories require 3-5 epochs to equilibrate. We recommend a minimum cooldown of 5, increasing to 10 for high-seed-sensitivity models.
+[S6.SS4.p2]
+Sliding windows provide substantially more consistent behaviour than full history, balancing responsiveness with statistical stability. Full history causes unpredictable outcomes: speedup variance explosion (EfficientNet–B0: std 6%→53%) and average speedup collapse (DenseNet-: 67%→37%).
+[S6.SS4.p3]
+Architecture-specific requirements. Threshold calibration is non-negotiable. Universal thresholds degrade 50% of architectures (3/6) by 1.7-3.3 points with speedup regressions to -25.5%. The 48× variation in optimal θstab\theta_{\text{stab}} reflects fundamental gradient scale differences. We recommend baseline profiling (Section 5)—a single 100-epoch fixed-batch run —to derive architecture-specific thresholds.
+[S6.SS4.p4]
+Summary: RQ3 reveals that implementation details are not created equal. Cooldown period is a hard constraint requiring minimum values regardless of architecture, while threshold calibration is essential but architecture-dependent. Combined with baseline profiling (Section 5), these principles provide a structured deployment procedure grounded in measurable gradient behaviour, reducing brittleness in adaptive methods.
+Table 3: Impact of implementation choices on DEBA performance (CIFAR-10, 5 seeds).
+Baseline uses architecture-specific thresholds, cooldown=10, and sliding window=15.
+Δ\DeltaAcc shows accuracy change vs. fixed BS=64 baseline.
+[S6.T3.2]
+Baseline
+Universal Thresh.
+Cooldown=2
+Cooldown=5
+Full History
+Architecture
+Δ\DeltaAcc
+Speedup (%)
+Δ\DeltaAcc
+Speedup (%)
+Δ\DeltaAcc
+Speedup (%)
+Δ\DeltaAcc
+Speedup (%)
+Δ\DeltaAcc
+Speedup (%)
+ResNet-18
++2.43
+34.2
+-0.16
+-10.8
+-2.75
+40.7
++0.83
+21.6
++1.94
+31.8
+ResNet-50
+-0.59
+42.4
++0.43
+-5.6
+-12.62
+58.7
+-2.35
+43.4
++0.14
+11.9
+DenseNet-121
++1.40
+54.9
+-0.26
+-0.05
+-4.30
+79.0
++0.24
+67.0
++1.02
+37.1
+EfficientNet-B0
++2.37
+43.3
+-0.95
+-25.5
+-2.29
+65.0
++1.97
+52.0
++0.24
+7.1
+MobileNet-V3
++6.98
+50.4
++7.02
+37.9
++0.64
+55.4
++5.24
+50.2
++5.48
+42.0
+ViT-B16
+-0.61
+8.3
+-0.02
+-1.9
+-1.80
+11.9
+-0.59
+10.0
+-0.43
+6.8
+Degraded (>>1pt)
+0/6
+—
+3/6
+—
+5/6
+—
+1/6
+—
+0/6
+—
+Mean |Δ|\DeltaAcc—
+2.40
+—
+1.47
+—
+4.07
+—
+1.20
+—
+1.54
+—
+[S7]
+7 Discussion
+[S7.SS1]
+7.1 Key Insights and Generalization
+[S7.SS1.p1]
+Our findings show that the effectiveness of adaptive batch scheduling is not universal but fundamentally determined by architectural characteristics. Lightweight and densely connected models consistently benefit from DEBA, whereas very deep or inherently stable ones, such as ResNet-50 and ViT-B16, exhibit limited or unstable gains. These trends remain consistent across datasets and random seeds, indicating that the determining factor is architectural design rather than random variation. Although our experiments focus on CIFAR-scale data, the mechanisms identified—gradient variance control, exploration–stability balance, and architecture-dependent noise tolerance—are fundamental to stochastic optimization and are expected to generalize to larger-scale training scenarios.
+[S7.SS2]
+7.2 Practical Implications
+[S7.SS2.p1]
+DEBA’s profiling-based configuration provides a practical route toward architecture-aware adaptation. A fixed-batch profiling run can estimate gradient stability and guide the selection of architecture-specific thresholds, while a moderate cooldown between adaptations helps ensure stability. This lightweight procedure reliably reproduces DEBA’s benefits and mitigates instability across architectures without the need for costly hyperparameter searches.
+[S7.SS3]
+7.3 Limitations and Interactions
+[S7.SS3.p1]
+The proposed taxonomy, which distinguishes high-, moderate-, and low-benefit architectures, is empirical and may not directly apply to extremely deep or hybrid designs such as ConvNeXt or CoAtNet. Furthermore, our controlled setup isolates batch-size adaptation while keeping the learning rate fixed. In contrast, in realistic training pipelines, DEBA would interact with adaptive learning rate schedules, warmup phases, and normalization layers. Understanding these interactions and extending DEBA to co-adapt batch size and learning rate, as in AdaScale-like frameworks, represents an essential next step.
+[S7.SS4]
+7.4 Future Directions
+[S7.SS4.p1]
+Future work will extend the evaluation of DEBA to larger-scale datasets such as ImageNet and to distributed training environments where profiling overhead becomes more pronounced. We also plan to explore meta-learning or transfer-based approaches that can infer optimal adaptation thresholds directly from architectural features, reducing manual calibration. Applying this framework to other domains, including natural language processing and reinforcement learning, would further test whether architecture-dependent stability generalizes across modalities. Finally, establishing formal connections between gradient statistics, Lipschitz smoothness, and adaptive behavior remains an important direction toward a theoretical foundation for architecture-aware optimization.
+[S8]
+8 Threats to Validity
+[S8.SS1]
+8.1 Internal validity
+[S8.SS1.p1]
+We fix the learning rate (0.01) and optimizer (SGD, momentum=0.9) to isolate batch size effects. While large-batch training often uses LR scaling Goyal et al. (2017) or adaptive optimizers, our controlled setup ensures observed architecture-dependent patterns reflect intrinsic optimization characteristics rather than optimizer interactions. DEBA’s hyperparameters (thresholds, cooldown) are tuned via baseline profiling (Section 5). Our ablations (Section 6) vary factors independently; subtle interactions may exist, but the 48× threshold range confirms architecture-agnostic tuning is fundamentally inadequate.
+[S8.SS2]
+8.2 External validity
+[S8.SS2.p1]
+We evaluate on CIFAR-10/100 (32×32, 50k samples), enabling rigorous multi-seed evaluation but potentially understating large-scale dynamics (ImageNet: 1.2M samples, 224×224). Architecture-dependent trends remain consistent across both datasets (10 vs 100 classes), suggesting these are not dataset artifacts. Our six architectures span diverse paradigms (residual, dense, efficient, and attention-based) but do not cover all modern families (such as ConvNeXt and Swin). The baseline profiling method (Section 5) enables assessing new architectures without complete retraining. Single-GPU experiments (H100) offer maximal control; distributed settings may alter speedups due to communication overhead, though per-epoch time reductions stem from hardware-agnostic parallelism principles.
+[S8.SS3]
+8.3 Statistical validity
+[S8.SS3.p1]
+We use five random seeds per configuration (60 runs total), exceeding norms in adaptive batch studies Devarakonda et al. (2017); Smith et al. (2018). Our strongest claims rely on consistent, low-variance gains (std <1.5%{<}1.5\%); high variance in problematic models (ResNet-50) is treated as an empirical finding. Despite fixed seeds, GPU-level randomness (cuDNN) may cause minor deviations Pineau et al. (2020). Consistent trends across diverse seeds (2, 7, 42, 123, 199) demonstrate robustness.
+[S9]
+9 Conclusion
+[S9.p1]
+This work challenges the assumption that a single adaptive batch size strategy can generalize across all neural network architectures. We introduced DEBA, a multi-signal scheduler that dynamically adjusts batch size based on gradient and loss dynamics. Through systematic evaluation across six architectures and two datasets, we showed that architecture fundamentally determines the effectiveness of adaptive batch scheduling. Lightweight and moderately deep networks consistently benefit, while very deep or intrinsically stable ones show limited or even negative responses, revealing three distinct regimes of architectural behaviour.
+[S9.p2]
+Beyond these empirical findings, DEBA establishes a practical framework for architecture-aware adaptation. Its gradient-based signals offer interpretable criteria for batch size scaling, and its baseline profiling procedure allows practitioners to anticipate compatibility through short fixed-batch runs. This approach replaces heuristic tuning with predictive insight, enabling selective and efficient deployment of adaptive methods.
+[S9.p3]
+More broadly, our results indicate that adaptation in deep learning cannot remain architecture-agnostic. As models continue to diversify—from compact edge networks to billion-parameter transformers—training strategies must evolve toward systems that recognize and respond to architectural properties. DEBA thus represents both a methodological advance and a conceptual step toward principled, architecture-aware optimization. All code and experimental logs will be released in our replication package Anonymous (2025) to support reproducibility and future research.
+[bib]
+References
+Anonymous (2025)
+Anonymous
+Replication package for the paper ”one size does not fit all: architecture-aware adaptive batch scheduling with deba”.
+Zenodo.
+External Links: Document,
+Link
+Cited by: §1,
+§9.
+Devarakonda et al. (2017)
+A. Devarakonda, M. Naumov, and M. Garland
+Adabatch: adaptive batch sizes for training deep neural networks.
+arXiv preprint arXiv:1712.02029.
+Cited by: §8.3.
+Goyal et al. (2017)
+P. Goyal, P. Dollár, R. Girshick, P. Noordhuis, L. Wesolowski, A. Kyrola, A. Tulloch, Y. Jia, and K. He
+Accurate, large minibatch sgd: training imagenet in 1 hour.
+arXiv preprint arXiv:1706.02677.
+Cited by: §1,
+§2.1,
+§2,
+§4.1,
+§8.1.
+He et al. (2021)
+X. He, F. Xue, X. Ren, and Y. You
+Large-scale deep learning optimizations: a comprehensive survey.
+External Links: 2111.00856,
+Link
+Cited by: §1,
+§2.3,
+§2.3,
+§2.3.
+Hoffer et al. (2018)
+E. Hoffer, I. Hubara, and D. Soudry
+Train longer, generalize better: closing the generalization gap in large batch training of neural networks.
+External Links: 1705.08741,
+Link
+Cited by: §4.1.
+Howard et al. (2017)
+A. G. Howard, M. Zhu, B. Chen, D. Kalenichenko, W. Wang, T. Weyand, M. Andreetto, and H. Adam
+MobileNets: efficient convolutional neural networks for mobile vision applications.
+External Links: 1704.04861,
+Link
+Cited by: §2.3.
+Huang et al. (2018)
+G. Huang, Z. Liu, L. van der Maaten, and K. Q. Weinberger
+Densely connected convolutional networks.
+External Links: 1608.06993,
+Link
+Cited by: §2.3.
+Ioffe and Szegedy (2015)
+S. Ioffe and C. Szegedy
+Batch normalization: accelerating deep network training by reducing internal covariate shift.
+External Links: 1502.03167,
+Link
+Cited by: §2.3.
+Johnson et al. (2020)
+T. B. Johnson, P. Agrawal, H. Gu, and C. Guestrin
+AdaScale sgd: a user-friendly algorithm for distributed training.
+External Links: 2007.05105,
+Link
+Cited by: §1.
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+Scaling laws for neural language models.
+External Links: 2001.08361,
+Link
+Cited by: §2.3.
+Keskar et al. (2017)
+N. S. Keskar, D. Mudigere, J. Nocedal, M. Smelyanskiy, and P. T. P. Tang
+On large-batch training for deep learning: generalization gap and sharp minima.
+External Links: 1609.04836,
+Link
+Cited by: §2,
+§4.1.
+Langley (2000)
+P. Langley
+Crafting papers on machine learning.
+In Proceedings of the 17th International Conference
+on Machine Learning (ICML 2000), P. Langley (Ed.),
+Stanford, CA, pp. 1207–1216.
+Cited by: Appendix A.
+Lau et al. (2025)
+T. T. Lau, W. Li, C. Xu, H. Liu, and M. Kolar
+Adaptive batch size schedules for distributed training of language models with data and model parallelism.
+External Links: 2412.21124,
+Link
+Cited by: §1.
+Li et al. (2018)
+H. Li, Z. Xu, G. Taylor, C. Studer, and T. Goldstein
+Visualizing the loss landscape of neural nets.
+External Links: 1712.09913,
+Link
+Cited by: §1,
+§5.1.
+Liao et al. (2022)
+L. Liao, H. Li, W. Shang, and L. Ma
+An empirical study of the impact of hyperparameter tuning and model optimization on the performance properties of deep neural networks.
+ACM Trans. Softw. Eng. Methodol. 31 (3).
+External Links: ISSN 1049-331X,
+Link,
+Document
+Cited by: §1,
+§5.1.
+Liu et al. (2021)
+L. Liu, H. Jiang, P. He, W. Chen, X. Liu, J. Gao, and J. Han
+On the variance of the adaptive learning rate and beyond.
+External Links: 1908.03265,
+Link
+Cited by: §2.2.
+McCandlish et al. (2018)
+S. McCandlish, J. Kaplan, D. Amodei, and O. D. Team
+An empirical model of large-batch training.
+External Links: 1812.06162,
+Link
+Cited by: §2.1,
+§3.1.
+Pineau et al. (2020)
+J. Pineau, P. Vincent-Lamarre, K. Sinha, V. Larivière, A. Beygelzimer, F. d’Alché-Buc, E. Fox, and H. Larochelle
+Improving reproducibility in machine learning research (a report from the neurips 2019 reproducibility program).
+External Links: 2003.12206,
+Link
+Cited by: §8.3.
+Real et al. (2019)
+E. Real, A. Aggarwal, Y. Huang, and Q. V. Le
+Regularized evolution for image classifier architecture search.
+External Links: 1802.01548,
+Link
+Cited by: §2.3.
+Shallue et al. (2019)
+C. J. Shallue, J. Lee, J. Antognini, J. Sohl-Dickstein, R. Frostig, and G. E. Dahl
+Measuring the effects of data parallelism on neural network training.
+External Links: 1811.03600,
+Link
+Cited by: §2.1,
+§4.1.
+Smith et al. (2020)
+S. L. Smith, E. Elsen, and S. De
+On the generalization benefit of noise in stochastic gradient descent.
+External Links: 2006.15081,
+Link
+Cited by: §1,
+§4.1.
+Smith et al. (2018)
+S. L. Smith, P. Kindermans, C. Ying, and Q. V. Le
+Don’t decay the learning rate, increase the batch size.
+External Links: 1711.00489,
+Link
+Cited by: §2.1,
+§8.3.
+Strubell et al. (2019)
+E. Strubell, A. Ganesh, and A. McCallum
+Energy and policy considerations for deep learning in NLP.
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics, A. Korhonen, D. Traum, and L. Màrquez (Eds.),
+Florence, Italy, pp. 3645–3650.
+External Links: Link,
+Document
+Cited by: §1.
+Umeda and Iiduka (2025)
+H. Umeda and H. Iiduka
+Adaptive batch size and learning rate scheduler for stochastic gradient descent based on minimization of stochastic first-order oracle complexity.
+External Links: 2508.05302,
+Link
+Cited by: §2.2.
+Vogels et al. (2020)
+T. Vogels, S. P. Karimireddy, and M. Jaggi
+PowerSGD: practical low-rank gradient compression for distributed optimization.
+External Links: 1905.13727,
+Link
+Cited by: §2.2.
+Wu et al. (2020)
+D. Wu, Y. Wang, S. Xia, J. Bailey, and X. Ma
+Skip connections matter: on the transferability of adversarial examples generated with resnets.
+External Links: 2002.05990,
+Link
+Cited by: §1,
+§5.1.
+Xiong et al. (2020)
+R. Xiong, Y. Yang, D. He, K. Zheng, S. Zheng, C. Xing, H. Zhang, Y. Lan, L. Wang, and T. Liu
+On layer normalization in the transformer architecture.
+External Links: 2002.04745,
+Link
+Cited by: §2.3.
+Xu et al. (2020)
+H. Xu, J. van Genabith, D. Xiong, and Q. Liu
+Dynamically adjusting transformer batch size by monitoring gradient direction change.
+External Links: 2005.02008,
+Link
+Cited by: §1,
+§2.1,
+§2.2,
+§3.1.
+You et al. (2017)
+Y. You, I. Gitman, and B. Ginsburg
+Large batch training of convolutional networks.
+arXiv preprint arXiv:1708.03888.
+Cited by: §1,
+§2.3,
+§4.1.
+You et al. (2020)
+Y. You, J. Li, S. Reddi, J. Hseu, S. Kumar, S. Bhojanapalli, X. Song, J. Demmel, K. Keutzer, and C. Hsieh
+Large batch optimization for deep learning: training bert in 76 minutes.
+External Links: 1904.00962,
+Link
+Cited by: §2.1.
+Yu et al. (2020)
+T. Yu, S. Kumar, A. Gupta, S. Levine, K. Hausman, and C. Finn
+Gradient surgery for multi-task learning.
+External Links: 2001.06782,
+Link
+Cited by: §2.2.
+Zhang et al. (2019)
+H. Zhang, Y. N. Dauphin, and T. Ma
+Fixup initialization: residual learning without normalization.
+External Links: 1901.09321,
+Link
+Cited by: §2.3.
+Zoph and Le (2017)
+B. Zoph and Q. V. Le
+Neural architecture search with reinforcement learning.
+External Links: 1611.01578,
+Link
+Cited by: §2.3.
+[A1]
+Appendix A Appendix
+Table 4: Training performance with fixed batch size (64) vs. DEBA across six architectures on CIFAR-10 and CIFAR-100. Mean and standard deviation over five random seeds. Green indicates improvement, red indicates degradation.
+[A1.T4.6]
+[A1.T4.6.1]
+Architecture
+Dataset
+Method
+Accuracy (%)
+Δ\Delta Acc
+Time (s)
+Speedup (%)
+Throughput
+ResNet-18
+CIFAR-10
+Fixed
+83.05±0.5183.05\pm 0.51
+–
+778±38778\pm 38
+–
+1.0×
+DEBA
+85.48±0.66\mathbf{85.48\pm 0.66}
++2.43
+512±101512\pm 101
+36.6±13.136.6\pm 13.1
+1.5×
+CIFAR-100
+Fixed
+51.81±0.5651.81\pm 0.56
+–
+774±32774\pm 32
+–
+1.0×
+DEBA
+55.79±0.77\mathbf{55.79\pm 0.77}
++3.98
+441±15441\pm 15
+43.0±2.943.0\pm 2.9
+1.8×
+ResNet-50
+CIFAR-10
+Fixed
+83.07±0.62\mathbf{83.07\pm 0.62}
+–
+1858±281858\pm 28
+–
+1.0×
+DEBA
+82.48±1.6282.48\pm 1.62
+-0.59
+1069±1201069\pm 120
+43.3±5.543.3\pm 5.5
+1.7×
+CIFAR-100
+Fixed
+50.14±0.8150.14\pm 0.81
+–
+1887±451887\pm 45
+–
+1.0×
+DEBA
+51.43±3.85\mathbf{51.43\pm 3.85}
++1.29
+1045±811045\pm 81
+44.7±3.844.7\pm 3.8
+1.8×
+DenseNet–121
+CIFAR-10
+Fixed
+84.95±0.5784.95\pm 0.57
+–
+2906±732906\pm 73
+–
+1.0×
+DEBA
+86.35±0.68\mathbf{86.35\pm 0.68}
++1.40
+1310±1971310\pm 197
+55.0±6.655.0\pm 6.6
+2.2×
+CIFAR-100
+Fixed
+56.18±0.7056.18\pm 0.70
+–
+2923±462923\pm 46
+–
+1.0×
+DEBA
+59.42±0.08\mathbf{59.42\pm 0.08}
++3.24
+1097±231097\pm 23
+62.4±1.162.4\pm 1.1
+2.7×
+EfficientNet–B0
+CIFAR-10
+Fixed
+83.18±0.6583.18\pm 0.65
+–
+1443±611443\pm 61
+–
+1.0×
+DEBA
+85.55±0.63\mathbf{85.55\pm 0.63}
++2.37
+818±210818\pm 210
+47.7±13.147.7\pm 13.1
+1.8×
+CIFAR-100
+Fixed
+56.29±0.5256.29\pm 0.52
+–
+1434±561434\pm 56
+–
+1.0×
+DEBA
+56.72±0.85\mathbf{56.72\pm 0.85}
++0.43
+618±7618\pm 7
+56.8±1.556.8\pm 1.5
+2.3×
+MobileNet-V3
+CIFAR-10
+Fixed
+69.54±3.1869.54\pm 3.18
+–
+882±45882\pm 45
+–
+1.0×
+DEBA
+76.52±0.45\mathbf{76.52\pm 0.45}
++6.98
+438±9438\pm 9
+50.3±3.450.3\pm 3.4
+2.0×
+CIFAR-100
+Fixed
+41.36±0.7641.36\pm 0.76
+–
+899±61899\pm 61
+–
+1.0×
+DEBA
+45.37±1.03\mathbf{45.37\pm 1.03}
++4.01
+439±3439\pm 3
+51.0±3.351.0\pm 3.3
+2.0×
+ViT-B16
+CIFAR-10
+Fixed
+68.84±1.2\mathbf{68.84\pm 1.2}
+–
+16720.31±139.316720.31\pm 139.3
+–
+1.0×
+DEBA
+68.23±0.5668.23\pm 0.56
+-0.61
+15331.05±479.7115331.05\pm 479.71
+8.3±2.898.3\pm 2.89
+1.01×
+CIFAR-100
+Fixed
+38.57±1.138.57\pm 1.1
+–
+16719.13±293.116719.13\pm 293.1
+–
+1.0×
+DEBA
+39.62±2.34\mathbf{39.62\pm 2.34}
++1.05
+15859.8±331.0215859.8\pm 331.02
+5.1±2.965.1\pm 2.96
+1.05×
+Figure 2: Gradient variance as a function of batch size on CIFAR-10.
+Figure 3: Gradient variance as a function of batch size on CIFAR-100.
+[A1.p1]
+12
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

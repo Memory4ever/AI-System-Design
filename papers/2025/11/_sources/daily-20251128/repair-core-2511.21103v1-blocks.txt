@@ -1,0 +1,356 @@
+From Bits to Rounds: Parallel Decoding with Exploration for Diffusion Language Models Skip to main content Report GitHub Issue × Title:
+Content selection saved. Describe the issue below:
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+Abstract
+1 Introduction
+Main Contributions
+1.1 Related works
+Diffusion Language Models
+Parallel Decoding in DLMs
+2 Background
+Notations
+Masked Diffusion Models.
+Inference of Masked Diffusion Models.
+Block Diffusion Sampling
+Confidence-based Parallel Decoding
+3 Inefficiency of Confidence-based Decoding: counterexamples and empirical observations
+Example 1: Structured Profile Records
+Example 2: Code Generation
+Information contribution of exploration and exploitation
+Key Observation
+3.1 Information-Theoretic Lower Bounds of decoding steps
+Setup and Notation
+Interpretation.
+4 ETE: E xplore- T hen- E xploit
+4.1 From Theory to Algorithm: The Golden Principle
+4.2 Fast Block Diffusion Sampling: Expanding the Decoding Canvas
+Motivation: expanding parallel decoding range.
+4.3 Confidence-based Exploitation
+4.4 Exploration Mechanisms: Targeting High-information Tokens
+Motivation: increasing information per token.
+Inter-block implicit exploration.
+Targeted exploration via beam search.
+4.5 Algorithm Framework
+5 Experiments
+5.1 Verification of Theorem
+Experimental Setup.
+Results and Analysis.
+5.2 Computation overhead of beam search
+5.3 Selection Of Efficiency Metric
+5.4 Benchmark results
+Tradeoff between accuracy and total inference steps.
+6 Conclusions and Future Works
+References
+A Proof of
+B Detailed Subroutines in Algorithm
+License: arXiv.org perpetual non-exclusive license arXiv:2511.21103v1 [cs.LG] 26 Nov 2025
+From Bits to Rounds: Parallel Decoding with Exploration for Diffusion Language Models
+Hengyu Fu 2 2 footnotemark: 2 Baihe Huang 1 1 footnotemark: 1 Virginia Adams † † thanks: University of California, Berkeley. Email: {hengyuf,baihe_huang,jiantao}@berkeley.edu † † thanks: Equal Contributions. † † thanks: NVIDIA. Email: {jiantaoj,vadams,charlwang,venkats}@nvidia.com Affiliation: Charles Wang 3 3 footnotemark: 3 Venkat Srinivasan 3 3 footnotemark: 3 Jiantao Jiao 1 1 footnotemark: 1 3 3 footnotemark: 3 Abstract
+Diffusion Language Models (DLMs) have recently emerged as a strong alternative to autoregressive language models (LMs). DLMs offer comparable accuracy with faster inference speed via parallel decoding.
+However, standard DLM decoding strategies relying on high-confidence tokens encounter an inherent information-theoretic bottleneck that restricts decoding progress and ultimately slows generation.
+We demonstrate both theoretically and empirically that prioritizing high-confidence tokens is inherently inefficient. High-probability tokens carry negligible information and strictly relying on them limits the effective progress made in each decoding round.
+We prove that the number of decoding rounds must grow linearly with the sample’s total information (negative log-likelihood) and inversely with the per-round information budget, establishing a bits-to-rounds principle.
+We also propose Explore-Then-Exploit (ETE), a training-free decoding strategy that maximizes information throughput and decoding efficiency. ETE combines cross-block decoding with targeted exploration of high-uncertainty tokens to reshape the conditional distribution and trigger cascades of confident predictions.
+Experiments verify our theoretical bounds and demonstrate that ETE consistently reduces the required number of decoding rounds compared to confidence-only baselines without compromising generation quality.
+Contents
+1 Introduction
+1.1 Related works
+2 Background
+3 Inefficiency of Confidence-based Decoding: counterexamples and empirical observations
+3.1 Information-Theoretic Lower Bounds of decoding steps
+4 ETE: E xplore- T hen- E xploit
+4.1 From Theory to Algorithm: The Golden Principle
+4.2 Fast Block Diffusion Sampling: Expanding the Decoding Canvas
+4.3 Confidence-based Exploitation
+4.4 Exploration Mechanisms: Targeting High-information Tokens
+4.5 Algorithm Framework
+5 Experiments
+5.1 Verification of Theorem
+5.2 Computation overhead of beam search
+5.3 Selection Of Efficiency Metric
+5.4 Benchmark results
+6 Conclusions and Future Works
+References
+A Proof of
+B Detailed Subroutines in Algorithm
+1 Introduction
+Diffusion Language Models (DLMs) exploit bidirectional attention to decode multiple tokens simultaneously (i.e., parallel decoding). At the start of generation, all output tokens are masked. In each decoding round, DLMs iteratively unmask a set of potentially non-sequential tokens until the entire output sequence has been uncovered. This ability to generate multiple tokens per forward pass yields substantial throughput gains compared to the inherently sequential decoding process of standard autoregressive models. Many popular diffusion models employ a hybrid decoding strategy in which the output sequence is divided into equal-sized blocks, and each block undergoes the diffusion unmasking process sequentially. Prior works have found this block-based decoding approach to deliver the best flexibility between speed and accuracy when compared with full parallel decoding and autoregressive decoding.
+Empowered by Masked Diffusion Model (MDM) architectures,
+recent works Nie et al. (2025) ; Zhu et al. (2025) ; Prabhudesai et al. (2025) have demonstrated strong scalability and competitive performance of DLMs across a broad range of tasks. Moreover, commercial DLMs ( DeepMind, 2025 ; Khanna et al., 2025 ; Song et al., 2025 ) have made significant industrial impact through superior inference throughput and speed-quality tradeoffs.
+Despite these successes, DLM inference faces a fundamental challenge: parallel decoding incurs inherent performance degradation. Independently sampling tokens from diffusion LM marginal distributions does not reproduce the true joint distribution Feng et al. (2025) ; Wu et al. (2025) . A widely adopted remedy is to unmask only high-confidence tokens at each iteration ( Chang et al., 2022 ; Gong et al., 2024 ; Nie et al., 2025 ; Wu et al., 2025 ) . These confidence-based heuristics partially mitigate the tension between decoding accuracy and throughput by approximating the true joint distribution. However from an information theoretical viewpoint, high probability means low information, thus prioritizing high-confidence tokens reduces the information revealed per step. Given the output 𝐱 contains fixed total information log ⁡ p ⁡ ( 𝐱 ) , decoding strategies that prioritize only the highest-confidence tokens should require more iterations than approaches that do not depend solely on this heuristic when unmasking tokens. This argument suggests a relationship between the computational cost (number of decoding rounds) and total information log ⁡ p ⁡ ( 𝐱 ) , and thus gives rise to the first question:
+Can the computational cost of decoding be characterized in terms of fundamental information-theoretic quantities?
+If such a characterization exists, it would naturally suggest a design principle: to minimize decoding rounds, we should maximize the information decoded per round . This can be achieved through two complementary directions. First, confidence-based methods inevitably unmask low-confidence tokens when there are no high-confidence tokens available. Empirically, we observe that these low-confidence tokens contribute substantial information to the overall decoding trajectory (see Figure 2 ). Moreover, some low-confidence tokens (e.g., variable names in coding) are intrinsically more informative than others because unmasking them unlocks cascades of high-confidence tokens in subsequent decoding iterations (e.g., all later references must use the same variable name). Second, existing block-based decoding strategies process blocks strictly sequentially. This causes the final few tokens in each block to be decoded essentially one by one rather than simultaneously with tokens in future blocks, thereby limiting the number of tokens that can be decoded per round. Existing approaches lack principled mechanisms to address either limitation. This gap motivates our second question:
+How can we systematically maximize the information decoded per round, both by identifying high-information tokens and by expanding parallel decoding opportunities?
+(a) Illustration of E xplore- T hen- E xploit (ETE): Fast block diffusion scheme proceeds by sequentially unlocking a new block to the right and applying confidence-based parallel sampling to all past blocks. At t = 4 , targeted exploration is triggered to apply beam search on 3 candidate exploration tokens (in red). At the next step, several high confidence tokens (in blue) are unlocked, and branch 1 with the highest score is committed
+(b) Superior performance of ETE across four standard benchmarks. With generation length fixed at 512 for MATH, GSM8K, and HumanEval, and 256 for MMLU-Pro, ETE (our algorithm) matches the accuracy of the confidence-based baseline ( Wu et al., 2025 ) while reducing inference steps by 26-61% (accuracy values are annotated directly on each bar). The figure highlights the high-accuracy regime, where both methods attain similar accuracy under the vanilla block-diffusion LLaDA sampler ( Nie et al., 2025 ) which decodes one token per step. Section 5 details the experimental setup, and Figure 6 shows the full accuracy-step trade-off.
+Main Contributions
+In this paper, we formally address the above questions. Our main contributions are twofold:
+•
+Information-theoretic lower bound. We formalize the relationship between computational cost and information content by proving a lower bound on the number of decoding rounds:
+R ≥ max ⁡ ( − log ⁡ p ⁡ ( 𝐱 ) log ⁡ ( n + 1 ( 1 − f ) ​ n + 1 ) , − log ⁡ p ⁡ ( 𝐱 ) − ϵ f ) ,
+where n is the sequence length, ϵ is the total approximation error of parallel decoding, and f is the confidence threshold factor ensuring ( 1 + | A r | ) ​ ( 1 − p ⁡ ( x i ∣ x C r ) ) ≤ f for all unmasked positions i ∈ A r in round r given the previously unmasked positions C r . This bound reveals a fundamental structure:
+Rounds ≥ Total Information Information per Round .
+Reducing confidence threshold f (stricter requirements) or approximation error ϵ shrinks the denominator, forcing more rounds.
+•
+Exploration-aware decoding algorithm with cross-block decoding. Motivated by our theoretical insights and empirical observations, we introduce E xplore- T hen- E xploit (ETE), a new algorithmic framework that systematically maximizes information decoded per round through two complementary mechanisms:
+–
+Fast block diffusion sampling : We extend standard block diffusion by enabling cross-block parallel decoding. Rather than processing blocks strictly sequentially, we assign a fixed step budget per block and permit high-confidence tokens in earlier blocks to be unmasked in parallel with the current block. This design expands the feasible set of tokens that can be decoded per round, directly increasing the numerator of "tokens per round" in our framework.
+–
+Strategic exploration mechanisms : We propose two strategies for identifying and decoding high-information tokens: (i) inter-block implicit exploration , which proactively decodes the highest-confidence token within "unsure" blocks in parallel across active blocks, ensuring forward progress; and (ii) targeted exploration via beam search , which uses look-ahead search over medium-confidence positions to identify tokens that unlock the largest cascades of high-confidence decisions.
+Together, these mechanisms directly amplify the denominator in our lower bound by increasing both the information per token and the number of tokens decoded per round. Across four standard benchmarks (MATH, GSM8K, HumanEval, MMLU-Pro), ETE consistently outperforms strong confidence-based baselines in both decoding efficiency and output quality. We further identify a free-lunch regime where beam search introduces negligible wall-clock overhead, enabling exploration at minimal practical cost. These results underscore the importance of principled exploration in diffusion decoding and demonstrate a promising path toward closing the gap between parallel DLM inference and the joint distribution it aims to approximate.
+1.1 Related works
+Diffusion Language Models
+Discrete diffusion models have been widely adopted for categorical data generation, including natural language ( Nie et al., 2025 ) , biological sequences ( Sahoo et al., 2024a ) , code synthesis ( Singh et al., 2023 ) , and audio generation ( Yang et al., 2023 ) . The framework was first proposed by Austin et al. (2021) as a discrete variant of Denoising Diffusion Probabilistic Models (DDPM) ( Ho et al., 2020 ) , and later reformulated as a probability ratio learning problem ( Lou et al., 2023 ) . Early models typically operated at small scales (fewer than 1B parameters). Through reparameterization ( Zheng et al., 2023 ) and engineering efforts such as KV-caching ( Liu et al., 2025 ) , masked (absorbing) diffusion models have emerged as the predominant paradigm due to their scalability. This scalability has enabled the development of diffusion-based large language models (DLMs) ( Nie et al., 2025 ; Ye et al., 2025 ; Zhu et al., 2025 ; Song et al., 2025 ) , which achieve performance and inference speed comparable to autoregressive (AR) language models ( Prabhudesai et al., 2025 ) . Recent works have also explored hybrid approaches through block-wise diffusion ( Chen et al., 2024 ; Arriola et al., 2025 ) , combining the flexible content/length generation of AR models with the parallel inference capabilities of DLMs.
+Parallel Decoding in DLMs
+Unlike autoregressive language models that generate tokens sequentially from left to right, DLMs frame generation as an iterative denoising (unmasking) process over entire sequences, and enable parallel decoding through bidirectional attention. Early approaches adopted fixed-step parallel decoding ( Chang et al., 2022 ; Nie et al., 2025 ) , while more recent methods introduce adaptive strategies. Yu et al. (2025) propose confident decoding, which dynamically unmasks high-confidence tokens above a fixed threshold. Wu et al. (2025) extends this with a dynamic confidence threshold mechanism, and Wei et al. (2025) introduces a two-phase approach, which alternates between two decoding stages, performing conservative decoding until high-confidence regions form and then conducting aggressive confidence-based parallel decoding on those confident regions. Huang et al. (2025) addresses positional bias through confidence calibration, while Ben-Hamu et al. (2025) leveraged entropy-based unmasking with controlled approximation error. Kim et al. (2025) introduced using probability margin as the confidence measure. Additional acceleration techniques include attention optimization via caching mechanisms ( Liu et al., 2025 ) and sparsification ( Song et al., 2025 ) . However, all these approaches share a common principle: prioritizing certain (high-confidence/low-entropy) tokens first. This strategy inherently reduces the information revealed per inference step, potentially limiting overall decoding speed from an information-theoretic perspective, given that the total information content is fixed. Notably, recent findings in Reinforcement Learning with Verifiable Rewards (RLVR) suggest that uncertain (high-entropy) tokens are key to successful and efficient reasoning ( Wang et al., 2025 ) , which contrasts with the current certain-token-first paradigm in DLM decoding. A concurrent work Lee et al. (2025) employs lookahead generation guided by verifier rewards to identify the correct decoding trajectory. In contrast, our usage of lookahead generation restricts to targeted exploration, with the primary goal of unlocking more confident tokens and thereby accelerating inference, instead of higher accuracy.
+2 Background
+Notations
+We use bold symbols 𝐱 = ( x 1 , … , x N ) to represent a sequence of N tokens. We also use the standard big-O notations: O ⁡ ( ⋅ ) and Ω ⁡ ( ⋅ ) to hide absolute positive constants. Let p i stand for the marginal distribution at position i induced by the sequence distribution p : when the position is clear from context, we write p for brevity.
+Masked Diffusion Models.
+Masked Diffusion Models (MDMs) are a subclass of discrete diffusion models. By extending the vocabulary 𝒱 with a mask token [ M ] , MDMs progressively transform a clean sequence 𝐱 0 = ( x 0 1 , … , x 0 N ) into a fully masked sequence ( [ M ] , … , [ M ] ) in the forward process following an absorbing noising schedule:
+q s | 0 ​ ( 𝐱 s ∣ 𝐱 0 ) = ∏ i = 1 N q s | 0 ​ ( x s i ∣ x 0 i ) , q s | 0 ​ ( x s i ∣ x 0 i ) = { α t , x s i = x 0 i , 1 − α t , x s i = [ M ] .
+At training time, a parametric model p θ is trained to take 𝐱 s as input and predict all masked tokens simultaneously, by fitting the ELBO loss ( Shi et al., 2024 ; Ou et al., 2024 ; Sahoo et al., 2024b ; Nie et al., 2025 ) :
+ℒ ⁡ ( θ ) = − 𝔼 s , x 0 , x s ​ [ 1 s ​ ∑ i = 1 N 𝟙 ​ ( x s i = [ M ] ) ​ log ⁡ p θ ​ ( x 0 i ∣ 𝐱 s ) ] .
+Thus, given a partially unmasked tokens 𝐱 s , p θ ( ⋅ | 𝐱 s ) models the conditional marginal distribution of all masked positions given the unmasked part of 𝐱 s . Moreover, this ELBO loss can be reformulated into a time-agnostic version ( Zheng et al., 2024 ) :
+ℒ ( θ ) = − 𝔼 σ ∼ Unif ⁡ ( S N ) [ ∑ i = 1 N ∑ k ∈ σ ( ≥ i ) 1 N − i + 1 log p θ ( x 0 k | 𝐱 σ ( < i ) ) ] , x σ ( < i ) j = { x 0 j , j ∈ σ ( < i ) [ M ] , j ∈ σ ( ≥ i )
+where σ is a random permutation sampled from the uniform distribution over the set S N of all permutations on [ N ] , and 𝐱 σ ( < i ) represents a partially masked version of the clean sequence 𝐱 0 , with indices in σ ( ≥ i ) masked. This demonstrates that p θ intrinsically parametrizes an any-order autoregressive model , able to predict the entire sequence with any specified generation order σ .
+Inference of Masked Diffusion Models.
+At inference time, MDMs discretize the reverse process by iteratively reconstructing clean sequences from a fully masked state. Via a Gillespie-style sampler ( Gillespie, 1976 ; Gillespie, 1977 ; Peng et al., 2025 ) , the reverse process can be simplified into a time-independent, uniform-order denoising process equivalent to an any-order autoregressive generation ( Ou et al., 2024 ) .
+Specifically, we start with a fully masked sequence 𝐱 0 = [ [ M ] ⊗ N ] and randomly sample a generation order σ ∼ Unif ⁡ ( S N ) . At step t ∈ [ N ] , we unmask position σ ⁡ ( t ) by sampling from x σ ⁡ ( t ) ∼ p ⁡ ( x σ ⁡ ( t ) | 𝐱 t − 1 ) and let 𝐱 t be 𝐱 t − 1 with position σ ⁡ ( t ) replaced by x σ ⁡ ( t ) . In this process, a token remains fixed for the remainder of the denoising steps once it is unmasked, and this token-by-token random-order sampler is theoretically consistent with the ELBO reformulation..
+However, this vanilla approach faces two key limitations. First, masked diffusion models cannot handle flexible sequence lengths since the encoder-type architecture requires a predefined context length. Second, it offers no efficiency advantages over traditional autoregressive counterparts, because it decodes only one token per step while requiring more computation due to its bidirectional self-attention architecture and lack of KV-cache support.
+To address these limitations, two key strategies have been proposed. To enhance flexibility in generation length, block diffusion sampling ( Arriola et al., 2025 ; Nie et al., 2025 ) partitions the response window into consecutive blocks and performs block-wise semi-autoregressive generation. To improve efficiency and fully exploit the bidirectional attention mechanism, parallel decoding ( Nie et al., 2025 ; Wu et al., 2025 ) strategically selects a generation order instead of a random one and compresses the generation process by decoding multiple tokens in a single round. We briefly introduce these two strategies below.
+Block Diffusion Sampling
+Given a prompt sequence 𝐱 prompt of length n 0 and a target generation length n , the sequence is initialized as 𝐱 0 = [ 𝐱 prompt , [ M ] ⊗ n ] ∈ 𝒱 n + n 0 , which concatenates the prompt (as a prefix) with a response window of n mask tokens. Given a block length n b , the response window is partitioned into L = n / n b consecutive blocks ℬ b = [ n 0 + ( b − 1 ) n b : n 0 + b n b ] ( b = 1 , … , L ) , each of length n b . Tokens are then decoded block-by-block from left to right. Panel (a) of Figure 3 provides a visualization of the block diffusion sampling process.
+Confidence-based Parallel Decoding
+Parallel decoding aims to unmask multiple tokens simultaneously in a single inference step. At each decoding step t within block b , given the partially unmasked sequence 𝐱 t , the model first generates predictions at all masked positions in the block via greedy parallel decoding of their conditional marginals:
+x ^ t + 1 i = arg ⁡ max v ∈ 𝒱 ​ p θ i ​ ( v ∣ 𝐱 t ) , i ∈ S := { i : x t i = [ M ] ​ and index i is in block b }
+Since the product of conditional marginal distributions over all masked tokens may differ substantially from the true conditional joint distribution, parallel-decoding strategies selectively commit only a subset of predictions to ensure small approximation error. As the predominant strategy in parallel decoding, confidence-based parallel-decoding methods selectively unmask tokens in block b based on their confidence scores: c i = p θ i ​ ( x ^ t + 1 i ∣ 𝐱 t ) . We describe three variants of confidence-based decoding strategies:
+(1)
+Fixed-number scheme: Given a fixed number k > 0 we expect to decode per round, Nie et al. (2025) unmask the top- k confident tokens within the block.
+(2)
+Static confidence threshold: Yu et al. (2025) propose a static threshold scheme that unmasks all tokens exceeding a fixed confidence threshold C ∈ ( 0 , 1 ) .
+(3)
+Dynamic confidence threshold: Wu et al. (2025) extend the static threshold strategy to a dynamic variant that sorts confidences as c ( 1 ) > ⋯ > c ( m ) and determines the maximum integer k satisfying ( k + 1 ) ​ ( 1 − c ( k ) ) < f , where f > 0 is a predefined threshold. The algorithm then unmasks the corresponding top- k confident tokens x ^ t + 1 ( 1 ) , … , x ^ t + 1 ( k ) .
+Regardless of which specific selection strategy is used, we refer to this step as an “exploitation” step, as it prioritizes and exploits high-confidence predictions. Intuitively, tokens are nearly conditionally independent when they are highly confident, which means the product of their marginals closely approximates their joint distribution. Notably, for the latter two confidence-based decoding strategies, decoding would stall when the current block contains no tokens exceeding the confidence threshold. To prevent this, the highest-confidence token is unmasked regardless of whether its confidence exceeds the threshold. We refer to this as an “implicit exploration” step to distinguish from the exploitation step, since an implicitly low-confidence token is decoded in this step. We provide pseudocode for the entire confidence-based decoding process with a static confidence threshold C in Algorithm 1 .
+Algorithm 1 Confidence-based parallel decoding with block diffusion sampling 1: Input: Model p θ , prompt 𝐱 prompt , generation length n , num blocks L , confidence threshold C . 2: 𝐱 0 ← ( 𝐱 prompt , [ M ] ⊗ n ) , t ← 0 ⊳ Initialize sequence and step counter 3: n 0 = | 𝐱 prompt | , ℬ b = [ n 0 + ( b − 1 ) ​ n L : n 0 + b ​ n L ] ( b = 1 , … , L ) 4: for b = 1 → L do ⊳ Iterate over blocks 5: while block b is not fully unmasked do 6: S ← { 0 ≤ i ≤ n 0 + n : x t i = [ M ] } ∩ ℬ b ⊳ Only unmask the current block 7: x ^ t + 1 i ← arg ⁡ max v ∈ 𝒱 ​ p θ i ​ ( v ∣ 𝐱 t ) , i ∈ S ⊳ Greedy decoding 8: x t + 1 i ← { x ^ t + 1 i , if ​ p θ i ​ ( x ^ t + 1 i ∣ 𝐱 t ) > C , x t i , otherwise . ⊳ Exploitation 9: if 𝐱 t + 1 = 𝐱 t then 10: i ∗ , x ^ t + 1 i ∗ ← arg ⁡ max i ∈ S , v ∈ 𝒱 ​ p θ i ​ ( v ∣ 𝐱 t ) , x t + 1 i ∗ ← x ^ t + 1 i ∗ ⊳ Implicit Exploration 11: t ← t + 1 12: Return 𝐱 t
+3 Inefficiency of Confidence-based Decoding: counterexamples and empirical observations
+While exploitation steps form the core of current confidence-based decoding, they face fundamental limitations that need investigation. Before formalizing our theoretical framework, we present two illustrative examples that highlight a critical insight: high-confidence tokens can be locally easy to predict yet globally uninformative, while low-confidence tokens, if decoded early, can unlock substantial parallelism.
+Example 1: Structured Profile Records
+Consider randomly sampling the profile of an undergraduate student from a structured database:
+𝐱 = [ name , age , school , hobby ] ∼ p data .
+A confidence-based decoding algorithm typically selects the field age first, since its predicted distribution is concentrated within a narrow range (18–22), yielding artificially high confidence.
+However, if one decodes name first—despite its relatively diffuse predictive distribution—the remaining fields often become nearly deterministic: the student’s school , age , and hobby are strongly constrained once the identity is known.
+Thus, a naive “confident-token-first” decoding strategy is locally optimal but globally inefficient: it picks the token that resolves the least uncertainty.
+Example 2: Code Generation
+A similar phenomenon arises in coding tasks. Consider predicting the following masked snippet for computing a factorial:
+def factorial(n):
+[MASK] = 1
+for i in range(1, n + 1):
+[MASK] *= i
+return [MASK]
+Each possible masked variable name (e.g., ans , result , res ) may have low marginal conditional probability due to the arbitrary naming convention, resulting in low-confidence among all the three masked tokens.
+Nevertheless, decoding any one of the masked slots immediately forces the remaining masks to adopt the same name, thereby collapsing the search space for all subsequent predictions.
+Again, high-entropy tokens, if decoded strategically, can unlock large determinism elsewhere.
+Figure 2 : Side-by-side comparison of (implicit) exploration and exploitation across rounds distribution and bits distribution for each factor f . For each factor, four bars show: exploration rounds % , exploration bits % , exploitation rounds %, and exploitation bits %, with each proportion computed by averaging over the same 200 samples from GSM8K dataset. Colored boxes display efficiency ratios (Bits % / Rounds %) for exploration (red) and exploitation (blue).
+Information contribution of exploration and exploitation
+To quantify the inefficiency of parallel decoding, we evaluate the dynamical confidence-aware decoding strategy ( Wu et al., 2025 ) across different confidence factors on the GSM8K dataset ( Cobbe et al., 2021 ) , with the detailed experimental setup deferred to Section 5.1 . Figure 2 shows that exploration achieves an efficiency ratio of approximately 2.8–3.3x (bits proportion per rounds proportion), while exploitation yields only 0.44–0.98x across different confidence factors. At the most conservative setting ( f = 0.4 ), exploration contributes 66.7% of total bits using only 23.5% of rounds, whereas exploitation consumes 76.5% of rounds to contribute merely 33.3% of bits. This dramatic efficiency gap emerges because (implicit) exploration targets high-uncertainty positions, whose decoding cascades into large information gains. In contrast, exploitation refines already-confident predictions, yielding negligible additional information. This empirical observation demonstrates that confidence-based decoding is fundamentally inefficient in revealing new information because it prioritizes certainty over information throughput.
+Key Observation
+From the intuitive examples and empirical analysis above, a central phenomenon emerges: confidence-based decoding heuristics prioritize high-confidence positions despite their minimal global information contribution. However, in structured modalities such as code, profiles, tables, and graphs, low-confidence tokens frequently carry disproportionate information because resolving their uncertainty strongly constrains downstream positions. This leads to our core insight:
+Decoding highly informative tokens can vastly accelerate generation, as they often resolve many dependent positions simultaneously.
+This observation together with the two illustrative examples motivate two directions: (i) theoretically analyzing the fundamental limits of confidence-constrained decoding algorithms, and (ii) empirically designing principled exploration strategies that identify and target high-information yet low-confidence tokens.
+3.1 Information-Theoretic Lower Bounds of decoding steps
+Setup and Notation
+Let p ⁡ ( ⋅ ) be a distributional model over length- n sequence that models the conditional probability p ⁡ ( x A | x B ) for any disjoint subset A , B of [ n ] ≡ { 1 , … , n } .
+A parallel decoding schedule is an ordered partition of indices
+A 1 ∪ A 2 ∪ ⋯ ∪ A R = [ n ] , A i ∩ A j = ∅
+such that x A r is the set of tokens unmasked in rounds r for r = 1 , … , R . At the start of round r , the set of unmasked indices is C r ≜ ⋃ s < r A s , and the mask indices are U r ≜ [ n ] ∖ C r . A parallel decoding algorithm will select the subset A r ⊆ U r to be decoded in this round based on the conditional marginals p ⁡ ( x i | x C r ) over all mask indices i ∈ U r . Due to parallel decoding, an approximation error will arise due to the gap between the true conditional probability p ⁡ ( x A r ∣ x C r ) and the actual sampling probability ∏ i ∈ A r p ⁡ ( x i ∣ x C r ) . We let
+ϵ r = | − log ⁡ p ⁡ ( x A r ∣ x C r ) − ∑ i ∈ A r [ − log ⁡ p ⁡ ( x i ∣ x C r ) ] |
+be the approximation error in log probabilities in round r . A small ϵ r ensures that the conditional joint likelihood of x A r given x C r is close to the product of the conditional marginals of x C r , which allows parallel decoding with small approximation error. Also, we define the total approximation error by
+ϵ = | − log ⁡ p ⁡ ( 𝐱 ) − ∑ r = 1 R ∑ i ∈ A r [ − log ⁡ p ⁡ ( x i ∣ x C r ) ] | , (1)
+which is upper bounded as ϵ ≤ ∑ r = 1 R ϵ r by the chain rule of probability p ⁡ ( 𝐱 ) = ∏ r = 1 R p ⁡ ( x A r ∣ x C r ) and the triangle inequality.
+In confidence-based methods, token x i is unmasked if and only if its confidence p ⁡ ( x i ∣ x C r ) satisfies a lower bound. Therefore, we work on the following assumption captures a broad family of practical confidence-based rules used in DLLM decoding (e.g., Wu et al. (2025) ).
+Assumption 3.1 (Dynamic Threshold Confidence Decoding) .
+The selection rule for each round r ensures that every chosen position i ∈ A r satisfies
+( 1 + | A r | ) ​ ( 1 − p ⁡ ( x i ∣ x C r ) ) ≤ f , f ≤ 1 .
+The quantity 1 − p ⁡ ( x i ∣ x C r ) measures the algorithm’s uncertainty about position i , and the factor ( 1 + | A r | ) enforces that as more tokens are decoded jointly in round r , each token must individually meet a stricter confidence threshold. This assumption also theoretically guarantees that greedy parallel decoding yields the same result of greedy sequential decoding on A r (Theorem 1, Wu et al. (2025) ).
+Under this assumption, we prove an explicit lower bound on the number of rounds required by any decoding algorithm obeying this dynamic confidence constraint.
+Theorem 3.2 (Step Lower Bound for Confidence-Based Parallel Decoding) .
+Consider any parallel decoding schedule and any length- n sequence 𝐱 = ( x 1 , … , x n ) satisfying Assumption 3.1 , and let the total approximation error ϵ be defined in Eq. ( 1 ). Then the number of rounds R must satisfy
+R ≥ max ⁡ ( − log ⁡ p ⁡ ( 𝐱 ) log ⁡ ( n + 1 ( 1 − f ) ​ n + 1 ) , − log ⁡ p ⁡ ( 𝐱 ) − ϵ f ) (2)
+Interpretation.
+Theorem 3.2 formalizes a fundamental trade-off in confidence-based parallel decoding. The lower bound explicitly couples the required number of rounds R to two quantities: it is proportional to the total amount of information in the sequence ( − log ⁡ p ⁡ ( 𝐱 ) ) and inversely proportional to the per-round information limit log ⁡ ( n + 1 ( 1 − f ) ​ n + 1 ) determined by the confidence factor f . Moreover, if taking the approximation error ϵ into account, we need to decode at least − log ⁡ p ⁡ ( 𝐱 ) − ϵ valid bits in total. We can show a stricter argument that parallel decoding algorithm can only provide f valid bits in each round, requiring at least ( − log ⁡ p ⁡ ( 𝐱 ) − ϵ ) / f rounds in total to achieve an ϵ approximation error. Thus, as f decreases, which means the decoder imposes stricter confidence requirements, the denominator shrinks, forcing R to grow faster with sequence information. Critically, this dependence holds regardless of the underlying distribution’s structure, even when the data exhibits strong conditional independencies that could enable faster parallel decoding. The proof is deferred to Appendix A .
+Particularly, when the total amount of information − log ⁡ p ⁡ ( 𝐱 ) = Ω ⁡ ( n ) , since per-round information limit is at most O ⁡ ( log ⁡ n ) bits, we need essentially at least Ω ⁡ ( n / log ⁡ n ) rounds in total even regardless of the approximation error. This result reveals that confidence-based heuristics become inherently sequential in high-entropy regimes, unable to exploit the parallelism that structured dependencies provide. This structural inefficiency results from a fundamental mismatch: confidence-based selection diminishes information gain, instead greedily resolving certainty. Thus, overcoming this limitation requires decoding strategies that actively identify and resolve high-entropy positions , transforming them into conditional constraints that unlock parallelism elsewhere.
+4 ETE: E xplore- T hen- E xploit
+4.1 From Theory to Algorithm: The Golden Principle
+Our information-theoretic analysis in Section 3 reveals a simple but fundamental relationship:
+Rounds ≥ Total Information (Bits) Information per Round (Bits per Round) . (3)
+This inequality exposes the core inefficiency of confidence-based decoding: by prioritizing high-confidence (low-information) tokens, these methods may decrease the denominator (the information decoded per round), thereby forcing a larger number of rounds overall.
+This insight establishes our algorithmic design principle: to minimize decoding rounds, we must maximize the information decoded per round . We achieve this through a two-fold approach:
+•
+Expanding the decoding canvas (Fast Block Diffusion): By enabling parallel decoding across multiple blocks simultaneously, we increase the number of tokens that can potentially be decoded in each round, raising the opportunities for high-information contribution each round.
+•
+Targeting high-information tokens (Strategic Exploration): By explicitly identifying and decoding high-entropy tokens–those that carry the most information and unlock cascades of downstream predictions–we increase the information per token decoded in each round.
+Together, these mechanisms directly increase the denominator in our lower bound, breaking through the inherent limitations of confidence-based methods. In the remainder of this section, we detail each component and show how they combine to form ETE ( E xplore- T hen- E xploit), a principled algorithm that operationalizes these information-theoretic principles.
+4.2 Fast Block Diffusion Sampling: Expanding the Decoding Canvas
+Motivation: expanding parallel decoding range.
+Standard block diffusion processes blocks sequentially, unlocking block b + 1 only after block b is completely decoded. This rigid left-to-right constraint artificially limits parallelism and under-utilize the bi-directional attention mechanism: high-confidence tokens in earlier blocks cannot be decoded while processing later blocks, even when doing so would provide valuable bidirectional context. To increase the number of tokens decoded per round, we need to break this sequential bottleneck.
+(a) Block diffusion LLaDA sampling ( Nie et al., 2025 ) .
+(b) Fast block diffusion sampling.
+Figure 3 : Panel (a): Block diffusion unlocks the next block after the current block is fully unmasked; Panel (b): Fast block diffusion (with budget 1) unlocks the next block after the budget exhausts and retains the ability to unmask prior blocks, enabling faster decoding. In both figures, we use red arrows to indicate unlocking the next block.
+Following block diffusion LLaDA sampling ( Nie et al., 2025 ; Wu et al., 2025 ) , ETE partitions the sequence 𝐱 of length n into L contiguous blocks ℬ 1 , … , ℬ L , with each block’s length being n b = n / L . Crucially, ETE introduces two key modifications:
+1.
+Budget-based progression : Rather than waiting for complete block decoding, we assign a uniform sampling budget of N diffusion iterations per block and unlock the next block once this budget is exhausted. This prevents the algorithm from stalling in low-throughput regimes where blocks are nearly complete and few tokens remain to be decoded.
+2.
+Inter-block parallel decoding : Unlike prior methods that restrict decoding to the current block, ETE allows high-confidence tokens in earlier blocks to be unmasked in parallel with the current block. This bidirectional information flow enables future positions to inform and confirm earlier predictions.
+Formally, let b t be the block index at step t and ℳ t be the set of all masked positions after step t − 1 . The feasible positions for unmasking at step t are:
+S t = ℳ t ∩ ( ∪ b = 1 b t ℬ b ) , (4)
+which includes all masked positions in the current and all previous blocks. After exhausting the budget for the last block, we apply a few additional decoding rounds ( n f ) to ensure later blocks are not under-decoded.
+By enabling cross-block parallel decoding, fast block diffusion increases the feasible set of tokens that can be decoded in each round. High-confidence tokens that emerge in earlier blocks during later-block processing can now be immediately committed, extracting more information per inference step. This directly expands the numerator of "bits per round" in our theoretical framework.
+4.3 Confidence-based Exploitation
+ETE retains the benefits of confidence-based token selection for exploitation. Specifically, let 𝐱 t be the full sequence at step t , containing prompt tokens, unmasked tokens, and masked tokens. We run the diffusion LM once to obtain marginal probabilities p θ i ( ⋅ ∣ 𝐱 t ) for all positions i ∈ S t . Following Yu et al. (2025) , ETE performs greedy decoding x ^ t + 1 i = arg ⁡ max v ∈ 𝒱 ​ p θ i ​ ( v ∣ 𝐱 t ) and commits exploitation tokens whose confidence surpasses threshold C > 0 :
+x t + 1 i = { x ^ t + 1 i , if ​ c ​ ( 𝐱 t ) > C ​ and ​ i ∈ S t , x t i , otherwise , (5)
+where c i ​ ( 𝐱 t ) = p θ i ​ ( x ^ t + 1 i | 𝐱 t ) is the confidence at index i given 𝐱 t .
+4.4 Exploration Mechanisms: Targeting High-information Tokens
+Motivation: increasing information per token.
+While fast block diffusion expands how many tokens can be decoded per round, it does not address which tokens carry the most information. Our illustrative examples and empirical observations (Figure 2 ) in Section 3 demonstrate that some low-confidence, high-entropy tokens are precisely the positions that, when decoded, trigger cascades of newly confident predictions. However, confidence-based methods systematically avoid these high-information positions (unless when there are no confident tokens and implicit exploration is triggered). To maximize bits per round, we must strategically target and decode these tokens through principled exploration.
+ETE employs two complementary exploration mechanisms operating at different scales:
+Inter-block implicit exploration.
+When a previous block lacks high-confidence tokens (none exceed threshold C ), ETE unmasks the highest-confidence masked token in that block. This ensures forward progress in every active block, preventing decoding from stalling. By interleaving exploration and exploitation tokens across blocks, ETE can accelerate inference compared to block diffusion LLaDA. Empirically, this implicit exploration across blocks does not significantly degrade output accuracy, since tokens in different blocks exhibit lower correlation.
+Targeted exploration via beam search.
+Beyond implicit exploration, ETE performs principled exploration within the current block by strategically identifying and testing high-information tokens through look-ahead beam search.
+•
+When to explore. ETE triggers targeted exploration when:
+1.
+The average confidence in the decoding frontier falls below threshold γ , which indicates an information-poor region where exploitation alone would require many rounds.
+2.
+The block has sufficient remaining masked tokens ( > N e ) to justify the exploration overhead.
+This information-aware criterion ensures exploration focuses on genuinely difficult situations where the potential information gain justifies the computational cost.
+•
+What to explore. Rather than exploring uniformly, we target medium-confidence positions near an information level c info ≈ 0.2 . These positions represent genuine ambiguity (unlike near-certain tokens) yet have sufficient signal to resolve accurately (unlike near-zero confidence). Given beam size k , ETE identifies exploration candidates via:
+ℋ = Topk i ∈ current block ∩ ℳ t ​ ( − | c i ​ ( 𝐱 t ) − c info | + β ⋅ ( i − ( b t − 1 ) ⋅ n b ) ) , (6)
+where the position bias β > 0 slightly favors later tokens to exploit bidirectional context.
+•
+Which to commit. For each candidate j ∈ ℋ , ETE creates a hypothesis 𝐱 t + 1 ; j by fixing position j to x ^ t + 1 j and performs batched inference on all | ℋ | = k hypotheses simultaneously. This reveals how each exploration choice influences remaining masked positions. Each hypothesis is evaluated via:
+s ⁡ ( j ) := α ⋅ log ⁡ c j ​ ( 𝐱 t ) ⏟ sample quality + log ∑ i ∈ S t + 1 ∖ { j } c i ( 𝐱 t + 1 ; j ) 𝟏 ( c i ( 𝐱 t + 1 ; j ) ≥ C ) ⏟ induced high-confidence tokens . (7)
+The first term ensures the exploration token has good sample quality, while the second term measures how many downstream tokens become high-confidence after committing this choice. The hyperparameter α > 0 balances these two objectives. ETE identifies the candidate j ⋆ = arg ⁡ max j ∈ ℋ ⁡ s ⁡ ( j ) achieving the highest score and commits the corresponding hypothesis sequence 𝐱 t + 1 ; j ⋆ . After this exploration, one exploitation step can be performed directly to decode these induced high-confidence tokens.
+Committing high-entropy tokens collapses diffuse distributions, triggering confidence cascades through conditional dependencies, which can be exploited immediately. Critically, the batched inference introduces no additional inference rounds–we perform two steps (exploration + exploitation) in what confidence-based methods would require for a single step. This may simultaneously increase both the information per token and tokens per round, directly amplifying the denominator in our lower bound.
+4.5 Algorithm Framework
+Integrating these components, Algorithm 2 formalizes the complete ETE sampling procedure, orchestrating exploitation and exploration phases within the fast block diffusion framework. Algorithm 3 details the constituent subroutines for exploitation, implicit exploration and targeted exploration, respectively.
+Algorithm 2 ETE Main Sampling Procedure (Simplified) 1: Input: Model p , prompt 𝐱 prompt , sequence length n , num blocks L , steps per block N , confidence threshold C , exploration params c info , γ , α , β , N e . 2: 𝐱 0 ← ( 𝐱 prompt , [ M ] ⊗ n ) , t ← 0 ⊳ Initialize sequence and step counter 3: for b = 1 → L do ⊳ Iterate over blocks 4: t b ← t 5: while t − t b ≤ N and ℳ t ≠ ∅ do ⊳ N sampling budget per block 6: 𝐱 t + 1 ← Exploit ​ ( 𝐱 t , b , C ) ⊳ Exploitation 7: if TriggerExploration ​ ( 𝐱 t + 1 , b , γ , N e ) then 8: 𝐱 t + 1 ← ImplicitExplore ​ ( 𝐱 t + 1 , b − 1 ) 9: 𝐱 t + 2 ← TargetedExplore ​ ( 𝐱 t + 1 , b , α , β , c info ) ⊳ Targeted Exploration 10: t ← t + 2 11: else 12: 𝐱 t + 1 ← ImplicitExplore ​ ( 𝐱 t + 1 , b ) ⊳ Implicit Exploration 13: t ← t + 1 14: if ℳ t = ∅ then break 15: if ℳ t ≠ ∅ then ⊳ Final clean-up pass to exploit on remaining tokens 16: for _ = 1 → n f do 17: 𝐱 t + 1 ← Exploit ​ ( 𝐱 t , L , C ) ⊳ Clean-up Exploitation 18: t ← t + 1 19: Return 𝐱 t
+5 Experiments
+5.1 Verification of Theorem 3.2
+Experimental Setup.
+We empirically verify the information-theoretic lower bound established in Theorem 3.2 using the GSM8K mathematical reasoning dataset ( Cobbe et al., 2021 ) . Our experiments employ LLaDA-8B-Instruct 1 1 1 https://github.com/ML-GSAI/LLaDA as the base diffusion language model. We randomly sample 200 test questions and configure the model with a maximum generation length of 512 tokens and a block size of 64 tokens per parallel decoding round.
+For each sample, we execute standard confidence-based parallel decoding with five different factors: f ∈ { 0.4 , 0.6 , 0.8 , 1.0 , 1.2 } . To compute the true joint log-probability − log ⁡ p ⁡ ( 𝐱 ) for each generated sequence, we perform autoregressive decoding (conditioning on all previous tokens) and accumulate the conditional log-probabilities token-by-token. We also evaluate the mathematical accuracy of each generated solution against the ground-truth answer, which yields similar average accuracy around 77 % across samples under different choices of f . 2 2 2 The accuracy is 78.5 % , 79.5 % , 78.5 % , 76 % , 76.5 % for f = 0.4 , 0.6 , 0.8 , 1.0 , 1.2 , respectively.
+(a) Exploitation rounds v.s. Bits per sample
+(b) Exploitation rounds & Bits per round
+Figure 4 : Panel (a): Exploitation rounds required versus partial log probability contributed. Each point represents a single sample from GSM8K dataset, with colors indicating different choice of factors f . We measure partial bits (excluding implicit exploration contributions) and exploitation rounds ( R − R explore , excluding implicit exploration rounds) to isolate the effects of purely confidence-based parallel decoding. This decomposition removes the implicit exploration that occurs in confidence-based decoding, better demonstrating our theory; Panel (b): Number of rounds and bits per exploitation step as a function of factor f . Each point represents the mean over 200 fresh samples in GSM8K dataset for a given factor, with 95 % confidence intervals shown as shaded regions.
+Results and Analysis.
+Panel (a) in Figure 4 presents the relationship between bits ( − log ⁡ p ⁡ ( 𝐱 ) ) and the rounds ( R ) across different confidence factors f . All five confidence factors exhibit clear linear relationships between bits and rounds, consistent with the lower bound in Equation ( 2 ). The strong linear correlations validate that the number of decoding steps scales linearly with sequence information content. Moreover, the slopes of the fitted lines decreases monotonically with the confidence factor f , confirming that stricter confidence requirements (smaller f ) lead to greater step inefficiency. The near-linear relationship between f and the average bits per step also validates our theoretical per-round information budget. Panel (b) further demonstrates the relation between the per step information decoded and confidence factor, demonstrating a nearly linear relationship between bits decoded per exploitation round and f , which substantiates our theory.
+5.2 Computation overhead of beam search
+We further investigate the computational overhead introduced by beam search under varying batch sizes. Figure 5 reports the average batched forward latency with KV cache for the LLaDA-8B-Instruct model as a function of beam size on an H100 GPU (we use the Fast-DLLM 3 3 3 https://github.com/NVlabs/Fast-dLLM implementation for KV caching). We observe a substantial “free lunch" region in which increasing the batch size incurs negligible additional cost: approximately 2 on H100 and 4 on B200. Within this regime, the computational cost of exploring multiple candidate tokens in a single batched forward pass is comparable to that of a single sequential forward pass. This “free lunch" region arises because memory bandwidth, rather than computation, becomes the bottleneck at small batch sizes. Even beyond this regime, the marginal cost per additional beam remains relative small (approximately 0.005 seconds), which is significantly less than the cost of a single non-batched forward pass (over 0.02 seconds).
+Based on this observation, we ensure that the hyperparameters for ETE we report remain below this “free lunch" region of a batch size of 4, to ensure that the wall-clock cost of each step (batched or otherwise) remains the same.
+(a) Average wallclock on H100
+(b) Average wallclock on B200
+Figure 5 : Average wall-clock time for batched forward passes with different beam sizes under KV cache on NVIDIA H100 and B200 GPU. We adapted the Fast-DLLM codebase for KV-cache implementation. To simulate realistic decoding scenarios, we generate sequences of length 512 with block length 64 (8 blocks total), using Fast-DLLM’s confidence-based decoding algorithm. At the first 4 decoding steps of each block and for each beam size k , we perform an exploration round by selecting k candidate tokens and creating k hypothesis sequences through position substitution in the current block. We then perform a batched forward pass on the k hypothesis sequences using the shared KV cache, repeating each batched forward 10 times to compute the average latency. This yields 32 exploration rounds in total (4 steps × 8 blocks), from which we compute the mean and 95% confidence interval across different exploration positions for each beam size.
+5.3 Selection Of Efficiency Metric
+The primary objective of this work is to isolate and quantify the algorithmic efficiency of the Explore-Then-Exploit (ETE) framework relative to standard confidence-based decoding. To this end, we adopt the number of model forward passes (often denoted as NFE) as our principal metric for efficiency. We showcase the efficiency of our method using the reduction in the number of NFEs.
+While metrics such as User Tokens Per Second (User-TPS) or end-to-end wall-clock time are frequently used in deployment contexts, they are suboptimal for measuring fundamental algorithmic improvements. These time-based metrics inevitably conflate the approach’s theoretical efficiency with extrinsic variables, most notably implementation maturity. For example, the overhead of unoptimized Python code relative to established baselines obscures the intrinsic gains of the novel sampling strategies.
+Furthermore, we constrain the hyperparameters of our ETE approach to lie strictly within the “free lunch” computational regime (typically batch sizes ≤ 4 on modern hardware). In this regime, the execution cost of a batched forward pass is effectively equivalent to that of a single sequence pass. Consequently, the total count of forward passes serves as a robust and faithful proxy for real-world performance, providing a direct measure of decoding efficiency that is invariant to the current optimization level of the experimental codebase.
+5.4 Benchmark results
+To comprehensively assess the effectiveness of our approach, we evaluate it on four widely used benchmarks: MMLU ( Wang et al., 2024 ) , GSM8K ( Cobbe et al., 2021 ) , HumanEval ( et al., 2021 ) , and MATH ( Hendrycks et al., 2021 ) . We adopt Confidence-Aware Parallel Decoding ( Wu et al., 2025 ) with a static threshold strategy as our baseline, as we found this configuration yields the strongest accuracy-speed frontiers among prior methods.
+All experiments use LLaDA-8B-Instruct 4 4 4 https://huggingface.co/GSAI-ML/LLaDA-8B-Instruct as the sampling model with a block size of 64 . We set the generation length to 512 for MATH, GSM8K, and HumanEval, and 256 for MMLU-Pro. For MMLU-Pro, we evaluate on a uniform subset of 1000 samples to align the dataset size with other benchmarks and ensure computational feasibility.
+(a) MATH
+(b) MMLU-Pro
+(c) GSM8K
+(d) HumanEval
+Figure 6 : Accuracy-steps frontiers of our method versus baseline on four benchmarks.
+To analyze the tradeoff between performance and computational cost, we compare the methods across a range of confidence thresholds and step budgets. For the baseline, we report the Pareto frontier of test metrics across varying confidence thresholds. For ETE, we report two performance curves:
+•
+Controlled Comparison (‘ETE (Standard)’): We measure performance across a range of confidence thresholds while holding other hyperparameters fixed (tuned on the GSM8K training set). This ensures a direct and fair comparison with the baseline by varying the same primary hyperparameter (the static confidence threshold).
+•
+Optimal Frontier (‘ETE (Optimized)’): We report the Pareto frontier formed by varying both confidence thresholds and step budgets. This curve illustrates the full potential of ETE by leveraging the additional degree of freedom provided by the fast block diffusion sampling scheme described in Section 4.2 .
+Tradeoff between accuracy and total inference steps.
+Figure 6 illustrates the tradeoff between generation accuracy and the total number of inference steps. Shaded regions denote 95% confidence intervals computed via bootstrapping. Across all four benchmarks, we observe that the ETE frontier is consistently superior to that of the confidence-based baseline. In direct comparisons using fixed hyperparameters, the ETE (Standard) attains higher average accuracy at comparable or lower step budgets, highlighting statistically significant improvements particularly in low-compute regimes. Moreover, by leveraging the additional degree of freedom in step scheduling, the ETE (Optimized) achieves an even more favorable tradeoff, reaching higher peak accuracies with fewer steps. Overall, these results demonstrate that ETE allocates computational resources more effectively, translating to superior accuracy-per-step efficiency across diverse domains.
+6 Conclusions and Future Works
+This work establishes both theoretical and empirical foundations for improving parallel decoding in diffusion language models. We have proven a fundamental lower bound showing the inherent inefficiency of confidence-based parallel decoding algorithm from the information theoretical viewpoint. Motivated by this insight, we have developed ETE, a training-free algorithm that explicitly targets high-entropy tokens through fast block diffusion sampling and principled exploration mechanisms. Experiments across four benchmarks have demonstrated that ETE consistently outperforms confidence-based baselines in both decoding efficiency and output quality.
+Regarding future works, we can pursue several promising directions in both theory and practice. Theoretically, establishing upper bounds on required rounds and computational overheads under structured data assumptions remains a promising question, which naturally connects to the broader problem of parallel sequential sampling with limited queries on marginal distributions ( Anari et al., 2024 ; Hu et al., 2025 ) . Algorithmically, learning-based exploration strategies–such as training selection or scoring heads–could replace look-ahead computation while maintaining or improving quality.
+References
+Anari et al. (2024) Nima Anari, Ruiquan Gao, and Aviad Rubinstein. Parallel sampling via counting. In Proceedings of the 56th Annual ACM Symposium on Theory of Computing , pp. 537–548, 2024.
+Arriola et al. (2025) Marianne Arriola, Aaron Gokaslan, Justin T Chiu, Zhihan Yang, Zhixuan Qi, Jiaqi Han, Subham Sekhar Sahoo, and Volodymyr Kuleshov. Block diffusion: Interpolating between autoregressive and diffusion language models. arXiv preprint arXiv:2503.09573 , 2025.
+Austin et al. (2021) Jacob Austin, Daniel D. Johnson, Jonathan Ho, Daniel Tarlow, and Rianne van den Berg. Structured denoising diffusion models in discrete state-spaces. In M. Ranzato, A. Beygelzimer, Y. Dauphin, P.S. Liang, and J. Wortman Vaughan (eds.), Advances in Neural Information Processing Systems , volume 34, pp. 17981–17993. Curran Associates, Inc., 2021. URL https://proceedings.neurips.cc/paper_files/paper/2021/file/958c530554f78bcd8e97125b70e6973d-Paper.pdf .
+Ben-Hamu et al. (2025) Heli Ben-Hamu, Itai Gat, Daniel Severo, Niklas Nolte, and Brian Karrer. Accelerated sampling from masked diffusion models via entropy bounded unmasking. arXiv preprint arXiv:2505.24857 , 2025.
+Chang et al. (2022) Huiwen Chang, Han Zhang, Lu Jiang, Ce Liu, and William T Freeman. Maskgit: Masked generative image transformer. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition , pp. 11315–11325, 2022.
+Chen et al. (2024) Boyuan Chen, Diego Martí Monsó, Yilun Du, Max Simchowitz, Russ Tedrake, and Vincent Sitzmann. Diffusion forcing: Next-token prediction meets full-sequence diffusion. Advances in Neural Information Processing Systems , 37:24081–24125, 2024.
+Cobbe et al. (2021) Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman. Training verifiers to solve math word problems. arXiv preprint arXiv:2110.14168 , 2021.
+DeepMind (2025) Google DeepMind. Gemini diffusion, 2025. URL https://deepmind.google/models/gemini-diffusion/ .
+et al. (2021) Mark Chen et al. Evaluating large language models trained on code, 2021. URL https://arxiv.org/abs/2107.03374 .
+Feng et al. (2025) Guhao Feng, Yihan Geng, Jian Guan, Wei Wu, Liwei Wang, and Di He. Theoretical benefit and limitation of diffusion language model. arXiv preprint arXiv:2502.09622 , 2025.
+Gillespie (1976) Daniel T Gillespie. A general method for numerically simulating the stochastic time evolution of coupled chemical reactions. Journal of computational physics , 22(4):403–434, 1976.
+Gillespie (1977) Daniel T Gillespie. Exact stochastic simulation of coupled chemical reactions. The journal of physical chemistry , 81(25):2340–2361, 1977.
+Gong et al. (2024) Shansan Gong, Shivam Agarwal, Yizhe Zhang, Jiacheng Ye, Lin Zheng, Mukai Li, Chenxin An, Peilin Zhao, Wei Bi, Jiawei Han, et al. Scaling diffusion language models via adaptation from autoregressive models. arXiv preprint arXiv:2410.17891 , 2024.
+Hendrycks et al. (2021) Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric Tang, Dawn Song, and Jacob Steinhardt. Measuring mathematical problem solving with the math dataset. NeurIPS , 2021.
+Ho et al. (2020) Jonathan Ho, Ajay Jain, and Pieter Abbeel. Denoising diffusion probabilistic models. Advances in neural information processing systems , 33:6840–6851, 2020.
+Hu et al. (2025) Hengyuan Hu, Aniket Das, Dorsa Sadigh, and Nima Anari. Diffusion models are secretly exchangeable: Parallelizing ddpms via autospeculation, 2025. URL https://arxiv.org/abs/2505.03983 .
+Huang et al. (2025) Pengcheng Huang, Shuhao Liu, Zhenghao Liu, Yukun Yan, Shuo Wang, Zulong Chen, and Tong Xiao. Pc-sampler: Position-aware calibration of decoding bias in masked diffusion models. arXiv preprint arXiv:2508.13021 , 2025.
+Khanna et al. (2025) Samar Khanna, Siddhant Kharbanda, Shufan Li, Harshit Varma, Eric Wang, Sawyer Birnbaum, Ziyang Luo, Yanis Miraoui, Akash Palrecha, Stefano Ermon, et al. Mercury: Ultra-fast language models based on diffusion. arXiv preprint arXiv:2506.17298 , 2025.
+Kim et al. (2025) Jaeyeon Kim, Kulin Shah, Vasilis Kontonis, Sham Kakade, and Sitan Chen. Train for the worst, plan for the best: Understanding token ordering in masked diffusions. arXiv preprint arXiv:2502.06768 , 2025.
+Lee et al. (2025) Sanghyun Lee, Seungryong Kim, Jongho Park, and Dongmin Park. Lookahead unmasking elicits accurate decoding in diffusion language models. arXiv preprint arXiv:2511.05563 , 2025.
+Liu et al. (2025) Zhiyuan Liu, Yicun Yang, Yaojie Zhang, Junjie Chen, Chang Zou, Qingyuan Wei, Shaobo Wang, and Linfeng Zhang. dllm-cache: Accelerating diffusion large language models with adaptive caching. arXiv preprint arXiv:2506.06295 , 2025.
+Lou et al. (2023) Aaron Lou, Chenlin Meng, and Stefano Ermon. Discrete diffusion modeling by estimating the ratios of the data distribution. arXiv preprint arXiv:2310.16834 , 2023.
+Nie et al. (2025) Shen Nie, Fengqi Zhu, Zebin You, Xiaolu Zhang, Jingyang Ou, Jun Hu, Jun Zhou, Yankai Lin, Ji-Rong Wen, and Chongxuan Li. Large language diffusion models. arXiv preprint arXiv:2502.09992 , 2025.
+Ou et al. (2024) Jingyang Ou, Shen Nie, Kaiwen Xue, Fengqi Zhu, Jiacheng Sun, Zhenguo Li, and Chongxuan Li. Your absorbing discrete diffusion secretly models the conditional distributions of clean data. arXiv preprint arXiv:2406.03736, 2024.
+Peng et al. (2025) Fred Zhangzhi Peng, Zachary Bezemek, Sawan Patel, Jarrid Rector-Brooks, Sherwood Yao, Avishek Joey Bose, Alexander Tong, and Pranam Chatterjee. Path planning for masked diffusion model sampling. arXiv preprint arXiv:2502.03540 , 2025.
+Prabhudesai et al. (2025) Mihir Prabhudesai, Mengning Wu, Amir Zadeh, Katerina Fragkiadaki, and Deepak Pathak. Diffusion beats autoregressive in data-constrained settings. arXiv preprint arXiv:2507.15857 , 2025.
+Sahoo et al. (2024a) Subham Sahoo, Marianne Arriola, Yair Schiff, Aaron Gokaslan, Edgar Marroquin, Justin Chiu, Alexander Rush, and Volodymyr Kuleshov. Simple and effective masked diffusion language models. Advances in Neural Information Processing Systems , 37:130136–130184, 2024a.
+Sahoo et al. (2024b) Subham Sekhar Sahoo, Marianne Arriola, Yair Schiff, Aaron Gokaslan, Edgar M. Marroquin, Justin T. Chiu, Alexander M. Rush, and Volodymyr Kuleshov. Simple and effective masked diffusion language models. In Advances in Neural Information Processing Systems (NeurIPS) , 2024b.
+Shi et al. (2024) Jiaxin Shi, Kehang Han, Zhe Wang, Arnaud Doucet, and Michalis K. Titsias. Simplified and generalized masked diffusion for discrete data. In Advances in Neural Information Processing Systems (NeurIPS) , 2024.
+Singh et al. (2023) Mukul Singh, José Cambronero, Sumit Gulwani, Vu Le, Carina Negreanu, and Gust Verbruggen. Codefusion: A pre-trained diffusion model for code generation. In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing , pp. 11697–11708, 2023.
+Song et al. (2025) Yuxuan Song, Zheng Zhang, Cheng Luo, Pengyang Gao, Fan Xia, Hao Luo, Zheng Li, Yuehang Yang, Hongli Yu, Xingwei Qu, et al. Seed diffusion: A large-scale diffusion language model with high-speed inference. arXiv preprint arXiv:2508.02193 , 2025.
+Wang et al. (2025) Shenzhi Wang, Le Yu, Chang Gao, Chujie Zheng, Shixuan Liu, Rui Lu, Kai Dang, Xionghui Chen, Jianxin Yang, Zhenru Zhang, et al. Beyond the 80/20 rule: High-entropy minority tokens drive effective reinforcement learning for llm reasoning. arXiv preprint arXiv:2506.01939 , 2025.
+Wang et al. (2024) Yubo Wang, Xueguang Ma, Ge Zhang, Yuansheng Ni, Abhranil Chandra, Shiguang Guo, Weiming Ren, Aaran Arulraj, Xuan He, Ziyan Jiang, et al. Mmlu-pro: A more robust and challenging multi-task language understanding benchmark. Advances in Neural Information Processing Systems , 37:95266–95290, 2024.
+Wei et al. (2025) Qingyan Wei, Yaojie Zhang, Zhiyuan Liu, Dongrui Liu, and Linfeng Zhang. Accelerating diffusion large language models with slowfast: The three golden principles. arXiv preprint arXiv:2506.10848 , 2025.
+Wu et al. (2025) Chengyue Wu, Hao Zhang, Shuchen Xue, Zhijian Liu, Shizhe Diao, Ligeng Zhu, Ping Luo, Song Han, and Enze Xie. Fast-dllm: Training-free acceleration of diffusion llm by enabling kv cache and parallel decoding. arXiv preprint arXiv:2505.22618 , 2025.
+Yang et al. (2023) Dongchao Yang, Jianwei Yu, Helin Wang, Wen Wang, Chao Weng, Yuexian Zou, and Dong Yu. Diffsound: Discrete diffusion model for text-to-sound generation. IEEE/ACM Transactions on Audio, Speech, and Language Processing , 31:1720–1733, 2023.
+Ye et al. (2025) Jiacheng Ye, Zhihui Xie, Lin Zheng, Jiahui Gao, Zirui Wu, Xin Jiang, Zhenguo Li, and Lingpeng Kong. Dream 7b: Diffusion large language models. arXiv preprint arXiv:2508.15487 , 2025.
+Yu et al. (2025) Runpeng Yu, Xinyin Ma, and Xinchao Wang. Dimple: Discrete diffusion multimodal large language model with parallel decoding. arXiv preprint arXiv:2505.16990 , 2025.
+Zheng et al. (2024) Kaiwen Zheng, Yongxin Chen, Hanzi Mao, Ming-Yu Liu, Jun Zhu, and Qinsheng Zhang. Masked diffusion models are secretly time-agnostic masked models and exploit inaccurate categorical sampling. arXiv preprint arXiv:2409.02908 , 2024.
+Zheng et al. (2023) Lin Zheng, Jianbo Yuan, Lei Yu, and Lingpeng Kong. A reparameterized discrete diffusion model for text generation. arXiv preprint arXiv:2302.05737 , 2023.
+Zhu et al. (2025) Fengqi Zhu, Rongzhen Wang, Shen Nie, Xiaolu Zhang, Chunwei Wu, Jun Hu, Jun Zhou, Jianfei Chen, Yankai Lin, Ji-Rong Wen, et al. Llada 1.5: Variance-reduced preference optimization for large language diffusion models. arXiv preprint arXiv:2505.19223 , 2025.
+Appendix A Proof of Theorem 3.2
+Proof.
+We first control the approximation error incurred by factorizing the joint likelihood into per-group conditionals. For any ordered partition ( A 1 , … , A R ) as above, by the ordered-partition chain rule of probability density function, we have
+− log ⁡ p ⁡ ( 𝐱 ) = ∑ r = 1 R [ − log ⁡ p ⁡ ( x A r ∣ x C r ) ] .
+For each round r ∈ [ R ] , by Assumption 3.1 and Fréchet inequality, the joint conditional probability of x A r given the past unmasked set C r can be lower bounded by
+p ⁡ ( x A r ∣ x C r ) ≥ 1 − ∑ i ∈ A r ( 1 − p ⁡ ( x i | x C r ) ) ≥ 1 − f ​ | A r | 1 + | A r | . (8)
+Thus, the entire negative joint log probability − log ⁡ p ⁡ ( 𝐱 ) can be bounded by
+− log ⁡ p ⁡ ( 𝐱 ) = ∑ r = 1 R [ − log ⁡ p ⁡ ( x A r ∣ x C r ) ] ≤ ∑ r = 1 R log ⁡ ( 1 1 − f ​ | A r | / ( 1 + | A r | ) ) (plugging in ( 8 )) = ∑ r = 1 R log ⁡ ( 1 + | A r | 1 + ( 1 − f ) ​ | A r | ) ≤ R ​ log ⁡ ( 1 + n 1 + ( 1 − f ) ​ n ) . ( 1 + t 1 + ( 1 − f ) ​ t is monotone increasing with t > 0 )
+Rearranging, we obtain
+R ≥ − log ⁡ p ⁡ ( 𝐱 ) log ⁡ ( 1 + n 1 + ( 1 − f ) ​ n ) . (9)
+On the other hand, by the definition of ϵ in ( 1 ), we have
+| ∑ r = 1 R log ⁡ p ⁡ ( x A r ∣ x C r ) − ∑ r = 1 R ∑ i ∈ A r log ⁡ p ⁡ ( x i ∣ x C r ) | ≤ ϵ (10)
+for any r ∈ [ R ] .
+Consequently, again by applying the chain rule and summing up over r , we have
+− log ⁡ p ⁡ ( 𝐱 ) = ∑ r = 1 R [ − log ⁡ p ⁡ ( x A r ∣ x C r ) − ∑ i ∈ A r [ − log ⁡ p ⁡ ( x i ∣ x C r ) ] + ∑ i ∈ A r [ − log ⁡ p ⁡ ( x i ∣ x C r ) ] ] ≤ ϵ + ∑ r = 1 R ∑ i ∈ A r [ − log ⁡ p ⁡ ( x i ∣ x C r ) ] (plugging in ( 10 )) ≤ ϵ + ∑ r = 1 R [ − ∑ i ∈ A r log ( 1 − f 1 + | A r | ) ] (by Assumption 3.1 ) = ϵ + ∑ r = 1 R [ | A r | ​ log ⁡ ( 1 + f ( 1 − f ) + | A r | ) ] ≤ ϵ + ∑ r = 1 R | A r | ​ f 1 − f + | A r | ( log ⁡ ( 1 + t ) ≤ t for t ≥ 0 .) ≤ ϵ + R ​ f .
+Rearranging, we obtain
+R ≥ − log ⁡ p ⁡ ( 𝐱 ) − ϵ f . (11)
+Combining Eq. ( 9 ) and Eq. ( 11 ), we have
+R ≥ max ⁡ { − log ⁡ p ⁡ ( 𝐱 ) log ⁡ ( 1 + n 1 + ( 1 − f ) ​ n ) , − log ⁡ p ⁡ ( 𝐱 ) − ϵ f } .
+This completes the proof.
+∎
+Appendix B Detailed Subroutines in Algorithm 2
+Algorithm 3 ETE Exploitation and Exploration Subroutines 1: procedure Exploit ( 𝐱 t , b , C ) 2: Form the feasible set S t as in Eq. ( 4 ). 3: Compute exploitation tokens 𝐱 t + 1 according to Eq. ( 5 ). 4: return 𝐱 t + 1 5: procedure ImplicitExplore ( 𝐱 t + 1 , b ) 6: Reuse c ⁡ ( x ^ t + 1 i ) from the last forward pass. 7: for b ′ = 1 , … , b do ⊳ Parallel implicit exploration across active blocks 8: S b ′ ; t ← S t ∩ ℬ b ′ 9: if S b ′ ; t = ∅ then continue 10: Let U b ′ ; t be the subset of S b ′ ; t not already committed by Eq. ( 5 ). 11: if U b ′ ; t ≠ ∅ then 12: i ⋆ ← arg ⁡ max i ∈ U b ′ ; t ​ p θ i ​ ( x ^ t + 1 i ∣ 𝐱 t ) 13: x t + 1 i ⋆ ← x ^ t + 1 i ⋆ ⊳ One highest-confidence token per block 14: return 𝐱 t + 1 15: procedure TriggerExplore ( 𝐱 t + 1 , b , γ , N e ) 16: i frontier = min ⁡ ( b ​ n b , max ⁡ ( ( b − 1 ) ​ n b , arg ⁡ max i ​ { i : x t i ≠ [ M ] } ) + n b / 2 ) 17: 𝒲 t ← { i : x t i = [ M ] , i ∈ ( ( b − 1 ) n b , i frontier ] } . ⊳ Identify the frontier window 18: c ¯ t ← 1 | 𝒲 t | ​ ∑ i ∈ 𝒲 t p θ i ​ ( x ^ t + 1 i ∣ 𝐱 t ) . ⊳ Compute the average frontier confidence 19: Let R b ; t be the number of masked tokens remaining in block b . 20: if c ¯ t < γ and R b ; t > N e and exploration budgets are not exhausted then 21: return True ⊳ Frontier is information-poor and far from completion 22: else 23: return False 24: procedure TargetedExplore ( 𝐱 t + 1 , b , α , β , C info ) 25: Construct ℋ t using Eq. ( 6 ). 26: for j ∈ ℋ t do ⊳ Form search beam 27: 𝐱 t + 1 ; j ← 𝐱 t + 1 , x t + 1 ; j j = arg ⁡ max v ∈ 𝒱 ​ p θ j ​ ( v ∣ 𝐱 t ) . 28: Compute ( 𝐱 t + 2 ; j ) j ∈ ℋ t ← Exploit ​ ( ( 𝐱 t + 1 ; j ) j ∈ ℋ t , b , C ) in batch. 29: Select j ⋆ ← arg ⁡ max j ⁡ s ⁡ ( j ) for the score in Eq. ( 7 ). 30: return 𝐱 t + 2 ; j ∗
+Experimental support, please view the build logs for errors. Generated by L A T E xml .
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" ( ) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders , member institutions , ,
+and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

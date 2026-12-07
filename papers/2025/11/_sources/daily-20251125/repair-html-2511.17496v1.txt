@@ -1,0 +1,1297 @@
+MDG: Masked Denoising Generation for Multi-Agent Behavior Modeling in Traffic Environments
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Masked Denoising Generation
+3.1 Preliminary
+3.2 Masked Denoising
+3.3 Problem Formulation
+3.4 Model Structure
+3.5 Training
+3.6 Inference
+4 Experiments
+4.1 Experimental Setup
+4.2 Closed-loop Tasks
+4.2.1 Multi-Agent Simulation
+4.2.2 Ego-Agent Planning
+4.3 Open-loop Tasks
+4.3.1 Multi-modal Motion Prediction
+4.3.2 Controllable Generation
+4.4 Ablation Study
+5 Conclusions
+References
+A Model Details
+A.1 Scene Encoder
+A.2 Decoder
+A.3 Model Parameters
+B Training Details
+C Inference Details
+D Experiment Details
+D.1 Evaluation Metrics
+D.2 Baseline Methods for Open-loop Tasks
+E Additional Results
+E.1 Ablation Studies
+E.2 Visualization
+E.3 Detailed Benchmark Results
+License: arXiv.org perpetual non-exclusive license
+arXiv:2511.17496v1 [cs.RO] 21 Nov 2025
+MDG: Masked Denoising Generation for Multi-Agent
+Behavior Modeling in Traffic Environments
+Zhiyu Huang
+Zewei Zhou
+Tianhui Cai
+Yun Zhang
+Jiaqi Ma
+Affiliation: University of California, Los Angeles
+Affiliation: {zhiyuh, zeweizhou, tianhui, yun666, jiaqima}@ucla.edu
+Abstract
+Modeling realistic and interactive multi-agent behavior is critical to autonomous driving and traffic simulation. However, existing diffusion and autoregressive approaches are limited by iterative sampling, sequential decoding, or task-specific designs, which hinder efficiency and reuse. We propose Masked Denoising Generation (MDG), a unified generative framework that reformulates multi-agent behavior modeling as the reconstruction of independently noised spatiotemporal tensors. Instead of relying on diffusion time steps or discrete tokenization, MDG applies continuous, per-agent and per-timestep noise masks that enable localized denoising and controllable trajectory generation in a single or few forward passes. This mask-driven formulation generalizes across open-loop prediction, closed-loop simulation, motion planning, and conditional generation within one model. Trained on large-scale real-world driving datasets, MDG achieves competitive closed-loop performance on the Waymo Sim Agents and nuPlan Planning benchmarks, while providing efficient, consistent, and controllable multi-agent trajectory generation. These results position MDG as a simple yet versatile paradigm for multi-agent behavior modeling.
+1 Introduction
+Multi-agent behavior modeling is a cornerstone for enabling safe and interactive autonomous systems in complex real-world environments [25]. Accurate and controllable behavior generation supports a range of downstream tasks, from open-loop motion prediction [64, 36, 60] to traffic simulation [55, 35] and closed-loop planning [4, 47]. These tasks are typically addressed using distinct models and objectives: prediction emphasizes accuracy and diversity, simulation demands controllability and interactivity, and planning prioritizes consistency and efficiency. This separation prevents models from generalizing or being reused across tasks [18, 22, 57], hindering scalable autonomy development.
+Figure 1:
+Comparison of MDG with existing trajectory generation paradigms. MDG denoises masked spatiotemporal tensors under varied noise-masking patterns, enabling temporal-wise, agent-wise generation, guided conditioning, and closed-loop reuse. Unlike autoregressive models, MDG predicts full-sequence multi-agent futures in a single step, and unlike joint trajectory diffusion, it supports fine-grained control with efficient, flexible sampling.
+Recent advances in generative modeling have improved realism and diversity by learning joint scene-level distributions over agent behaviors [44, 56, 43]. Two major paradigms have emerged: diffusion-based [58, 2] and autoregressive (AR) approaches [62, 49, 32]. However, both paradigms exhibit inherent limitations. Joint trajectory diffusion models [18, 59, 21] operate through iterative noise removal at the scene level, which limits controllability, increases computational cost when guidance is used, and may produce out-of-distribution actions as denoising steps accumulate [18]. AR generative models, which discretize continuous states or actions into tokens and rely on sequential sampling, struggle to capture continuous dynamics and enforce long-term guidance for specific agents. Recent extensions such as Diffusion Forcing [3] and Masked Diffusion [37, 33] introduce per-element noise or partial masking, but still rely on diffusion time-stepping or categorical data. Consequently, existing approaches struggle to generate multi-agent behaviors that are efficient, consistent, and easily controllable across diverse tasks.
+To address these limitations, we propose Masked Denoising Generation (MDG), a continuous, structured, and noise mask-driven generative paradigm for multi-agent behavior modeling. MDG reformulates multi-agent trajectory generation as the reconstruction of independently noised spatiotemporal tensors rather than as iterative diffusion or token decoding. Each agent-time position receives an independent mask intensity that determines how much noise is applied, enabling the model to perform localized denoising and targeted conditioning within a single or a few forward passes. This design combines the controllability and efficiency of masked modeling with the expressiveness of continuous denoising, while avoiding the diffusion time axis [42].
+As illustrated in Fig. 1, MDG supports several inference modes, such as temporal or agent-wise denoising, conditional guidance, and closed-loop reuse. By introducing a continuous mask field over structured multi-agent trajectories, MDG provides a simple yet general framework to perform open-loop prediction, interactive simulation, and motion planning. The main contributions of this paper are summarized as follows:
+1.
+We introduce Masked Denoising Generation (MDG), a generative paradigm that models multi-agent behaviors through mask-based denoising of spatiotemporal tensors, supporting diverse behavior modeling tasks.
+2.
+We propose a per-agent, per-timestep mask field that regulates localized denoising and enables flexible inference modes, including temporal-wise, agent-wise, condition-guided generation, and closed-loop reuse.
+3.
+We demonstrate that MDG is a general framework for behavior modeling, achieving competitive closed-loop results on Waymo Sim Agents and nuPlan benchmark, while supporting efficient and controllable generation.
+2 Related Work
+Multi-agent Behavior Modeling in Traffic Scenarios.
+Modeling the joint behaviors of multiple interacting agents is a central challenge in autonomous driving [16, 1, 19, 34, 20, 14, 27]. Traditional predictive methods, such as MTR [40] and GameFormer [15], directly decode future trajectories from historical states, achieving accurate but often marginalized predictions that fail to capture inter-agent dependencies. As generative modeling advances, recent approaches have shifted toward learning scene-level distributions over all agents’ futures, enabling richer and more interactive behaviors.
+Models such as MotionLM [38] and MotionDiffuser [21] improve behavioral diversity but remain limited to pairwise or partially joint dependencies. More recent generative frameworks, including autoregressive Transformers (e.g., Trajeglish [32], BehaviorGPT [62], SMART [49]) and diffusion-based models (e.g., VBD [18], SceneDiffuser [22]), have advanced multi-agent prediction and simulation. Advanced training methods, such as closed-loop fine-tuning [53] and reinforcement fine-tuning [17, 31] have further enhanced performance. Despite this progress, both AR and diffusion paradigms have intrinsic limitations. Autoregressive models rely on discrete sequential decoding, which hinders long-horizon guidance and temporal coherence, while diffusion-based models require slow iterative sampling and struggle with fine-grained control.
+MDG unifies these paradigms by replacing sequential or iterative generation with a continuous, mask-conditioned denoising process that reconstructs the spatiotemporal tensor in a single step. This formulation enables MDG to produce consistent, diverse, and controllable multi-agent futures.
+Trajectory Diffusion Models.
+Diffusion models [13, 41, 24] have demonstrated strong performance in generating continuous and temporally consistent behaviors [46, 61]. In autonomous driving, diffusion models have been applied to trajectory prediction (e.g., MotionDiffuser [22]), scene simulation (e.g., SceneDiffuser [22], SceneDM [12], VBD [18]), and planning (e.g., Gen-Drive [17], Diffusion-ES [51], Diffusion-Planner [57]).
+However, existing approaches typically apply uniform noise across entire multi-agent sequences and rely on iterative denoising or integration of ordinary differential equations for sample generation, which increases computational cost and yields limited benefits under strong conditioning tasks (e.g., behavior generation in a traffic context). Recent flow-based variants for trajectory generation, such as Leapfrog [29], TrajFlow [50], and MoFlow [9], still depend on such iterative processes. In contrast, MDG performs single-step masked reconstruction with per-timestep, per-agent noise, enabling localized conditioning and efficient generation while maintaining the expressive capacity.
+Masked Generative Modeling.
+Masked generative modeling has recently shown strong scalability across modalities such as language [37, 33], video [28], and images [10]. These approaches train models to reconstruct masked inputs, offering an efficient alternative to stepwise generation. Inspired by this, MDG adopts a masked denoising formulation, introducing independent per-token noise levels for localized reconstruction and adaptive conditioning.
+Masked modeling has been explored in trajectory prediction and generation (e.g., masked trajectory model [48] and Forecast-MAE [6]), which demonstrate that randomized masking improves robustness and inference flexibility. MDG generalizes these ideas by introducing a continuous mask field over structured spatiotemporal tensors, combining the efficiency of masked modeling with the expressive power of denoising.
+3 Masked Denoising Generation
+3.1 Preliminary
+Diffusion Models.
+Diffusion models [13] are a family of generative models that learn to recover structured data from noise through iterative denoising. Let q⁡(𝐱)q(\mathbf{x}) represent the data distribution, and 𝐱∼q⁡(𝐱)\mathbf{x}\sim q(\mathbf{x}) denote clean data sampled from this distribution. The forward diffusion process gradually adds Gaussian noise over KK steps:
+𝐳k=α¯k​𝐱+1−α¯k​ϵ,ϵ∼𝒩⁡(0,𝐈),\mathbf{z}_{k}=\sqrt{\bar{\alpha}_{k}}\mathbf{x}+\sqrt{1-\bar{\alpha}_{k}}\epsilon,\ \epsilon\sim\mathcal{N}(0,\mathbf{I}),
+(1)
+where α¯k\bar{\alpha}_{k} is a noise schedule controlling the magnitude of noise at step kk. The reverse process learns to sequentially denoise 𝐳k\mathbf{z}_{k} to recover the original data. In our context, 𝐱\mathbf{x} is structured as a spatiotemporal tensor xatx_{a}^{t} with temporal axis tt and agent axis aa.
+Diffusion Forcing.
+Diffusion forcing [3] extends standard diffusion by assigning an independent noise level to each element in a sequence rather than a single global timestep.
+This allows the model to treat some elements as nearly clean while others remain highly corrupted, effectively interpolating between next-token prediction and full-sequence diffusion. However, it still relies on multi-step denoising and is primarily applied to one-dimensional token sequences (e.g., text or video tokens), without modeling of structured spatiotemporal data.
+Masked Discrete Diffusion.
+Masked diffusion [37, 33] represents another form of partial corruption, typically used in discrete domains. These methods replace missing elements with a [MASK] token and train a model to reconstruct them from the visible context. While computationally efficient, they operate on categorical data and cannot handle continuous-valued signals or partially noised inputs.
+3.2 Masked Denoising
+We propose Masked Denoising Generation (MDG), a continuous spatiotemporal generalization of masked and diffusion-based paradigms. The key idea is to represent noise as a continuous mask field applied independently to each agent-time position in the trajectory tensor. This allows single-step or few-step denoising, localized conditioning, and controllable scene generation.
+•
+Compared to standard diffusion, MDG supports single-step reconstruction for efficient prediction and also admits controlled iterative refinement when required.
+•
+Compared to diffusion forcing, MDG generalizes per-element noise to continuous, structured spatiotemporal tensors with per-agent and per-timestep masking, enabling more flexible control.
+•
+Compared to masked discrete diffusion, MDG represents masking as continuous Gaussian corruption (soft masks) instead of discrete mask tokens, permitting partial corruption and continuous outputs.
+Mask-driven Corruption Process.
+Each element of the trajectory tensor is assigned a noise level (mask intensity) indicating how strongly it should be perturbed. Let 𝐦∈[0,K]T×N\mathbf{m}\in[0,K]^{T\times N} (NN agents, TT timesteps) be a noise-level mask, where matm_{a}^{t} specifies the noise magnitude applied to position xatx_{a}^{t}. The forward-noising process is defined as:
+𝐳=α⁡(𝐦)⊙𝐱+1−α⁡(𝐦)⊙ϵ,ϵ∼𝒩⁡(0,𝐈),\mathbf{z}=\sqrt{\alpha(\mathbf{m})}\odot\mathbf{x}+\sqrt{1-\alpha(\mathbf{m})}\odot\epsilon,\ \ \epsilon\sim\mathcal{N}(0,\mathbf{I}),
+(2)
+where 𝐳\mathbf{z} is the noised states and α:[0,K]→[0,1]\alpha:[0,K]\to[0,1] maps noise level values to corresponding noise scales, where KK is the maximum noise level. During training, MDG samples noise masks across agent-time positions, and the denoiser 𝒟\mathcal{D} learns to reconstruct the clean trajectories from the corresponding noised inputs:
+ℒ=𝔼𝐱,𝐦,ϵ​[‖𝒟⁡(α⁡(𝐦)⊙𝐱+1−α⁡(𝐦)⊙ϵ,𝐦)−𝐱‖2],\small\mathcal{L}=\mathbb{E}_{\mathbf{x},\mathbf{m},\epsilon}\left[\|\mathcal{D}(\sqrt{\alpha(\mathbf{m})}\odot\mathbf{x}+\sqrt{1-\alpha(\mathbf{m})}\odot\epsilon,\mathbf{m})-\mathbf{x}\|^{2}\right],
+(3)
+where 𝐦∼pmask\mathbf{m}\sim p_{\text{mask}} is sampled from a predefined distribution.
+Generation via Masked Denoising. In inference, MDG follows a predefined denoising schedule {𝐦¯L,𝐦¯L−1,…,𝐦¯0}\{\bar{\mathbf{m}}_{L},\bar{\mathbf{m}}_{L-1},\ldots,\bar{\mathbf{m}}_{0}\}, where LL is the number of denoising steps. Each mask 𝐦¯ℓ\bar{\mathbf{m}}_{\ell} defines the desired noise level for every spatiotemporal position (agent and timestep) at step ℓ\ell. The process begins from a fully noised state 𝐳L∼𝒩⁡(0,𝐈)\mathbf{z}_{L}\sim\mathcal{N}(0,\mathbf{I}) corresponding to the highest noise mask 𝐦¯L\bar{\mathbf{m}}_{L}, and progressively reduces the noise level toward 𝐦¯0\bar{\mathbf{m}}_{0}, representing the clean output.
+At step ℓ\ell, the model receives the current noisy state 𝐳ℓ\mathbf{z}_{\ell} and the mask 𝐦¯ℓ\bar{\mathbf{m}}_{\ell}, and produces a clean estimate 𝐱^ℓ=𝒟⁡(𝐳ℓ,𝐦¯ℓ).\hat{\mathbf{x}}_{\ell}=\mathcal{D}(\mathbf{z}_{\ell},\bar{\mathbf{m}}_{\ell}). If iterative refinement is desired, the clean estimate is then re-noised according to the next mask in the schedule for the subsequent denoising step:
+𝐳ℓ−1=α⁡(𝐦¯ℓ−1)⊙𝐱^ℓ+1−α⁡(𝐦¯ℓ−1)⊙ϵ.\mathbf{z}_{\ell-1}=\sqrt{\alpha(\bar{\mathbf{m}}_{\ell-1})}\odot\hat{\mathbf{x}}_{\ell}+\sqrt{1-\alpha(\bar{\mathbf{m}}_{\ell-1})}\odot\epsilon.
+(4)
+At each iteration, the model predicts a clean reconstruction, which is then re-noised to the level specified by 𝐦¯ℓ−1\bar{\mathbf{m}}_{\ell-1} before the next call. After the final iteration, the model outputs 𝐳0\mathbf{z}_{0}, the fully denoised trajectory ready for use.
+Figure 2: Overview of the MDG model structure. The Scene Encoder integrates scene context, including agent states, map polylines, and traffic lights, using modality-specific networks and a query-centric Transformer to produce a unified scene representation. An auxiliary MLP head decodes from the representation of agents to predict trajectories as regularization. The ego route polylines are encoded via an MLP-Mixer network. The Denoiser processes mask-conditioned noised spatiotemporal trajectory tensor through stacked Transformer blocks with: intra-agent temporal self-attention, inter-agent interaction cross-attention, and agent-scene condition cross-attention, where only the ego agent attends to its route context for planning tasks. A final MLP head outputs clean, denoised trajectories.
+3.3 Problem Formulation
+We consider a multi-agent traffic scene involving NN agents observed over a past temporal window HH. The historical trajectories of all agents are denoted by 𝒜={xat}a=1:Nt=−H:0\mathcal{A}=\{x_{a}^{t}\}_{a=1:N}^{t=-H:0}, where t=0t=0 corresponds to the current timestep. The environmental context, including high-definition map features and traffic signal states, is represented by ℳ\mathcal{M} and 𝒮\mathcal{S}, respectively. These components form the scene context 𝐜={𝒜,ℳ,𝒮}\mathbf{c}=\{\mathcal{A},\mathcal{M},\mathcal{S}\}. Given 𝐜\mathbf{c}, the goal is to predict the joint future trajectories of all agents over a horizon TT: 𝐱={xat}a=1:Nt=1:T\mathbf{x}=\{x_{a}^{t}\}_{a=1:N}^{t=1:T}.
+Formally, the model learns a conditional generative mapping pθ​(𝐱|𝐜)p_{\theta}(\mathbf{x}|\mathbf{c}). This unifies multiple downstream tasks: Open-loop prediction: the model generates the entire future sequence 𝐱\mathbf{x} in a single or few denoising steps; Multi-agent simulation: only a short segment of the predicted multi-agent future is executed before re-querying the model with updated agent histories; Closed-loop Planning: the model conditions generation on constraint, allowing consistent ego-agent motion planning.
+3.4 Model Structure
+The MDG model is based on a Transformer encoder-decoder architecture, designed to denoise spatiotemporal tensors and fuse scene context for multi-agent trajectory generation. Fig. 2 provides an overview of the model structure, and a detailed description is provided as follows. Additional details are provided in the supplementary material.
+Scene Encoder.
+MDG encodes a multimodal scene context comprising agent states 𝒜∈ℝN×H×Da\mathcal{A}\in\mathbb{R}^{N\times H\times D_{a}}, vectorized map polylines ℳ∈ℝNm×Nw×Dw\mathcal{M}\in\mathbb{R}^{N_{m}\times N_{w}\times D_{w}}, and traffic light states 𝒮∈ℝNs×Ds\mathcal{S}\in\mathbb{R}^{N_{s}\times D_{s}}.
+For planning tasks, we additionally condition on the ego agent’s navigation route ℛ∈ℝNr×Nw×Dw\mathcal{R}\in\mathbb{R}^{N_{r}\times N_{w}\times D_{w}}. Here, NmN_{m}, NrN_{r}, NwN_{w}, and NsN_{s} denote the numbers of road map polylines, ego-route polylines, waypoints, and traffic lights, respectively; DaD_{a}, DwD_{w}, and DsD_{s} represent their corresponding feature dimensions.
+To process these inputs, MDG adopts three modality-specific MLP-Mixer encoders [45] for agents, maps, and optional ego-routes, and an MLP encoder for traffic lights.
+Temporal features in 𝒜\mathcal{A} and spatial features in ℳ\mathcal{M} and ℛ\mathcal{R} are aggregated through adaptive max-pooling along the temporal and waypoint axes, producing compact yet informative latent embeddings.
+The resulting unified scene representation 𝒞∈ℝ(N+Nm+Ns)×D\mathcal{C}\in\mathbb{R}^{(N+N_{m}+N_{s})\times D} encodes all entities in a shared latent space.
+Then, query-centric Transformer layers [40, 18, 63] model high-order dependencies among agents, maps, and signals, yielding refined context features 𝒞′∈ℝ(N+Nm+Ns)×D\mathcal{C}^{\prime}\in\mathbb{R}^{(N+N_{m}+N_{s})\times D}.
+For the ego agent, route encoding is concatenated to preserve navigation intent.
+To stabilize encoder learning, an auxiliary MLP head decodes 𝒞′\mathcal{C}^{\prime} to predict future trajectories, providing regularization signals.
+Denoiser.
+The denoiser operates on a noised future trajectory tensor 𝐳∈ℝN×T×Dz\mathbf{z}\in\mathbb{R}^{N\times T\times D_{z}} and its associated noise mask 𝐦∈ℕ0N×T\mathbf{m}\in\mathbb{N}_{0}^{N\times T}, which specifies per-timestep, per-agent noise magnitudes.
+Each token in 𝐳\mathbf{z} represents an action (acceleration, yaw rate), which is propagated through a differentiable motion model into continuous physical states (x,y,θ,v)(x,y,\theta,v). The resulting state tensor is encoded with an MLP, while the noise mask is embedded separately and fused downstream.
+The denoiser consists of stacked Transformer blocks that interleave three specialized attention mechanisms: (1) intra-agent temporal self-attention to model temporal dependencies within each agent’s trajectory, (2) inter-agent interaction cross-attention with learned inter-agent relation encoding to capture multi-agent interactions, and (3) agent-scene condition cross-attention with agent-scene relation encoding to inject spatial and semantic context into trajectory refinement. All cross-attention modules employ relative relation encodings to preserve local coordinate invariance. For planning tasks, only the ego agent can access route-conditioned context. The stacked denoising layers progressively reconstruct clean trajectories, followed by an MLP decoder that outputs the final denoised trajectories.
+3.5 Training
+MDG is trained to reconstruct clean trajectories from arbitrarily noised inputs. The training objective jointly optimizes denoising and auxiliary prediction losses:
+ℒ=ℒd+λ​ℒp,\mathcal{L}=\mathcal{L}_{d}+\lambda\mathcal{L}_{p},
+(5)
+where ℒd\mathcal{L}_{d} is the denoising loss and ℒp\mathcal{L}_{p} is the prediction loss, and λ\lambda is the balance weight.
+Given the noise mask 𝐦\mathbf{m} applied to the action sequence, the corrupted input is 𝐳\mathbf{z}, and its corresponding physical states (derived through the differentiable dynamics model) are represented as 𝐬^=g⁡(𝒟⁡(𝐳,𝐦))\mathbf{\hat{s}}=g(\mathcal{D}(\mathbf{z},\mathbf{m})).
+The per-sample denoising loss encourages the model to directly reconstruct clean states for all spatiotemporal positions:
+ℒd=1N​T​∑i=1N∑t=1T|𝐬^it−𝐬it|2.\mathcal{L}_{d}=\frac{1}{NT}\sum_{i=1}^{N}\sum_{t=1}^{T}|\mathbf{\hat{s}}^{t}_{i}-\mathbf{s}^{t}_{i}|^{2}.
+(6)
+Details of the auxiliary prediction loss ℒp\mathcal{L}_{p} are provided in the supplementary material.
+We employ a linear α\alpha-scheduler that linearly distributes noise variance across discrete noise levels in the range α∈[0.99,0.01]\alpha\in[0.99,0.01]. Higher noise levels correspond to larger variance (lower α\alpha), while lower noise levels retain a stronger signal component. This scheduling ensures stable learning across denoising difficulty levels.
+Training MDG with strong noise or random noise can obscure inter-agent dependencies and hinder learning. To address this, we introduce an adaptive masking strategy that varies the masking rate δ\delta across samples in a batch and applies noise either along the temporal or agent dimension. For each training sample: if temporal masking, a δ\delta fraction of later timesteps for each agent is fully noised, while remaining timesteps receive progressively increasing random noise levels; if agent masking, a δ\delta fraction of agents is fully noised, and the rest are assigned lower, uniform noise levels across timesteps.
+The masking rate δ\delta is uniformly distributed across samples within a batch, ensuring diverse exposure to corruption patterns. This encourages the denoiser to generalize across both temporal degradation and inter-agent corruption, improving its ability to recover structured multi-agent dynamics during inference. Further details are provided in the supplementary material.
+3.6 Inference
+Our MDG model supports flexible inference through customized denoising strategies tailored to diverse downstream scenarios, as illustrated in Fig. 1.
+One-step Denoising.
+Given the highly conditional nature of traffic-agent interactions, MDG can generate realistic trajectories in a single denoising step (L=1L=1). Starting from a fully noised mask, the model produces clean rollouts directly. This strategy is well-suited for closed-loop planning, offering better runtime efficiency.
+Denoising along Time.
+Denoising can proceed along the temporal axis, gradually reducing noise over time steps. The denoised granularity can be flexibly adjusted, with noise levels decreasing progressively for traversed timesteps and remaining consistent across agents. This approach is effective for open-loop forecasting, promoting diversity and iterative refinement of multi-agent futures.
+Denoising along Agent.
+Alternatively, denoising can be performed agent-wise, selectively reconstructing subsets of agents at each step. Noise levels are consistent across time for individual agents but vary between agents. This enables conditional behavior prediction and target-agent planning, facilitating interactive and controllable simulation.
+Long-horizon Guidance.
+MDG enables long-horizon control by perturbing modified trajectories (with certain objective functions) with small additive noise and re-denoising.
+This approach efficiently refines trajectory adjustments while constraining future behaviors within desired bounds, outperforming guided diffusion methods [59, 21].
+Closed-loop Result Reuse.
+To ensure temporal consistency during continuous rollouts, MDG can reuse previous-step results by shifting the latest actions and adding small perturbations. This supports high-frequency planning and reduces distributional drift caused by accumulated errors.
+4 Experiments
+Table 1: Closed-loop Multi-Agent Simulation Results on the Waymo Sim Agents Benchmark. * denotes results from the 2024 benchmark.
+Agent Policy
+Realism Meta
+Metric (↑\uparrow)
+Kinematic
+Metric (↑\uparrow)
+Interactive
+Metric (↑\uparrow)
+Map-based
+Metric (↑\uparrow)
+minADE
+[m] (↓\downarrow)
+VBD* [18]
+0.7200
+0.4169
+0.7819
+0.7207
+1.4743
+BehaviorGPT* [62]
+0.7473
+0.4333
+0.7997
+0.7636
+1.4147
+SMART-Large* [49]
+0.7614
+0.4786
+0.8066
+0.7682
+1.3728
+DRoPE* [55]
+0.7625
+0.4779
+0.8065
+0.7715
+1.2626
+UniMM [26]
+0.7829
+0.4914
+0.8089
+0.9161
+1.2949
+SMART-CLSFT [53]
+0.7846
+0.4931
+0.8106
+0.9177
+1.3065
+TrajTok [54]
+0.7852
+0.4887
+0.8116
+0.9207
+1.3179
+SMART-R1 [31]
+0.7858
+0.4944
+0.8110
+0.9201
+1.2885
+MDG (1-step, closed-loop)
+0.7844
+0.4928
+0.8099
+0.9183
+1.3123
+4.1 Experimental Setup
+Datasets.
+For the simulation and prediction tasks, we employ the Waymo Open Motion Dataset (WOMD) [8], which contains 486,995 training scenarios, each covering 9 seconds of agent trajectories with the corresponding map data. To enable closed-loop simulation, we use the Waymax Simulator [11] for roll-out. For planning evaluation, we adopt the nuPlan dataset [23], which comprises approximately 1,300 hours of real-world driving data. During training, we include all scenario types from the nuPlan dataset while limiting each type to a maximum of 4,000 scenarios, resulting in a total of 176,218 training samples.
+Implementation Details.
+Our MDG model consists of six query-centric Transformer encoder layers and two denoiser blocks, each containing three Transformer layers. The hidden dimension is set to D=256D=256, leading to a total of approximately 10 million parameters. We adopt a five-level noise schedule (K=5K=5), where the schedule parameter α\alpha in Eq. 2 is linearly distributed from 0.990.99 to 0.010.01. Additional training details are provided in the supplementary material.
+Overview.
+MDG adopts a unified formulation and modeling for multi-agent behavior generation, enabling a single model to handle diverse tasks without task-specific adaptations. Its one-stage training and versatile denoising facilitate both efficient closed-loop rollout and diverse open-loop prediction. The following experiments demonstrate the generality and effectiveness of MDG across a wide range of traffic behavior modeling tasks.
+4.2 Closed-loop Tasks
+4.2.1 Multi-Agent Simulation
+Task Description.
+The objective of this task is to generate 32 future trajectories for up to 128 agents per scenario, each spanning 8 seconds and conditioned on 1 second of historical context. Agent trajectories are produced in a closed-loop manner using our MDG model in one-step denoising mode, which directly predicts clean samples and executes them within the Waymax simulator. Simulations are performed with a replanning frequency of 1 Hz. We follow the official evaluation protocol of [30], which includes metrics evaluating motion realism, agent interactions, map compliance, and displacement error (minADE). The overall realism meta-metric is then derived as the primary metric.
+Results.
+As shown in Tab. 1, MDG achieves competitive performance on the Waymo Sim Agents Benchmark, closely matching the best results across core metrics, with only marginal differences (<0.2%<0.2\%). Unlike SMART-based models (AR) such as SMART-R1 and SMART-CLSFT, which rely on multi-stage training and partially open-loop rollouts, MDG operates fully in closed-loop with a single-stage training. These results demonstrate that the proposed one-step denoising mode effectively captures multi-agent dynamics without requiring complex supervision or objectives. Additional closed-loop simulation results are provided in the supplementary material, and a qualitative example is shown in Fig. 3.
+Figure 3: Qualitative results of MDG in closed-loop multi-agent simulation and ego-agent planning tasks. MDG controls all agents in an interactive, map-compliant manner and navigates the ego vehicle effectively in complex scenarios.
+4.2.2 Ego-Agent Planning
+Task Description.
+This task evaluates the ability of navigating the ego agent along a predefined route in a closed-loop simulation environment. We evaluate on the nuPlan Val14 [7] and Test14 [4] benchmarks under both non-reactive and reactive agent behavior modes. The closed-loop score (CLS) is computed as the average across all scenarios, incorporating metrics such as Ego Progress, No At-Fault Collisions, and Drivable Area Compliance, where higher values indicate better performance. Each simulation scenario lasts 15 seconds and runs at 10 Hz.
+Table 2: Closed-loop Motion Planning Results on the nuPlan Val14 and Test14 Benchmarks. NR and R denote simulation with non-reactive and reactive agent settings, respectively. * denotes methods that incorporate prior knowledge or rules about scoring.
+Planner
+Val14
+Test14
+NR (↑\uparrow)
+R (↑\uparrow)
+NR (↑\uparrow)
+R (↑\uparrow)
+IDM
+75.60
+77.33
+70.39
+74.42
+GameFormer [15]
+79.94
+79.78
+83.88
+82.05
+PlanTF [5]
+84.27
+76.95
+85.62
+79.58
+PLUTO [4]
+88.89
+78.11
+89.90
+78.62
+Diffusion Planner [57]
+89.87
+82.80
+89.19
+82.93
+PDM-Closed* [7]
+92.84
+92.12
+90.05
+91.63
+CarPlanner* [52]
+91.45
+–
+94.07
+91.10
+MDG (1-step)
+88.85
+81.32
+88.43
+81.10
+MDG (1-step, reuse)
+90.45
+83.89
+90.16
+83.21
+Results.
+As shown in Tab. 2, MDG demonstrates strong closed-loop planning performance on the nuPlan benchmarks. The MDG (reuse 1-step) variant achieves the best overall scores, surpassing the one-step version by selectively reusing ego-agent actions from the previous step, thereby enhancing trajectory consistency. Compared to previous diffusion-based planners, MDG attains higher scores, indicating improved performance in dynamic environments. While methods that incorporate explicit priors or rule-based scoring (i.e., CarPlanner and PDM-Closed) achieve marginally higher scores, MDG delivers comparable performance without relying on such heuristics, highlighting its generality and scalability.
+4.3 Open-loop Tasks
+4.3.1 Multi-modal Motion Prediction
+Task Description.
+This task evaluates the model’s ability to predict six joint future trajectories for all agents in a scene, with a fixed prediction horizon of 8 seconds. Experiments are conducted on the WOMD validation split. We report three evaluation metrics: collision rate (CR) to assess scene-level consistency of predictions; scene average displacement error (SADE), which quantifies the overall accuracy of the predicted trajectories; and minimum SADE (minSADE), which reflects the quality of the most accurate prediction. All metrics are computed over agents labeled as modeled. The difference between SADE and minSADE can provide insight into the diversity of the prediction results. We also explore different inference modes for our MDG model, such as denoising along time and agent axes.
+Figure 4: Qualitative results of MDG in multi-agent open-loop prediction. The one-step denoising mode can produce plausible and interactive scenarios, but with limited sample diversity. By using multi-step denoising along the temporal axis, the generated scenarios exhibit greater diversity, and agents display obvious multimodal behaviors.
+Results.
+Quantitative results in Tab. 3 demonstrate that MDG achieves the best overall performance on the WOMD validation set. The MTR baseline shows the highest collision rate, indicating limited scene-level consistency due to marginal predictions. Both VBD and SMART achieve strong results, while MDG (1-step) achieves the lowest collision rate, and MDG (temporal, 5-step) achieves the lowest minSADE metric.
+Increasing the number of denoising steps (along temporal or agent dimensions) generally enhances prediction diversity, as reflected by higher SADE and lower minSADE, although excessive denoising steps may still slightly degrade accuracy due to out-of-distribution sampling. Qualitative results in Fig. 4 further illustrate that MDG with five-step temporal denoising generates richer and more diverse multi-agent behaviors compared to the one-step setting. Additional results are provided in the supplementary material.
+Table 3: Open-loop Prediction Results on WOMD Validation Set
+Method
+CR [%] (↓\downarrow)
+SADE (↓\downarrow)
+minSADE (↓\downarrow)
+MTR [40]
+9.990
+3.171
+2.014
+VBD [18]
+6.427
+2.988
+2.006
+SMART [53]
+4.993
+2.896
+1.849
+MDG (1-step)
+4.415
+2.755
+1.951
+MDG (time 5-step)
+4.875
+3.122
+1.840
+MDG (agent 5-step)
+4.641
+2.994
+1.863
+MDG (time 10-step)
+5.026
+3.233
+1.964
+MDG (agent 10-step)
+4.981
+3.107
+1.916
+MDG (time 20-step)
+5.071
+3.279
+2.050
+4.3.2 Controllable Generation
+Task Description.
+This task evaluates controllable scenario generation, where the behaviors of target agents are conditioned on predefined goals. To evaluate both controllability and scene consistency, we adopt an open-loop generation setting and produce three samples with different random seeds. Specifically, ground-truth goals are assigned to the labeled target agents, and the model generates trajectories for all agents in the scene. For MDG with multi-step guidance, we apply denoising along the agent axis. We use the following evaluation metrics: collision rate (CR), SADE, and goal-reach rate (GR). These metrics quantify how effectively the assigned agents achieve the desired target behaviors while preserving the coherence of the scene. We randomly select 1K scenarios from the WOMD validation set for evaluation. The detailed guidance procedure is provided in the supplementary material.
+Figure 5: Illustration of the controllable generation task. Goals are assigned to target agents, and MDG guides them to reach the designated goals while maintaining reactions for surrounding agents.
+Results.
+The results in Tab. 4 indicate that the MDG model achieves better controllability and scene consistency compared to the guided VBD model. MDG attains higher goal-reach rates and lower collision rates, indicating a better balance between goal satisfaction and scene consistency. For the MTR model, directly selecting the trajectory closest to the target goal yields the highest GR and lowest SADE, but this heuristic approach significantly degrades scene consistency, as reflected in increased collision rates. Among different inference modes, the 5-step guidance offers the best trade-off between controllability and consistency, outperforming 1-step and 10-step settings. Runtime comparisons in Tab. 5 further show that MDG significantly reduces computation overhead compared to diffusion-based (VBD) guidance, highlighting its efficiency for controllable scenario generation.
+Table 4: Results on Controllable Scenario Generation
+Method
+CR [%] (↓\downarrow)
+GR [%] (↑\uparrow)
+SADE (↓\downarrow)
+MTR (goal)
+15.13±\pm0.08
+69.3±\pm0.05
+2.386±\pm0.002
+VBD (guide)
+9.83±\pm0.09
+43.8±\pm0.06
+3.406±\pm0.006
+MDG (guide 1-step)
+5.03±\pm0.20
+36.4±\pm0.16
+2.886±\pm0.002
+MDG (guide 5-step)
+5.42±\pm0.03
+48.9±\pm0.21
+2.919±\pm0.007
+MDG (guide 10-step)
+6.39±\pm0.26
+48.5±\pm0.23
+3.357±\pm0.001
+Table 5: Comparison of Runtime Performance (ms, mean ±\pm std)
+Model
+AR
+1-step
+5-step
+5-step Guidance
+SMART
+253.8±\pm26.9
+–
+–
+–
+VBD
+–
+282.2±\pm41.8
+1155.0±\pm94.6
+9076.6±\pm62.3
+MDG
+–
+252.6±\pm49.4
+1115.2±\pm45.1
+1160.7±\pm48.4
+4.4 Ablation Study
+Effect of Training Noise Masking.
+We investigate the effect of different noise-masking strategies during MDG training, including random, binary, and multi-level masking. All models are tested with 5-step denoising, and results are reported in Tab. 6.
+When random noise levels are used, the model fails to capture consistent spatiotemporal patterns, leading to degraded performance.
+Binary masking (K=1K{=}1) shows suboptimal performance due to limited masking diversity, while excessive noise levels (K=10K{=}10) add unnecessary complexity without performance gain. Our used configuration (K=5K{=}5) achieves an effective balance between noise variability and testing performance. Additional ablation results are provided in the supplementary materials.
+Table 6: Influence of Noise Masking on Open-loop Prediction
+Noise Mask
+CR [%] (↓\downarrow)
+SADE (↓\downarrow)
+minSADE (↓\downarrow)
+Random
+12.477
+4.085
+3.982
+Multi K=10K=10
+4.956
+3.274
+1.956
+Multi K=5K=5
+4.875
+3.122
+1.840
+Binary K=1K=1
+5.635
+3.374
+2.222
+5 Conclusions
+We introduce MDG, a masked denoising generative model for multi-agent behavior modeling in traffic scenarios. MDG leverages noise-based masking in a multi-agent spatiotemporal tensor and a Transformer-based denoiser to reconstruct clean samples from arbitrarily masked inputs. MDG achieves competitive performance in closed-loop simulation on the Waymo Sim Agents Benchmark and in planning on the nuPlan benchmark. MDG also proves effective in open-loop tasks such as trajectory prediction and goal-conditioned controllable generation. Future work will focus on improving runtime efficiency and extending MDG to integrate user-provided text or other conditioning inputs.
+References
+[1]
+M. Baniodeh, K. Goel, S. Ettinger, C. Fuertes, A. Seff, T. Shen, C. Gulino, C. Yang, G. Jerfel, D. Choe, et al. (2025)
+Scaling laws of motion forecasting and planning–a technical report.
+arXiv preprint arXiv:2506.08228.
+Cited by: §2.
+[2]
+W. Chang, F. Pittaluga, M. Tomizuka, W. Zhan, and M. Chandraker (2025)
+SAFE-sim: safety-critical closed-loop traffic simulation with diffusion-controllable adversaries.
+In European Conference on Computer Vision,
+pp. 242–258.
+Cited by: §1.
+[3]
+B. Chen, D. M. Monso, Y. Du, M. Simchowitz, R. Tedrake, and V. Sitzmann (2024)
+Diffusion forcing: next-token prediction meets full-sequence diffusion.
+arXiv preprint arXiv:2407.01392.
+Cited by: §1,
+§3.1.
+[4]
+J. Cheng, Y. Chen, and Q. Chen (2024)
+Pluto: pushing the limit of imitation learning-based planning for autonomous driving.
+arXiv preprint arXiv:2404.14327.
+Cited by: §1,
+§B,
+§4.2.2,
+Table 2.
+[5]
+J. Cheng, Y. Chen, X. Mei, B. Yang, B. Li, and M. Liu (2024)
+Rethinking imitation-based planners for autonomous driving.
+In 2024 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 14123–14130.
+Cited by: Table 2.
+[6]
+J. Cheng, X. Mei, and M. Liu (2023)
+Forecast-mae: self-supervised pre-training for motion forecasting with masked autoencoders.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 8679–8689.
+Cited by: §2.
+[7]
+D. Dauner, M. Hallgarten, A. Geiger, and K. Chitta (2023)
+Parting with misconceptions about learning-based vehicle motion planning.
+In Conference on Robot Learning,
+pp. 1268–1281.
+Cited by: §4.2.2,
+Table 2.
+[8]
+S. Ettinger, S. Cheng, B. Caine, C. Liu, H. Zhao, S. Pradhan, Y. Chai, B. Sapp, C. R. Qi, Y. Zhou, et al. (2021)
+Large scale interactive motion forecasting for autonomous driving: the waymo open motion dataset.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 9710–9719.
+Cited by: §4.1.
+[9]
+Y. Fu, Q. Yan, L. Wang, K. Li, and R. Liao (2025)
+MoFlow: one-step flow matching for human trajectory forecasting via implicit maximum likelihood estimation based distillation.
+arXiv preprint arXiv:2503.09950.
+Cited by: §2.
+[10]
+S. Gao, P. Zhou, M. Cheng, and S. Yan (2023)
+Masked diffusion transformer is a strong image synthesizer.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 23164–23173.
+Cited by: §2.
+[11]
+C. Gulino, J. Fu, W. Luo, G. Tucker, E. Bronstein, Y. Lu, J. Harb, X. Pan, Y. Wang, X. Chen, et al. (2024)
+Waymax: an accelerated, data-driven simulator for large-scale autonomous driving research.
+Advances in Neural Information Processing Systems 36.
+Cited by: §4.1.
+[12]
+Z. Guo, X. Gao, J. Zhou, X. Cai, and B. Shi (2023)
+Scenedm: scene-level multi-agent trajectory generation with consistent diffusion models.
+arXiv preprint arXiv:2311.15736.
+Cited by: §2.
+[13]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems 33, pp. 6840–6851.
+Cited by: §2,
+§3.1.
+[14]
+Y. Hu, S. Chai, Z. Yang, J. Qian, K. Li, W. Shao, H. Zhang, W. Xu, and Q. Liu (2024)
+Solving motion planning tasks with a scalable generative model.
+In European Conference on Computer Vision,
+pp. 386–404.
+Cited by: §2.
+[15]
+Z. Huang, H. Liu, and C. Lv (2023)
+Gameformer: game-theoretic modeling and learning of transformer-based interactive prediction and planning for autonomous driving.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 3903–3913.
+Cited by: §2,
+Table 2.
+[16]
+Z. Huang, X. Mo, and C. Lv (2022)
+Multi-modal motion prediction with transformer-based neural network for autonomous driving.
+In 2022 International Conference on Robotics and Automation (ICRA),
+pp. 2605–2611.
+Cited by: §2.
+[17]
+Z. Huang, X. Weng, M. Igl, Y. Chen, Y. Cao, B. Ivanovic, M. Pavone, and C. Lv (2024)
+Gen-Drive: enhancing diffusion generative driving policies with reward modeling and reinforcement learning fine-tuning.
+arXiv preprint arXiv:2410.05582.
+Cited by: §2,
+§2.
+[18]
+Z. Huang, Z. Zhang, A. Vaidya, Y. Chen, C. Lv, and J. F. Fisac (2024)
+Versatile behavior diffusion for generalized traffic agent simulation.
+arXiv preprint arXiv:2404.02524.
+Cited by: §A.2,
+§1,
+§1,
+§2,
+§2,
+§3.4,
+§D.2,
+Table 1,
+Table 3.
+[19]
+X. Jia, L. Sun, H. Zhao, M. Tomizuka, and W. Zhan (2022)
+Multi-agent trajectory prediction by combining egocentric and allocentric views.
+In Conference on Robot Learning,
+pp. 1434–1443.
+Cited by: §2.
+[20]
+X. Jia, P. Wu, L. Chen, Y. Liu, H. Li, and J. Yan (2023)
+Hdgt: heterogeneous driving graph transformer for multi-agent trajectory prediction via scene encoding.
+IEEE transactions on pattern analysis and machine intelligence 45 (11), pp. 13860–13875.
+Cited by: §2.
+[21]
+C. Jiang, A. Cornman, C. Park, B. Sapp, Y. Zhou, D. Anguelov, et al. (2023)
+Motiondiffuser: controllable multi-agent motion prediction using diffusion.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 9644–9653.
+Cited by: §1,
+§2,
+§3.6,
+§C.
+[22]
+C. M. Jiang, Y. Bai, A. Cornman, C. Davis, X. Huang, H. Jeon, S. Kulshrestha, J. W. Lambert, S. Li, X. Zhou, et al. (2024)
+SceneDiffuser: efficient and controllable driving simulation initialization and rollout.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+Cited by: §1,
+§2,
+§2.
+[23]
+N. Karnchanachari, D. Geromichalos, K. S. Tan, N. Li, C. Eriksen, S. Yaghoubi, N. Mehdipour, G. Bernasconi, W. K. Fong, Y. Guo, et al. (2024)
+Towards learning-based planning: the nuplan benchmark for real-world autonomous driving.
+In 2024 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 629–636.
+Cited by: §4.1,
+§D.1.
+[24]
+Y. Li, H. Jiang, A. Kodaira, M. Tomizuka, K. Keutzer, and C. Xu (2024)
+Immiscible diffusion: accelerating diffusion training with noise assignment.
+arXiv preprint arXiv:2406.12303.
+Cited by: §2.
+[25]
+Y. Li, Z. Li, N. Chen, M. Gong, Z. Lyu, Z. Wang, P. Jiang, and C. Feng (2024)
+Multiagent multitraversal multimodal self-driving: open mars dataset.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 22041–22051.
+Cited by: §1.
+[26]
+L. Lin, X. Lin, K. Xu, H. Lu, L. Huang, R. Xiong, and Y. Wang (2025)
+Revisit mixture models for multi-agent simulation: experimental study within a unified framework.
+arXiv preprint arXiv:2501.17015.
+Cited by: Table 1.
+[27]
+H. Liu, Z. Huang, X. Mo, and C. Lv (2024)
+Multi-modal motion prediction with group-wise modal assignment transformer for autonomous driving.
+In 2024 IEEE 27th International Conference on Intelligent Transportation Systems (ITSC),
+pp. 1533–1538.
+Cited by: §2.
+[28]
+H. Liu, S. Liu, Z. Zhou, M. Xu, Y. Xie, X. Han, J. C. Pérez, D. Liu, K. Kahatapitiya, M. Jia, et al. (2024)
+MarDini: masked autoregressive diffusion for video generation at scale.
+arXiv preprint arXiv:2410.20280.
+Cited by: §2.
+[29]
+W. Mao, C. Xu, Q. Zhu, S. Chen, and Y. Wang (2023)
+Leapfrog diffusion model for stochastic trajectory prediction.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 5517–5526.
+Cited by: §2.
+[30]
+N. Montali, J. Lambert, P. Mougin, A. Kuefler, N. Rhinehart, M. Li, C. Gulino, T. Emrich, Z. Yang, S. Whiteson, et al. (2024)
+The waymo open sim agents challenge.
+Advances in Neural Information Processing Systems 36.
+Cited by: §D.1,
+§4.2.1.
+[31]
+M. Pei, S. Shi, and S. Shen (2025)
+Advancing multi-agent traffic simulation via r1-style reinforcement fine-tuning.
+arXiv preprint arXiv:2509.23993.
+Cited by: §2,
+Table 1.
+[32]
+J. Philion, X. B. Peng, and S. Fidler (2024)
+Trajeglish: traffic modeling as next-token prediction.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §1,
+§2.
+[33]
+J. Rector-Brooks, M. Hasan, Z. Peng, Z. Quinn, C. Liu, S. Mittal, N. Dziri, M. Bronstein, Y. Bengio, P. Chatterjee, et al. (2024)
+Steering masked discrete diffusion models via discrete denoising posterior prediction.
+arXiv preprint arXiv:2410.08134.
+Cited by: §1,
+§2,
+§3.1.
+[34]
+L. Rowe, M. Ethier, E. Dykhne, and K. Czarnecki (2023)
+Fjmp: factorized joint multi-agent motion prediction over learned directed acyclic interaction graphs.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 13745–13755.
+Cited by: §2.
+[35]
+L. Rowe, R. Girgis, A. Gosselin, B. Carrez, F. Golemo, F. Heide, L. Paull, and C. Pal (2024)
+CtRL-sim: reactive and controllable driving agents with offline reinforcement learning.
+arXiv preprint arXiv:2403.19918.
+Cited by: §1.
+[36]
+H. Ruan, H. Yu, W. Yang, S. Fan, and Z. Nie (2024)
+Learning cooperative trajectory representations for motion forecasting.
+Advances in Neural Information Processing Systems 37, pp. 13430–13457.
+Cited by: §1.
+[37]
+S. S. Sahoo, M. Arriola, Y. Schiff, A. Gokaslan, E. Marroquin, J. T. Chiu, A. Rush, and V. Kuleshov (2024)
+Simple and effective masked diffusion language models.
+arXiv preprint arXiv:2406.07524.
+Cited by: §1,
+§2,
+§3.1.
+[38]
+A. Seff, B. Cera, D. Chen, M. Ng, A. Zhou, N. Nayakanti, K. S. Refaat, R. Al-Rfou, and B. Sapp (2023)
+Motionlm: multi-agent motion forecasting as language modeling.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 8579–8590.
+Cited by: §2.
+[39]
+S. Shi, L. Jiang, D. Dai, and B. Schiele (2022)
+Motion transformer with global intention localization and local movement refinement.
+Advances in Neural Information Processing Systems 35, pp. 6531–6543.
+Cited by: §D.2.
+[40]
+S. Shi, L. Jiang, D. Dai, and B. Schiele (2024)
+MTR++: multi-agent motion prediction with symmetric scene modeling and guided intention querying.
+IEEE Transactions on Pattern Analysis and Machine Intelligence.
+Cited by: §2,
+§3.4,
+Table 3.
+[41]
+J. Song, C. Meng, and S. Ermon (2020)
+Denoising diffusion implicit models.
+arXiv preprint arXiv:2010.02502.
+Cited by: §2.
+[42]
+Q. Sun, Z. Jiang, H. Zhao, and K. He (2025)
+Is noise conditioning necessary for denoising generative models?.
+arXiv preprint arXiv:2502.13129.
+Cited by: §1.
+[43]
+S. Tan, B. Ivanovic, Y. Chen, B. Li, X. Weng, Y. Cao, P. Krähenbühl, and M. Pavone (2024)
+Promptable closed-loop traffic simulation.
+arXiv preprint arXiv:2409.05863.
+Cited by: §1.
+[44]
+S. Tan, K. Wong, S. Wang, S. Manivasagam, M. Ren, and R. Urtasun (2021)
+Scenegen: learning to generate realistic traffic scenes.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 892–901.
+Cited by: §1.
+[45]
+I. O. Tolstikhin, N. Houlsby, A. Kolesnikov, L. Beyer, X. Zhai, T. Unterthiner, J. Yung, A. Steiner, D. Keysers, J. Uszkoreit, et al. (2021)
+Mlp-mixer: an all-mlp architecture for vision.
+Advances in neural information processing systems 34, pp. 24261–24272.
+Cited by: §3.4.
+[46]
+J. Urain, A. Mandlekar, Y. Du, M. Shafiullah, D. Xu, K. Fragkiadaki, G. Chalvatzaki, and J. Peters (2024)
+Deep generative models in robotics: a survey on learning from multimodal demonstrations.
+arXiv preprint arXiv:2408.04380.
+Cited by: §2.
+[47]
+P. Wu, X. Jia, L. Chen, J. Yan, H. Li, and Y. Qiao (2022)
+Trajectory-guided control prediction for end-to-end autonomous driving: a simple yet strong baseline.
+Advances in Neural Information Processing Systems 35, pp. 6119–6132.
+Cited by: §1.
+[48]
+P. Wu, A. Majumdar, K. Stone, Y. Lin, I. Mordatch, P. Abbeel, and A. Rajeswaran (2023)
+Masked trajectory models for prediction, representation, and control.
+In International Conference on Machine Learning,
+pp. 37607–37623.
+Cited by: §2.
+[49]
+W. Wu, X. Feng, Z. Gao, and Y. Kan (2024)
+SMART: scalable multi-agent real-time simulation via next-token prediction.
+arXiv preprint arXiv:2405.15677.
+Cited by: §1,
+§2,
+§D.2,
+Table 1.
+[50]
+Q. Yan, B. Zhang, Y. Zhang, D. Yang, J. White, D. Chen, J. Liu, L. Liu, B. Zhuang, S. Shi, et al. (2025)
+TrajFlow: multi-modal motion prediction via flow matching.
+arXiv preprint arXiv:2506.08541.
+Cited by: §2.
+[51]
+B. Yang, H. Su, N. Gkanatsios, T. Ke, A. Jain, J. Schneider, and K. Fragkiadaki (2024)
+Diffusion-es: gradient-free planning with diffusion for autonomous and instruction-guided driving.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 15342–15353.
+Cited by: §2.
+[52]
+D. Zhang, J. Liang, K. Guo, S. Lu, Q. Wang, R. Xiong, Z. Miao, and Y. Wang (2025)
+CarPlanner: consistent auto-regressive trajectory planning for large-scale reinforcement learning in autonomous driving.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+pp. 17239–17248.
+Cited by: Table 2.
+[53]
+Z. Zhang, P. Karkus, M. Igl, W. Ding, Y. Chen, B. Ivanovic, and M. Pavone (2024)
+Closed-loop supervised fine-tuning of tokenized traffic models.
+arXiv preprint arXiv:2412.05334.
+Cited by: §2,
+§D.2,
+Table 1,
+Table 3.
+[54]
+Z. Zhang, X. Jia, G. Chen, Q. Li, and J. Yan (2025)
+TrajTok: technical report for 2025 waymo open sim agents challenge.
+arXiv preprint arXiv:2506.21618.
+Cited by: Table 1.
+[55]
+J. Zhao, T. Ban, Z. Liu, H. Zhou, X. Wang, Q. Zhou, H. Qin, M. Yang, L. Liu, and B. Li (2025)
+DRoPE: directional rotary position embedding for efficient agent interaction modeling.
+arXiv preprint arXiv:2503.15029.
+Cited by: §1,
+Table 1.
+[56]
+J. Zhao, J. Zhuang, Q. Zhou, T. Ban, Z. Xu, H. Zhou, J. Wang, G. Wang, Z. Li, and B. Li (2024)
+Kigras: kinematic-driven generative model for realistic agent simulation.
+IEEE Robotics and Automation Letters.
+Cited by: §1.
+[57]
+Y. Zheng, R. Liang, K. ZHENG, J. Zheng, L. Mao, J. Li, W. Gu, R. Ai, S. E. Li, X. Zhan, and J. Liu (2025)
+Diffusion-based planning for autonomous driving with flexible guidance.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1,
+§2,
+§B,
+Table 2,
+§E.2.
+[58]
+Z. Zhong, D. Rempe, Y. Chen, B. Ivanovic, Y. Cao, D. Xu, M. Pavone, and B. Ray (2023)
+Language-guided traffic simulation via scene-level diffusion.
+In Conference on Robot Learning,
+pp. 144–177.
+Cited by: §1.
+[59]
+Z. Zhong, D. Rempe, D. Xu, Y. Chen, S. Veer, T. Che, B. Ray, and M. Pavone (2023)
+Guided conditional diffusion for controllable traffic simulation.
+In 2023 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 3560–3566.
+Cited by: §1,
+§3.6,
+§C.
+[60]
+Y. Zhou, H. Shao, L. Wang, S. L. Waslander, H. Li, and Y. Liu (2024)
+SmartPretrain: model-agnostic and dataset-agnostic representation learning for motion prediction.
+arXiv preprint arXiv:2410.08669.
+Cited by: §1.
+[61]
+Y. Zhou, N. Ye, W. Ljungbergh, T. Li, J. Yang, Z. Yang, H. Zhu, C. Petersson, and H. Li (2025)
+Decoupled diffusion sparks adaptive scene generation.
+arXiv preprint arXiv:2504.10485.
+Cited by: §2.
+[62]
+Z. Zhou, H. Hu, X. Chen, J. Wang, N. Guan, K. Wu, Y. Li, Y. Huang, and C. J. Xue (2024)
+BehaviorGPT: smart agent simulation for autonomous driving with next-patch prediction.
+arXiv preprint arXiv:2405.17372.
+Cited by: §1,
+§2,
+Table 1.
+[63]
+Z. Zhou, J. Wang, Y. Li, and Y. Huang (2023)
+Query-centric trajectory prediction.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 17863–17873.
+Cited by: §A.1,
+§3.4.
+[64]
+Z. Zhou, Z. Wen, J. Wang, Y. Li, and Y. Huang (2023)
+Qcnext: a next-generation framework for joint multi-agent trajectory prediction.
+arXiv preprint arXiv:2306.10508.
+Cited by: §1.
+Supplementary Material
+A Model Details
+A.1 Scene Encoder
+Agent Encoder.
+The agent state tensor contains per-timestep states for all agents, including their (x,y)(x,y) coordinates, heading, velocity, and bounding box dimensions (length, width, height). All agent trajectories are transformed into their respective local coordinate frames, using the final observed state as the origin.
+An MLP-Mixer encoder is employed to capture both temporal dynamics and feature interactions within each agent’s state sequence. Specifically, the agent state tensor is processed by stacked MLP-Mixer blocks that alternately mix information along the temporal and feature dimensions, producing a latent tensor of shape [N,H,D][N,H,D], where NN is the number of agents, HH the historical timesteps, and DD the hidden dimension. Temporal max-pooling is then applied to summarize motion patterns across time. Each agent type is embedded via a learnable embedding vector and added to its feature representation. The final agent encoding has the shape [N,D][N,D].
+Map Encoder.
+The map tensor consists of NmN_{m} polylines (e.g., road centerlines, lane boundaries, crosswalks), each with NwN_{w} waypoints described by (x,y)(x,y) coordinates and heading. All map elements are transformed into local coordinates using the first waypoint of each polyline as the origin.
+Each polyline is processed by an MLP-Mixer that models both intra-polyline spatial dependencies and cross-feature correlations. The Mixer operates on a tensor of shape [Nm,Nw,D][N_{m},N_{w},D], and its outputs are aggregated by max-pooling along the waypoint axis to produce a polyline-level feature tensor [Nm,D][N_{m},D]. Polyline type and associated traffic-signal state are encoded via learnable embeddings and added to the feature representation. The final map encoding has the shape [Nm,D][N_{m},D].
+Ego-Route Encoder.
+For planning tasks, we include route polylines for the ego agent, consisting of NrN_{r} polylines, each with NwN_{w} waypoints defined by (x,y)(x,y) coordinates and heading. All waypoints are transformed into local coordinates using the first waypoint of each polyline as the origin.
+An MLP-Mixer encoder processes these route polylines in the same manner as the map encoder, capturing both waypoint-wise spatial relations and inter-feature dependencies. The resulting ego-route encoding has shape [Nr,D][N_{r},D].
+Traffic Signal Encoder.
+Traffic signals are represented by their stop points. Since we adopt relative spatial encoding, only the current signal phase (e.g., red, yellow, green) is encoded. An MLP Embedding layer converts each signal state into a feature tensor of shape [Ns,D][N_{s},D].
+Relative Relation Encoder.
+To model spatial relationships among all scene elements, we compute pairwise relative attributes between every pair (i,j)(i,j). The relative distance and heading are computed as follows: (1) for agents, using the last observed position; (2) for map elements, using the first waypoint of each polyline; and (3) for traffic signals, using the stop point position. Self-relations are assigned a small constant.
+An MLP-based Fourier Embedding relation encoder [63] encodes these pairwise relations into a relation tensor of shape [N+Nm+Ns,N+Nm+Ns,D][N+N_{m}+N_{s},N+N_{m}+N_{s},D], enabling subsequent attention modules to incorporate spatial context and topology-aware reasoning.
+Query-centric Transformer Encoder.
+The Transformer encoder is employed to extract relationships among all scene elements. It comprises a stack of query-centric attention layers, which use the same attention mechanism in S1. The relative relation encodings are incorporated into this encoder. All scene elements (agents, map polylines, and traffic signals) are concatenated into a tensor of shape [N+Nm+Ns,D][N+N_{m}+N_{s},D], which is input to the Transformer. After passing through several attention layers, the Transformer learns to capture the interactions and relationships between the scene elements. Invalid elements are masked out during the attention calculations. The final scene context encoding retains its original shape [N+Nm+Ns,D][N+N_{m}+N_{s},D]. The relative position and heading differences between elements ii and jj are encoded as edge attributes, forming a relation encoding tensor 𝐞i→j\mathbf{e}^{i\rightarrow j}. The relative cross-attention (RCA) is defined as:
+R​C​A​(Qi,K,V,𝐞)\displaystyle RCA(Q^{i},K,V,\mathbf{e})
+=softmax​(𝐪iD​[{𝐤j+𝐞i→j}j∈Ω⁡(j)]T)\displaystyle=\text{softmax}\Bigg(\frac{\mathbf{q}^{i}}{\sqrt{D}}\Bigg[\Big\{\mathbf{k}^{j}+\mathbf{e}^{i\rightarrow j}\Big\}_{j\in\Omega(j)}\Bigg]^{T}\Bigg)
+×({𝐯j+𝐞i→j}j∈Ω⁡(j)),\displaystyle\hskip 9.24994pt\times\Bigg(\Big\{\mathbf{v}^{j}+\mathbf{e}^{i\rightarrow j}\Big\}_{j\in\Omega(j)}\Bigg),
+(S1)
+where 𝐪i,𝐤j,𝐯j\mathbf{q}^{i},\mathbf{k}^{j},\mathbf{v}^{j} represent the query, key, and value elements respectively, each containing relevant element-centric information, and j∈Ω⁡(j)j\in\Omega(j) defines the set of indices corresponding to neighboring elements.
+A.2 Decoder
+Noised Future Encoder.
+We first compute each agent’s control actions (acceleration and yaw rate) from their logged trajectories. These actions are normalized to form a clean action tensor of shape [N,Ta,2][N,T_{a},2], where TaT_{a} denotes the reduced temporal dimension obtained via action chunking, which improves computational and memory efficiency.
+Gaussian noise is then applied to the clean actions, which are subsequently transformed into noisy physical states (positions, headings, and velocities) through a differentiable dynamics function, resulting in a tensor of shape [N,Ta,5][N,T_{a},5]. The noised states are encoded using an MLP. Mask and timestep embeddings are then added to produce the noised future query tensor of shape [N,Ta,D][N,T_{a},D], serving as the input to the denoising Transformer.
+Transformer Denoiser.
+The denoiser consists of stacked Transformer blocks, each containing complementary attention layers that operate over different relational dimensions:
+•
+Intra-Agent Temporal Attention. A multi-head self-attention layer extracts temporal dependencies within each agent’s future trajectory.
+•
+Inter-Agent Interaction Attention. The outputs are passed through a cross-attention layer that models inter-agent interactions. Invalid or missing agents are masked. Relation encodings from the encoder are used as positional and relational priors (inter-agent relations) in this attention computation.
+•
+Agent-Scene Condition Cross-Attention. A cross-attention layer fuses the agent features with scene context representations from the encoder (map, traffic lights, and agents). For planning tasks, the ego agent receives additional conditioning through cross-attention with the ego-route encoding, which provides route-level geometric and semantic guidance. This route information is exclusively accessible to the ego agent. Relation encodings for agents and scene elements (map polylines, traffic agents, traffic lights, and optional ego-route polylines) are incorporated into this attention process.
+Residual connections are applied across all Transformer layers to stabilize optimization and preserve gradient flow. The final denoised latent tensor is decoded with an MLP that outputs denoised action sequences for each agent.
+Trajectory Decoder.
+An auxiliary MLP decoder operates directly on the agent-specific scene context encodings to predict future trajectories of shape [N,M,T,3][N,M,T,3], where MM is the number of trajectory modalities. This auxiliary prediction branch stabilizes training and encourages the scene encoder to learn trajectory-relevant representations.
+Differentiable Dynamic Function.
+We adopt the differentiable dynamics function from [18] to convert predicted agent actions (acceleration and yaw rate) into corresponding physical states (positions and headings), conditioned on each agent’s current state. As this function is differentiable, it is integrated into the model as a trainable layer, enabling end-to-end gradient propagation through both the kinematic transformation and the denoising process.
+A.3 Model Parameters
+The primary parameters used in our MDG model are summarized in Tab. S1 and Tab. S2.
+Separate configurations are adopted for the Waymo and nuPlan experiments to account for differences in scene complexity and task requirements. Unless otherwise specified, parameters in the nuPlan setup are identical to those in the Waymo configuration.
+Table S1: Model Parameters for Waymo Experiments
+Parameter
+Value
+Description
+NN
+128
+Number of agents per scene
+NmN_{m}
+320
+Number of map polylines
+NwN_{w}
+16
+Number of waypoints per polyline
+NsN_{s}
+16
+Number of traffic lights
+HH
+11
+History steps
+TT
+80
+Future steps
+TaT_{a}
+40
+Reduced future timesteps
+DD
+256
+Hidden dimension
+MM
+6
+Number of trajectory modalities in predictor
+Modality encoder layers
+2
+Number of MLP-Mixer layers in the encoder
+Encoder layers
+6
+Number of query-centric Transformer layers
+Decoder blocks
+2
+Number of Transformer denoising blocks
+Attention heads
+8
+Number of attention heads per layer
+Dropout rate
+0.1
+Dropout probability
+Feed-forward dimension
+1024
+Dimension of the feed-forward network
+Action chunk
+2
+Action sequence granularity
+Action mean
+[0.0,0.0][0.0,0.0]
+Mean of action distribution [acceleration, yaw rate]
+Action std
+[1.0,0.5][1.0,0.5]
+Standard deviation of action distribution [acceleration, yaw rate]
+Table S2: Model Parameters for nuPlan Experiments
+Parameter
+Value
+Description
+NN
+32
+Number of agents per scene
+NmN_{m}
+256
+Number of map polylines
+NmN_{m}
+32
+Number of ego-route polylines
+NwN_{w}
+20
+Number of waypoints per polyline
+HH
+20
+History steps
+TT
+80
+Future steps
+B Training Details
+The training objective combines two loss components and invalid agents and timesteps are excluded:
+ℒ=ℒd+λ​ℒp,\mathcal{L}=\mathcal{L}_{d}+\lambda\mathcal{L}_{p},
+(S2)
+where ℒd\mathcal{L}_{d} represents the denoising loss, and ℒp\mathcal{L}_{p} is an auxiliary prediction loss, and λ=5\lambda=5 is the balance weight. The prediction loss ℒp\mathcal{L}_{p} is defined as:
+ℒp=1N​∑i=1N𝒮​ℒ1​(𝐬^i∗−𝐬ig​t),i∗=arg⁡minm⁡‖𝐬^im−𝐬ig​t‖2,\mathcal{L}_{p}=\frac{1}{N}\sum_{i=1}^{N}\mathcal{SL}_{1}(\mathbf{\hat{s}}^{*}_{i}-\mathbf{s}^{gt}_{i}),\,{i}^{*}=\arg\min_{m}\|\mathbf{\hat{s}}^{m}_{i}-\mathbf{s}^{gt}_{i}\|_{2},
+(S3)
+where 𝒮​ℒ1\mathcal{SL}_{1} denotes the smooth L1L_{1} loss applied to the best-predicted trajectory 𝐬^i∗\mathbf{\hat{s}}^{*}_{i}, defined as the trajectory with the minimal L2L_{2} from the ground truth 𝐬ig​t\mathbf{s}^{gt}_{i}.
+Figure S1: Illustration of the proposed training noise masking strategy. Top: Temporal masking; Bottom: Agent masking. Each column shows an example under either a high or low masking rate.
+We propose a novel masking strategy that distributes the masking rate across training batches and applies masking randomly along either the temporal or agent axis. This approach facilitates adaptive denoising generation during inference and guidance. The training procedure is detailed in Algorithm 1. The strategy involves randomly selecting masking patterns: masking over time or masking over agents. For each training sample, a masking rate δ\delta is assigned. When masking over time, a δ\delta fraction of the later timesteps for each agent are fully noised, while other timesteps are randomly assigned noise levels that progressively increase. When masking over agents, a δ\delta fraction of the agents are fully noised with the highest noise levels, and the remaining agents are randomly assigned lower noise levels, while the noise levels for an individual agent remain consistent across timesteps. Importantly, the masking rate δ\delta is evenly distributed across all samples in a batch to ensure robust learning. Fig. S1 illustrates both masking types under high and low masking rates.
+Algorithm 1 Training Procedure for MDG
+1:
+Input: Data XX, Noise schedule α\alpha, Noise level KK, Denoising model 𝒟θ\mathcal{D}_{\theta},
+2:
+Output: Trained model 𝒟θ∗\mathcal{D}_{\theta^{*}}
+3:
+Initialize model parameters θ\theta
+4:
+for Each training batch XbX_{b} do
+5:
+for Each sample x∈Xbx\in X_{b} do
+6:
+Randomly select masking type: time-axis or agent-axis
+7:
+Assign masking rate δ∈[0,1]\delta\in[0,1]
+8:
+if masking over time then
+9:
+Apply full noise to δ\delta fraction of later timesteps
+10:
+Assign random progressively increasing noise levels to remaining timesteps
+11:
+else
+12:
+Apply full noise to δ\delta fraction of agents
+13:
+Randomly assign noise levels across timesteps for each agent
+14:
+end if
+15:
+Generate noise mask 𝐦\mathbf{m} and add noise to xx according to schedule α⁡(𝐦)\alpha(\mathbf{m})
+16:
+end for
+17:
+Perform a forward pass of the model on XbX_{b}
+18:
+Compute loss ℒ\mathcal{L}
+19:
+Backpropagate the loss and update θ\theta using an optimizer
+20:
+end for
+For Waymo experiments, to balance computational efficiency and model performance, we limit training to the 64 agents nearest to the labeled self-driving car (including itself). This reduces GPU memory usage while accommodating most scenarios, as they typically involve fewer than 64 valid agents. During testing, the model can scale up to 128 agents, leveraging the flexible attention mechanisms of the Transformer architecture.
+For the nuPlan experiments, following established practice [4, 57], we apply random perturbations to the current state as data augmentation. A short interpolation segment is inserted to ensure a physically plausible transition, allowing the model to remain robust to perturbations and converge back to the ground-truth trajectory.
+Training is performed on eight NVIDIA L40S GPUs using the AdamW optimizer with a weight decay of 0.01 and BFloat16 precision. The set of training hyperparameters is provided in Tab. S3.
+Table S3: Hyperparameters for Model Training
+Hyperparameter
+Value
+Description
+Noise levels
+5
+Number of distinct noise levels
+Learning rate
+0.0002
+Initial learning rate
+LR decay step
+2000
+Step interval for learning rate decay
+LR warmup step
+1000
+Warmup steps at the beginning
+LR decay factor
+0.98
+Multiplicative decay factor
+Batch size
+4
+Number of samples per GPU
+Training epochs
+20
+–
+Gradient clip
+1.0
+Maximum gradient norm for clipping
+C Inference Details
+Multi-step Denoising.
+Our proposed MDG framework offers flexibility during inference by enabling multi-step generation along either the temporal axis or the agent axis. Below, we elaborate on the inference process of our masked denoising model. The inference begins by initializing the process with full Gaussian noise, corresponding to a mask 𝐦¯L\mathbf{\bar{m}}_{L} that fully covers the data with noise. This noisy input, along with the corresponding mask, is fed into the denoising model to generate an intermediate clean sample. In the subsequent iteration, the generated clean sample is re-noised according to the noise mask at the next step 𝐦¯L−1\mathbf{\bar{m}}_{L-1}. This noised sample is then passed through the model for denoising. This iterative process continues until the final step, where the final denoised sample is obtained. The complete inference procedure is illustrated in Algorithm 2.
+Algorithm 2 Inference Procedure for MDG
+1:
+Input: Denoising step LL, Noise mask schedule {𝐦¯ℓ}ℓ=L0\{\mathbf{\bar{m}}_{\ell}\}_{\ell=L}^{0}, Noise schedule α\alpha, Denoising model 𝒟θ\mathcal{D}_{\theta}
+2:
+Output: Denoised sample 𝐱^=𝐳0\mathbf{\hat{x}}=\mathbf{z}_{0}
+3:
+Initialize 𝐳L∼𝒩⁡(0,𝐈)\mathbf{z}_{L}\sim\mathcal{N}(0,\mathbf{I}) {Start with full Gaussian noise}
+4:
+for ℓ=L\ell=L to 11 do
+5:
+𝐱^ℓ←𝒟θ​(𝐳ℓ,𝐦¯ℓ)\mathbf{\hat{x}}_{\ell}\leftarrow\mathcal{D}_{\theta}(\mathbf{z}_{\ell},\mathbf{\bar{m}}_{\ell}) {Denoise the current sample}
+6:
+𝐳ℓ−1←α⁡(𝐦¯ℓ−1)​𝐱^ℓ+1−α⁡(𝐦¯ℓ−1)​ϵ,ϵ∼𝒩⁡(0,𝐈)\mathbf{z}_{\ell-1}\leftarrow\sqrt{\alpha(\mathbf{\bar{m}}_{\ell-1})}\mathbf{\hat{x}}_{\ell}+\sqrt{1-\alpha(\mathbf{\bar{m}}_{\ell-1})}\epsilon,\ \epsilon\sim\mathcal{N}(0,\mathbf{I}) {Re-noise for next step}
+7:
+end for
+8:
+Return 𝐳0\mathbf{z}_{0} {Final denoised output}
+The design of denoising schedules at inference time is important. We propose three strategies for this purpose. 1) Single-step Denoising: The model produces a clean output in a single pass starting from a fully masked noisy input. 2) Temporal Axis Denoising: Denoising proceeds progressively along the temporal dimension, analogous to autoregressive next-step generation. The noise level at each step is adjusted based on the remaining timesteps and the predefined noise scale, enabling flexible and fine-grained temporal refinement. 3) Agent Axis Denoising: Similar to temporal-axis denoising, this strategy iterates along the agent dimension instead. It offers flexibility in the ordering and progression of agents, which can be advantageous in multi-agent scenarios with heterogeneous importance or interaction structures. Fig. S2 illustrates an example of the temporal-axis inference schedule. These flexible strategies allow the MDG framework to tailor its denoising process to diverse tasks and operational constraints.
+Figure S2: Example of a five-step temporal-axis denoising schedule used during inference.
+Guidance Imposition.
+The training mechanism of the MDG model facilitates a straightforward yet effective guidance imposition method to change the behavior of selected target agents while preserving the reactivity of other agents and maintaining overall scene consistency. This method involves replacing the denoised trajectories of the target agents with modified ones and adding small controlled noise. The adjusted trajectories are then fed into the next denoising iteration. To implement this, we define a guidance noise mask 𝐠¯\mathbf{\bar{g}}, assigning a fixed low noise level α=0.8\alpha=0.8 to all timesteps of the target agents while leaving other agents unaffected. This mask remains consistent throughout the denoising generation process, and the noise mask schedule controls the denoising of other agents. This design allows us to explicitly optimize the trajectories of the target agents or replace them with prior prediction results, without compromising the overall scene dynamics. The guidance procedure is illustrated in Algorithm 3. Notably, unlike diffusion-based models [21, 59], our method avoids differentiating through the denoiser, which shows significantly faster inference speeds, enhancing its practical applicability.
+Algorithm 3 Guidance Imposition Procedure for MDG
+1:
+Input: Noise mask schedule {𝐦¯ℓ}ℓ=L0\{\mathbf{\bar{m}}_{\ell}\}_{\ell=L}^{0}, Guidance noise mask 𝐠¯\mathbf{\bar{g}}, Denoising schedule α\alpha, Denoising model 𝒟θ\mathcal{D}_{\theta}, Objective function 𝒥\mathcal{J}
+2:
+Output: Denoised sample 𝐱^=𝐳0\mathbf{\hat{x}}=\mathbf{z}_{0}
+3:
+Initialize 𝐳L∼𝒩⁡(0,𝐈)\mathbf{z}_{L}\sim\mathcal{N}(0,\mathbf{I}) {Start with full Gaussian noise}
+4:
+for ℓ=L\ell=L to 11 do
+5:
+𝐱^ℓ←𝒟θ​(𝐳ℓ,𝐦¯ℓ)\mathbf{\hat{x}}_{\ell}\leftarrow\mathcal{D}_{\theta}(\mathbf{z}_{\ell},\mathbf{\bar{m}}_{\ell}) {Denoise the current sample}
+6:
+𝐱^ℓM←𝒥⁡(𝐱^ℓ)\mathbf{\hat{x}}_{\ell}^{M}\leftarrow\mathcal{J}(\mathbf{\hat{x}}_{\ell}) {Modify the target agents’ trajectories on the clean sample}
+7:
+𝐳ℓ−1←α⁡(max⁡(𝐦¯ℓ−1,𝐠¯))​𝐱^ℓM+1−α⁡(max⁡(𝐦¯ℓ−1,𝐠¯))​ϵ,ϵ∼𝒩⁡(0,𝐈)\mathbf{z}_{\ell-1}\leftarrow\sqrt{\alpha(\mathbf{\max(\bar{m}}_{\ell-1},\mathbf{\bar{g}}))}\mathbf{\hat{x}}_{\ell}^{M}+\sqrt{1-\alpha(\mathbf{\max(\bar{m}}_{\ell-1},\mathbf{\bar{g}}))}\epsilon,\ \epsilon\sim\mathcal{N}(0,\mathbf{I}) {Apply guidance mask and re-noise for the next step}
+8:
+end for
+9:
+Return 𝐳0\mathbf{z}_{0} {Final denoised output}
+Table S4: Influence of the auxiliary trajectory predictor on closed-loop performance
+Task
+Predictor
+Main Metric (↑\uparrow)
+minADE (m) (↓\downarrow)
+Waymo Sim Agents
+✓
+0.7842 (Realism Meta)
+1.3123
+–
+0.7682
+1.4117
+nuPlan Val14-NR
+✓
+89.75 (Closed-loop Score)
+–
+–
+86.90
+–
+Table S5: Influence of action-to-state conversion on open-loop multi-agent trajectory prediction
+Method
+CR (%) ↓\downarrow
+OR (%) ↓\downarrow
+SADE (m) ↓\downarrow
+minSADE (m) ↓\downarrow
+W/ conversion
+4.875
+3.274
+3.122
+1.840
+W/o conversion
+8.875
+6.066
+4.353
+2.853
+Table S6: Influence of model scale on open-loop multi-agent trajectory prediction
+Scale
+# Model Params
+CR (%) ↓\downarrow
+OR (%) ↓\downarrow
+SADE (m) ↓\downarrow
+minSADE (m) ↓\downarrow
+D=128
+2.5M
+5.477
+4.585
+3.714
+2.358
+D=256
+10.0M
+4.875
+3.274
+3.122
+1.840
+D=512
+39.4M
+4.905
+3.425
+3.289
+1.921
+Table S7: Ablation on attention mechanisms in the MDG denoiser on open-loop multi-agent trajectory prediction
+Attention Modules
+Metrics
+Intra-Agent
+Inter-Agent
+Agent-Scene
+CR (%) ↓\downarrow
+SADE (m) ↓\downarrow
+minSADE (m) ↓\downarrow
+✓
+✓
+✓
+4.875
+3.122
+1.840
+✓
+–
+✓
+6.821
+3.580
+2.060
+–
+✓
+✓
+5.612
+3.460
+1.990
+–
+–
+✓
+9.964
+4.070
+2.310
+Table S8: Detailed performance metrics of MDG across different benchmark splits
+Benchmark
+Score
+Collision
+TTC
+Drivable area
+Driving direction
+Comfort
+Ego progress
+Speed limit
+Val14 Non-Reactive
+90.45
+96.10
+91.80
+98.77
+99.69
+94.87
+94.30
+96.95
+Val14 Reactive
+83.89
+93.54
+88.33
+98.33
+99.58
+90.01
+86.58
+97.82
+Test14 Non-Reactive
+90.16
+95.93
+91.46
+98.78
+99.69
+94.51
+94.08
+96.85
+Test14 Reactive
+83.21
+93.23
+87.70
+98.15
+99.59
+89.34
+86.08
+97.85
+D Experiment Details
+D.1 Evaluation Metrics
+The evaluation metrics employed in the Waymo Sim Agents benchmark are detailed in [30]. These metrics are designed to quantify the distributional divergence between ground-truth agent trajectories and simulated agent trajectories. The evaluation contains three key aspects: kinematic features, interactive features (e.g., time-to-collision (TTC), collision rate, distance to the nearest object), and map-based features (e.g., off-road and distance to road edge). A meta-composite realism score aggregates these components and serves as the primary evaluation metric.
+For the nuPlan benchmark, we employ the closed-loop evaluation metrics defined in [23]. These include No At-Fault Collisions, Drivable Area Compliance, Making Progress, Driving Direction Compliance, TTC Within Bound, Progress Along Route Ratio, Speed Limit Compliance, and Comfort. The individual scores are weighted to produce the final Closed-Loop Score (CLS).
+In addition to these benchmark-specific metrics, we report several supplementary measures to compare our model against state-of-the-art methods in open-loop settings. These metrics include:
+Collision Rate (CR). This metric measures the average collision rate per scene (the number of colliding agents divided by the total number of agents), averaged by the total number of testing scenarios:
+CR=1NT​∑NT1NS​1NA​∑j=1NS∑i=1NA𝟏c​(sij),\text{CR}=\frac{1}{N_{\text{T}}}\sum_{N_{\text{T}}}\frac{1}{N_{\text{S}}}\frac{1}{N_{\text{A}}}\sum_{j=1}^{N_{\text{S}}}\sum_{i=1}^{N_{\text{A}}}\mathbf{1}_{c}(s^{j}_{i}),
+(S4)
+where NTN_{\text{T}} is the number of test scenarios, NSN_{\text{S}} is the number of samples, NAN_{\text{A}} is the total number of modeled agents in a scenario, and sijs_{i}^{j} is the trajectory of agent ii of sample jj. 𝟏c​(sij)\mathbf{1}_{c}(s^{j}_{i}) is an indicator function that equals 1 if the simulated trajectory results in a collision, and 0 otherwise.
+Off-road Rate (OR). This metric quantifies the proportion of agents deviating off-road. It is calculated as the average off-road rate per scene (samples and agents), averaged by the total number of test scenarios:
+OR=1NT​∑NT1NS​1NA​∑j=1NS∑i=1NA𝟏o​(sij),\text{OR}=\frac{1}{N_{\text{T}}}\sum_{N_{\text{T}}}\frac{1}{N_{\text{S}}}\frac{1}{N_{\text{A}}}\sum_{j=1}^{N_{\text{S}}}\sum_{i=1}^{N_{\text{A}}}\mathbf{1}_{o}(s^{j}_{i}),
+(S5)
+where 𝟏o​(sij)\mathbf{1}_{o}(s^{j}_{i}) is an indicator function that equals 1 if the simulated trajectory veers off-road (e.g., outside the road boundary), and 0 otherwise. Note that we exclude those agents that are already off-road or labeled as pedestrians.
+Scene Average Displacement Error (SADE). SADE computes the average Euclidean distance (L2 norm) between logged ground-truth trajectories and simulated trajectories across all agents and scenarios:
+SADE=1NT​∑NT1NS​1NA​∑j=1NS∑i=1NA‖sij−sig​t‖2,\text{SADE}=\frac{1}{N_{\text{T}}}\sum_{N_{\text{T}}}\frac{1}{N_{\text{S}}}\frac{1}{N_{\text{A}}}\sum_{j=1}^{N_{\text{S}}}\sum_{i=1}^{N_{\text{A}}}\|s^{j}_{i}-s^{gt}_{i}\|_{2},
+(S6)
+where sig​ts^{gt}_{i} represents the ground-truth trajectory of an agent.
+Minimum SADE (minSADE). This metric captures the minimum SADE (averaged over objects and minimum over samples), providing a measure of the best-case alignment with ground truth.
+minSADE=1NT​∑NTminj⁡1NA​∑i=1NA‖sij−sig​t‖2.\text{minSADE}=\frac{1}{N_{\text{T}}}\sum_{N_{\text{T}}}\min_{j}\frac{1}{N_{\text{A}}}\sum_{i=1}^{N_{\text{A}}}\|s_{i}^{j}-s^{gt}_{i}\|_{2}.
+(S7)
+Goal-reach Rate (GR). This metric measures the average number of agents that successfully reach their assigned goals across all scenarios. An agent is considered to have reached its goal if the distance between its position and the goal position is less than 1 meter. The final value is obtained by averaging over the total number of scenarios.
+D.2 Baseline Methods for Open-loop Tasks
+SMART [49] is a state-of-the-art autoregressive next-token generation model for traffic agent simulation, achieving top performance on the Waymo Sim Agents benchmark. In our experiments, we use the tiny variant of SMART with 7M parameters. We adopt the open-source implementation provided in CAT-K [53] and follow the default training and inference settings. To ensure a fair comparison, we do not perform closed-loop fine-tuning and only use the first-stage behavior cloning training.
+VBD [18] is a diffusion-based generative model for traffic agent simulation and ranked second in the 2024 Waymo Sim Agents Challenge. VBD performs joint trajectory diffusion, where all agents at a given diffusion step share the same noise level. We reproduce the model using the authors’ open-source implementation and evaluate it with five diffusion steps, generating the final predictions under this configuration.
+MTR [39] is a high-performance motion prediction model achieving state-of-the-art results on the Waymo Motion Prediction benchmark. We adapt MTR for multi-agent simulation by using the same encoder as in our model and extending the decoder to produce predictions for all agents simultaneously. Predefined trajectory anchors serve as initial queries for each agent, allowing marginal predictions for all agents in a single forward pass without iterative querying.
+E Additional Results
+E.1 Ablation Studies
+Influence of the Auxiliary Predictor.
+To examine the effect of the auxiliary trajectory predictor in the model, we conduct an ablation study by removing the predictor head from the model. As summarized in Tab. S4, excluding the predictor leads to a consistent decline in performance across both benchmarks. On the Waymo Sim Agents evaluation, the realism meta-metric drops from 0.7842 to 0.7682, while minADE increases from 1.3123 m to 1.4117 m, reflecting degraded simulation realism and motion accuracy. Similarly, on the nuPlan Val14 benchmark, CLS decreases from 89.75 to 86.90, indicating reduced planning performance. These results demonstrate that the auxiliary predictor enhances representation learning within the scene encoder by providing trajectory-level supervision.
+Influence of Action-to-State Conversion.
+The Transformer-based denoiser operates on a spatiotemporal representation of agent behaviors. To better capture motion dynamics, a differentiable kinematic function converts agent actions (e.g., acceleration and yaw rate) into corresponding physical states (x,y,θ,v)(x,y,\theta,v), which are then encoded and denoised. We evaluate the impact of this action-to-state conversion on multi-agent open-loop trajectory prediction. All models are trained with five noise levels and evaluated using five-step temporal denoising to ensure consistent settings.
+As shown in Tab. S5, integrating the conversion module substantially improves all evaluation metrics. Specifically, incorporating physical state transformation reduces collision and off-road rates by more than 40% and decreases both SADE and minSADE by a significant margin. This improvement highlights the importance of embedding kinematic consistency within the denoiser: the conversion enables the model to reason over sequential dynamics rather than isolated action tokens, resulting in more physically coherent and accurate trajectory generation.
+Influence of Model Scale.
+We examine the impact of model scale on open-loop prediction performance by varying the hidden dimension of the Transformer while keeping the number of layers fixed. All models are trained for the same number of epochs, with batch sizes adjusted to fit GPU memory constraints. As shown in Tab. S6, enlarging the hidden dimension from 128 to 256 consistently improves performance across all metrics. However, further scaling to 512 yields no additional gains, indicating diminishing returns.
+This saturation may stem partly from smaller batch sizes used at larger scales, but the primary factor is likely the limited training data, which restricts the model’s ability to fully leverage its increased capacity.
+Influence of Attention in Denoiser.
+We analyze the contribution of each attention module in the Transformer denoiser. As reported in Tab. S7, removing any of the three components consistently degrades prediction performance across all metrics, while the full model achieves the best overall results. These findings highlight the complementary roles of intra-agent, inter-agent, and agent-scene attention in the denoiser.
+Figure S3: Visualization of the denoising process over time with five steps. Clean, denoised samples predicted by the MDG model at each step are shown. The process begins with similar predictions and gradually evolves to generate diverse future outcomes, emphasizing temporal behavior refinement and increased sample diversity across the time horizon.
+Figure S4: Visualization of the denoising process across agents over five steps. Clean, denoised samples predicted by the MDG model at each step are shown. Initial predictions for agents with high noise levels are suboptimal, but iterative refinement improves trajectory accuracy and enhances the diversity of behaviors.
+Figure S5: Comparison of a simple one-step denoising method and the closed-loop one-step reuse denoising method. The reuse method demonstrates improved temporal consistency and smoother planning trajectories for the ego agent.
+Figure S6: Comparison between MDG and Diffusion Planner in a nuPlan scenario. Top: The Diffusion Planner produces temporally inconsistent trajectories, leading to a collision. Bottom: MDG maintains consistent trajectories through a closed-loop denoising strategy and successfully completes the scenario without collisions.
+E.2 Visualization
+Denoising Process.
+We provide visualizations of the denoising process to illustrate its behavior. Fig. S3 depicts the temporal denoising process over five steps. Initially, the denoising results exhibit similarities across predictions. However, as the process progresses, subsequent denoising steps yield increasingly distinct outcomes for future predictions. Temporal denoising primarily focuses on the agents’ dynamic behaviors, and increasing the number of denoising steps enables greater variation in intermediate actions. This, in turn, enhances the behavioral diversity across the entire time horizon.
+In Fig. S4, we demonstrate the denoising process along the agents over five steps. Unlike temporal denoising, agent-axis denoising emphasizes iterative trajectory-level refinement. Early denoising results are suboptimal for agents with high noise levels. However, as the denoising progresses, the trajectories become increasingly refined. This iterative process leads to a gradual determination of agents’ behaviors, ultimately producing diverse and multi-modal joint agent trajectories.
+Closed-loop Reuse.
+An example of the closed-loop reuse denoising method in the Waymo dataset is illustrated in Fig. S5. In the case of a simple one-step denoising method, the ego agent’s planning results exhibit significant variability across consecutive frames, even with small intervals, indicating poor temporal consistency. In contrast, the closed-loop one-step reuse method demonstrates improved temporal consistency, yielding smoother planning trajectories and better overall planning performance.
+Comparison on nuPlan Data.
+We compare MDG and the Diffusion Planner [57] in a representative nuPlan scenario, as shown in Fig. S6. The Diffusion Planner generates trajectories that lack temporal coherence across planning steps, causing the ego vehicle to drift from a safe course and ultimately collide with surrounding traffic. In contrast, MDG preserves temporal consistency through its closed-loop denoising mechanism, enabling stable motion planning and safe scenario completion.
+E.3 Detailed Benchmark Results
+Tab. S8 presents the detailed metrics of the MDG (1-step closed-reuse) method on the nuPlan benchmarks. Performance on reactive settings is lower primarily due to the simplistic IDM used for reactive agents, which produces unrealistic behaviors and artificial gaps.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

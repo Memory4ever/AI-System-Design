@@ -1,0 +1,1146 @@
+1Introduction
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+3 Overview of TwIST
+3.1 Subnet Generator
+3.2 Dispatcher
+3.3 Aggregator
+3.4 Algorithmic Properties
+4 Implementation
+4.1 TwIST Variants
+4.2 Pruning Implementation
+5 Experiments
+5.1 Subnet Quality
+5.2 Training Efficiency
+6 Conclusion and Future Work
+References
+A Background and Notation
+A.1 Key Components
+A.2 Transformer Layer Architecture
+A.3 Initialization
+B Additional Experiments
+B.1 Additional System Stability Experiments
+B.2 Additional Architectural Robustness Experiments
+C Computing memory and communication
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.03983v1 [cs.LG] 06 Nov 2025
+[p1]
+marginparsep has been altered.
+topmargin has been altered.
+marginparwidth has been altered.
+marginparpush has been altered.
+[p2]
+The page layout violates the ICML style.
+[p3]
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+[p4]
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+[p5]
+TwIST: Rigging the Lottery in Transformers with
+Independent Subnetwork Training
+[p6]
+Michael Menezes 1
+Barbara Su 1
+Xinze Feng 1
+Yehya Farhat 1
+Hamza Shili 1
+Anastasios Kyrillidis 1
+††footnotetext: 1Department of Computer Science, Rice University, Texas, USA.
+Correspondence to: Anastasios Kyrillidis <anastasios@rice.edu>.
+[abstract1] Abstract
+We introduce TwIST, a novel distributed system for efficient Large Language Model (LLM) training. Motivated by our “golden lottery ticket hypothesis,” TwIST trains subnetworks in parallel, periodically aggregating and resampling, yielding high-performance subnets (“golden tickets”) that require no fine-tuning. This enables robust, zero-cost pruning at deployment, achieving perplexity scores close to state-of-the-art post-training methods while bypassing their post-training overhead (e.g., calibration, Hessian inversion). TwIST’s advantage emerges under aggressive pruning (e.g., 50%+ sparsity), where it significantly outperforms baselines; for example, achieving 23.14 PPL while the closest baseline follows at 31.64. As a structured pruning method, TwIST produces smaller, dense matrices, translating to tangible inference speedups and memory savings on commodity hardware deployments (e.g., CPUs) that lack sparse computation support. We provide the complete implementation here.
+[S1]
+1 Introduction
+[S1.p1]
+Large Language Models (LLMs) (Achiam et al., 2023, Brown et al., 2020) have reshaped the field of AI with their performance across a wide range of tasks. The Generative Pretrained Transformer (GPT) family has proven to be a powerful architecture, demonstrating generalization on diverse and complex language benchmarks (Bommarito II & Katz, 2022, Chen et al., 2021, Wei et al., 2022). However, training and deploying these models come with massive computational costs. For instance, DeepSeek-V3 has approximately 671 billion parameters. Storing such a model with half-precision floating-point numbers (FP16) would require around 1.34 TB of memory (22 bytes per parameter ×\times 671​B671\text{B} parameters). To put this into perspective, even for holding the parameters alone, this would necessitate about 17-20 NVIDIA A100 GPUs, each equipped with 80 GB of memory; real inference typically would need 25-100 A100s depending on context length and KV precision. Thus, to democratize the use of LLMs, the research community has explored powerful techniques to mitigate these resource bottlenecks, primarily through model compression. Two of the most prominent approaches are quantization and pruning.
+[S1.p2]
+Quantization reduces the memory footprint of a model by representing its parameters with lower-precision numerical formats (Dettmers et al., 2022, Frantar et al., 2022, Ahmadian et al., 2023, Yao et al., 2022). This technique is a cornerstone of model compression, with two main strategies: Post-Training Quantization (PTQ) and Quantization-Aware Training (QAT). PTQ offers a straightforward way to compress a pre-trained model but could sometimes lead to a non-neglibigle decline in accuracy. On the other hand, QAT simulates the quantization process during training, often preserving higher accuracy at the cost of increased training complexity and computational overhead. A commonality in these approaches is that the expensive full-precision full-model training rounds could still often be prerequisite.
+[S1.p3]
+A complementary approach to quantization is pruning (LeCun et al., 1989, Hassibi et al., 1993), which removes individual weights from the model. This approach is supported by concepts like the Lottery Ticket Hypothesis (LTH) (Frankle & Carbin, 2018), which claims that dense networks contain sparse “winning tickets” that can match full model accuracy. Despite LTH, the wide adoption of pruning for LLMs remains an open challenge, largely because finding these subnetworks is difficult. Some of the more successful methods require extensive retraining (Liu et al., 2018, Blalock et al., 2020) or costly iterative and fine-tuning procedures (Frankle & Carbin, 2018, Renda et al., 2020). In general, although other sparsity inducing (Evci et al., 2020, Sanh et al., 2020) or pruning-aware (Han et al., 2015b, Liu et al., 2021) training regimes have shown some moderate success, they still require multiple training passes and extensive amounts of memory. The more practical pruning techniques for LLMs are post-training pruning (PTP) methods, which compress an already trained model without any re-training (Bhuiyan et al., 2025a, Frantar & Alistarh, 2023, Sun et al., 2023). While PTP is computationally less demanding, it often still involves solving complex, and usually expensive subproblems. A common thread among these pruning strategies is that they require full-model training iterations, attempting to find important weights after this step.
+[S1.p4]
+It is unclear if the performance of current pruning algorithms represents an upper bound on the quality of sparse models. Gale et al. (2019) found that three different post-training methods all achieve about the same sparsity / accuracy trade-off. Thus, it is an open question whether better performance trade-offs are possible. Prasanna et al. (2020) study the LTH from the perspective of a pretrained BERT model (Devlin et al., 2019) and empirically confirm the existence of winning tickets. But their results also reveal other interesting insights. The same non-retrained winning lottery tickets of these models are actually not that far behind the retrained tickets. Furthermore, their work hints at the surprising viability of random pruning. While a randomly pruned and then retrained subnet often lags behind a winning ticket, its performance is not negligible. Such random pruning at initialization (Su et al., 2020, Liu et al., 2022, Gadhikar et al., 2023) is almost always favored for its simple, computationally cheap, and data independent nature.
+[S1.p5]
+Inspired by (Prasanna et al., 2020) and focusing on Transformer-based neural network training, if the main bottleneck is the expensive, iterative search for a specific “winning ticket,” and not the retraining, we ask whether we can redesign the training process itself to eliminate the search. I.e., what if, instead of creating a dense model with a few high-performing subnets, we could train a model where high performance is the default for most subnets?
+[S1.p6]
+This leads us to propose an extension of the LTH, which we term the golden lottery ticket hypothesis: A dense neural network can be trained such that the vast majority of its randomly sampled subnets achieve high performance without any subsequent training or further fine-tuning. Such a model would be inherently compressible and efficient, as sparsity could be achieved by simple random selection rather than a costly search algorithm. From here we ask: how can we regularize a model during training such that nearly any randomly sampled subnet is a “golden ticket?”
+[S1.p7]
+The practical benefits of such an approach could be significant. Consider a scenario with a diverse ecosystem of end-user devices, from high-end servers to everyday smartphones. With an inherently compressible parent model, we could deploy a spectrum of smaller “tickets” tailored to the computational capabilities of each device. This would enable a consistent user experience across different hardware, with each device running a version of the model that is not just smaller, but also comparably proficient. This paradigm shifts away from a one-size-fits-all deployment strategy to a more flexible and efficient distribution of AI.
+[S1.p8]
+Our approach and contributions. We sidestep the expensive search-and-retrain paradigm of pruning and instead introduce Transformers with Independent Subnetwork Training (TwIST), a novel distributed training algorithm that is inspired by Yuan et al. (2019), Wolfe et al. (2024), Dun et al. (2023), Hu et al. (2023), Dun et al. (2022). The algorithm is efficient compared to other standard distributed algorithms and designed to imbue the model with an inherent structural robustness. By training independent subnets across different compute nodes, where each subnet spans the same number of layers as the original mode, TwIST encourages the full model to develop a weight structure where multiple pathways are inherently performant. This approach tackles training and deployment efficiency simultaneously, aiming to produce a model that is compressible by default.
+The key contributions of our work can be summarized as follows:
+•
+[S1.I1.i1.p1]
+We introduce the golden lottery ticket hypothesis: that a dense network can be trained so that randomly sampled subnets achieve high performance without fine-tuning.
+•
+[S1.I1.i2.p1]
+We empirically validate our hypothesis on text generation, using TwIST. Demonstrating the feasibility of zero-cost pruning at deployment. As shown in Table 1, TwIST is highly competitive with SOTA methods while incurring low post-training overhead (e.g., calibration, Hessian inversion).
+•
+[S1.I1.i3.p1]
+We show that TwIST’s subnets induce both system stability and architectural robustness, making it suitable for fault-tolerant model-parallel deployments (See Figures 4 and 5).
+•
+[S1.I1.i4.p1]
+We highlight that in aggressive structured pruning scenarios TwIST excels (e.g. at a 4/12 ratio, TwIST achieves 23.14 PPL while the closest PTP baseline follows at 31.64) and unlike unstructured methods we see tangible speedups on commodity hardware.
+[S2]
+2 Background
+[S2.p1]
+Notation. Vectors and matrices are represented with bold font (e.g., 𝒙\bm{x}), while scalars by plain font (e.g., xx or SS). Capital letters distinguish matrices from vectors (e.g., 𝑾\bm{W} vs 𝒘\bm{w}). Calligraphic uppercase letters denote sets (e.g., 𝒟\mathcal{D}); the cardinality of 𝒟\mathcal{D} is represented as |𝒟||\mathcal{D}|.
+[S2.p2]
+Problem formulation. We consider a distributed training setup over SS compute nodes, where node ss holds local data 𝒟s={(𝑿i,𝒀i)}i=1|𝒟s|\mathcal{D}_{s}=\{(\bm{X}_{i},\bm{Y}_{i})\}_{i=1}^{|\mathcal{D}_{s}|}. We assume each local dataset 𝒟s\mathcal{D}_{s} is drawn independently and identically distributed (i.i.d.) from a global data distribution. Our goal is to train a transformer-based model, whose parameters are collectively denoted
+[S2.Ex1]
+𝑾={𝑾embd,𝑾proj}∪{𝑾llayer}l=1L\bm{W}=\{\bm{W}^{\text{embd}},\bm{W}^{\text{proj}}\}\cup\{\bm{W}^{\text{layer}}_{l}\}_{l=1}^{L}
+where 𝑾embd\bm{W}^{\text{embd}} is the token embedding, 𝑾proj\bm{W}^{\text{proj}} is the task specific final projection, and each layer
+[S2.Ex2]
+𝑾layer={𝑾ln,𝑾Q,𝑾K,𝑾V,𝑪attn,𝑾ffn,𝑪ffn}\bm{W}^{\text{layer}}=\{\bm{W}^{\text{ln}},\bm{W}^{Q},\bm{W}^{K},\bm{W}^{V},\bm{C}^{\text{attn}},\bm{W}^{\text{ffn}},\bm{C}^{\text{ffn}}\}
+contains the layer norm parameters (𝑾ln∈ℝdmodel×2\bm{W}^{\text{ln}}\in\mathbb{R}^{d_{\text{model}}\times 2}); the query, key, value (𝑾Q,𝑾K,𝑾V∈ℝdmodel×H​dhead\bm{W}^{Q},\bm{W}^{K},\bm{W}^{V}\in\mathbb{R}^{d_{\text{model}}\times Hd_{\text{head}}}), and output (𝑪attn∈ℝH​dhead×dmodel\bm{C}^{\text{attn}}\in\mathbb{R}^{Hd_{\text{head}}\times d_{\text{model}}}) projection matrices for multi-head attention; and the feedforward network weights (𝑾ffn∈ℝdmodel×dinner,𝑪ffn∈ℝdinner×dmodel\bm{W}^{\text{ffn}}\in\mathbb{R}^{d_{\text{model}}\times d_{\text{inner}}},\bm{C}^{\text{ffn}}\in\mathbb{R}^{d_{\text{inner}}\times d_{\text{model}}}). Moreover, we define dmodeld_{\text{model}} as the model embedding dimension, dheadd_{\text{head}} as the dimension of a single attention head, HH as the number of attention heads, and dinnerd_{\text{inner}} as the feedforward hidden dimension. The goal is to find values for 𝑾\bm{W} that achieve good accuracy on all data 𝒟=∪s𝒟s\mathcal{D}=\cup_{s}\mathcal{D}_{s}, by minimizing the following optimization objective:
+[S2.Ex3]
+𝑾⋆∈arg⁡min𝑾{ℒ(𝑾):=1S∑s=1Sℓ(𝑾s,𝒟s)},\bm{W}^{\star}\in\underset{\bm{W}}{\arg\min}~\Biggl\{\,\mathcal{L}(\bm{W}):=\frac{1}{S}\sum_{s=1}^{S}\ell\!\left(\bm{W}_{s},\mathcal{D}_{s}\right)\Biggr\},
+where ℓ⁡(𝑾s,𝒟s)=1|𝒟s|​∑(𝑿i,𝒀i)∈𝒟sℓ⁡(𝑾s,(𝑿i,𝒀i))\ell\!\left(\bm{W}_{s},\mathcal{D}_{s}\right)=\tfrac{1}{|\mathcal{D}_{s}|}\sum_{(\bm{X}_{i},\bm{Y}_{i})\in\mathcal{D}_{s}}\ell\!\left(\bm{W}_{s},(\bm{X}_{i},\bm{Y}_{i})\right). Here, ℓ⁡(𝑾s,𝒟s)\ell\!\left(\bm{W}_{s},\mathcal{D}_{s}\right) denotes the local loss function for user ss, associated with a local model 𝑾s\bm{W}_{s}, that gets aggregated with the models of other users. 𝑾s\bm{W}_{s} is either a full copy of the global model at the current training round or a selected submodel of the global one.
+[S2.p3]
+Traditional distributed training follows either data parallelism (Farber & Asanovic, 1997, Raina et al., 2009, Li et al., 2020b), where each node trains the full model on local data, or model parallelism (Dean et al., 2012, Huang et al., 2019), where model layers or partitions are split across nodes. While both optimize the same global objective, they suffer from communication bottlenecks: data parallelism requires synchronizing large dense models, and model parallelism involves fine-grained layer-level exchanges that are costly in practice. Furthermore, while achieving a global model 𝑾^≈𝑾⋆\widehat{\bm{W}}\approx\bm{W}^{\star} is the theoretical goal, a significant practical consideration remains: the deployability of this model. In many real-world scenarios, the compute nodes are resource-constrained edge devices where a large, dense model 𝑾^\widehat{\bm{W}} would incur unacceptable latency and energy costs during inference.
+[S2.p4]
+The conventional solution here is to treat model compression as a separate, post-training step. This involves taking the fully trained 𝑾^\widehat{\bm{W}} and applying pruning techniques to obtain a pruned model 𝑾^′\widehat{\bm{W}}^{\prime}, where, with a slight abuse of notation |𝑾^|≫|𝑾^′||\widehat{\bm{W}}|\gg|\widehat{\bm{W}}^{\prime}|. Such a process is notoriously expensive as it necessitates an iterative cycle of removing parameters which might require solving complex subproblems and/or extensive fine-tuning to regain the initial accuracy (Han et al., 2015a, Frantar & Alistarh, 2023, Yang et al., 2025). Moreover, it decouples the primary training objective from the ultimate goal of obtaining an efficient final model.
+[S3]
+3 Overview of TwIST
+Figure 1:
+TwIST system overview.
+(1) From a central model, (2) a subnet generator* creates diverse subnets.
+(3) A dispatcher sends these subnets via Peripheral Component Interconnect express (PCIe) to (4) multiple workers for parallel training on distinct data shards.
+(5) An aggregator updates the central model by averaging the parameters from the trained subnets using the shown formula.
+(6) The final model is then deployed to LLM (Large Language Model) clients for inference.
+(*The generator supports different heuristics for training vs. deployment.)
+[S3.p1]
+Figure 1 presents an overview of the TwIST system architecture. The design enables flexible and efficient model compression while also reducing cumulative training costs. TwIST is comprised of three main components, which abstractly relates to previous work (Yuan et al., 2019, Wolfe et al., 2024, Dun et al., 2023, Hu et al., 2023, Dun et al., 2022): (i) a subnet generator to create model blueprints based on the available edge devices, (ii) a dispatcher to materialize them on each edge device, and (iii) an aggregator to update the central model on the server. For each communication round, we first generate a set of subnetwork blueprints, create and send a subnetwork to each respective device, and finally send back the updated subnetworks to the server for aggregation. This process is repeated until convergence. For deployment, the subnetwork generator is supplied with the target constraints to construct a blueprint of the desired model size before the dispatcher sends the pruned model to the target client (edge device).
+[S3.SS1]
+3.1 Subnet Generator
+Algorithm 1 Generate Training Subnet Blueprint
+[alg1.4]
+[alg1.l0]
+0:
+NfullN_{\text{full}} (# of full model blocks), SS (# of subnets to generate), NsubN_{\text{sub}} (# of blocks per subnet), 𝒞\mathcal{C} (set of block indices common to all subnets)
+[alg1.l0a]
+0:
+𝑨∈ℕS×Nsub\bm{A}\in\mathbb{N}^{S\times N_{\text{sub}}}
+[alg1.l1]
+1:
+# Assign common blocks
+[alg1.l2]
+2:
+𝑨[:,:|𝒞|]=𝒞\bm{A}[:,:|\mathcal{C}|]=\mathcal{C}
+[alg1.l3]
+3:
+# Ensure every block is assigned
+[alg1.l4]
+4:
+for i,b∈enumerate​(𝒞′)i,b\in\text{enumerate}(\mathcal{C^{\prime}}) do
+[alg1.l5]
+5:
+𝑨⁡[imodS,|𝒞|+⌊i/S⌋]=b\bm{A}[i\bmod S,|\mathcal{C}|+\lfloor i/S\rfloor]=b
+[alg1.l6]
+6:
+end for
+[alg1.l7]
+7:
+# Ensure every subnet has Ns​u​bN_{sub} blocks
+[alg1.l8]
+8:
+for s∈range​(S)s\in\text{range}(S) do
+[alg1.l9]
+9:
+ℬfilled←set(𝑨[s,:])\mathcal{B}_{\text{filled}}\leftarrow\text{set}(\bm{A}[s,:])
+[alg1.l10]
+10:
+Nempty←Nsub−|ℬfilled|N_{\text{empty}}\leftarrow N_{\text{sub}}-|\mathcal{B}_{\text{filled}}|
+[alg1.l11]
+11:
+𝑨[s,−Nempty:]←unique_choice(ℬfilled′,Nempty)\bm{A}[s,-N_{\text{empty}}:]\leftarrow\text{unique\_choice}(\mathcal{B}_{\text{filled}}^{\prime},N_{\text{empty}})
+[alg1.l12]
+12:
+end for
+[alg1.l13]
+13:
+return [sorted(𝑨s) for 𝑨s∈𝑨][\text{sorted}(\bm{A}_{s})\textbf{ for }\bm{A}_{s}\in\bm{A}]
+[S3.SS1.p1]
+For efficient subnetwork creation during training, the subnet generator generates subnets uniformly at random while ensuring that every parameter is included in training. We focus only on the case of transformers that was missed by literature. Since subnets are formed by subsampling attention heads from the attention layers and neuron blocks from the feedforward layers, we henceforth use the term “blocks” to refer agnostically to either attention heads or feedforward layer neuron chunks. Put simply, a block is a chunk of parameters in memory. Formally, we represent the ll-th attention layer with HH attention heads as 𝑾attn={𝑾Q,𝑾K,𝑾V,𝑪attn}\bm{W}^{\text{attn}}=\{\bm{W}^{Q},\bm{W}^{K},\bm{W}^{V},\bm{C}^{\text{attn}}\}. For the ll-th feedforward layer, we define it as 𝑾ffn={𝑾ffn,𝑪ffn}\bm{W}^{\text{ffn}}=\{\bm{W}^{\text{ffn}},\bm{C}^{\text{ffn}}\}. We partition the attention layer into HH distinct blocks, where the hh-th block of the attention layer is defined as 𝑾hAttnBlock={𝑾hQ,𝑾hK,𝑾hV,𝑪hattn}\bm{W}^{\text{AttnBlock}}_{h}=\{\bm{W}^{Q}_{h},\bm{W}^{K}_{h},\bm{W}^{V}_{h},\bm{C}^{\text{attn}}_{h}\} where 𝑾hQ,𝑾hK,𝑾hV,(𝑪hattn)⊤∈ℝdmodel×dhead\bm{W}^{Q}_{h},\bm{W}^{K}_{h},\bm{W}^{V}_{h},(\bm{C}^{\text{attn}}_{h})^{\top}\in\mathbb{R}^{d_{\text{model}}\times d_{\text{head}}}. For the feedforward layer, we partition it into RR distinct blocks, where RR is a parameter that is defined by the user and influenced by the capacity of the edge device. The rr-th feedforward block is defined as 𝑾rFfnBlock={𝑾rffn,𝑪rffn}\bm{W}^{\text{FfnBlock}}_{r}=\{\bm{W}^{\text{ffn}}_{r},\bm{C}^{\text{ffn}}_{r}\} where 𝑾rffn,(𝑪rffn)⊤∈ℝdmodel×dinnerR\bm{W}^{\text{ffn}}_{r},(\bm{C}^{\text{ffn}}_{r})^{\top}\in\mathbb{R}^{d_{\text{model}}\times\frac{d_{\text{inner}}}{R}}. All other parameters (e.g layernorm, token embedding, and final projection) are shared across subnetworks.
+[S3.SS1.p2]
+By interpreting our weights as a concatenation of these blocks, the problem of creating a subnetwork simplifies to choosing which blocks from the central model should be included in each respective subnetwork. Our work focuses on the case of workers with homogeneous compute (e.g., identical GPUs). Thus, we represent the block assignment blueprint for each layer of the network at every communication round as a matrix 𝑨∈ℕS×Nsub\bm{A}\in\mathbb{N}^{S\times N_{\text{sub}}} where SS represents the number of workers and NsubN_{\text{sub}} represents the number of blocks in a subnetwork. One core idea in pruning is that some blocks are more critical than others for overall subnet performance (Michel et al., 2019, Zheng et al., 2025). For this reason one can also define a set of blocks 𝒞\mathcal{C} that is common across all subnetworks. We note that in all our experiments this is not necessary, as TwIST exhibits competitive results without the need for fixing parameters across subnetworks more than necessary (i.e., 𝒞=∅\mathcal{C}=\emptyset). We make an exception and share the entire first and last few layers to avoid severe performance drops (Kim et al., 2024).
+[S3.SS1.p3]
+Algorithm 1 provides an overview of the subnet generation algorithm used during training based on the random heuristic. Every generated subnetwork must OPENi)i) contain the set of common blocks, OPENi​i)ii) every block is assigned to at least one subnetwork, OPENi​i​i)iii) and all subnetwork must satisfy the size constraint NsubN_{\text{sub}}. These constraints can be formally defined as two inequalities Nsub≤NfullN_{\text{sub}}\leq N_{\text{full}} and Nfull−|𝒞|≤S⁡(Nsub−|𝒞|)N_{\text{full}}-|\mathcal{C}|\leq S(N_{\text{sub}}-|\mathcal{C}|). Taken together we get a bound on the size of our subnets
+[S3.Ex4]
+Nfull+(S−1)​|𝒞|S≤Nsub≤Nfull.\frac{N_{\text{full}}+(S-1)|\mathcal{C}|}{S}\leq N_{\text{sub}}\leq N_{\text{full}}.
+The above constraint only applies to subnetwork during training. When deploying, we relax our constraints and shift our focus to creating a single strong subnetwork.
+[S3.SS2]
+3.2 Dispatcher
+[S3.SS2.p1]
+The dispatcher is responsible for materializing the subnet generator’s blueprint. For this work, we employ a standard server-client network topology where the full central model is hosted on the server. After a user configures the number of blocks, the dispatcher iterates through the transformer’s layers and determines the specific weights and biases to chunk and the dimension along which to do so.
+[S3.SS2.p2]
+The shared weight matrices (e.g., word embedding and layer norms) are simply broadcasted. The remaining weight matrices (e.g., 𝑾Q,𝑾K,𝑾V,𝑪attn,𝑾ffn,𝑪ffn\bm{W}^{Q},\bm{W}^{K},\bm{W}^{V},\bm{C}^{\text{attn}},\bm{W}^{\text{ffn}},\bm{C}^{\text{ffn}}) are broken up into blocks, and based on the subnet generator’s blueprint are concatenated to form a submatrices before being scattered. This concatenation before scattering reduces the number of inter-worker communication rounds and is key to reaping the benefits in training latency demonstrated in Figure 6.
+[S3.SS3]
+3.3 Aggregator
+[S3.SS3.p1]
+The aggregator is the counterpart of the dispatcher. It combines the partially trained subnets and updates the central model parameters. The SS subnets produced by TwIST are mostly disjoint, meaning that most model parameters are not simultaneously partitioned to multiple subnetworks. Given that most parameters of the subnets are disjoint the aggregator copies the parameters back into the full central model, where no collisions occur. For the shared parameters we borrow the updated procedure of FedAvg McMahan et al. (2017) and update the shared parameters by the average value across the subnetworks. Formally the updated value of a central model parameter pp is given by
+[S3.Ex5]
+p=∑i=1Sp⋅𝟏p∈𝑾i∑i=1S𝟏p∈𝑾ip=\frac{\sum_{i=1}^{S}p\cdot\bm{1}_{p\in\bm{W}_{i}}}{\sum_{i=1}^{S}\bm{1}_{p\in\bm{W}_{i}}}
+where 𝑾i\bm{W}_{i} represents the ii-th subnet’s trainable parameters.
+[S3.SS4]
+3.4 Algorithmic Properties
+[S3.SS4.p1]
+The pursuit of desirable algorithmic properties shapes the of design of TwIST. We explore these choices here.
+[S3.SS4.p2]
+Correcting Activation Shift.
+We have theoretically shown and empirically verified that subsampling blocks (i.e., attention heads or feedforward neurons) shifts the distribution of activations under common assumptions. In particular, when sampling NsubN_{\text{sub}} out of NfullN_{\text{full}} blocks from a layer, we observe a general relationship for the layer’s output activation 𝒚\bm{y}:
+[S3.EGx1]
+𝔼[∥𝒚′∥]=NsubNfull𝔼[∥𝒚∥],\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}}}\rVert]=\sqrt{\frac{N_{\text{sub}}}{N_{\text{full}}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}}}\rVert],
+where 𝒚\bm{y} and 𝒚′\bm{y}^{\prime} are the output activations of the full and subsampled layers, respectively. We scale subnet activations prior to the residual connection in the attention and feedforward layers by NfullNsub\sqrt{\frac{N_{\text{full}}}{N_{\text{sub}}}} to counteract this effect. Derivations of the above relations are given in Appendix Theorem A.6 and Theorem A.10.
+Figure 2: TwIST’s asymptotic impact on memory for GPT-2 model variants. Subnets have half the blocks of the full model.
+[S3.SS4.p3]
+Asymptotic Memory Ratio.
+The TwIST method only partitions a subset of the parameters when forming models. Specifically, when constructing a subnet with NsubN_{\text{sub}} blocks out of a total of NfullN_{\text{full}} blocks per layer, the physical memory consumption on the hardware accelerator exceeds the ideal proportional ratio of NsubNfull\tfrac{N_{\text{sub}}}{N_{\text{full}}} due to the inclusion of unpartitioned shared parameters (e.g., embeddings and normalization layers). However, an important architectural trend in large-scale transformers is the relative increase in the proportion of attention and feedforward network parameters compared to static parameters, such as token embeddings and layer normalizations. As demonstrated by our analysis on variants of the GPT-2 architecture (Figure 2), this trend leads to an asymptotic memory convergence: for increasingly large full models, subnets comprising half the total blocks (Nfull2\tfrac{N_{\text{full}}}{2}) approach ≈50%\approx 50\% of the full model’s total physical memory footprint. This pronounced asymptotic effect corroborates the model size reduction efficacy of memory-efficient techniques targeting sparsity in attention and feedforward layers.
+[S3.SS4.p4]
+Exploration-Exploitation Trade-off.
+TwIST builds on established methods like IST-family (Yuan et al., 2019, Wolfe et al., 2024, Dun et al., 2023, Hu et al., 2023, Dun et al., 2022) or RaPTr (Panigrahi et al., 2024) and acts as a form of aggressive, structured dropout, providing strong regularization properties. By repeatedly forming new subnets throughout training using a random heuristic, TwIST unlocks a tradeoff between the full chaos of random pruning without further finetuning and the stability of a prune-at-initialization (PaI) approach. Conceptually, the dynamic resembles block coordinate descent, as the system iteratively optimizes distinct groups of parameters (i.e., subnets) (Beck & Tetruashvili, 2013), and the entire system dynamics can be understood through the lens of an exploration-exploitation trade-off (Gupta et al., 2006).
+[S3.SS4.p5]
+Exploration. A small 𝒞\mathcal{C}, NsubNfull\tfrac{N_{\text{sub}}}{N_{\text{full}}}, or repartition interval, each promote exploration as the system continuously trains samples from a diverse population of random subnets. This injection of stochasticity, compared to a static PaI method, helps prevent the optimization from getting caught in sharp local minima (Evci et al., 2019, Frankle et al., 2020, Kumar et al., 2024). Moreover, high physical subnet diversity facilitates the creation of more independent, functionally diverse subnets, giving all subnets an equal opportunity to train and effectively creating a population of “lottery tickets” (Evci et al., 2020). As seen with ensemble learning, functional diversity is a well-established method for improving robustness to perturbations and adversarial attacks, as the ensemble members are less likely to share common failure modes (Pang et al., 2019, Fort et al., 2019).
+[S3.SS4.p6]
+Exploitation. Conversely, a large 𝒞\mathcal{C}, NsubNfull\tfrac{N_{\text{sub}}}{N_{\text{full}}}, or repartition interval each promote exploitation as the pool of available subnets becomes increasingly static, and the objective narrows from exploring a variety subnets to primarily training a fixed set of shared weights as in a PaI method (Lee et al., 2019, Wang et al., 2020). This strategy yields two primary, interconnected benefits. First, it fosters greater network alignment; by forcing all subnets to co-train the same set of shared core parameters, it encourages them to find common, functionally similar solutions. This is particularly effective as 𝒞\mathcal{C} is intended to capture the components most critical to performance (Michel et al., 2019) and is analogous to hard parameter sharing in multi-task learning (Caruana, 1997). Second, this alignment, in turn, stabilizes central model performance, as the optimization process converges more consistently by exploiting a known set of functionalities.
+[S3.SS4.p7]
+The setup for success. This tradeoff reveals TwIST’s hyperparameters can be tuned to prioritize competing objectives. Leaning into exploration (via small 𝒞\mathcal{C}, low NsubNfull\tfrac{N_{\text{sub}}}{N_{\text{full}}}, or frequent repartitioning) promotes functional diversity and robustness. In contrast, leaning into exploitation (via large 𝒞\mathcal{C}, high NsubNfull\tfrac{N_{\text{sub}}}{N_{\text{full}}}, or infrequent repartitioning) fosters network alignment for a more stable and rapidly converging central model. As our work focuses on training for pruning, we choose hyperparameters (See Section 5) that lean into exploration. This choice provides the necessary stochasticity to avoid poor local minima and form a population of robust subnets, while still exploiting the shared structure 𝒞\mathcal{C} to maintain training stability and central model performance.
+[S4]
+4 Implementation
+[S4.p1]
+This section presents TwIST’s implementation. We begin with a careful treatment of the three TwIST variants that differ in their fidelity to physical partitioning. We then break down the pruning techniques in the TwIST framework, and provide the hardware configurations used in our experiments.
+[S4.SS1]
+4.1 TwIST Variants
+[S4.SS1.p1]
+Our TwIST variants include Masked TwIST, True TwIST, and Hybrid TwIST. Each variant reflects a different level of faithfulness to physically partitioning parameters and requires a different degree of modification to the source model. Masked TwIST is the simplest to implement, while both True TwIST and Hybrid TwIST require direct modification of the Hugging Face source code. We describe the three variants in order of increasing implementation complexity.
+[S4.SS1.p2]
+Masked TwIST. Masked TwIST is a simulated version of TwIST. Instead of physically scattering the parameters across workers, we emulate subnet training by masking out activations that correspond to inactive blocks.
+[S4.SS1.p3]
+For the feedforward layers, we implement this by defining a MaskingHook, which zeros out activations specified by a mask matrix. For the attention layers, we make use of the existing head_mask argument in Hugging Face’s implementation. In both cases, the module output is multiplied element-wise by the mask 𝑴\bm{M}, producing:
+[S4.Ex7]
+𝒚=𝑴⊙f⁡(𝒙),\bm{y}=\bm{M}\odot f(\bm{x}),
+so that only the active subnet contributes to the output.
+During evaluation, we disable masking by setting every element of 𝑴\bm{M} to 1.
+[S4.SS1.p4]
+This method does not require any source code modification, making it the fastest and most portable way to prototype TwIST’s behavior while maintaining functional equivalence to True TwIST at the level of gradient flow and scaling.
+[S4.SS1.p5]
+True TwIST. True TwIST introduces real physical partitioning of the model parameters and often requires changes to the transformer source code.
+In Hugging Face’s original GPT-2 implementation, each attention layer defines square projection matrices with:
+𝑾Q,𝑾K,𝑾V∈ℝdmodel×dmodel\bm{W}^{Q},\bm{W}^{K},\bm{W}^{V}\in\mathbb{R}^{d_{\text{model}}\times d_{\text{model}}}.
+To support physically smaller subnets, we must untie the width of an attention weight matrix from its height. For example, 𝑾Q\bm{W}^{Q} is the concatentation of weights for several heads and thus the second dimension of 𝑾Q\bm{W}^{Q} varies with the number of heads while the first remains fixed as it represents the token embedding dimension. Additionally, we define each layer’s width independently of other layers to add capability for sharing some layers while splitting others.
+[S4.SS1.p6]
+At runtime, a central hardware accelerator maintains the complete model parameters, while S−1S-1 workers each hold a smaller physical subset of those parameters. The central accelerator handles parameter partitioning, scattering, and aggregation, whereas each worker locally trains its assigned subnet. This design yields memory and communication savings because each worker stores, updates, and sends only the subset of parameters allocated to its subnet.
+[S4.SS1.p7]
+Hybrid TwIST. Hybrid TwIST combines the physical subnets of True TwIST with the masking strategy of Masked TwIST. The central accelerator participates in training as a regular worker while maintaining the complete parameter set. To prevent duplication of model copies on the central device, we apply masking to the central model so that it behaves like a smaller subnet during training. The remaining S−1S-1 workers train physically smaller subnets, constructed and synchronized in the same way as in True TwIST.
+[S4.SS1.p8]
+Figure 3 summarizes the three TwIST variants.
+Figure 3: Visualization of the three TwIST variants and their training dynamics in the case of S=4S=4, where Worker 11 is the central accelerator. In Masked TwIST, subnets are simulated by masking activations within a single shared model. In True TwIST, each worker trains a physically smaller subnet that is scattered from and later synchronized with the central model. In Hybrid TwIST, the central model participates in training as a masked subnet while the remaining workers train physical subnets. Within each repartition interval, the yellow regions indicate active parameters being updated during training, while the grey regions denote inactive parameters that are frozen or masked out.
+[S4.SS2]
+4.2 Pruning Implementation
+[S4.SS2.p1]
+The pruning pipeline in TwIST focuses on the same transformer modules that are partitioned during subnetwork training. To maintain flexibility, pruning is implemented through a modular architecture composed of several interoperable components. We describe the key components below and summarize how they are integrated into full multi-stage pruning workflows in the experimental section.
+[S4.SS2.p2]
+Deployment. To generate the pruned model for deployment, we mirror the subnet generation procedure used during TwIST training. These randomly sampled subnets allow cheap and efficient deployment of pruned models without requiring any complex search procedures or retraining, forming the foundation of TwIST by allowing the deployment of models of varying sizes from a single checkpoint.
+[S4.SS2.p3]
+Training Backends. We provide two distinct backends for training models. The DDP module trains the given model under data parallelism, where all workers share identical parameters. The twist module trains the model with the Masked TwIST methodology in Section 4.1.
+[S4.SS2.p4]
+Evaluation Mode. Our evaluation implementation varies depending on whether we want to evaluate the subnetwork or the full model. To evaluate the subnetwork, on one hand, we mask parameters as needed and apply the appropriate scaling hooks before performing evaluation on each worker’s subnet. Each subnet is evaluated independently, and the resulting test losses are averaged across workers. To evaluate the full model, on the other hand, we assess the model directly without additional scaling or masking.
+[S4.SS2.p5]
+Hardware Setup. We set deterministic seeds to ensure reproducibility across our experiments. Our experiments used four Tesla P100 GPUs, each with 16 GB of memory, connected via Peripheral Component Interconnect express (PCIe) for synchronized parallel execution.
+[S5]
+5 Experiments
+[S5.T1.2]
+Setting
+Ratio (κ\bm{\kappa})
+Data Parallelism
+TwIST (Ours)
+SparseGPT
+Wanda
+Z-Pruner
+Block Prune
+S​ESE
+S​ESE
+S​E6/12SE_{6/12}
+attn
+8/12
+16.14
+16.42
+16.27
+21.90
+22.91
+17.35
+17.29
+6/12
+16.81
+19.33
+17.75
+30.20
+32.56
+17.74
+17.74
+4/12
+20.06
+86.09
+27.42
+78.26
+61.12
+18.25
+18.88
+3/12
+25.76
+57.72
+44.12
+133.41
+273.46
+18.49
+19.90
+both
+8/12
+16.60
+18.30
+17.27
+66.44
+54.19
+19.67
+20.02
+6/12
+19.11
+36.19
+24.85
+247.01
+176.71
+21.32
+21.32
+4/12
+31.64
+173.66
+109.11
+617.98
+974.31
+23.14
+25.53
+3/12
+58.16
+284.59
+238.09
+1156.67
+2587.42
+24.86
+24.32
+ffn
+8/12
+16.41
+17.55
+16.85
+33.83
+31.60
+18.06
+18.48
+6/12
+17.99
+24.57
+20.65
+62.93
+63.23
+18.90
+18.90
+4/12
+24.00
+63.14
+41.57
+162.74
+174.95
+19.69
+21.39
+3/12
+32.63
+146.65
+88.64
+298.84
+361.33
+20.51
+23.51
+Table 1: Performance of subnets in terms of Perplexity (PPL).
+[S5.p1]
+We construct our experiments to verify: a) TwIST allows us to identify effective subnets at varying sparsity levels without any post-training pruning (Section 5.1); b) TwIST shows less communication cost and speeds up the training process compared to the standard data-parallel method (Section 5.2).
+[S5.p2]
+Setup. Our main experiments use the decoder-only GPT-2 causal language model with 124M parameters (Radford et al., 2019). Within each experiment, we initialize the model with GPT-2’s original configuration (12 transformer layers, 12 attention heads per layer, and a default hidden size of 768) and finetune its pretrained checkpoint for 3 epochs on the next token prediction task. We train the model using the Adam optimizer with a learning rate of 1×10−41\times 10^{-4}.
+[S5.p3]
+For TwIST, we set |C|=0|C|=0 for all layers; and share the first two and last two layers (i.e. Nsub=Nfull=12N_{\text{sub}}=N_{\text{full}}=12). The remaining 10 layers are partitioned and have the same number of blocks across all subnetworks. For these 10 layers, we vary NsubN_{\text{sub}} across experiments. For each configuration, we evaluate three subsampling settings: attention-only (attn), feedforward-only (ffn), and combined (both), where subsampling is applied exclusively to the respective area. We fix the repartition interval at 15 training batches.
+[S5.p4]
+For the training dataset, we use the official training split of WikiText-103-raw-v1, a standard benchmark for language modeling (Merity et al., 2016). By default, we use the GPT-2 BPE tokenizer to preprocess the dataset, ensure each training sequence consists of 1024 consecutive tokens, and set the batch size to 2.
+[S5.p5]
+Baseline Pipelines and Evaluation Metrics. We apply TwIST in a two-stage pipeline where we first train the model by TwIST and then extract a random subnet from the model using the module introduced in Section 4.2. For our two-stage pipeline baselines, we first train the model by the standard data-parallel method (Li et al., 2020a) and then obtain a subnet either by random subnet extraction or by the following post-training pruning methods:
+•
+[S5.I1.i1.p1]
+SparseGPT is a one-shot pruning approach that zeros a chosen subset of weights, then updates the kept weights by solving a local quadratic (Hessian-weighted) reconstruction problem so the layer’s responses on the calibration data match the original responses as closely as possible (Frantar & Alistarh, 2023).
+•
+[S5.I1.i2.p1]
+Wanda is a one-shot pruning approach that ranks weights by combining their magnitudes with input activation statistics. Pruning decisions are made using a small calibration set as well(Sun et al., 2024).
+•
+[S5.I1.i3.p1]
+Z-Pruner is a zero-shot structured pruning technique that does not rely on calibration data. It estimates weight importance using analytic, data-free proxies (e.g., norm-based sensitivity) and removes less important channels or heads in a single step (Bhuiyan et al., 2025b).
+•
+[S5.I1.i4.p1]
+Block Prune is a one-shot pruning method that prunes on weight matrices corresponding to attention and feedforward projections by partitioning each matrix into parameter blocks, and estimating the empirical Fisher of each block using a full pass over the dataset. In which the block with the lowest Fisher information are masked out (Michel et al., 2019).
+[S5.SS1]
+5.1 Subnet Quality
+[S5.SS1.p1]
+We evaluate subnet quality using evaluation perplexity on the WikiText-103 test split and report the results in Table 1. For subnet extraction (S​ESE), each attention and feedforward layer is divided into 12 parameter blocks, following the same block partitioning procedure described in Section 3.1. To ensure a fair comparison, all pipelines prune the same parameter types (attn, ffn, or both) to identical sparsity levels. We define the subnet ratio, κ\kappa, by the ratio X/12X/12, where XX indicates the number of the remaining parameter blocks after pruning or S​ESE. A smaller ratio corresponds to higher sparsity (i.e., fewer active parameters in the network). When the training and extraction sparsity differ, we denote the non-default setting as S​EX/12SE_{X/12}, where X/12X/12 represents the sparsity ratio used during training. For example, S​E6/12SE_{6/12} indicates that the TwIST model was trained with a sparsity level of 6/126/12, while retaining the capability to deploy subnets at different sparsity levels.
+[S5.SS1.p2]
+TwIST achieves perplexity scores remarkably close to State-Of-The-Art (SOTA) one-shot methods like SparseGPT (Frantar & Alistarh, 2023), but at effectively zero post-training cost. The SOTA PTP baselines incur substantial overhead, requiring calibration data and complex, layer-wise reconstructions involving costly inverse Hessian (𝑯−1\bm{H}^{-1}) computations or approximations (e.g., O⁡(dmodel3)O(d_{\text{model}}^{3})) (Frantar & Alistarh, 2023). In sharp contrast, TwIST bypasses this entirely, using a simple random sampling strategy with negligible overhead, yet achieves highly competitive results.
+[S5.SS1.p3]
+Furthermore, TwIST’s advantage emerges strongly under aggressive pruning (κ≤6/12\kappa\leq 6/12), where it consistently and significantly outperforms all baselines. For instance, at κ=4/12\kappa=4/12 (both), TwIST (23.14 PPL) drastically outperforms SparseGPT (31.64 PPL), while other methods collapse (PPL > 100). Critically, unlike the PTP baselines, TwIST is a structured pruning method that removes entire blocks. This creates genuinely smaller, dense matrices, enabling tangible inference speedups and memory savings on commodity hardware. Thus, TwIST delivers high-sparsity subnets that are not only accurate but also genuinely faster in real-world deployments.
+Figure 4: Distribution of eval loss for randomly generated subnets in the attn configuration. The distributions for TwIST (S​E6/12SE_{6/12}) are compared against a DDP baseline across various subnet ratios. The S​E6/12SE_{6/12} variant of TwIST is presented for a direct comparison, as both this method and DDP involve only a single training pass.
+[S5.SS1.p4]
+System Stability. Figure 4 plots the eval loss distributions for subnets identified by Twist (S​E6/12SE_{6/12}) and the DDP baseline. These results, shown for the attn setting, demonstrate that the TwIST distributions are sharply concentrated, indicating low variance across different random subnet generations. In contrast, DDP exhibits significantly higher variance. This variance in DDP-generated subnets becomes more pronounced as the level of sparsity increases.
+[S5.SS1.p5]
+These findings suggest that the performance of DDP subnets is sensitive to the specific subnet initialization, a characteristic consistent with the LTH. Conversely, the low variance of TwIST suggests that its method identifies subnets that are more structurally consistent and less dependent on the random generation process. This stability is crucial: it indicates that the performance of any single sampled subnet is a strong proxy for the performance of other subnets, making the results from TwIST highly reliable and reproducible. We note that similar distributional trends were observed in the ffn and both settings (See Appendix B.1).
+Figure 5: Heatmap of subnet robustness for the attn setting. Brighter colors (yellow) signify lower PPL (better performance), and darker colors (blue) signify higher PPL.
+[S5.SS1.p6]
+Architectural Robustness. Next, we investigate architectural robustness, the model’s ability to generalize to subnet configurations it was not trained for. Figure 5 presents a heatmap of subnet performance across various mismatched training and evaluation sparsity targets for the attn setting. See Appendix B.2 for the both and ffn settings.
+[S5.SS1.p7]
+In Figure 5, the horizontal coordinate (XX) represents the number of parameter blocks (out of 12) used per layer during the training phase of TwIST. The vertical coordinate (YY) represents the number of blocks used for evaluation. A mismatch occurs when Y≠XY\neq X, with the diagonal representing the matched baseline (where Y=XY=X).
+[S5.SS1.p8]
+The heatmaps show similar trends across pruned parameter types. As expected, performance is generally optimal along the diagonal (Y=XY=X). Yet, two key asymmetries emerge. First, “inferencing downward” (training on a large subnet and evaluating on a smaller one, X>YX>Y) causes a sharp performance degradation. This is most severe when the mismatch is large (e.g., X=10X=10, Y=4Y=4), where PPL can increase by ≈42\approx 42 points (from 18 to 60). Second, “inferencing upward” (training on a small subnet and evaluating on a larger one, X<YX<Y) often maintains or even improves performance compared to the matched baseline. In other words, we find that it is more difficult to prune (go smaller) than to expand (go bigger) at inference time. In practice, this implies one should be more conservative when selecting a training size for an unknown target device.
+[S5.SS1.p9]
+Most interestingly, training at a mid-level sparsity (e.g., X=6X=6) yields the most uniformly low perplexity across all evaluation sizes (YY). This identifies a “sweet spot” for training: if the target deployment sparsity is unknown, training TwIST at a mid-level sparsity provides a highly robust parent model that minimizes worst-case degradation, transferring well to both leaner and denser subnet configurations.
+[S5.SS1.p10]
+The practical benefits of this robustness are significant: a single TwIST-trained parent model can deploy a spectrum of “tickets” tailored to the computational budget of each device, enabling a flexible and efficient distribution paradigm that moves away from a one-size-fits-all deployment. When combined with the system stability in Figure 4, TwIST makes models resilient to hardware failures in distributed, model-parallel deployments (Shoeybi et al., 2019, Lepikhin et al., 2020). In such large-scale settings, the failure of a node (which holds certain parameters) is analogous to “inferencing downward” to a smaller subnet. Our results suggest models trained with TwIST can gracefully handle such failures, a critical feature for large-scale training and inference (Wright et al., 2024, Nebius, 2025).
+[S5.SS2]
+5.2 Training Efficiency
+Figure 6: Training latency ablation.
+[S5.T2.2]
+Setting
+𝜿\bm{\kappa}
+memory
+comm
+wall clock
+attn
+10/12
+1.87
+44.35
+4:19:06
+8/12
+1.82
+43.20
+4:08:30
+6/12
+1.79
+42.05
+3:52:27
+4/12
+1.72
+40.90
+3:41:12
+both
+10/12
+1.77
+42.05
+4:14:03
+8/12
+1.64
+38.60
+3:49:50
+6/12
+1.5
+35.14
+3:25:14
+4/12
+1.34
+31.69
+3:04:39
+ffn
+10/12
+1.82
+43.20
+4:30:31
+8/12
+1.73
+40.90
+4:14:19
+6/12
+1.63
+38.60
+4:06:53
+4/12
+1.53
+36.29
+3:54:19
+DDP
+12/12
+1.88
+45.50
+4:35:42
+Table 2: Tabulation of memory (GB), communication (TB), and wall clock (HH:MM) across pruning settings.
+[S5.SS2.p1]
+Theoretically, TwIST reduces the number of model parameters, which is expected to decrease memory usage and communication costs (see Appendix C for a detailed derivation). We empirically validate the resulting performance gain by measuring training latency. Figure 6 plots the latency, measured in milliseconds per batch (ms / batch), where lower values indicate faster performance. We compare TwIST to the Distributed Data Parallel (DDP) method, representing full-model fine-tuning and serving as our baseline. DDP exhibits the slowest speed at approximately 385 ms/batch.
+[S5.SS2.p2]
+As expected, we observe throughput increases as the number of blocks in a subnet decreases from ten to four: splitting only attention blocks (attn), splitting only feedforward network blocks (ffn), and splitting (both). Compared to the DDP baseline, four block subnet strategies offer significant efficiency gains. The ffn method (≈\approx334 ms/batch) achieves a 1.15 speedup (a 13.2% time reduction), while the attn method (≈\approx317 ms/batch) reaches a 1.21 speedup (a 17.7% time reduction). Our proposed both approach (≈\approx263 ms/batch) is markedly superior, delivering a 1.46 speedup and cutting training time by 31.7% relative to the full-model baseline, marking a computational advantage.
+[S5.SS2.p3]
+Table 2 reports memory (GB), communication volume (TB), and wall clock time across TwIST with subnet ratio κ\kappa and the DDP baseline on four compute nodes. Memory is the amount of GPU memory allocated on each compute node. Communication is the total inter-node training traffic, defined in Appendix C. Wall clock time is the training duration, including evaluation, for three epochs.
+[S5.SS2.p4]
+Similar to the trend we observe in throughput, all three metrics improve monotonically as κ\kappa decreases. The both setting at κ=4/12\kappa=4/12 yields the largest gains relative to DDP, with memory save of 0.54 GB (28.7%); communication decrease of 13.81 TB (30.4%); and wall clock time reduction of about 1.5 hours (33.0%), corresponding to a 1.49×1.49\times speedup. Interestingly, although attn communicates more than ffn at the same κ\kappa (for κ=4/12\kappa=4/12: 40.90 TB versus 36.29 TB), it still finishes faster with a 13 minutes advantage. This discrepancy likely arises because attention blocks are computationally heavier than feedforward blocks, so removing them reduces a greater portion of the overall computational per subnetwork.
+[S6]
+6 Conclusion and Future Work
+[S6.p1]
+We introduced TwIST, a distributed system where subnets are trained in parallel and periodically aggregated. This method is motivated by the golden lottery ticket hypothesis and validates that randomly sampled subnets from a TwIST-trained network can achieve high performance without fine-tuning. As shown in Table 1, this enables robust, zero-cost pruning at deployment, achieving perplexity scores competitive with SOTA methods. TwIST effectively shifts the search for sparse models from an expensive post-training step (which often requires calibration data and complex operations like inverting the Hessian matrix) to the training process itself.
+[S6.p2]
+TwIST’s true advantage emerges under aggressive pruning (κ≤6/12\kappa\leq 6/12), where it consistently outperforms all baselines (e.g., 23.14 PPL vs. 31.64 for SparseGPT at κ=4/12\kappa=4/12). Critically, as a structured pruning method, TwIST removes entire parameter blocks. This design produces genuinely smaller, dense matrices that translate directly to tangible inference speedups and memory savings on commodity hardware (e.g., CPUs) that lack efficient sparse computation support, offering a practical path to high-sparsity models.
+[S6.p3]
+This study was limited by budget, precluding validation on multibillion-parameter models. Future work should explore more sophisticated subnet assignment strategies, optimal aggregation scheduling, and the use of dynamic architectures.
+[bib]
+References
+Achiam et al. (2023)
+Achiam, J., Adler, S., Agarwal, S., Ahmad, L., Akkaya, I., Aleman, F. L., Almeida, D., Altenschmidt, J., Altman, S., Anadkat, S., et al.
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774, 2023.
+Ahmadian et al. (2023)
+Ahmadian, A., Dash, S., Chen, H., Venkitesh, B., Gou, Z. S., Blunsom, P., Üstün, A., and Hooker, S.
+Intriguing properties of quantization at scale.
+Advances in Neural Information Processing Systems, 36:34278–34294, 2023.
+Beck & Tetruashvili (2013)
+Beck, A. and Tetruashvili, L.
+On the convergence of block coordinate descent type methods.
+SIAM journal on Optimization, 23(4):2037–2060, 2013.
+Bhuiyan et al. (2025a)
+Bhuiyan, S. B., Adib, M. S. H., Bhuiyan, M. A., Kabir, M. R., Farazi, M., Rahman, S., and Mohammed, N.
+Z-pruner: Post-training pruning of large language models for efficiency without retraining.
+arXiv preprint arXiv:2508.15828, 2025a.
+Bhuiyan et al. (2025b)
+Bhuiyan, S. B., Adib, M. S. H., Bhuiyan, M. A., Kabir, M. R., Farazi, M., Rahman, S., and Mohammed, N.
+Z-pruner: Post-training pruning of large language models for efficiency without retraining, 2025b.
+URL https://arxiv.org/abs/2508.15828.
+Blalock et al. (2020)
+Blalock, D., Gonzalez Ortiz, J. J., Frankle, J., and Guttag, J.
+What is the state of neural network pruning?
+Proceedings of machine learning and systems, 2:129–146, 2020.
+Bommarito II & Katz (2022)
+Bommarito II, M. and Katz, D. M.
+Gpt takes the bar exam.
+arXiv preprint arXiv:2212.14402, 2022.
+Brown et al. (2020)
+Brown, T., Mann, B., Ryder, N., Subbiah, M., Kaplan, J. D., Dhariwal, P., Neelakantan, A., Shyam, P., Sastry, G., Askell, A., et al.
+Language models are few-shot learners.
+Advances in neural information processing systems, 33:1877–1901, 2020.
+Caruana (1997)
+Caruana, R.
+Multitask learning.
+In Machine Learning, volume 28, pp. 41–75, 1997.
+doi: 10.1023/A:1007379606734.
+Chen et al. (2021)
+Chen, M., Tworek, J., Jun, H., Yuan, Q., Pinto, H. P. D. O., Kaplan, J., Edwards, H., Burda, Y., Joseph, N., Brockman, G., et al.
+Evaluating large language models trained on code.
+arXiv preprint arXiv:2107.03374, 2021.
+Chi et al. (2023)
+Chi, T.-C., Fan, T.-H., Chen, L.-W., Rudnicky, A. I., and Ramadge, P. J.
+Latent positional information is in the self-attention variance of transformer language models without positional embeddings.
+arXiv preprint arXiv:2305.13571, 2023.
+Accepted by ACL 2023.
+Dean et al. (2012)
+Dean, J., Corrado, G., Monga, R., Chen, K., Devin, M., Mao, M., Ranzato, M., Senior, A., Tucker, P., Yang, K., et al.
+Large scale distributed deep networks.
+Advances in neural information processing systems, 25, 2012.
+Dettmers et al. (2022)
+Dettmers, T., Lewis, M., Belkada, Y., and Zettlemoyer, L.
+Gpt3. int8 (): 8-bit matrix multiplication for transformers at scale.
+Advances in neural information processing systems, 35:30318–30332, 2022.
+Devlin et al. (2019)
+Devlin, J., Chang, M.-W., Lee, K., and Toutanova, K.
+Bert: Pre-training of deep bidirectional transformers for language understanding.
+In Proceedings of the 2019 conference of the North American chapter of the association for computational linguistics: human language technologies, volume 1 (long and short papers), pp. 4171–4186, 2019.
+Dun et al. (2022)
+Dun, C., Wolfe, C. R., Jermaine, C. M., and Kyrillidis, A.
+ResIST: Layer-wise decomposition of resnets for distributed training.
+In Uncertainty in Artificial Intelligence, pp. 610–620. PMLR, 2022.
+Dun et al. (2023)
+Dun, C., Hipolito, M., Jermaine, C., Dimitriadis, D., and Kyrillidis, A.
+Efficient and light-weight federated learning via asynchronous distributed dropout.
+In International Conference on Artificial Intelligence and Statistics, pp. 6630–6660. PMLR, 2023.
+Evci et al. (2019)
+Evci, U., Pedregosa, F., Gomez, A., and Elsen, E.
+The difficulty of training sparse neural networks.
+arXiv preprint arXiv:1906.10732, 2019.
+Evci et al. (2020)
+Evci, U., Gale, T., Menick, J., Castro, P. S., and Elsen, E.
+Rigging the lottery: Making all tickets winners.
+In International conference on machine learning, pp. 2943–2952. PMLR, 2020.
+Farber & Asanovic (1997)
+Farber, P. and Asanovic, K.
+Parallel neural network training on multi-spert.
+In Proceedings of 3rd International Conference on Algorithms and Architectures for Parallel Processing, pp. 659–666. IEEE, 1997.
+Fort et al. (2019)
+Fort, S., Hu, H., and Lakshminarayanan, B.
+Deep ensembles: A loss landscape perspective.
+arXiv preprint arXiv:1912.02757, 2019.
+Frankle & Carbin (2018)
+Frankle, J. and Carbin, M.
+The lottery ticket hypothesis: Finding sparse, trainable neural networks.
+arXiv preprint arXiv:1803.03635, 2018.
+Frankle et al. (2020)
+Frankle, J., Dziugaite, G. K., Roy, D. M., and Carbin, M.
+Pruning neural networks at initialization: Why are we missing the mark?
+arXiv preprint arXiv:2009.08576, 2020.
+Frantar & Alistarh (2023)
+Frantar, E. and Alistarh, D.
+Sparsegpt: Massive language models can be accurately pruned in one-shot.
+In International conference on machine learning, pp. 10323–10337. PMLR, 2023.
+Frantar et al. (2022)
+Frantar, E., Ashkboos, S., Hoefler, T., and Alistarh, D.
+Gptq: Accurate post-training quantization for generative pre-trained transformers.
+arXiv preprint arXiv:2210.17323, 2022.
+Gadhikar et al. (2023)
+Gadhikar, A. H., Mukherjee, S., and Burkholz, R.
+Why random pruning is all we need to start sparse.
+In International Conference on Machine Learning, pp. 10542–10570. PMLR, 2023.
+Gale et al. (2019)
+Gale, T., Elsen, E., and Hooker, S.
+The state of sparsity in deep neural networks.
+arXiv preprint arXiv:1902.09574, 2019.
+Gupta et al. (2006)
+Gupta, A. K., Smith, K. G., and Shalley, C. E.
+The interplay between exploration and exploitation.
+Academy of Management Journal, 49(4):693–706, 2006.
+doi: 10.5465/amj.2006.22083026.
+URL https://doi.org/10.5465/amj.2006.22083026.
+Han et al. (2015a)
+Han, S., Mao, H., and Dally, W. J.
+Deep compression: Compressing deep neural networks with pruning, trained quantization and huffman coding.
+arXiv preprint arXiv:1510.00149, 2015a.
+Han et al. (2015b)
+Han, S., Pool, J., Tran, J., and Dally, W.
+Learning both weights and connections for efficient neural network.
+Advances in neural information processing systems, 28, 2015b.
+Hassibi et al. (1993)
+Hassibi, B., Stork, D. G., and Wolff, G. J.
+Optimal brain surgeon and general network pruning.
+In IEEE international conference on neural networks, pp. 293–299. IEEE, 1993.
+He et al. (2015)
+He, K., Zhang, X., Ren, S., and Sun, J.
+Delving deep into rectifiers: Surpassing human-level performance on imagenet classification.
+In Proceedings of the IEEE international conference on computer vision, pp. 1026–1034, 2015.
+Hu et al. (2023)
+Hu, E., Tang, Y., Kyrillidis, A., and Jermaine, C.
+Federated learning over images: vertical decompositions and pre-trained backbones are difficult to beat.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pp. 19385–19396, 2023.
+Huang et al. (2019)
+Huang, Y., Cheng, Y., Bapna, A., Firat, O., Chen, D., Chen, M., Lee, H., Ngiam, J., Le, Q. V., Wu, Y., et al.
+Gpipe: Efficient training of giant neural networks using pipeline parallelism.
+Advances in neural information processing systems, 32, 2019.
+Hugging Face Documentation Team (2025)
+Hugging Face Documentation Team.
+Model memory estimator.
+https://huggingface.co/docs/accelerate/en/usage_guides/model_size_estimator, 2025.
+Accessed: 21 October 2025.
+Kedia et al. (2024)
+Kedia, A., Zaidi, M. A., Khyalia, S., Jung, J., Goka, H., and Lee, H.
+Transformers get stable: An end-to-end signal propagation theory for language models.
+arXiv preprint arXiv:2403.09635, 2024.
+Accepted at ICML 2024.
+Kim et al. (2024)
+Kim, B.-K., Kim, G., Kim, T.-H., Castells, T., Choi, S., Shin, J., and Song, H.-K.
+Shortened llama: Depth pruning for large language models with comparison of retraining methods.
+arXiv preprint arXiv:2402.02834, 2024.
+URL https://arxiv.org/abs/2402.02834.
+Kumar et al. (2024)
+Kumar, T., Luo, K., and Sellke, M.
+No free prune: Information-theoretic barriers to pruning at initialization.
+arXiv preprint arXiv:2402.01089, 2024.
+LeCun et al. (1989)
+LeCun, Y., Denker, J., and Solla, S.
+Optimal brain damage.
+Advances in neural information processing systems, 2, 1989.
+Lee et al. (2019)
+Lee, N., Ajanthan, T., and Torr, P. H. S.
+SNIP: Single-shot network pruning based on connection sensitivity.
+In International Conference on Learning Representations (ICLR), 2019.
+URL https://arxiv.org/abs/1810.02340.
+Published on arXiv as 1810.02340.
+Lepikhin et al. (2020)
+Lepikhin, D., Lee, H., Xu, Y., Chen, D., Firat, O., Huang, Y., Krikun, M., Shazeer, N., and Chen, Z.
+GShard: Scaling giant models with conditional computation and automatic sharding.
+arXiv preprint arXiv:2006.16668, 2020.
+Li et al. (2020a)
+Li, S., Zhao, Y., Varma, R., Salpekar, O., Noordhuis, P., Li, T., Paszke, A., Smith, J., Vaughan, B., Damania, P., and Chintala, S.
+Pytorch distributed: Experiences on accelerating data parallel training, 2020a.
+URL https://arxiv.org/abs/2006.15704.
+Li et al. (2020b)
+Li, S., Zhao, Y., Varma, R., Salpekar, O., Noordhuis, P., Li, T., Paszke, A., Smith, J., Vaughan, B., Damania, P., et al.
+Pytorch distributed: Experiences on accelerating data parallel training.
+arXiv preprint arXiv:2006.15704, 2020b.
+Liu et al. (2021)
+Liu, S., Chen, T., Chen, X., Atashgahi, Z., Yin, L., Kou, H., Shen, L., Pechenizkiy, M., Wang, Z., and Mocanu, D. C.
+Sparse training via boosting pruning plasticity with neuroregeneration.
+Advances in Neural Information Processing Systems, 34:9908–9922, 2021.
+Liu et al. (2022)
+Liu, S., Chen, T., Chen, X., Shen, L., Mocanu, D. C., Wang, Z., and Pechenizkiy, M.
+The unreasonable effectiveness of random pruning: Return of the most naive baseline for sparse training.
+arXiv preprint arXiv:2202.02643, 2022.
+Liu et al. (2018)
+Liu, Z., Sun, M., Zhou, T., Huang, G., and Darrell, T.
+Rethinking the value of network pruning.
+arXiv preprint arXiv:1810.05270, 2018.
+McMahan et al. (2017)
+McMahan, H. B., Moore, E., Ramage, D., Hampson, S., and Agüera y Arcas, B.
+Communication-efficient learning of deep networks from decentralized data.
+In Proceedings of the 20th International Conference on Artificial Intelligence and Statistics (AISTATS), volume 54, pp. 1273–1282, 2017.
+URL https://arxiv.org/abs/1602.05629.
+Merity et al. (2016)
+Merity, S., Xiong, C., Bradbury, J., and Socher, R.
+Pointer sentinel mixture models, 2016.
+Michel et al. (2019)
+Michel, P., Levy, O., and Neubig, G.
+Are sixteen heads really better than one?, 2019.
+URL https://arxiv.org/abs/1905.10650.
+Nebius (2025)
+Nebius.
+Fault-tolerant training: How we build reliable clusters for distributed AI workloads.
+Nebius Blog, August 2025.
+URL https://nebius.com/blog/posts/how-we-build-reliable-clusters.
+Pang et al. (2019)
+Pang, T., Xu, K., Du, C., Chen, N., and Zhu, J.
+Improving adversarial robustness via promoting ensemble diversity.
+In International Conference on Machine Learning, pp. 4970–4979. PMLR, 2019.
+Panigrahi et al. (2024)
+Panigrahi, A., Saunshi, N., Lyu, K., Miryoosefi, S., Reddi, S., Kale, S., and Kumar, S.
+Efficient stagewise pretraining via progressive subnetworks.
+arXiv preprint arXiv:2402.05913, 2024.
+Prasanna et al. (2020)
+Prasanna, S., Rogers, A., and Rumshisky, A.
+When bert plays the lottery, all tickets are winning.
+arXiv preprint arXiv:2005.00561, 2020.
+Radford et al. (2019)
+Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., and Sutskever, I.
+Language models are unsupervised multitask learners.
+2019.
+Raina et al. (2009)
+Raina, R., Madhavan, A., and Ng, A. Y.
+Large-scale deep unsupervised learning using graphics processors.
+In Proceedings of the 26th annual international conference on machine learning, pp. 873–880, 2009.
+Renda et al. (2020)
+Renda, A., Frankle, J., and Carbin, M.
+Comparing rewinding and fine-tuning in neural network pruning.
+arXiv preprint arXiv:2003.02389, 2020.
+Sanh et al. (2020)
+Sanh, V., Wolf, T., and Rush, A.
+Movement pruning: Adaptive sparsity by fine-tuning.
+Advances in neural information processing systems, 33:20378–20389, 2020.
+Shoeybi et al. (2019)
+Shoeybi, M., Patwary, M., Puri, R., LeGresley, P., Casper, J., and Catanzaro, B.
+Megatron-LM: Training multi-billion parameter language models using model parallelism.
+arXiv preprint arXiv:1909.08053, 2019.
+Su et al. (2020)
+Su, J., Chen, Y., Cai, T., Wu, T., Gao, R., Wang, L., and Lee, J. D.
+Sanity-checking pruning methods: Random tickets can win the jackpot.
+Advances in neural information processing systems, 33:20390–20401, 2020.
+Sun et al. (2023)
+Sun, M., Liu, Z., Bair, A., and Kolter, J. Z.
+A simple and effective pruning approach for large language models.
+arXiv preprint arXiv:2306.11695, 2023.
+Sun et al. (2024)
+Sun, M., Liu, Z., Bair, A., and Kolter, J. Z.
+A simple and effective pruning approach for large language models, 2024.
+URL https://arxiv.org/abs/2306.11695.
+Taboga (2021)
+Taboga, M.
+Chebyshev’s weak law of large numbers, 2021.
+URL https://www.statlect.com/asymptotic-theory/law-of-large-numbers.
+Vaswani et al. (2017)
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, Ł., and Polosukhin, I.
+Attention is all you need.
+Advances in neural information processing systems, 30, 2017.
+Wang et al. (2020)
+Wang, S., Sun, T., Xu, S., Wu, T., Li, L., Xu, S., and Wu, P.
+GraSP: Gradient signal preservation for pruning neural networks.
+In Advances in Neural Information Processing Systems (NeurIPS), 2020.
+URL https://arxiv.org/abs/2002.07376.
+Published on arXiv as 2002.07376.
+Wei et al. (2022)
+Wei, J., Tay, Y., Bommasani, R., Raffel, C., Zoph, B., Borgeaud, S., Yogatama, D., Bosma, M., Zhou, D., Metzler, D., et al.
+Emergent abilities of large language models.
+arXiv preprint arXiv:2206.07682, 2022.
+Wolfe et al. (2024)
+Wolfe, C. R., Yang, J., Liao, F., Chowdhury, A., Dun, C., Bayer, A., Segarra, S., and Kyrillidis, A.
+GIST: Distributed training for large-scale graph convolutional networks.
+Journal of Applied and Computational Topology, 8(5):1363–1415, 2024.
+Wright et al. (2024)
+Wright, L., Huang, H., Huang, C.-C., Cala, M., and Petersen, E.
+Fault tolerant llama: training with 2000 synthetic failures every 15 seconds and no checkpoints on Crusoe L40S.
+PyTorch Blog, 2024.
+URL https://pytorch.org/blog/fault-tolerant-llama-training-with-2000-synthetic-failures-every-15-seconds-and-no-checkpoints-on-crusoe-l40s/.
+Xiong et al. (2020)
+Xiong, R., Yang, Y., He, D., Zheng, K., Zheng, S., Xing, C., Zhang, H., Lan, Y., Wang, L., and Liu, T.-Y.
+On layer normalization in the transformer architecture.
+arXiv preprint arXiv:2002.04745, 2020.
+Yang et al. (2025)
+Yang, Y., Zhen, K., Ganesh, B., Galstyan, A., Huybrechts, G., Müller, M., Kübler, J. M., Swaminathan, R. V., Mouchtaris, A., Bodapati, S. B., et al.
+Wanda++: Pruning large language models via regional gradients.
+arXiv preprint arXiv:2503.04992, 2025.
+Yao et al. (2022)
+Yao, Z., Yazdani Aminabadi, R., Zhang, M., Wu, X., Li, C., and He, Y.
+Zeroquant: Efficient and affordable post-training quantization for large-scale transformers.
+Advances in neural information processing systems, 35:27168–27183, 2022.
+Yuan et al. (2019)
+Yuan, B., Wolfe, C. R., Dun, C., Tang, Y., Kyrillidis, A., and Jermaine, C. M.
+Distributed learning of deep neural networks using independent subnet training.
+arXiv preprint arXiv:1910.02120, 2019.
+Zheng et al. (2025)
+Zheng, Y., Ren, Y., Xia, X., Xiao, X., and Xie, X.
+Dense2moe: Restructuring diffusion transformer to moe for efficient text-to-image generation.
+arXiv preprint arXiv:2510.09094, 2025.
+URL https://arxiv.org/abs/2510.09094.
+[A1]
+Appendix A Background and Notation
+[A1.p1]
+This section introduces the fundamental components and notation for the transformer architecture, primarily following the conventions from the paper by Panigrahi et al. (2024).
+[A1.SS1]
+A.1 Key Components
+[A1.SS1.p1]
+Layer Normalization. As defined in Panigrahi et al. (2024), a layer normalization function fln:ℝdmodel→ℝdmodelf_{\text{ln}}:\mathbb{R}^{d_{\text{model}}}\to\mathbb{R}^{d_{\text{model}}} with learnable parameters 𝜸,𝒃∈ℝdmodel\bm{\gamma},\bm{b}\in\mathbb{R}^{d_{\text{model}}} operates on an input vector 𝒙∈ℝdmodel\bm{x}\in\mathbb{R}^{d_{\text{model}}}. The process first normalizes 𝒙\bm{x} to 𝒛=(𝒙−μ)/σ\bm{z}=(\bm{x}-\mu)/\sigma, where μ\mu and σ\sigma are the mean and standard deviation of the elements in 𝒙\bm{x}. The final output 𝒚ln\bm{y}_{\text{ln}} is then computed as 𝒚ln=𝜸⊙𝒛+𝒃\bm{y}_{\text{ln}}=\bm{\gamma}\odot\bm{z}+\bm{b}.
+[A1.SS1.p2]
+Multi-Head Attention. From Vaswani et al. (2017), the scaled dot-product attention function for a single head is defined as
+[A1.Ex8]
+Attention​(𝑸,𝑲,𝑽)=softmax​(𝑸​𝑲Tdhead)​𝑽,\text{Attention}(\bm{Q},\bm{K},\bm{V})=\text{softmax}\left(\frac{\bm{Q}\bm{K}^{T}}{\sqrt{d_{\text{head}}}}\right)\bm{V},
+where 𝑸∈ℝN×dhead\bm{Q}\in\mathbb{R}^{N\times d_{\text{head}}}, 𝑲∈ℝN×dhead\bm{K}\in\mathbb{R}^{N\times d_{\text{head}}}, and 𝑽∈ℝN×dhead\bm{V}\in\mathbb{R}^{N\times d_{\text{head}}}. The output of a single head is a matrix of weighted sums of the value vectors, where the weights are determined by the dot-product similarity between the queries and keys.
+[A1.SS1.p3]
+Multi-head attention allows a model to jointly attend to information from various representation subspaces at different positions. This is a significant improvement over single-head attention. A multi-head attention layer, denoted as fattnf_{\text{attn}}, processes a sequence of input vectors {𝒙n}n=1N\{\bm{x}_{n}\}_{n=1}^{N} and outputs a sequence {𝒚n}n=1N\{\bm{y}_{n}\}_{n=1}^{N}. The layer uses HH attention heads, where each head hh has its own parameter matrices {𝑾hQ,𝑾hK,𝑾hV∈ℝdmodel×dhead}\{\bm{W}^{Q}_{h},\bm{W}^{K}_{h},\bm{W}^{V}_{h}\in\mathbb{R}^{d_{\text{model}}\times d_{\text{head}}}\}.
+[A1.SS1.p4]
+The output is the concatenation of the outputs from each head, projected by a final matrix 𝑪attn∈ℝH​dhead×dmodel\bm{C}^{\text{attn}}\in\mathbb{R}^{Hd_{\text{head}}\times d_{\text{model}}}:
+[A1.Ex9]
+𝒀attn=Concat​(head1,…,headH)​𝑪attn,\bm{Y}_{\text{attn}}=\text{Concat}(\text{head}_{1},\dots,\text{head}_{H})\bm{C}^{\text{attn}},
+where headh=Attention​(𝑸h,𝑲h,𝑽h)\text{head}_{h}=\text{Attention}(\bm{Q}_{h},\bm{K}_{h},\bm{V}_{h}). The query, key, and value matrices for each head are derived from the input as 𝑸h=𝑿​𝑾hQ\bm{Q}_{h}=\bm{X}\bm{W}^{Q}_{h}, 𝑲h=𝑿​𝑾hK\bm{K}_{h}=\bm{X}\bm{W}^{K}_{h}, and 𝑽h=𝑿​𝑾hV\bm{V}_{h}=\bm{X}\bm{W}^{V}_{h}, with 𝑿∈ℝN×dmodel\bm{X}\in\mathbb{R}^{N\times d_{\text{model}}} being the matrix of input vectors.
+[A1.SS1.p5]
+Feedforward. A feedforward network (FFN) layer, fffn:ℝdmodel→ℝdmodelf_{\text{ffn}}:\mathbb{R}^{d_{\text{model}}}\to\mathbb{R}^{d_{\text{model}}}, is defined with parameters {𝑾ffn∈ℝdinner×dmodel,𝑪ffn∈ℝdmodel×dinner}\{\bm{W}^{\text{ffn}}\in\mathbb{R}^{d_{\text{inner}}\times d_{\text{model}}},\bm{C}^{\text{ffn}}\in\mathbb{R}^{d_{\text{model}}\times d_{\text{inner}}}\} and uses the σrelu\sigma_{\text{relu}} activation function. For an input vector 𝒙∈ℝdmodel\bm{x}\in\mathbb{R}^{d_{\text{model}}}, the output 𝒚∈ℝdmodel\bm{y}\in\mathbb{R}^{d_{\text{model}}} is given by
+[A1.Ex10]
+𝒚ffn=𝑪ffn​σrelu​(𝑾ffn​𝒙).\bm{y}_{\text{ffn}}=\bm{C}^{\text{ffn}}\sigma_{\text{relu}}(\bm{W}^{\text{ffn}}\bm{x}).
+[A1.SS2]
+A.2 Transformer Layer Architecture
+[A1.SS2.p1]
+A pre-layernorm transformer layer integrates the above components in a sequential manner as described in Panigrahi et al. (2024). Given an input sequence matrix 𝑿∈ℝN×dmodel\bm{X}\in\mathbb{R}^{N\times d_{\text{model}}}, the layer produces an output matrix 𝒀∈ℝN×dmodel\bm{Y}\in\mathbb{R}^{N\times d_{\text{model}}} through the following steps:
+1.
+[A1.I1.i1.p1]
+Attention Layer Normalization: The input vectors are first normalized. Let 𝑿attnln\bm{X}_{\text{attnln}} be the matrix where each row is the result of applying layer normalization to the corresponding row of 𝑿\bm{X}: 𝑿attnln=fln​(𝑿,𝜸attn,𝒃attn)\bm{X}_{\text{attnln}}=f_{\text{ln}}(\bm{X};\bm{\gamma}_{\text{attn}},\bm{b}_{\text{attn}}).
+2.
+[A1.I1.i2.p1]
+Multi-Head Attention: The normalized vectors are passed through the multi-head attention layer: 𝒀attn=fattn​(𝑿attnln)\bm{Y}_{\text{attn}}=f_{\text{attn}}(\bm{X}_{\text{attnln}}).
+3.
+[A1.I1.i3.p1]
+Residual Connection: A residual connection is added: 𝒀attnlayer=𝑿+𝒀attn\bm{Y}_{\text{attnlayer}}=\bm{X}+\bm{Y}_{\text{attn}}.
+4.
+[A1.I1.i4.p1]
+FFN Layer Normalization: The result is normalized before the FFN: 𝑿ffnln=fln​(𝒀attnlayer,𝜸ffn,𝒃ffn)\bm{X}_{\text{ffnln}}=f_{\text{ln}}(\bm{Y}_{\text{attnlayer}};\bm{\gamma}_{\text{ffn}},\bm{b}_{\text{ffn}}).
+5.
+[A1.I1.i5.p1]
+FFN Function: The normalized vectors are processed by the FFN. Since the FFN operates on individual vectors, this is applied row-wise: 𝒀ffn=fffn​(𝑿ffnln)\bm{Y}_{\text{ffn}}=f_{\text{ffn}}(\bm{X}_{\text{ffnln}}).
+6.
+[A1.I1.i6.p1]
+Final Output: A final residual connection yields the output of the layer: 𝒀=𝒀attnlayer+𝒀ffn\bm{Y}=\bm{Y}_{\text{attnlayer}}+\bm{Y}_{\text{ffn}}.
+[A1.SS3]
+A.3 Initialization
+[A1.SS3.p1]
+The weights for the transformer layer are initialized following He et al. (2015):
+[A1.EGx2]
+𝑾hQ,𝑾hK,𝑾hV\displaystyle\bm{W}^{Q}_{h},\bm{W}^{K}_{h},\bm{W}^{V}_{h}
+∼𝒩⁡(0,1dmodel​𝑰)\displaystyle\sim\mathcal{N}\left(0,\frac{1}{d_{\text{model}}}\bm{I}\right)
+𝑪attn\displaystyle\bm{C}^{\text{attn}}
+∼𝒩⁡(0,1H​dhead​𝑰)\displaystyle\sim\mathcal{N}\left(0,\frac{1}{Hd_{\text{head}}}\bm{I}\right)
+𝑾ffn\displaystyle\bm{W}^{\text{ffn}}
+∼𝒩⁡(0,2dmodel​𝑰)\displaystyle\sim\mathcal{N}\left(0,\frac{2}{d_{\text{model}}}\bm{I}\right)
+𝑪ffn\displaystyle\bm{C}^{\text{ffn}}
+∼𝒩⁡(0,1dinner​𝑰)\displaystyle\sim\mathcal{N}\left(0,\frac{1}{d_{\text{inner}}}\bm{I}\right)
+The layer normalization parameters 𝜸\bm{\gamma} and 𝒃\bm{b} for both fLNattnf_{\text{LN}}^{\text{attn}} and fLNffnf_{\text{LN}}^{\text{ffn}} are initialized to 1 and 0, respectively.
+[A1.SS3.p2]
+For much of the proofs below, we follow in He’s convention (He et al., 2015) and assume 𝑿\bm{X} has i.i.d. components.
+[A1.Thmtheorem1]
+Lemma A.1.
+[A1.Thmtheorem1.p1]
+Let 𝐱∈ℝdin\bm{x}\in\mathbb{R}^{d_{\text{in}}} be a random vector with i.i.d. components. Let 𝐖∈ℝdout×din\bm{W}\in\mathbb{R}^{d_{\text{out}}\times d_{\text{in}}} be a random matrix with i.i.d. components, 𝐖j​i∼𝒩⁡(0,σW2)\bm{W}_{ji}\sim\mathcal{N}(0,\sigma_{W}^{2}). If we let 𝐲:=𝐖​𝐱\bm{y}:=\bm{W}\bm{x}, then the expected squared norm of the output is
+[A1.Ex15]
+𝔼⁡[∥𝒚∥2]=dout​σW2​𝔼​[∥𝒙∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}}}\rVert^{2}]=d_{\text{out}}\sigma_{W}^{2}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}]
+[A1.SS3.2]
+Proof.
+[A1.SS3.p3]
+We expand the squared norm and use the linearity of expectation:
+[A1.EGx3]
+𝔼⁡[∥𝒚∥2]\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}}}\rVert^{2}]
+=𝔼⁡[∑j=1dout(∑i=1din𝑾j​i​𝒙i)2]\displaystyle=\mathbb{E}\left[\sum_{j=1}^{d_{\text{out}}}\left(\sum_{i=1}^{d_{\text{in}}}\bm{W}_{ji}\bm{x}_{i}\right)^{2}\right]
+=∑j=1dout𝔼⁡[∑i,k𝑾j​i​𝑾j​k​𝒙i​𝒙k].\displaystyle=\sum_{j=1}^{d_{\text{out}}}\mathbb{E}\left[\sum_{i,k}\bm{W}_{ji}\bm{W}_{jk}\bm{x}_{i}\bm{x}_{k}\right].
+Since the components of 𝑾\bm{W} are i.i.d. with zero mean and are independent of 𝒙\bm{x}, the cross-terms vanish on expectation: 𝔼⁡[𝑾j​i​𝑾j​k​𝒙i​𝒙k]=𝔼⁡[𝑾j​i]​𝔼​[𝑾j​k]​𝔼​[𝒙i​𝒙k]=0\mathbb{E}[\bm{W}_{ji}\bm{W}_{jk}\bm{x}_{i}\bm{x}_{k}]=\mathbb{E}[\bm{W}_{ji}]\mathbb{E}[\bm{W}_{jk}]\mathbb{E}[\bm{x}_{i}\bm{x}_{k}]=0. We are left only with the terms where i=ki=k:
+[A1.EGx4]
+𝔼⁡[∥𝒚∥2]\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}}}\rVert^{2}]
+=∑j=1dout∑i=1din𝔼⁡[𝑾j​i2​𝒙i2]\displaystyle=\sum_{j=1}^{d_{\text{out}}}\sum_{i=1}^{d_{\text{in}}}\mathbb{E}[\bm{W}_{ji}^{2}\bm{x}_{i}^{2}]
+=∑j=1dout∑i=1din𝔼⁡[𝑾j​i2]​𝔼​[𝒙i2]\displaystyle=\sum_{j=1}^{d_{\text{out}}}\sum_{i=1}^{d_{\text{in}}}\mathbb{E}[\bm{W}_{ji}^{2}]\mathbb{E}[\bm{x}_{i}^{2}]
+=∑j=1dout∑i=1dinσW2​𝔼​[𝒙i2]\displaystyle=\sum_{j=1}^{d_{\text{out}}}\sum_{i=1}^{d_{\text{in}}}\sigma_{W}^{2}\mathbb{E}[\bm{x}_{i}^{2}]
+=dout​σW2​∑i=1din𝔼⁡[𝒙i2]\displaystyle=d_{\text{out}}\sigma_{W}^{2}\sum_{i=1}^{d_{\text{in}}}\mathbb{E}[\bm{x}_{i}^{2}]
+=dout​σW2​𝔼​[∥𝒙∥2].∎\displaystyle=d_{\text{out}}\sigma_{W}^{2}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}].\qed
+[A1.Thmtheorem2]
+Lemma A.2.
+[A1.Thmtheorem2.p1]
+Let 𝐱∈ℝdin\bm{x}\in\mathbb{R}^{d_{\text{in}}} be a random vector with i.i.d. components. Let 𝐖∈ℝdout×din\bm{W}\in\mathbb{R}^{d_{\text{out}}\times d_{\text{in}}} be a random matrix with i.i.d. components, 𝐖j​i∼𝒩⁡(0,σW2)\bm{W}_{ji}\sim\mathcal{N}(0,\sigma_{W}^{2}). If σrelu​(⋅)\sigma_{\text{relu}}(\cdot) is the element-wise ReLU activation function, then the expected squared norm of the output is
+[A1.Ex23]
+𝔼[∥σrelu​(𝑾​𝒙)∥2]=12doutσW2𝔼[∥𝒙∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\sigma_{\text{relu}}(\bm{W}\bm{x})}}\rVert^{2}]=\frac{1}{2}d_{\text{out}}\sigma_{W}^{2}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}]
+[A1.SS3.3]
+Proof.
+[A1.SS3.p4]
+Let 𝒚=𝑾​𝒙\bm{y}=\bm{W}\bm{x}. Since each 𝑾j​i\bm{W}_{ji} is drawn from a distribution symmetric about 0 and is independent of 𝒙\bm{x}, each pre-activation component 𝒚j=∑i𝑾j​i​𝒙i\bm{y}_{j}=\sum_{i}\bm{W}_{ji}\bm{x}_{i} also has a distribution symmetric about 0. For any such random variable, this implies 𝔼⁡[max⁡(0,𝒚j)2]=12​𝔼​[𝒚j2]\mathbb{E}[\max(0,\bm{y}_{j})^{2}]=\frac{1}{2}\mathbb{E}[\bm{y}_{j}^{2}]. The expected squared norm is then
+[A1.EGx5]
+𝔼[∥σrelu​(𝒚)∥2]\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{\sigma_{\text{relu}}(\bm{y})}}\rVert^{2}]
+=∑j=1dout𝔼⁡[max⁡(0,𝒚j)2]\displaystyle=\sum_{j=1}^{d_{\text{out}}}\mathbb{E}[\max(0,\bm{y}_{j})^{2}]
+=12​∑j=1dout𝔼⁡[𝒚j2]=12​𝔼​[∥𝒚∥2].\displaystyle=\frac{1}{2}\sum_{j=1}^{d_{\text{out}}}\mathbb{E}[\bm{y}_{j}^{2}]=\frac{1}{2}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}}}\rVert^{2}].
+The result follows by substituting 𝔼⁡[∥𝒚∥2]=dout​σW2​𝔼​[∥𝒙∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}}}\rVert^{2}]=d_{\text{out}}\sigma_{W}^{2}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}] from Lemma A.1.
+∎
+[A1.Thmtheorem3]
+Theorem A.3.
+[A1.Thmtheorem3.p1]
+Let 𝐲ffn=𝐂ffn​σrelu​(𝐖ffn​𝐱)\bm{y}_{\text{ffn}}=\bm{C}^{\text{ffn}}\sigma_{\text{relu}}(\bm{W}^{\text{ffn}}\bm{x}) be a two-layer FFN with inner dimension dinnerd_{\text{inner}} and input 𝐱∈ℝdmodel\bm{x}\in\mathbb{R}^{d_{\text{model}}} with i.i.d. components. Let 𝐲ffn′\bm{y}^{\prime}_{\text{ffn}} be the output after reducing the inner dimension to dinner′≤dinnerd^{\prime}_{\text{inner}}\leq d_{\text{inner}} by taking a subset of the original weights 𝐖ffn\bm{W}^{\text{ffn}} and 𝐂ffn\bm{C}^{\text{ffn}}. The expected squared output norm scales as
+[A1.Ex26]
+𝔼[∥𝒚ffn′∥2]=dinner′dinner𝔼[∥𝒚ffn∥2].\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert^{2}]=\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}].
+[A1.SS3.4]
+Proof.
+[A1.SS3.p5]
+Let 𝑾′∈ℝdinner′×dmodel\bm{W}^{\prime}\in\mathbb{R}^{d^{\prime}_{\text{inner}}\times d_{\text{model}}} and 𝑪′∈ℝdmodel×dinner′\bm{C}^{\prime}\in\mathbb{R}^{d_{\text{model}}\times d^{\prime}_{\text{inner}}} be the submatrices of the original weights. By our initialization, the variances are Var​(𝑾j​iffn)=2dmodel\text{Var}(\bm{W}^{\text{ffn}}_{ji})=\frac{2}{d_{\text{model}}} and Var​(𝑪k​jffn)=1dinner\text{Var}(\bm{C}^{\text{ffn}}_{kj})=\frac{1}{d_{\text{inner}}}. Since 𝑾′\bm{W}^{\prime} and 𝑪′\bm{C}^{\prime} are subsets of these weights, their elements retain the same variances. Now, we derive the expected squared norm of the modified network’s output using Lemma A.1 and A.2.
+[A1.EGx6]
+𝔼[∥𝒚ffn′∥2]\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert^{2}]
+=𝔼[∥𝑪′​σrelu​(𝑾′​𝒙)∥2]\displaystyle=\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{C}^{\prime}\sigma_{\text{relu}}(\bm{W}^{\prime}\bm{x})}}\rVert^{2}]
+=dmodelVar(𝑪′)𝔼[∥σrelu​(𝑾′​𝒙)∥2]\displaystyle=d_{\text{model}}\text{Var}(\bm{C}^{\prime})\mathbb{E}[\lVert\mathopen{}\mathclose{{\sigma_{\text{relu}}(\bm{W}^{\prime}\bm{x})}}\rVert^{2}]
+=dmodel1dinner𝔼[∥σrelu​(𝑾′​𝒙)∥2]\displaystyle=d_{\text{model}}\frac{1}{d_{\text{inner}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\sigma_{\text{relu}}(\bm{W}^{\prime}\bm{x})}}\rVert^{2}]
+=dmodel​1dinner​(12​dinner′​Var​(𝑾′)​𝔼​[∥𝒙∥2])\displaystyle=d_{\text{model}}\frac{1}{d_{\text{inner}}}\left(\frac{1}{2}d^{\prime}_{\text{inner}}\text{Var}(\bm{W}^{\prime})\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}]\right)
+=dmodel​1dinner​(dinner′2​2dmodel​𝔼​[∥𝒙∥2])\displaystyle=d_{\text{model}}\frac{1}{d_{\text{inner}}}\left(\frac{d^{\prime}_{\text{inner}}}{2}\frac{2}{d_{\text{model}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}]\right)
+=dinner′dinner​𝔼​[∥𝒙∥2].\displaystyle=\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}].
+For the original network, we can set dinner′=dinnerd^{\prime}_{\text{inner}}=d_{\text{inner}} in the above derivation, which yields 𝔼[∥𝒚ffn∥2]=𝔼[∥𝒙∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}]=\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{x}}}\rVert^{2}]. Substituting this back into the previous result gives the theorem.
+∎
+[A1.Thmtheorem4]
+Lemma A.4.
+[A1.Thmtheorem4.p1]
+Let 𝐱∈ℝdmodel\bm{x}\in\mathbb{R}^{d_{\text{model}}} be a random vector with i.i.d. components. Let 𝐲ffn\bm{y}_{\text{ffn}} and 𝐲ffn′\bm{y}^{\prime}_{\text{ffn}} be as in Thm. A.3. Then for each i∈{1,…,dmodel}i\in\{1,\dots,d_{\text{model}}\},
+[A1.Ex33]
+Var​(𝒚ffni′)=dinner′dinner​Var​(𝒚ffni).\text{Var}(\bm{y}^{\prime}_{\text{ffn}_{i}})=\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}\text{Var}(\bm{y}_{\text{ffn}_{i}}).
+[A1.SS3.5]
+Proof.
+[A1.SS3.p6]
+The output components have zero mean (e.g., 𝔼⁡[𝒚ffni]=0\mathbb{E}[\bm{y}_{\text{ffn}_{i}}]=0) because the second-layer weights 𝑪ffn\bm{C}^{\text{ffn}} are initialized with zero mean and are independent of the first-layer activations. Thus, the variance is the expected squared value: Var​(𝒚ffni)=𝔼⁡[(𝒚ffni)2]\text{Var}(\bm{y}_{\text{ffn}_{i}})=\mathbb{E}[(\bm{y}_{\text{ffn}_{i}})^{2}].
+[A1.SS3.p7]
+Since the output components are identically distributed, we can relate the variance of a single component to the expected squared norm of the full output vector as
+[A1.Ex34]
+Var(𝒚ffni)=1dmodel∑k=1dmodelVar(𝒚ffnk)=1dmodel𝔼[∥𝒚ffn∥2].\text{Var}(\bm{y}_{\text{ffn}_{i}})=\frac{1}{d_{\text{model}}}\sum_{k=1}^{d_{\text{model}}}\text{Var}(\bm{y}_{\text{ffn}_{k}})=\frac{1}{d_{\text{model}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}].
+The same reasoning holds for 𝒚ffn′\bm{y}^{\prime}_{\text{ffn}}. From Thm. A.3, we know that 𝔼[∥𝒚ffn′∥2]=dinner′dinner𝔼[∥𝒚ffn∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert^{2}]=\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}]. It follows that:
+[A1.EGx7]
+Var​(𝒚ffni′)\displaystyle\text{Var}(\bm{y}^{\prime}_{\text{ffn}_{i}})
+=1dmodel𝔼[∥𝒚ffn′∥2]\displaystyle=\frac{1}{d_{\text{model}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert^{2}]
+=dinner′dinner(1dmodel𝔼[∥𝒚ffn∥2])\displaystyle=\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}\left(\frac{1}{d_{\text{model}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}]\right)
+=dinner′dinner​Var​(𝒚ffni).∎\displaystyle=\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}\text{Var}(\bm{y}_{\text{ffn}_{i}}).\qed
+[A1.Thmtheorem5]
+Lemma A.5.
+[A1.Thmtheorem5.p1]
+Let 𝐱∈ℝdmodel\bm{x}\in\mathbb{R}^{d_{\text{model}}} be a random vector with i.i.d. components, zero mean, and unit variance. Let the output of a ffn block be 𝐲ffn=𝐂ffn​σrelu​(𝐖ffn​𝐱)\bm{y}_{\text{ffn}}=\bm{C}^{\text{ffn}}\sigma_{\text{relu}}(\bm{W}^{\text{ffn}}\bm{x}), where weights are initialized as 𝐖ffn∼𝒩⁡(0,2dmodel​𝐈)\bm{W}^{\text{ffn}}\sim\mathcal{N}(0,\frac{2}{d_{\text{model}}}\bm{I}) and 𝐂ffn∼𝒩⁡(0,1dinner​𝐈)\bm{C}^{\text{ffn}}\sim\mathcal{N}(0,\frac{1}{d_{\text{inner}}}\bm{I}). Then for each component ii and large dmodeld_{\text{model}},
+[A1.Ex38]
+Var​([𝒚ffn]i)=1.\text{Var}([\bm{y}_{\text{ffn}}]_{i})=1.
+[A1.SS3.6]
+Proof.
+[A1.SS3.p8]
+Let 𝒛=σrelu​(𝑾ffn​𝒙)\bm{z}=\sigma_{\text{relu}}(\bm{W}^{\text{ffn}}\bm{x}). The ii-th output is [𝒚ffn]i=∑j𝑪i​jffn​𝒛j[\bm{y}_{\text{ffn}}]_{i}=\sum_{j}\bm{C}^{\text{ffn}}_{ij}\bm{z}_{j}. Since the weights 𝑪i​jffn\bm{C}^{\text{ffn}}_{ij} are i.i.d., zero-mean, and independent of the activations 𝒛j\bm{z}_{j}, we can compute the variance. By the Bienaymé formula, the variance of a sum of independent variables is the sum of their variances. Furthermore, for two independent variables XX and YY where 𝔼⁡[X]=0\mathbb{E}[X]=0, the variance of their product is Var​(X​Y)=Var​(X)​𝔼​[Y2]\text{Var}(XY)=\text{Var}(X)\mathbb{E}[Y^{2}]. This gives
+[A1.EGx8]
+Var​([𝒚ffn]i)\displaystyle\text{Var}([\bm{y}_{\text{ffn}}]_{i})
+=∑j=1dinnerVar​(𝑪i​jffn​𝒛j)\displaystyle=\sum_{j=1}^{d_{\text{inner}}}\text{Var}(\bm{C}^{\text{ffn}}_{ij}\bm{z}_{j})
+=∑j=1dinnerVar​(𝑪i​jffn)​𝔼​[𝒛j2]\displaystyle=\sum_{j=1}^{d_{\text{inner}}}\text{Var}(\bm{C}^{\text{ffn}}_{ij})\mathbb{E}[\bm{z}_{j}^{2}]
+=∑j=1dinner1dinner​𝔼​[𝒛j2]=𝔼⁡[𝒛12].\displaystyle=\sum_{j=1}^{d_{\text{inner}}}\frac{1}{d_{\text{inner}}}\mathbb{E}[\bm{z}_{j}^{2}]=\mathbb{E}[\bm{z}_{1}^{2}].
+The last equality holds as the activations 𝒛j\bm{z}_{j} are identically distributed.
+[A1.SS3.p9]
+Let 𝒂j=[𝑾ffn​𝒙]j\bm{a}_{j}=[\bm{W}^{\text{ffn}}\bm{x}]_{j} be the jj-th pre-activation. Its variance is Var​(∑k=1dmodel𝑾j​kffn​𝒙k)\text{Var}(\sum_{k=1}^{d_{\text{model}}}\bm{W}^{\text{ffn}}_{jk}\bm{x}_{k}). Since the terms in the sum are independent, the variance is the sum of the variances. Moreover the weights 𝑾j​kffn\bm{W}^{\text{ffn}}_{jk} and inputs 𝒙k\bm{x}_{k} are independent and zero-mean, so the variance of their product is the product of their variances, Var​(𝑾j​kffn​𝒙k)=Var​(𝑾j​kffn)​Var​(𝒙k)\text{Var}(\bm{W}^{\text{ffn}}_{jk}\bm{x}_{k})=\text{Var}(\bm{W}^{\text{ffn}}_{jk})\text{Var}(\bm{x}_{k}). We now have
+[A1.EGx9]
+Var​(𝒂j)\displaystyle\text{Var}(\bm{a}_{j})
+=∑k=1dmodelVar​(𝑾j​kffn​𝒙k)\displaystyle=\sum_{k=1}^{d_{\text{model}}}\text{Var}(\bm{W}^{\text{ffn}}_{jk}\bm{x}_{k})
+=∑k=1dmodelVar​(𝑾j​kffn)​Var​(𝒙k)\displaystyle=\sum_{k=1}^{d_{\text{model}}}\text{Var}(\bm{W}^{\text{ffn}}_{jk})\text{Var}(\bm{x}_{k})
+=∑k=1dmodel2dmodel⋅1=2.\displaystyle=\sum_{k=1}^{d_{\text{model}}}\frac{2}{d_{\text{model}}}\cdot 1=2.
+For large dmodeld_{\text{model}}, the Central Limit Theorem implies 𝒂j∼𝒩⁡(0,2)\bm{a}_{j}\sim\mathcal{N}(0,2). For a zero-mean Gaussian v∼𝒩⁡(0,σ2)v\sim\mathcal{N}(0,\sigma^{2}), the second moment of its ReLU activation is 𝔼⁡[(σrelu​(v))2]=12​Var​(v)\mathbb{E}[(\sigma_{\text{relu}}(v))^{2}]=\frac{1}{2}\text{Var}(v). Thus,
+[A1.Ex45]
+𝔼⁡[𝒛12]=𝔼⁡[(σrelu​(𝒂1))2]=12​Var​(𝒂1)=22=1.\mathbb{E}[\bm{z}_{1}^{2}]=\mathbb{E}[(\sigma_{\text{relu}}(\bm{a}_{1}))^{2}]=\frac{1}{2}\text{Var}(\bm{a}_{1})=\frac{2}{2}=1.
+Substituting this back yields Var​([𝒚ffn]i)=1\text{Var}([\bm{y}_{\text{ffn}}]_{i})=1.
+∎
+[A1.Thmtheorem6]
+Theorem A.6 (FFN Scale Factor).
+[A1.Thmtheorem6.p1]
+Let 𝐱∈ℝdmodel\bm{x}\in\mathbb{R}^{d_{\text{model}}} be a random vector with i.i.d. components, zero mean, and unit variance. Given a two layer ffn as defined in Section A
+[A1.Ex46]
+𝒚ffn=𝑪ffn​σrelu​(𝑾ffn​𝒙)\bm{y}_{\text{ffn}}=\bm{C}^{\text{ffn}}\sigma_{\text{relu}}(\bm{W}^{\text{ffn}}\bm{x})
+with inner dimension dinnerd_{\text{inner}}, changing the inner dimension to dinner′∈{0,1,2,…,dinner}d^{\prime}_{\text{inner}}\in\{0,1,2,...,d_{\text{inner}}\} without resampling the
+weights (i.e., taking a subset of the parameters) scales the expected output norm as follows with high probability:
+[A1.Ex47]
+𝔼[∥𝒚ffn′∥]=dinner′dinner𝔼∥𝒚ffn∥]\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert]=\sqrt{\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}}\mathbb{E}\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert]
+for sufficiently large dmodeld_{\text{model}}.
+[A1.SS3.7]
+Proof.
+[A1.SS3.p10]
+From Theorem A.3, we have an exact relation for the expected squared norms:
+[A1.Ex48]
+𝔼[∥𝒚ffn′∥2]=dinner′dinner𝔼[∥𝒚ffn∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert^{2}]=\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}]
+[A1.SS3.p11]
+Taking the square root of both sides gives:
+[A1.E1]
+𝔼[∥𝒚ffn′∥2]=dinner′dinner​𝔼[∥𝒚ffn∥2]\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert^{2}]}=\sqrt{\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}}\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}]}
+(1)
+[A1.SS3.p12]
+We argue that the approximation 𝔼⁡[∥⋅∥]=𝔼⁡[∥⋅∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\cdot}}\rVert]=\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{\cdot}}\rVert^{2}]} holds for high-dimensional random vectors like 𝒚ffn\bm{y}_{\text{ffn}} and 𝒚ffn′\bm{y}^{\prime}_{\text{ffn}}. For a vector 𝒛∈ℝdmodel\bm{z}\in\mathbb{R}^{d_{\text{model}}}, the squared norm ∥𝒛∥2=∑i=1dmodelzi2\lVert\mathopen{}\mathclose{{\bm{z}}}\rVert^{2}=\sum_{i=1}^{d_{\text{model}}}z_{i}^{2} is a sum of a large number of random variables. As established in Lemma A.5 and A.4, the components of 𝒚ffn\bm{y}_{\text{ffn}} and 𝒚ffn′\bm{y}^{\prime}_{\text{ffn}} have well-behaved variances. Moreover, as an intermediate result we have Uncorrelated Output Components from A.5. So, for a sufficiently large dmodeld_{\text{model}}, Chebyshev’s Weak Law of Large Numbers (Taboga, 2021) implies that the sum ∥⋅∥2\lVert\mathopen{}\mathclose{{\cdot}}\rVert^{2} will be sharply concentrated around its expected value, 𝔼⁡[∥⋅∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\cdot}}\rVert^{2}].
+[A1.SS3.p13]
+When a random variable is highly concentrated, its value is very close to its mean with high probability. By the continuity of the square-root function, if ∥⋅∥2\lVert\mathopen{}\mathclose{{\cdot}}\rVert^{2} is concentrated around 𝔼⁡[∥⋅∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\cdot}}\rVert^{2}], then its square root, ∥⋅∥|\lVert\mathopen{}\mathclose{{\cdot}}\rVert|, must be concentrated around 𝔼⁡[∥⋅∥2]\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{\cdot}}\rVert^{2}]}. The expectation of a tightly concentrated random variable is nearly equal to the value it is concentrated around. Therefore, for large dmodeld_{\text{model}}, we have:
+[A1.EGx10]
+𝔼[∥𝒚ffn∥]\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert]
+≈𝔼[∥𝒚ffn∥2]\displaystyle\approx\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert^{2}]}
+𝔼[∥𝒚ffn′∥]\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert]
+≈𝔼[∥𝒚ffn′∥2]\displaystyle\approx\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert^{2}]}
+Substituting these high-probability approximations into Equation (1) directly yields the desired result:
+[A1.Ex51]
+𝔼[∥𝒚ffn′∥]=dinner′dinner𝔼[∥𝒚ffn∥]∎\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}^{\prime}_{\text{ffn}}}}\rVert]=\sqrt{\frac{d^{\prime}_{\text{inner}}}{d_{\text{inner}}}}\mathbb{E}[\lVert\mathopen{}\mathclose{{\bm{y}_{\text{ffn}}}}\rVert]\qed
+[A1.Thmtheorem7]
+Theorem A.7.
+[A1.Thmtheorem7.p1]
+Given a Multi-Head Attention layer with output 𝐘attn=Concat​(head1,…,headH)​𝐂attn\bm{Y}_{\text{attn}}=\text{Concat}(\text{head}_{1},\dots,\text{head}_{H})\bm{C}^{\text{attn}}, reducing the number of heads to H′≤HH^{\prime}\leq H by selecting a subset scales the expected squared norm of the output rows as:
+[A1.Ex52]
+𝔼[∥[𝒀attn′]i∥2]=H′H𝔼[∥[𝒀attn]i∥2].\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}^{\prime}_{\text{attn}}]_{i}}}\rVert^{2}]=\frac{H^{\prime}}{H}\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}_{\text{attn}}]_{i}}}\rVert^{2}].
+[A1.SS3.8]
+Proof.
+[A1.SS3.p14]
+Let 𝑨=Concat​(head1,…,headH)\bm{A}=\text{Concat}(\text{head}_{1},\dots,\text{head}_{H}). The projection matrix 𝑪attn\bm{C}^{\text{attn}} is initialized independently from 𝑨\bm{A} with zero-mean entries, so 𝔼⁡[[𝒀attn]i]=0\mathbb{E}[[\bm{Y}_{\text{attn}}]_{i}]=0. The expected squared norm of an output row is:
+[A1.EGx11]
+𝔼[∥[𝒀attn]i∥2]\displaystyle\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}_{\text{attn}}]_{i}}}\rVert^{2}]
+=∑j=1dmodelVar​(∑k=1H​dhead𝑨i​k​𝑪k​jattn)\displaystyle=\sum_{j=1}^{d_{\text{model}}}\text{Var}\left(\sum_{k=1}^{Hd_{\text{head}}}\bm{A}_{ik}\bm{C}^{\text{attn}}_{kj}\right)
+=∑j∑kVar​(𝑨i​k​𝑪k​jattn)\displaystyle=\sum_{j}\sum_{k}\text{Var}(\bm{A}_{ik}\bm{C}^{\text{attn}}_{kj})
+=∑j∑k𝔼⁡[𝑨i​k2]​Var​(𝑪k​jattn).\displaystyle=\sum_{j}\sum_{k}\mathbb{E}[\bm{A}_{ik}^{2}]\text{Var}(\bm{C}^{\text{attn}}_{kj}).
+The second equality holds because the entries of 𝑪attn\bm{C}^{\text{attn}} are i.i.d. and zero-mean, causing covariance terms from the Bienaymé formula to vanish. The third holds due to the independence of 𝑨\bm{A} and 𝑪attn\bm{C}^{\text{attn}}. Let σC2=Var​(𝑪k​jattn)\sigma_{C}^{2}=\text{Var}(\bm{C}^{\text{attn}}_{kj}). As all heads are statistically identical due to i.i.d. initialization, we can rewrite the sum over the concatenated dimension kk as a factor of HH:
+[A1.Ex56]
+𝔼[∥[𝒀attn]i∥2]=H(σC2∑j=1dmodel∑l=1dhead𝔼[𝑨i,l2]),\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}_{\text{attn}}]_{i}}}\rVert^{2}]=H\left(\sigma_{C}^{2}\sum_{j=1}^{d_{\text{model}}}\sum_{l=1}^{d_{\text{head}}}\mathbb{E}[\bm{A}_{i,l}^{2}]\right),
+where the sum over ll is across a single head’s dimensions. The term in parentheses is an invariant with respect to the number of heads. For a layer with H′H^{\prime} heads, the leading factor is simply H′H^{\prime}. The theorem follows by taking the ratio.
+∎
+[A1.Thmtheorem8]
+Lemma A.8.
+[A1.Thmtheorem8.p1]
+Let 𝐗∈ℝN×dmodel∼𝒩⁡(0,𝐈)\bm{X}\in\mathbb{R}^{N\times d_{\text{model}}}\sim\mathcal{N}(0,\bm{I}). For a Multi-Head Attention layer with HH heads, 𝐘attn=Concat​(head1,…,headH)​𝐂attn\bm{Y}_{\text{attn}}=\text{Concat}(\text{head}_{1},\dots,\text{head}_{H})\bm{C}^{\text{attn}}, reducing the number of heads to H′≤HH^{\prime}\leq H by taking a subset scales the output variance as
+[A1.Ex57]
+Var​([𝒀attn′]i​j)=H′H​Var​([𝒀attn]i​j).\text{Var}([\bm{Y}^{\prime}_{\text{attn}}]_{ij})=\frac{H^{\prime}}{H}\text{Var}([\bm{Y}_{\text{attn}}]_{ij}).
+[A1.SS3.9]
+Proof.
+[A1.SS3.p15]
+At initialization, we approximate the softmax as attending to all tokens equally (Kedia et al., 2024, Chi et al., 2023, Xiong et al., 2020). Thus, headh≈1N​𝟏N​𝟏N⊤​𝑿​𝑾hV\text{head}_{h}\approx\frac{1}{N}\bm{1}_{N}\bm{1}_{N}^{\top}\bm{X}\bm{W}^{V}_{h}. Let 𝑿¯=1N​𝟏N​𝟏N⊤​𝑿\bar{\bm{X}}=\frac{1}{N}\bm{1}_{N}\bm{1}_{N}^{\top}\bm{X}. Since 𝑿l​k∼𝒩⁡(0,1)\bm{X}_{lk}\sim\mathcal{N}(0,1) are i.i.d., the elements of 𝑿¯\bar{\bm{X}} have 𝔼⁡[𝒙¯i​k]=0\mathbb{E}[\bar{\bm{x}}_{ik}]=0 and Var​(𝒙¯i​k)=1/N\text{Var}(\bar{\bm{x}}_{ik})=1/N.
+[A1.SS3.p16]
+The elements of a single head, [headh]i​j=∑k=1dmodel𝒙¯i​k​[𝑾hV]k​j[\text{head}_{h}]_{ij}=\sum_{k=1}^{d_{\text{model}}}\bar{\bm{x}}_{ik}[\bm{W}_{h}^{V}]_{kj}, are zero-mean. By our initialization, the weights [𝑾hV]k​j[\bm{W}_{h}^{V}]_{kj} are i.i.d. with variance σV2\sigma_{V}^{2} and are independent of 𝑿¯\bar{\bm{X}}. So, the variance Var​([headh]i​j)\text{Var}([\text{head}_{h}]_{ij}) is
+[A1.Ex58]
+∑k=1dmodelVar​(𝒙¯i​k)​Var​([𝑾hV]k​j)=dmodelN​σV2.\sum_{k=1}^{d_{\text{model}}}\text{Var}(\bar{\bm{x}}_{ik})\text{Var}([\bm{W}_{h}^{V}]_{kj})=\frac{d_{\text{model}}}{N}\sigma_{V}^{2}.
+Let 𝒁=Concat​(head1,…,headH)\bm{Z}=\text{Concat}(\text{head}_{1},\dots,\text{head}_{H}), and let σC2\sigma_{C}^{2} be the variance of 𝑪k​jattn\bm{C}^{\text{attn}}_{kj}. Notice the elements of the output layer [𝒀attn]i​j=∑k=1H​dhead𝒁i​k​𝑪k​jattn[\bm{Y}_{\text{attn}}]_{ij}=\sum_{k=1}^{Hd_{\text{head}}}\bm{Z}_{ik}\bm{C}^{\text{attn}}_{kj} are zero-mean. Since each head is independent, the variance is
+[A1.EGx12]
+Var​([𝒀attn]i​j)\displaystyle\text{Var}([\bm{Y}_{\text{attn}}]_{ij})
+=∑k=1H​dheadVar​(𝒁i​k)​Var​(𝑪k​jattn)\displaystyle=\sum_{k=1}^{Hd_{\text{head}}}\text{Var}(\bm{Z}_{ik})\text{Var}(\bm{C}^{\text{attn}}_{kj})
+=(H​dhead)​(dmodelN​σV2)​σC2.\displaystyle=(Hd_{\text{head}})\left(\frac{d_{\text{model}}}{N}\sigma_{V}^{2}\right)\sigma_{C}^{2}.
+(2)
+For a layer with a subset of H′H^{\prime} heads, the derivation is identical, replacing HH with H′H^{\prime}. Taking the ratio with Eq. (2) gives the result.
+∎
+[A1.Thmtheorem9]
+Lemma A.9.
+[A1.Thmtheorem9.p1]
+Let 𝐗∈ℝN×dmodel∼𝒩⁡(0,𝐈)\bm{X}\in\mathbb{R}^{N\times d_{\text{model}}}\sim\mathcal{N}(0,\bm{I}). Given a Multi-Head Attention layer as defined in Section A. Then for each component of the attention layer output i∈{0,1,…,N−1},j∈{0,1,…,dmodel}i\in\{0,1,\dots,N-1\},\ j\in\{0,1,\dots,d_{\text{model}}\},
+[A1.Ex60]
+𝑽​𝒂​𝒓​([𝒀attn]i​j)=1N\bm{Var}\left([\bm{Y}_{\text{attn}}]_{ij}\right)=\frac{1}{N}
+for sufficiently large dmodeld_{\text{model}}.
+[A1.SS3.10]
+Proof.
+[A1.SS3.p17]
+By Equation 2 of Lemma A.8
+[A1.EGx13]
+Var​([𝒀attn]i​j)\displaystyle\text{Var}\left(\left[\bm{Y}_{\text{attn}}\right]_{ij}\right)
+=H​dhead​dmodelN​σx2​σV2​σC2\displaystyle=Hd_{\text{head}}\frac{d_{\text{model}}}{N}\sigma_{x}^{2}\sigma_{V}^{2}\sigma_{C}^{2}
+=H​dhead​dmodelN​(1)​(1dmodel)​(1H​dhead)\displaystyle=Hd_{\text{head}}\frac{d_{\text{model}}}{N}\left(1\right)\left(\frac{1}{d_{\text{model}}}\right)\left(\frac{1}{Hd_{\text{head}}}\right)
+=1N∎\displaystyle=\frac{1}{N}\qed
+[A1.Thmtheorem10]
+Theorem A.10 (Attention Scale Factor).
+[A1.Thmtheorem10.p1]
+Let 𝐗∈ℝN×dmodel∼𝒩⁡(0,𝐈)\bm{X}\in\mathbb{R}^{N\times d_{\text{model}}}\sim\mathcal{N}(0,\bm{I}). For a Multi-Head Attention layer with HH heads, 𝐘attn=Concat​(head1,…,headH)​𝐂attn\bm{Y}_{\text{attn}}=\text{Concat}(\text{head}_{1},\dots,\text{head}_{H})\bm{C}^{\text{attn}}, reducing the number of heads to H′≤HH^{\prime}\leq H by taking a subset scales the expected output norm as
+[A1.Ex64]
+𝔼[∥[𝒀attn′]i∥]=H′H𝔼[∥[𝒀attn]i∥].\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}^{\prime}_{\text{attn}}]_{i}}}\rVert]=\sqrt{\frac{H^{\prime}}{H}}\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}_{\text{attn}}]_{i}}}\rVert].
+[A1.SS3.11]
+Proof.
+[A1.SS3.p18]
+We argue similarly to Theorem A.6. From Theorem A.7, the expected squared norms are exactly related by 𝔼[∥[𝒀attn′]i∥2]=H′H𝔼[∥[𝒀attn]i∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}^{\prime}_{\text{attn}}]_{i}}}\rVert^{2}]=\frac{H^{\prime}}{H}\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}_{\text{attn}}]_{i}}}\rVert^{2}]. Taking the square root gives
+[A1.E3]
+𝔼[∥[𝒀attn′]i∥2]=H′H​𝔼[∥[𝒀attn]i∥2].\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}^{\prime}_{\text{attn}}]_{i}}}\rVert^{2}]}=\sqrt{\frac{H^{\prime}}{H}}\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{[\bm{Y}_{\text{attn}}]_{i}}}\rVert^{2}]}.
+(3)
+For large dmodeld_{\text{model}}, the squared norm ∥[𝒀attn]i∥2\lVert\mathopen{}\mathclose{{[\bm{Y}_{\text{attn}}]_{i}}}\rVert^{2} is a sum over many uncorrelated components with finite variance (Lemmas A.9 and A.8). By the Law of Large Numbers, the squared norm concentrates around its mean. The continuous mapping theorem then implies that the norm concentrates around the square root of the mean, justifying the approximation 𝔼⁡[∥⋅∥]≈𝔼⁡[∥⋅∥2]\mathbb{E}[\lVert\mathopen{}\mathclose{{\cdot}}\rVert]\approx\sqrt{\mathbb{E}[\lVert\mathopen{}\mathclose{{\cdot}}\rVert^{2}]}. Substituting this into Eq. (3) yields the result.
+∎
+[A2]
+Appendix B Additional Experiments
+[A2.SS1]
+B.1 Additional System Stability Experiments
+Figure 7: Distribution of eval loss for randomly generated subnets in the both configuration. The distributions for TwIST (S​E6/12SE_{6/12}) are compared against a DDP baseline across various subnet ratios. The S​E6/12SE_{6/12} variant of Twist is presented for a direct comparison, as both this method and DDP involve only a single training pass.
+[A2.SS1.p1]
+Figure 7 presents a detailed breakdown of the evaluation loss distributions for the TwIST (S​E6/12SE_{6/12}) method compared against the DDP baseline. This analysis was performed on randomly generated subnets, varying the number of active blocks during inference (4, 6, 8, and 10). The results demonstrate the significant stability and superior performance of the TwIST method. Across all tested subnet configurations, TwIST maintains a consistent and low evaluation loss (approx. 3.1-3.2) with negligible variance. In contrast, the DDP baseline exhibits both substantially higher loss and high variance, particularly with fewer active blocks. The median loss for DDP is highest at 4 blocks (approx. 6.8) and progressively improves as the number of blocks increases, eventually approaching the loss of TwIST at 10 blocks (approx. 3.2). This comparison highlights that TwIST provides robust performance regardless of the active subnet width, a significant advantage over the more variable and width-dependent DDP baseline.
+Figure 8: Distribution of eval loss for randomly generated subnets in the ffn configuration. The distributions for TwIST (S​E6/12SE_{6/12}) are compared against a DDP baseline across various subnet ratios. The S​E6/12SE_{6/12} variant of Twist is presented for a direct comparison, as both this method and DDP involve only a single training pass.
+[A2.SS1.p2]
+This finding is further reinforced by the analysis of the ffn configuration, shown in Figure 8. The results exhibit a virtually identical pattern: the TWIST (S​E6/12SE_{6/12}) method again achieves a consistently low loss (approx. 3.0) with near-zero variance, irrespective of the number of active blocks. The DDP baseline, while demonstrating lower overall losses in this configuration (e.g., a median loss of approx. 5.1 at 4 blocks, compared to 6.8 in Figure 7), displays the same critical dependency on network width. Its loss and variance are highest at the leanest width and only converge with TwIST’s superior performance when the full 10 blocks are utilized. Taken together, Figures 7 and 8 provide strong evidence that the TwIST methodology produces subnets that are robustly performant at arbitrary widths, a key advantage over the width-sensitive DDP baseline.
+[A2.SS2]
+B.2 Additional Architectural Robustness Experiments
+Figure 9: Heatmap of subnet robustness for the both setting. Brighter colors (yellow) signify lower PPL (better performance), and darker colors (blue) signify higher PPL.
+[A2.SS2.p1]
+Figures 9 and 10 further investigate the issue of subnet robustness by analyzing the mismatch between training and inference depths. Figure 9 provides a perplexity (PPL) heatmap for the both setting, where lower PPL (brighter yellow) is better. The x-axis represents the number of blocks used during training (e.g., “On 4”), and the y-axis represents the number of blocks used during inference. The plot reveals a severe performance degradation when models trained on wide subnets are inferred on lean ones. For instance, the model trained "On 10" blocks, while performing well at 10-block inference (17.97 PPL), experiences a catastrophic failure at 4-block inference (60.05 PPL). Conversely, the model trained “On 4” blocks shows remarkable robustness, maintaining a stable PPL (between 21.76 and 23.14) across all inference depths.
+Figure 10: Heatmap of subnet robustness for the ffn setting. Brighter colors (yellow) signify lower PPL (better performance), and darker colors (blue) signify higher PPL.
+[A2.SS2.p2]
+Figure 10 confirms this exact finding in the ffn configuration. The identical trend is observed: models trained on wide subnets are “brittle” and not robust to leaner inference. The model trained “On 10” blocks sees its PPL degrade from 17.16 (at 10-block inference) to 36.86 (at 4-block inference). In stark contrast, the model trained “On 4” blocks again proves the more robust, with its PPL remaining in a tight, low range (19.69 to 22.04) regardless of the number of blocks used at inference. Both heatmaps strongly indicate that considering target sparsity from the start of training is crucial for building models that are robust to dynamic inference depths, whereas a traditional training strategy leads to significant performance collapse on smaller subnets.
+[A3]
+Appendix C Computing memory and communication
+[A3.p1]
+We present formula used for computing the number of parameters in GPT-2 style transformer. Let Nembd=(Nvocab)​(dmodel)N_{\text{embd}}=(N_{\text{vocab}})(d_{\text{model}}) be the number of parameters in the embedding where NvocabN_{\text{vocab}} is the size of the vocabulary. Let Nattn=4​(dattn)​(dmodel)+3​(dattn)+dmodelN_{\text{attn}}=4(d_{\text{attn}})(d_{\text{model}})+3(d_{\text{attn}})+d_{\text{model}} be the number of parameters in an attention layer where dattnd_{\text{attn}} is computed as the number of heads in that layer multiplied by the head dimension. The first term is the total number of parameters in the 𝑾Q,𝑾K,𝑾V,𝑪attn\bm{W}^{Q},\bm{W}^{K},\bm{W}^{V},\bm{C}^{\text{attn}} weights. The following two terms are the number of parameters in the biases for the {𝑾Q,𝑾K,𝑾V}\{\bm{W}^{Q},\bm{W}^{K},\bm{W}^{V}\} and 𝑪attn\bm{C}^{\text{attn}} weights respectively. Let Nffn=2​(dffn)​(dmodel)+dffn+dmodelN_{\text{ffn}}=2(d_{\text{ffn}})(d_{\text{model}})+d_{\text{ffn}}+d_{\text{model}} be the number of parameters in a feedforward layer. Let Nln=2​dmodelN_{\text{ln}}=2d_{\text{model}} be the number of parameters in a layer norm. Then, the number of parameters in a transformer layer is Nlayerl=Nln+αl​Nattn+βl​NffnN_{\text{layer}}^{l}=N_{\text{ln}}+\alpha_{l}N_{\text{attn}}+\beta_{l}N_{\text{ffn}} where α\alpha is the sparsity of the attention module and β\beta is the sparsity of the feedforward module. Moreoever, the total number of parameters in the transformer is
+[A3.Ex65]
+Nmodel=Nembed+∑lNlayerl+NprojN_{\text{model}}=N_{\text{embed}}+\sum_{l}N_{\text{layer}}^{l}+N_{\text{proj}}
+where NprojN_{\text{proj}} is the number of parameters in the final transformer projection. This depends on the task. For text generation, Nproj=0N_{\text{proj}}=0 assuming tied weights. For text classification, Nproj=(dmodel)​(Nlabels)N_{\text{proj}}=(d_{\text{model}})(N_{\text{labels}}) where NlabelsN_{\text{labels}} is the number of categories.
+[A3.p2]
+The number of parameters is roughly proportional to the amount of space a model takes up on a hardware accelerator both at model load time (where dtype determines bytes per param) and at train time (where it is about four times the model size when using Adam) (Hugging Face Documentation Team, 2025). Since every parameter is both sent to and from a worker in a communication round, the total communication cost is proportional to the number of communication rounds multiplied by the number of parameters.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

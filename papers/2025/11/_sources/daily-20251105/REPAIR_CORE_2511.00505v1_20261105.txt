@@ -1,0 +1,1995 @@
+
+
+
+Zero-RAG: Towards Retrieval-Augmented Generation with Zero Redundant Knowledge
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Task Definition
+
+3 Zero-RAG
+
+
+3.1 Mastery-Score
+
+
+Construct QA Pairs:
+
+Compute the Score:
+
+Corpus Pruner Learning:
+
+
+3.2 Query Router
+
+3.3 Noise-Tolerant Tuning
+
+3.4 Zero-RAG Inference
+
+
+4 Experiment
+
+
+4.1 Experimental Settings
+
+
+Method Comparison
+
+Implementation Details
+
+
+4.2 Main Results
+
+4.3 Analyses
+
+
+Effect of Different Model Sizes
+
+The Impact of the Number of Retrieved Documents
+
+Optimizing Indexing and Retrieval Efficiency via Database Pruning
+
+Case Study
+
+
+
+5 Related Work
+
+
+Effective RAG
+
+Efficient RAG
+
+
+6 Conclusion
+
+References
+
+A Details of Mastery-Score
+
+
+A.1 Corpus Pruning
+
+A.2 Prompt
+
+
+B Time Consumption
+
+C The effect of Differen Model
+
+
+
+
+  
+    License: CC BY 4.0
+  
+  
+arXiv:2511.00505v1 [cs.CL] 01 Nov 2025
+
+
+
+Zero-RAG: Towards Retrieval-Augmented Generation with Zero Redundant Knowledge
+
+
+Qi Luo
+
+Affiliation: School of Computer Science, Fudan University
+
+Email: qiluo22@m.fudan.edu.cn
+
+  
+Xiaonan Li
+
+Affiliation: School of Computer Science, Fudan University
+
+  
+Junqi Dai
+
+Affiliation: School of Computer Science, Fudan University
+
+  
+Shuang Cheng
+
+Affiliation: School of Computer Science, Fudan University
+
+  
+Yining Zheng
+
+Affiliation: School of Computer Science, Fudan University
+
+  
+Xipeng Qiu
+
+Affiliation: School of Computer Science, Fudan University
+
+
+Abstract
+    
+
+Retrieval-Augmented Generation has shown remarkable results to address Large Language Models’ hallucinations, which usually uses a large external corpus to supplement knowledge to LLMs. However, with the development of LLMs, the internal knowledge of LLMs has expanded significantly, thus causing significant knowledge redundancy between the external corpus and LLMs. On the one hand, the indexing cost of dense retrieval is highly related to the corpus size and thus significant redundant knowledge intensifies the dense retrieval’s workload. On the other hand, the redundant knowledge in the external corpus is not helpful to LLMs and our exploratory analysis shows that it instead hurts the RAG performance on those questions which the LLM can answer by itself. To address these issues, we propose Zero-RAG to tackle these challenges. Specifically, we first propose the Mastery-Score metric to identify redundant knowledge in the RAG corpus to prune it. After pruning, answers to "mastered" questions rely primarily on internal knowledge of the LLM. To better harness the internal capacity, we propose Query Router and Noise-Tolerant Tuning to avoid the irrelevant documents’ distraction and thus further improve the LLM’s utilization of internal knowledge with pruned corpus. Experimental results show that Zero-RAG prunes the Wikipedia corpus by 30% and accelerates the retrieval stage by 22%, without compromising RAG’s performance.
+  
+
+
+
+
+
+
+
+
+
+
+(a) Exact Match (EM) recall on four Wikipedia-based QA datasets, evaluated using Llama3.3-70B, shows a substantial overlap between the model’s knowledge and Wikipedia.
+
+
+(b) Comparison of performance on previously mastered questions: without versus with redundant knowledge retrieval.
+
+Figure 1: Overview of knowledge redundancy: (a) shows the overlap between LLM and corpus knowledge; (b) indicates that a large part of LLM knowledge is derived from Wikipedia; (c) reveals that redundant knowledge degrades performance on originally correct responses.
+
+
+
+
+1 Introduction
+
+
+
+Retrieval-Augmented Generation (RAG) has become a important research topic to address Large Language Models’ (LLMs) hallucination issuesLin et al. (2022); Wang et al. (2023); Gao et al. (2024); Fan et al. (2024); Li et al. (2024); Yu et al. (2024).
+By integrating the internal knowledge of LLMs with a comprehensive range of external information, RAG enables LLMs to significantly enhance their factual accuracy while generating high-quality, informative responses (Asai et al., 2023; Li et al., 2024).
+
+
+
+RAG usually integrates the LLM with a large external corpus (Borgeaud et al., 2022), which leads to a high heavy overload. With the development of LLMs, (Grattafiori et al., 2024; DeepSeek-AI et al., 2025; Team et al., 2024) the internal knowledge of LLMs increases. For example, existing research has shown that the LLM’s knowledge density doubles every 100 days (Xiao et al., 2024).
+And thus more and more knowledge in the external corpus becomes redundant.
+As shown in Figure 1(a), Llama3.3-70B can achieve at least 40% accuracy on Wikipedia-related questions, which shows significant redundancy between the external corpus and the LLM’s knowledge.
+
+
+
+In this paper, we focus on addressing the challenges of redundant knowledge between the external corpus and the LLM.
+On the one hand, the encoding and indexing workload of dense retrieval is highly related to the corpus size, and thus massive redundant knowledge intensify the dense retrieval’s workload. On the other hand, the redundant knowledge in the external corpus is not helpful to the LLM, since the LLM contain that knowledge in parameters. Additionally, our exploratory experiment shows that the redundant knowledge even hurts the performance. Specifically, we evaluate the LLM’s performance on questions it has mastered when redundant knowledge is included. We filter questions that the LLM can correctly answer by itself and observe the accuracy when the corresponding passage is added to its context.
+The results are shown in Figure 1(b).
+We find adding the redundant knowledge to the LLM instead degrades its performance by about 20 points. Although the corresponding knowledge is supplemented to the LLM, it instead hurts the LLM’s performance on those mastered questions. This shows that the redundant knowledge may distract the LLM and hinder it from utilizing corresponding knowledge.
+
+
+
+To address these issues, we propose Zero-RAG to reduce knowledge redundancy between the corpus and the LLM and thus prune the redundant knowledge without compromising RAG’s performance. Specifically, we propose Mastery-Score to measure how well the LLM masters a corpus passage and to prune those passages with high Mastery-Scores. In this way, we can significantly reduce the corpus size and retain the necessary knowledge in the corpus.
+After the corpus pruning, answering questions already mastered by the LLM, relies primarily on their internal knowledge. Therefore, we further propose the following two modules to help the LLM better utilize its internal knowledge under pruned corpus: Query Router: it first determines whether the LLM can answer the question by itself and let the LLM directly answer those mastered questions, which can help the LLM avoid the distraction of irrelevant documents and better utilize its internal knowledge; Noise-Tolerant Tuning: this makes LLM more robust and correctly utilize internal knowledge when the irrelevant documents are retrieved and put to its context. Through the synergy between the query router and noise-robust tuning, Zero-RAG can make the LLM better utilize its internal knowledge when the external corpus is significantly pruned. We summarize our contributions as follows:
+
+
+• 
+
+
+To the best of our knowledge, Zero-RAG is the first to explore RAG-oriented corpus pruning by removing the knowledge redundancy between the corpus and the LLM, without compromising RAG’s performance
+
+
+• 
+
+
+Experimental results on four Fact-intensive QA datasets show that Zero-RAG can significantly prune 30% of the external corpus, accelerate the retrieval by 22% and retain the RAG’s performance.
+
+
+• 
+
+
+We will release the code, model, and pruned corpus. We hope that Zero-RAG can inspire researchers of the important design choices about pruning RAG corpus and pave the way for further improvements.
+
+
+
+
+
+
+
+2 Task Definition
+
+
+
+We formally define the problem of redundant knowledge in Retrieval-Augmented Generation (RAG) as follows. Given an external corpus 𝒟={di}i=1|𝒟|\mathcal{D}=\{d_{i}\}_{i=1}^{|\mathcal{D}|} and an LLM whose internal knowledge is encoded within its parameters, knowledge redundancy occurs when passages in 𝒟\mathcal{D} overlap significantly with the knowledge mastered by the LLM(see Figure 2). Such redundancy increases retrieval costs and may degrade LLM performance by introducing distracting or unnecessary context.
+
+
+Figure 2: Relationship between model-internal knowledge and corpus knowledge.
+The left circle denotes the knowledge already encoded in the language model (𝒦ℳ\mathcal{K}_{\mathcal{M}}), while the right circle denotes the out-of-model corpus 𝒟\mathcal{D}.
+Their intersection, 𝒟redundant\mathcal{D}_{\text{redundant}}, contains facts duplicated in both sources and is therefore a prime target for pruning during Zero-RAG
+
+
+
+Our goal is thus to identify and prune redundant knowledge to produce a concise corpus 𝒟retained⊂𝒟\mathcal{D}_{\text{retained}}\subset\mathcal{D}, minimizing retrieval overhead without substantially compromising RAG effectiveness:
+
+
+
+
+
+
+
+𝒟redundant={di∈𝒟∣Overlap​(di,𝒦ℳ)≤τ},\mathcal{D}_{\text{redundant}}=\{d_{i}\in\mathcal{D}\mid\text{Overlap}(d_{i},\mathcal{K}_{\mathcal{M}})\leq\tau\},
+
+(1)
+
+
+
+
+
+
+
+
+𝒟retained=𝒟∖𝒟redundant.\mathcal{D}_{\text{retained}}=\mathcal{D}\setminus\mathcal{D}_{\text{redundant}}.
+
+(2)
+
+
+
+
+where Overlap​(di,𝒦ℳ)\text{Overlap}(d_{i},\mathcal{K}_{\mathcal{M}}) measures the degree of overlap between document did_{i} and the model’s internal knowledge 𝒦ℳ\mathcal{K}_{\mathcal{M}}.
+
+
+
+
+
+3 Zero-RAG
+
+
+
+RAG usually augments LLMs’ knowledge by supplementing it with information from an external corpus. With the development of LLMs (Xiao et al., 2024), the LLM’s internal knowledge has increased significantly and thus causes significant knowledge redundancy between the RAG corpus and LLMs, which not only intensifies the retrieval’s workload but also degrades the RAG performance (see Figure 1(b)). In this section, we propose Zero-RAG to address these issues. In Zero-RAG, we first propose Mastery-Score to measure how well the LLM masters a passage from the corpus with high Mastery-Scores. After the corpus pruning, answering mastered questions mainly relies on LLM’s internal knowledge. Therefore, we further propose Query Router and Noise-Tolerant Tuning to help the LLM better utilize its internal knowledge with the pruned corpus. We introduce these modules and the overall pipeline as follows.
+
+
+Figure 3: Mastery-Score Construction Pipeline: For a given sentence, the mastery score is computed in four steps: (1) sampling candidate sentences from Wikipedia; (2) generating nn QA pairs for each sentence; (3) evaluating LLM performance on these QA pairs; and (4) calculating the final score based on the LLM’s responses.
+
+
+
+
+3.1 Mastery-Score
+
+
+
+Existing works usually use loss-based strategies to probe whether the LLM memorizes a specific piece of knowledgeFang et al. (2024); Chen et al. (2024); Ding et al. (2023); Peng et al. (2023). However, memorizing the knowledge doesn’t ensure mastering it. Allen-Zhu and Li (2024) finds that when the LLM memorizes a specific knowledge, it may not be able to use it after Supervised Fine-Tuning (SFT). To address this issue, we propose master-score to identify whether the LLM can flexibly utilize the knowledge after SFT. Given each passage’s Mastery-Score, we can prune those documents with high Master-Score to reduce the knowledge redundancy between RAG corpus and LLM.
+
+
+Figure 4: Overall architecture of Zero-RAG. The pipeline comprises four key stages:
+(1) Corpus Pruning via Mastery-Score, which filters out already-mastered documents;
+(2) Query Router, which dynamically decides whether to retrieve or not;
+(3) Noise-Tolerant Tuning, ensuring robustness against partially relevant or irrelevant documents;
+and (4) the final Inference stage that integrates all previous steps.
+
+
+
+We illustrate the process of computing the Mastery-Score in Figure 3. For any sentence ss, we calculate its Mastery-Score M⁡(s)M(s) in two steps:
+
+
+
+
+Construct QA Pairs:
+
+
+
+Use an LLM to generate nn question-answer pairs {(qi,ai)}i=1n\{(q_{i},a_{i})\}_{i=1}^{n} from ss. The number nn is chosen based on the complexity of ss, ensuring that each question qiq_{i} can be answered directly using ss.
+
+
+
+
+
+Compute the Score:
+
+
+
+Calculate the average Exact Match (EM) score over the nn pairs:
+
+
+
+
+
+
+
+M⁡(s)=1n​∑i=1nEM⁡(ai,L⁡(qi)),\displaystyle M(s)=\frac{1}{n}\sum_{i=1}^{n}\mathrm{EM}\bigl(a_{i},L(q_{i})\bigr),
+
+(3)
+
+
+
+
+where L⁡(qi)L(q_{i}) is the answer generated by the LLM for question qiq_{i}, EM⁡(ai,L⁡(qi))\mathrm{EM}(a_{i},L(q_{i})) is the Exact Match score.
+
+
+
+Since the mastery-score measures how well the LLM can answer questions related to the knowledge, it naturally reflects how well the LLM can utilize the knowledge after SFT.
+
+
+
+
+
+Corpus Pruner Learning:
+
+
+
+Measuring the mastery-score on one sentence may require several times LLM inference and directly applying it to the whole RAG corpus requires infeasible computational resources.
+We thus propose a mastery-classifier to address this issue.
+The core idea is using a neural classifier to predict the Mastery-Score for each sentence, which quantifies how well the language model LL masters the information in sentence sis_{i}. The score is normalized to the range [0,1][0,1], where 0 indicates complete redundancy and 1 indicates critical information.
+
+
+
+Due to the high cost of annotating every sentence in the Wiki dataset, we design a regression model fθ:si↦m^if_{\theta}:s_{i}\mapsto\hat{m}_{i} to predict the Mastery-Score.
+
+
+
+We construct a training set 𝒟={(si,mi)}i=1N\mathcal{D}=\{(s_{i},m_{i})\}_{i=1}^{N}, where mim_{i} is the ground truth Mastery-Score for sentence sis_{i}. The regression model is trained by minimizing the Mean Squared Error (MSE):
+
+
+
+
+
+
+
+ℒ⁡(θ)=1N​∑i=1N(fθ​(si)−mi)2,\displaystyle\mathcal{L}(\theta)=\frac{1}{N}\sum_{i=1}^{N}\Bigl(f_{\theta}(s_{i})-m_{i}\Bigr)^{2},
+
+(4)
+
+
+
+
+where fθ​(si)f_{\theta}(s_{i}) is the predicted Mastery-Score for sis_{i}, mim_{i} is the true Mastery-Score for sis_{i}, θ\theta denotes the model parameters.
+
+
+
+The output m^i=fθ​(si)\hat{m}_{i}=f_{\theta}(s_{i}) represents the probability that sentence sis_{i} is redundant. We prune a sentence when m^i<τ\hat{m}_{i}<\tau (a preset threshold). The complete corpus pruning procedure is detailed in Appendix A.1.
+
+
+
+
+
+
+3.2 Query Router
+
+
+
+Even with pruning, some queries may still trigger retrieval of irrelevant documents—particularly if the LLM itself can answer a query without external context. In such cases, retrieval not only brings noise but also increases the overall latency. Therefore, Zero-RAG employs a query router to determine whether a query requires additional information from the database. If the LLM can confidently answer using its internal knowledge alone, the query bypasses the retriever entirely. By selectively routing only queries that need external context, we reduce both computational overhead and the risk of retrieving noisy, off-topic documents. Next, we will explain how to train the Query Router by discussing both data construction and the learning process.
+
+
+
+Data Collection for query router For a downstream dataset, we first evaluate the dataset using the Noise-Tolerant model to determine the model’s performance with various queries. Based on the model’s performance, we assign a classification label—either mastered or unmastered—to each data point. These labels represent whether the model is already knowledgeable about the corresponding question. Using this labeled dataset, we train a classifier to develop the Question Pruner.
+
+
+
+Query router Learning We train the query router using a binary classification approach, where each query is labeled to indicate whether the model already possesses sufficient knowledge to answer it. The loss function employed for training the query router is defined as:
+
+
+
+
+
+
+
+ℒ(θ)=−1N∑i=1Nyilogfi,\mathcal{L}(\theta)=-\frac{1}{N}\sum_{i=1}^{N}y_{i}\log f_{i},
+
+(5)
+
+
+
+
+By accurately determining the familiarity of the model with the current query, the query router effectively prevents unnecessary access to 𝒟unmastered\mathcal{D}_{\text{unmastered}}.
+
+
+
+
+
+3.3 Noise-Tolerant Tuning
+
+
+
+Despite corpus pruning and query routing, there may be scenarios in which a query genuinely requires a pruned document or inadvertently retrieves unrelated content. To mitigate the adverse effects of such “noisy” documents, we adopt a noise-tolerant fine-tuning scheme. Under this scheme, the model is explicitly trained to disregard or downweight irrelevant documents while relying on its internal knowledge. This further increases Zero-RAG’s robustness: even when the retrieved documents are partially or fully unrelated, the model can still produce accurate answers by leveraging its own learned information. Next, we explain how to implement Noise-Tolerant Tuning by detailing both the data construction and training processes.
+
+
+
+Data collection for Noise-Tolerant tuning We design training samples in three formats:
+
+
+• 
+
+
+Sample with relevant docs: Query qq with relevant documents rpr_{p} and answer aa.
+
+
+• 
+
+
+Sample with noise docs: Query qq with distracting documents rnr_{n} and answer aa.
+
+
+• 
+
+
+Sample without RAG: Query qq with answer aa.
+
+
+
+
+
+Our fine-tuning loss then unifies these formats as:
+
+
+
+
+
+
+
+ℒ=\displaystyle\mathcal{L}=
+−𝔼⁡[log⁡pθ​(a|q)]⏟Retrieval-Free\displaystyle\underbrace{-\mathbb{E}\big[\log p_{\theta}(a|q)\big]}_{\mathclap{\text{Retrieval-Free}}}
+
+(6)
+
+
+
+
+−𝔼⁡[log⁡pθ​(a|q,rp)]⏟Retrieval-Augment\displaystyle-\underbrace{\mathbb{E}\big[\log p_{\theta}(a|q,r_{p})\big]}_{\mathclap{\text{Retrieval-Augment}}}
+
+
+
+
+
+−𝔼⁡[log⁡pθ​(a|q,rn)]⏟Noise-Suppression\displaystyle-\underbrace{\mathbb{E}\big[\log p_{\theta}(a|q,r_{n})\big]}_{\mathclap{\text{Noise-Suppression}}}
+
+
+
+
+
+
+
+3.4 Zero-RAG Inference
+
+
+
+Our inference pipeline combines the trained Corpus Pruner, Query Router, and Retriever to efficiently generate answers while avoiding redundant information. The process is as follows:
+
+
+
+
+1. 
+
+
+Corpus Pruning:
+We initiate the inference process by pruning the original corpus DD to remove redundant information. Utilizing the Corpus Pruner, we assign a Mastery-Score to each sentence and filter out samples with high scores, resulting in a non-redundant subset Dnon-redD_{\text{non-red}}. Further details are provided in Appendix A.1.
+
+
+2. 
+
+
+Query Routing:
+Then, for each query qq, the Query Router checks if the model already has sufficient internal knowledge to answer it.
+
+
+3. 
+
+
+Final Inference:
+For a mastered query, the model answers directly using its internal knowledge. For an unmastered query, the Retriever searches Dnon-redD_{\text{non-red}} for a few relevant documents, which are provided to the model to generate the final answer.
+
+
+
+
+
+
+
+
+20920Method
+PopQA
+HotpotQA
+TriviaQA
+EntityQuestions
+
+
+Llama3-70B
+
+
+Llama3-70B-Instruct
+14.08
+43.71
+80.66
+51.91
+
+
++ Retrieval
+15.62
+41.40
+76.44
+48.25
+
+
+Noise-Tolerant Tuning
+25.21
+42.70
+81.43
+54.14
+
+
++ Retrieval
+39.36
+49.67
+81.90
+65.25
+
+
+Zero-RAG (No Pruning)
+31.72
+45.00
+81.80
+60.82
+
+
+Zero-RAG (- 10% Corpus)
+30.81
+43.84
+81.50
+58.92
+
+
+Zero-RAG (- 30% Corpus)
+30.67
+43.30
+81.00
+57.82
+
+
+Zero-RAG (- 50% Corpus)
+30.32
+41.93
+80.53
+56.11
+
+
+Zero-RAG (- 70% Corpus)
+29.48
+40.69
+80.40
+55.41
+
+
+Llama3.3-70B
+
+
+Llama3.3-70B-Instruct
+16.25
+46.20
+81.43
+52.01
+
+
++ Retrieval
+16.35
+43.35
+79.32
+50.71
+
+
+Noise-Tolerant Tuning
+32.77
+47.50
+82.19
+55.38
+
+
++ Retrieval
+38.94
+49.12
+81.50
+65.16
+
+
+Zero-RAG (No Pruning)
+35.78
+51.28
+82.69
+63.70
+
+
+Zero-RAG (- 10% Corpus)
+35.43
+49.41
+82.57
+61.33
+
+
+Zero-RAG (- 30% Corpus)
+34.80
+48.52
+82.42
+60.43
+
+
+Zero-RAG (- 50% Corpus)
+34.24
+47.09
+82.17
+57.35
+
+
+Zero-RAG (- 70% Corpus)
+32.91
+46.20
+82.07
+56.29
+
+
+Table 1: Performance Comparison Across Datasets with Different Methods. Llama3-70B-Instruct methods are shown for comparison.
+
+
+
+
+
+
+4 Experiment
+
+
+
+
+4.1 Experimental Settings
+
+
+
+Datasets We evaluate on four standard QA benchmarks with distinct characteristics:
+EntityQuestions Sciavolino et al. (2021): Wikidata-based simple entity queries for structured knowledge evaluation. TriviaQA Joshi et al. (2017): Large-scale evidence-based QA with document context requirements. PopQA Wang et al. (2024): Template-generated entity pairs (14k) with popularity annotations. HotpotQA Yang et al. (2018): Multi-hop reasoning requiring cross-document analysis
+
+
+
+
+Method Comparison
+
+
+
+Since our work is the first to explore database pruning, a technique that can be combined with other RAG methods, so we compare our approach against two baselines: Standard Instruct Models: These are typical instruction-tuned models (e.g., llama3-70B-Instruct, llama3.3-70B-Instruct) that use the full database for both retrieval and answer generation, without any pruning. Noise-Tolerant Models: These models are fine-tuned using our Noise-Tolerant Tuning approach (see Section 3.3), which incorporates database pruning into the training process to enhance retrieval efficiency and robustness.
+
+
+
+
+
+Implementation Details
+
+
+
+For our retrieval tasks, we use Wikipedia as the database due to its prominence in RAG research. We segment the Wikipedia text into sentences using Python’s NLTK sentence tokenizer. In total, the complete corpus was divided into 138,390,600 sentences. For each selected sentence, we generate corresponding question-answer pairs using GPT-4o-mini. We design a prompt template that instructs the model to create a question whose answer is contained in the sentence ,show in Appendix A.2. Depending on the sentence complexity, we generate nn QA pairs per sentence. After generation, we filter out invalid QA pairs—those where the answer does not correctly reflect content in the sentence or does not meet our quality criteria—to ensure that only high-quality training data are used. During the corpus pruning phase, a 7B model is trained to predict the Mastery-Score (MS) of a 70B model. For the SFT training phase, we utilize LoRA for fine-tuning with a learning rate of 3×10−43\times 10^{-4}. In the retrieval phase, we employ stella_en_400M_v5 as the retrieval model and set the number of document candidates per query to 20.
+
+
+
+
+
+
+4.2 Main Results
+
+
+
+As illustrated in Table 1, we evaluate both Llama3-70B and Llama3.3-70B on four QA datasets. Compared to the baseline zero-RAG system that uses the full corpus, pruning 30% of the database results in only minimal performance degradation—averaging less than a two-point drop at moderate pruning levels and around three points at a 70% pruning ratio. This indicates that abundant redundant knowledge in the original corpus provides negligible benefit. Specifically, for TriviaQA, removing 70% of the corpus results in merely a 0.62-point drop, suggesting that much of TriviaQA-related knowledge is redundant and that eliminating it has almost no adverse effect on performance.
+
+
+
+Furthermore, for TriviaQA,EntityQuestion, HotpotQA, simply adding corpus for RAG leads to a slight drop in scores. However, once Noise-Tuning is applied, performance not only recovers but actually surpasses the original baseline, indicating that our approach effectively enhances RAG’s robustness and overall utility.
+
+
+
+Additionally, under the same pruning ratios, Llama3.3-70B consistently outperforms Llama3-70B, implying that Llama3.3-70B possesses a larger reservoir of overlapping knowledge with Wikipedia.
+
+
+
+
+
+
+
+Method
+PopQA
+HotpotQA
+TriviaQA
+EntityQuestions
+
+
+Top5
+Top10
+Top20
+Top5
+Top10
+Top20
+Top5
+Top10
+Top20
+Top5
+Top10
+Top20
+
+
+
+
+Llama3.3-70B-Instruct
+16.25
+16.25
+16.25
+46.20
+46.20
+46.20
+81.43
+81.43
+81.43
+52.01
+52.01
+52.01
+
+
++ Retrieval
+13.87
+15.34
+16.35
+43.42
+44.86
+43.35
+74.85
+77.57
+79.32
+50.24
+53.73
+50.71
+
+
+Noise-Tolerant Tuning
+32.77
+32.77
+32.77
+47.50
+47.50
+47.50
+82.19
+82.19
+82.19
+55.38
+55.38
+55.38
+
+
++ Retrieval
+38.09
+38.66
+38.94
+48.29
+49.05
+49.12
+80.54
+81.41
+81.50
+63.76
+64.47
+65.16
+
+
+Zero-RAG (No Pruning)
+35.17
+35.73
+35.78
+50.98
+51.16
+51.28
+82.46
+82.58
+82.69
+62.76
+63.28
+63.70
+
+
+Zero-RAG (- 30% Corpus)
+33.87
+33.99
+34.01
+48.01
+48.50
+48.52
+82.31
+82.41
+82.42
+59.75
+60.08
+60.43
+
+
+
+Table 2: An ablation study assessing the performance of Zero-RAG on Llama3.3-70B under various top-kk settings (Top5, Top10, and Top20).
+
+
+
+
+
+
+
+Method
+TriviaQA
+HotpotQA
+
+
+Prune Ratio
+EM
+Prune Ratio
+EM
+
+
+Llama3.3-70B-Instruct
+-
+81.43
+-
+46.20
+
+
++ Retrieval
+0%
+79.32
+0%
+43.35
+
+
+Zero-RAG
+30%
+82.42
+30%
+48.52
+
+
+- Corpus Prune
+0%
+82.69
+0%
+51.28
+
+
+- Query Router
+30%
+81.50
+30%
+43.35
+
+
+- Noise-Tolerant Tuning
+30%
+80.55
+30%
+42.82
+
+
+
+Table 3: Ablation study assessing the effectiveness of Zero-RAG components on the TriviaQA and HotpotQA datasets using the Llama3.3-70B-Instruct model. Exact Match (EM) scores are reported for various pruning ratios.
+
+
+
+
+
+
+
+Prune Ratio
+HotpotQA
+EntityQ
+TriviaQA
+Avg
+
+
+
+
+0%
+14.6514.65
+10.9610.96
+11.2411.24
+12.2812.28
+
+
+30%
+10.8910.89
+9.099.09
+9.009.00
+9.669.66
+
+
+
+Table 4: Retrieval latency (in seconds) under different prune ratios for various datasets.
+The Avg column represents the mean latency across all three datasets.
+
+
+
+
+
+4.3 Analyses
+
+
+
+The Effect of Different Components
+We evaluate the effectiveness of each component on TriviaQA and HotpotQA. In Table 3, we present the performance changes that occur when each individual component is removed in isolation. First, we omit the Query Router, which is designed to detect whether the LLM can confidently answer a query using its internal knowledge. This routing mechanism helps avoid unnecessary retrieval for “known” queries, thereby preventing the introduction of noisy or redundant documents. Removing the Query Router leads to a noticeable drop in performance, indicating that unnecessary retrieval can degrade both accuracy and efficiency. Next, we remove the Noise-Tolerant Tuning module, which explicitly trains the model to disregard irrelevant or misleading documents when partial or fully unrelated content is retrieved. This approach is motivated by the potential for genuine query needs that still require pruned documents, or instances where retrieval may unintentionally return off-topic material. Disabling Noise-Tolerant Tuning yields a significant decrease in Exact Match (EM), underscoring its crucial role in preserving model robustness amidst noisy retrieval results. Finally, the Corpus Pruning component effectively eliminates redundant and non-essential knowledge from the database. By maintaining a leaner yet sufficiently informative database, Zero-RAG can streamline retrieval without sacrificing accuracy. Even after a 30% reduction in database size, the model continues to perform strongly—demonstrating the efficacy of pruning in reducing overhead while retaining critical information.
+
+
+
+
+
+
+
+Method
+PopQA
+HotpotQA
+TriviaQA
+EQ
+
+
+
+
+Llama3-8B-Instruct
+7.98
+32.67
+68.75
+33.30
+
+
+  + Retrieval
+11.84
+35.42
+71.23
+45.84
+
+
+Noise-Tolerant Tuning
+12.96
+32.57
+68.74
+39.84
+
+
+  + Retrieval
+30.32
+38.80
+75.63
+55.03
+
+
+Zero-RAG (No Pruning)
+21.29
+35.21
+72.08
+48.71
+
+
+Zero-RAG (- 30% Corpus)
+18.91
+31.89
+67.93
+43.19
+
+
+
+Table 5: Performance of Llama3-8B with a 30% pruned corpus as evaluated on four QA datasets. These objective results demonstrate that pruning the corpus enhances both retrieval efficiency and overall performance.
+
+
+
+
+Effect of Different Model Sizes
+
+
+
+Table 5 presents results for Llama3-8B on PopQA, HotpotQA, TriviaQA, and EntityQuestions. Even though this is a smaller model, the table shows it still contains substantial redundant knowledge. When 30% of the corpus is pruned, the Exact Match (EM) recall decreases by only about four percentage points, underscoring the limited utility of the pruned data. These findings indicate that redundancy persists not only in large-scale models but also in smaller ones like Llama3-8B.
+
+
+
+
+
+The Impact of the Number of Retrieved Documents
+
+
+
+To evaluate the impact of different top-kk settings on the performance of Zero-RAG, we conducted an ablation study across four datasets: PopQA, HotpotQA, TriviaQA, and EntityQuestions, utilizing the Llama3.3-70B-Instruct model. Specifically, we examined three top-kk settings—Top5, Top10, and Top20—to understand how varying the number of retrieved sentences influences the model’s Exact Match (EM) scores. The detailed results are presented in Table 2. The ablation study reveals that Zero-RAG maintains robust performance across different top-kk settings. While EM scores exhibit slight variations with changes in top-kk, the overall trend indicates that Zero-RAG effectively leverages retrieved information without being overly sensitive to the exact value of kk. This insensitivity to the filtering threshold hyper-parameter underscores Zero-RAG’s robustness and flexibility, demonstrating its capability to maintain performance across a range of retrieval configurations.
+
+
+
+
+
+Optimizing Indexing and Retrieval Efficiency via Database Pruning
+
+
+
+Table 4 summarizes the retrieval latency (in seconds) for HotpotQA, EntityQuestions, and TriviaQA under two pruning ratios: 0% (no pruning) and 30%. With no pruning, the latency ranges from 10.96 s to 14.65 s (averaging 12.28 s). By pruning 30% of the corpus, latency decreases across all datasets (from 9.00 s to 10.89 s), bringing the average latency down to 9.66 s. These results indicate that reducing the database size by 30% yields a marked speedup (over 20% improvement on average), thus enhancing both indexing and retrieval efficiency.
+
+
+
+
+
+
+Field
+
+
+Content
+
+
+
+
+
+Wiki Sentence
+
+
+“Queen Victoria became Empress of India in 1876.”
+
+
+
+Q&A Pairs
+
+
+Q1: Who became Empress of India in 1876?
+
+
+
+
+
+
+A1: Queen Victoria
+
+
+
+
+
+
+Q2: In what year did Queen Victoria become Empress of India?
+
+
+
+
+
+
+A2: 1876
+
+
+
+
+
+
+Q3: What title did Queen Victoria acquire in 1876?
+
+
+
+
+
+
+A3: Empress of India
+
+
+
+
+
+
+Q4: Which British monarch became Empress of India in 1876?
+
+
+
+
+
+
+A4: Queen Victoria
+
+
+
+Predictions
+
+
+P1: The answer is Queen Victoria. She was proclaimed Empress of India in 1876.
+
+
+
+
+
+
+P2: Queen Victoria became the Empress of India in 1876.
+
+
+
+
+
+
+P3: The answer is: Empress of India.
+
+
+
+
+
+
+P4: The answer is Queen Victoria. She was proclaimed Empress of India by the Royal Titles Act 1876.
+
+
+
+Eval Results
+
+
+[Mastered, Mastered, Mastered, Mastered]
+
+
+
+Mastery-Score
+
+
+1.0
+
+
+
+Table 6: A case study on the sentence
+“Queen Victoria became Empress of India in 1876,” demonstrating that the LLM had already mastered this content.
+
+
+
+
+
+
+Case Study
+
+
+
+To further demonstrate the effectiveness of our corpus pruning strategy, we sampled a sentence from the pruned portion of the Wikipedia database and constructed corresponding question–answer pairs. Specifically, we chose the sentence “Queen Victoria became Empress of India in 1876.”—which had been removed due to its high Mastery-Score—and derived four questions based on it. As shown in Table 6, Llama3-70B-Instruct correctly answered all of these questions, achieving an accuracy of 100%. This result indicates that our pruning process indeed discarded knowledge the model had already “mastered”.
+
+
+
+
+
+
+
+5 Related Work
+
+
+
+
+Effective RAG
+
+
+
+A variety of methods have been proposed to improve the effectiveness of Retrieval-Augmented Generation (RAG). A more capable retriever supplies highly relevant context, reducing the language model’s workload and boosting overall performance. Zhu et al. (2024) describe a training-free approach that extends the retriever’s context window, allowing it to handle longer documents more effectively, while Mao et al. (2024) adapt large language models (LLMs) for conversational retrieval, improving the relevance of information in dialogue settings. On the model side, recent work has focused on fine-tuning strategies for handling retrieved evidence more robustly. For example, Zhang et al. (2024a) incorporate negative samples during training, enabling the model to deal better with irrelevant or noisy documents. Additionally, Chain-of-Note Yu et al. (2023) teaches the model to rely on its internal knowledge when irrelevant documents are retrieved, whereas SEAKR Yao et al. (2024) uses self-aware uncertainty to re-rank candidate documents and select those that reduce the model’s uncertainty the most.
+
+
+
+
+
+Efficient RAG
+
+
+
+Fei et al. (2023) focuse on compressing the original prompt into a shorter, semantically equivalent representation. AutoCompressorsChevalier et al. (2023), ICAEGe et al. (2024), and RECOMP Xu et al. (2023), explore methods to compress and represent long texts into summary vectors, ensuring compatibility with language models’ input constraints. Zhang et al. (2024b) improves the efficiency of iterative retrieval by caching recently retrieved documents. ColPali Faysse et al. (2024) adapted Vision-Language Models (VLMs) for the retrieval task, simplifying the document retrieval pipeline to achieve efficient document retrieval. Jiang et al. (2023) and Liu et al. (2024) propose methods to determine whether retrieval is necessary based on the given question. Additionally, Jeong et al. (2024) introduces strategies that adapt retrieval approaches according to the complexity of the question. Zhuang et al. (2024) through iteratively generates new queries while circumventing the need for large language models
+
+
+
+
+
+
+6 Conclusion
+
+
+
+In this paper, we propose Zero-RAG to reduce the knowledge dedundancy between the RAG corpus and LLM. Specifically, we propose mastery-score to identify redundant knowledge in RAG corpus and prune it. Additionally, we prpose query router and noise-tolerant training to further improve RAG’s utilization of LLM internal knowledge under the pruned corpus.
+Experimental results on four Fact-intensive QA datasets show that Zero-RAG can significantly prune 30% of the external corpus, accelerate the retrieval by 22% and retain the RAG’s performance.
+
+
+
+
+
+
+Limitations
+
+
+
+we summarized our limitations as follows:
+
+
+• 
+
+
+Generalizability Across Domains: Our study exclusively focuses on corpus pruning within Wiki-based databases. The effectiveness of Zero-RAG on other types of databases, such as domain-specific or multimodal datasets, has not been evaluated and remains to be explored.
+
+
+• 
+
+
+Dependency on Initial Data Quality: The performance of Zero-RAG is contingent upon the quality of the initial dataset. If the original data contains high levels of noise or inconsistencies, the pruning mechanism may inadvertently remove valuable information, potentially impacting model performance more significantly.
+
+
+
+
+
+
+
+
+References
+
+
+      
+
+Allen-Zhu and Li (2024)
+
+Zeyuan Allen-Zhu and Yuanzhi Li. 2024.
+
+
+Physics of language models: Part 3.1, knowledge storage and extraction.
+
+
+In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024. OpenReview.net.
+
+
+      
+
+Asai et al. (2023)
+
+Akari Asai, Zeqiu Wu, Yizhong Wang, Avirup Sil, and Hannaneh Hajishirzi. 2023.
+
+
+Self-rag: Learning to retrieve, generate, and critique through self-reflection.
+
+
+      
+
+Borgeaud et al. (2022)
+
+Sebastian Borgeaud, Arthur Mensch, Jordan Hoffmann, Trevor Cai, Eliza Rutherford, Katie Millican, George van den Driessche, Jean-Baptiste Lespiau, Bogdan Damoc, Aidan Clark, Diego de Las Casas, Aurelia Guy, Jacob Menick, Roman Ring, Tom Hennigan, Saffron Huang, Loren Maggiore, Chris Jones, Albin Cassirer, Andy Brock, Michela Paganini, Geoffrey Irving, Oriol Vinyals, Simon Osindero, Karen Simonyan, Jack W. Rae, Erich Elsen, and Laurent Sifre. 2022.
+
+
+Improving language models by retrieving from trillions of tokens.
+
+
+In International Conference on Machine Learning, ICML 2022, 17-23 July 2022, Baltimore, Maryland, USA, volume 162 of Proceedings of Machine Learning Research, pages 2206–2240. PMLR.
+
+
+      
+
+Chen et al. (2024)
+
+Yukang Chen, Shengju Qian, Haotian Tang, Xin Lai, Zhijian Liu, Song Han, and Jiaya Jia. 2024.
+
+
+Longlora: Efficient fine-tuning of long-context large language models.
+
+
+      
+
+Chevalier et al. (2023)
+
+Alexis Chevalier, Alexander Wettig, Anirudh Ajith, and Danqi Chen. 2023.
+
+
+Adapting language models to compress contexts.
+
+
+      
+
+DeepSeek-AI et al. (2025)
+
+DeepSeek-AI, Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Ruoyu Zhang, Runxin Xu, Qihao Zhu, Shirong Ma, Peiyi Wang, Xiao Bi, Xiaokang Zhang, Xingkai Yu, Yu Wu, Z. F. Wu, Zhibin Gou, Zhihong Shao, Zhuoshu Li, Ziyi Gao, Aixin Liu, Bing Xue, Bingxuan Wang, Bochao Wu, Bei Feng, Chengda Lu, Chenggang Zhao, Chengqi Deng, Chenyu Zhang, Chong Ruan, Damai Dai, Deli Chen, Dongjie Ji, Erhang Li, Fangyun Lin, Fucong Dai, Fuli Luo, Guangbo Hao, Guanting Chen, Guowei Li, H. Zhang, Han Bao, Hanwei Xu, Haocheng Wang, Honghui Ding, Huajian Xin, Huazuo Gao, Hui Qu, Hui Li, Jianzhong Guo, Jiashi Li, Jiawei Wang, Jingchang Chen, Jingyang Yuan, Junjie Qiu, Junlong Li, J. L. Cai, Jiaqi Ni, Jian Liang, Jin Chen, Kai Dong, Kai Hu, Kaige Gao, Kang Guan, Kexin Huang, Kuai Yu, Lean Wang, Lecong Zhang, Liang Zhao, Litong Wang, Liyue Zhang, Lei Xu, Leyi Xia, Mingchuan Zhang, Minghua Zhang, Minghui Tang, Meng Li, Miaojun Wang, Mingming Li, Ning Tian, Panpan Huang, Peng Zhang, Qiancheng Wang, Qinyu Chen, Qiushi Du, Ruiqi Ge, Ruisong
+Zhang, Ruizhe Pan, Runji Wang, R. J. Chen, R. L. Jin, Ruyi Chen, Shanghao Lu, Shangyan, et al. 2025.
+
+
+Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning.
+
+
+      
+
+Ding et al. (2023)
+
+Jiayu Ding, Shuming Ma, Li Dong, Xingxing Zhang, Shaohan Huang, Wenhui Wang, Nanning Zheng, and Furu Wei. 2023.
+
+
+Longnet: Scaling transformers to 1,000,000,000 tokens.
+
+
+      
+
+Fan et al. (2024)
+
+Wenqi Fan, Yujuan Ding, Liangbo Ning, Shijie Wang, Hengyun Li, Dawei Yin, Tat-Seng Chua, and Qing Li. 2024.
+
+
+A survey on rag meeting llms: Towards retrieval-augmented large language models.
+
+
+      
+
+Fang et al. (2024)
+
+Lizhe Fang, Yifei Wang, Zhaoyang Liu, Chenheng Zhang, Stefanie Jegelka, Jinyang Gao, Bolin Ding, and Yisen Wang. 2024.
+
+
+What is wrong with perplexity for long-context language modeling?
+
+
+      
+
+Faysse et al. (2024)
+
+Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, Céline Hudelot, and Pierre Colombo. 2024.
+
+
+Colpali: Efficient document retrieval with vision language models.
+
+
+      
+
+Fei et al. (2023)
+
+Weizhi Fei, Xueyan Niu, Pingyi Zhou, Lu Hou, Bo Bai, Lei Deng, and Wei Han. 2023.
+
+
+Extending context window of large language models via semantic compression.
+
+
+      
+
+Gao et al. (2024)
+
+Yunfan Gao, Yun Xiong, Xinyu Gao, Kangxiang Jia, Jinliu Pan, Yuxi Bi, Yi Dai, Jiawei Sun, Meng Wang, and Haofen Wang. 2024.
+
+
+Retrieval-augmented generation for large language models: A survey.
+
+
+      
+
+Ge et al. (2024)
+
+Tao Ge, Jing Hu, Lei Wang, Xun Wang, Si-Qing Chen, and Furu Wei. 2024.
+
+
+In-context autoencoder for context compression in a large language model.
+
+
+      
+
+Grattafiori et al. (2024)
+
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, Amy Yang, Angela Fan, Anirudh Goyal, Anthony Hartshorn, Aobo Yang, Archi Mitra, Archie Sravankumar, Artem Korenev, Arthur Hinsvark, Arun Rao, Aston Zhang, Aurelien Rodriguez, Austen Gregerson, Ava Spataru, Baptiste Roziere, Bethany Biron, Binh Tang, Bobbie Chern, Charlotte Caucheteux, Chaya Nayak, Chloe Bi, Chris Marra, Chris McConnell, Christian Keller, Christophe Touret, Chunyang Wu, Corinne Wong, Cristian Canton Ferrer, Cyrus Nikolaidis, Damien Allonsius, Daniel Song, Danielle Pintz, Danny Livshits, Danny Wyatt, David Esiobu, Dhruv Choudhary, Dhruv Mahajan, Diego Garcia-Olano, Diego Perino, Dieuwke Hupkes, Egor Lakomkin, Ehab AlBadawy, Elina Lobanova, Emily Dinan, Eric Michael Smith, Filip Radenovic, Francisco Guzmán, Frank Zhang, Gabriel Synnaeve, Gabrielle Lee, Georgia Lewis Anderson, Govind Thattai, Graeme Nail, Gregoire Mialon, Guan Pang,
+Guillem Cucurell, Hailey Nguyen, Hannah Korevaar, Hu Xu, Hugo Touvron, Iliyan Zarov, Imanol Arrieta Ibarra, Isabel Kloumann, Ishan Misra, et al. 2024.
+
+
+The llama 3 herd of models.
+
+
+      
+
+Jeong et al. (2024)
+
+Soyeong Jeong, Jinheon Baek, Sukmin Cho, Sung Ju Hwang, and Jong C. Park. 2024.
+
+
+Adaptive-rag: Learning to adapt retrieval-augmented large language models through question complexity.
+
+
+      
+
+Jiang et al. (2023)
+
+Zhengbao Jiang, Frank F. Xu, Luyu Gao, Zhiqing Sun, Qian Liu, Jane Dwivedi-Yu, Yiming Yang, Jamie Callan, and Graham Neubig. 2023.
+
+
+Active retrieval augmented generation.
+
+
+      
+
+Joshi et al. (2017)
+
+Mandar Joshi, Eunsol Choi, Daniel S. Weld, and Luke Zettlemoyer. 2017.
+
+
+Triviaqa: A large scale distantly supervised challenge dataset for reading comprehension.
+
+
+      
+
+Li et al. (2024)
+
+Xiaonan Li, Changtai Zhu, Linyang Li, Zhangyue Yin, Tianxiang Sun, and Xipeng Qiu. 2024.
+
+
+Llatrieval: Llm-verified retrieval for verifiable generation.
+
+
+      
+
+Lin et al. (2022)
+
+Stephanie Lin, Jacob Hilton, and Owain Evans. 2022.
+
+
+TruthfulQA: Measuring how models mimic human falsehoods.
+
+
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pages 3214–3252, Dublin, Ireland. Association for Computational Linguistics.
+
+
+      
+
+Liu et al. (2024)
+
+Yanming Liu, Xinyue Peng, Xuhong Zhang, Weihao Liu, Jianwei Yin, Jiannan Cao, and Tianyu Du. 2024.
+
+
+Ra-isf: Learning to answer and understand from retrieval augmentation via iterative self-feedback.
+
+
+In Annual Meeting of the Association for Computational Linguistics.
+
+
+      
+
+Mao et al. (2024)
+
+Kelong Mao, Chenlong Deng, Haonan Chen, Fengran Mo, Zheng Liu, Tetsuya Sakai, and Zhicheng Dou. 2024.
+
+
+Chatretriever: Adapting large language models for generalized and robust conversational dense retrieval.
+
+
+      
+
+Peng et al. (2023)
+
+Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and Enrico Shippole. 2023.
+
+
+Yarn: Efficient context window extension of large language models.
+
+
+      
+
+Sciavolino et al. (2021)
+
+Christopher Sciavolino, Zexuan Zhong, Jinhyuk Lee, and Danqi Chen. 2021.
+
+
+Simple entity-centric questions challenge dense retrievers.
+
+
+arXiv preprint arXiv:2109.08535.
+
+
+      
+
+Team et al. (2024)
+
+Gemini Team, Rohan Anil, Sebastian Borgeaud, Jean-Baptiste Alayrac, Jiahui Yu, Radu Soricut, Johan Schalkwyk, Andrew M. Dai, Anja Hauth, Katie Millican, David Silver, Melvin Johnson, Ioannis Antonoglou, Julian Schrittwieser, Amelia Glaese, Jilin Chen, Emily Pitler, Timothy Lillicrap, Angeliki Lazaridou, Orhan Firat, James Molloy, Michael Isard, Paul R. Barham, Tom Hennigan, Benjamin Lee, Fabio Viola, Malcolm Reynolds, Yuanzhong Xu, Ryan Doherty, Eli Collins, Clemens Meyer, Eliza Rutherford, Erica Moreira, Kareem Ayoub, Megha Goel, Jack Krawczyk, Cosmo Du, Ed Chi, Heng-Tze Cheng, Eric Ni, Purvi Shah, Patrick Kane, Betty Chan, Manaal Faruqui, Aliaksei Severyn, Hanzhao Lin, YaGuang Li, Yong Cheng, Abe Ittycheriah, Mahdis Mahdieh, Mia Chen, Pei Sun, Dustin Tran, Sumit Bagri, Balaji Lakshminarayanan, Jeremiah Liu, Andras Orban, Fabian Güra, Hao Zhou, Xinying Song, Aurelien Boffy, Harish Ganapathy, Steven Zheng, HyunJeong Choe, Ágoston Weisz, Tao Zhu, Yifeng Lu, Siddharth Gopal, Jarrod Kahn, Maciej Kula, Jeff
+Pitman, Rushin Shah, Emanuel Taropa, Majd Al Merey, Martin Baeuml, Zhifeng Chen, Laurent El Shafey, Yujing Zhang, Olcan Sercinoglu, George Tucker, Enrique Piqueras, Maxim Krikun, Iain Barr, Nikolay Savinov, Ivo Danihelka, Becca Roelofs, Anaïs White, Anders Andreassen, Tamara von Glehn, Lakshman Yagati, Mehran Kazemi, Lucas Gonzalez, Misha Khalman, Jakub Sygnowski, Alexandre, et al. 2024.
+
+
+Gemini: A family of highly capable multimodal models.
+
+
+      
+
+Wang et al. (2023)
+
+Cunxiang Wang, Xiaoze Liu, Yuanhao Yue, Xiangru Tang, Tianhang Zhang, Cheng Jiayang, Yunzhi Yao, Wenyang Gao, Xuming Hu, Zehan Qi, Yidong Wang, Linyi Yang, Jindong Wang, Xing Xie, Zheng Zhang, and Yue Zhang. 2023.
+
+
+Survey on factuality in large language models: Knowledge, retrieval and domain-specificity.
+
+
+      
+
+Wang et al. (2024)
+
+Maria Wang, Srinivas Sunkara, Gilles Baechler, Jason Lin, Yun Zhu, Fedir Zubach, Lei Shu, and Jindong Chen. 2024.
+
+
+Webquest: A benchmark for multimodal qa on web page sequences.
+
+
+      
+
+Xiao et al. (2024)
+
+Chaojun Xiao, Jie Cai, Weilin Zhao, Guoyang Zeng, Biyuan Lin, Jie Zhou, Zhi Zheng, Xu Han, Zhiyuan Liu, and Maosong Sun. 2024.
+
+
+Densing law of llms.
+
+
+CoRR, abs/2412.04315.
+
+
+      
+
+Xu et al. (2023)
+
+Fangyuan Xu, Weijia Shi, and Eunsol Choi. 2023.
+
+
+Recomp: Improving retrieval-augmented lms with compression and selective augmentation.
+
+
+      
+
+Yang et al. (2018)
+
+Zhilin Yang, Peng Qi, Saizheng Zhang, Yoshua Bengio, William W. Cohen, Ruslan Salakhutdinov, and Christopher D. Manning. 2018.
+
+
+Hotpotqa: A dataset for diverse, explainable multi-hop question answering.
+
+
+      
+
+Yao et al. (2024)
+
+Zijun Yao, Weijian Qi, Liangming Pan, Shulin Cao, Linmei Hu, Weichuan Liu, Lei Hou, and Juanzi Li. 2024.
+
+
+Seakr: Self-aware knowledge retrieval for adaptive retrieval augmented generation.
+
+
+ArXiv, abs/2406.19215.
+
+
+      
+
+Yu et al. (2024)
+
+Hao Yu, Aoran Gan, Kai Zhang, Shiwei Tong, Qi Liu, and Zhaofeng Liu. 2024.
+
+
+Evaluation of retrieval-augmented generation: A survey.
+
+
+      
+
+Yu et al. (2023)
+
+W. Yu, Hongming Zhang, Xiaoman Pan, Kaixin Ma, Hongwei Wang, and Dong Yu. 2023.
+
+
+Chain-of-note: Enhancing robustness in retrieval-augmented language models.
+
+
+ArXiv, abs/2311.09210.
+
+
+      
+
+Zhang et al. (2024a)
+
+Tianjun Zhang, Shishir G. Patil, Naman Jain, Sheng Shen, Matei Zaharia, Ion Stoica, and Joseph E. Gonzalez. 2024a.
+
+
+Raft: Adapting language model to domain specific rag.
+
+
+      
+
+Zhang et al. (2024b)
+
+Zhihao Zhang, Alan Zhu, Lijie Yang, Yihua Xu, Lanting Li, Phitchaya Mangpo Phothilimthana, and Zhihao Jia. 2024b.
+
+
+Accelerating retrieval-augmented language model serving with speculation.
+
+
+ArXiv, abs/2401.14021.
+
+
+      
+
+Zhu et al. (2024)
+
+Dawei Zhu, Liang Wang, Nan Yang, Yifan Song, Wenhao Wu, Furu Wei, and Sujian Li. 2024.
+
+
+Longembed: Extending embedding models for long context retrieval.
+
+
+      
+
+Zhuang et al. (2024)
+
+Ziyuan Zhuang, Zhiyang Zhang, Sitao Cheng, Fangkai Yang, Jia Liu, Shujian Huang, Qingwei Lin, Saravan Rajmohan, Dongmei Zhang, and Qi Zhang. 2024.
+
+
+Efficientrag: Efficient retriever for multi-hop question answering.
+
+
+    
+
+
+
+
+
+
+Appendix A Details of Mastery-Score
+
+
+
+
+A.1 Corpus Pruning
+
+
+
+A sentence-based Mastery-Score is defined as:
+
+
+
+
+
+RLM​(s)=freg​(s),R_{\text{LM}}(s)=f_{\text{reg}}(s),
+
+
+
+where RLM​(s)R_{\text{LM}}(s) denotes the sentence-level Mastery-Score predicted by the regression model fregf_{\text{reg}}.
+
+
+
+To quantify each sentence’s contribution to the knowledge database, we compute M⁡(s)M(s) for a sentence ss. A high Mastery-Score indicates that the sentence’s knowledge is already well-represented (and thus redundant) within the language model, whereas a low Mastery-Score suggests unique or under-represented content. Hence, the Mastery-Score serves as a crucial criterion for determining whether a sentence should be pruned or retained.
+
+
+
+However, effectively utilizing the Mastery-Score requires a clear threshold to distinguish redundant from unique sentences. Setting a fixed threshold τ\tau is challenging, as redundancy and informativeness can vary widely across datasets and LLMs. To address this, we adopt a dynamic, data-driven approach for determining τ\tau, ensuring adaptability to different scenarios.
+
+
+
+In this approach, we rank all sentences by their Mastery-Scores and compute a pruning threshold τ\tau based on a specified percentile pp. Formally,
+
+
+
+
+
+τ=Percentile⁡(RLM​(s),p),\tau=\mathrm{Percentile}(R_{\text{LM}}(s),p),
+
+
+
+where RLM​(s)R_{\text{LM}}(s) is the Mastery-Score for each sentence in the database, and pp is the pruning ratio dictating what fraction of sentences to retain. We then remove sentences whose scores exceed τ\tau. The pruned database is:
+
+
+
+
+
+𝒟mastered={s∈𝒟∣RLM​(s)<τ},\mathcal{D}_{\text{mastered}}=\{\,s\in\mathcal{D}\mid R_{\text{LM}}(s)<\tau\},
+
+
+
+where 𝒟\mathcal{D} is the original database and 𝒟mastered\mathcal{D}_{\text{mastered}} is the resulting subset after pruning.
+
+
+
+By employing this dynamic threshold, we balance the retention of essential knowledge and the removal of redundant information. This not only improves retrieval efficiency but also ensures that the remaining database is more relevant for the target task.
+
+
+
+During inference, the pruned database 𝒟pruned\mathcal{D}_{\text{pruned}} is queried to locate sentences that aid the language model (LLM) in answering a test question qtestq_{\text{test}}. However, retrieving sentences for questions the LLM already knows can introduce irrelevant documents and potentially degrade performance.
+
+
+
+
+
+A.2 Prompt
+
+
+
+To generate questions from a sentence, we use the following prompt:
+
+
+⬇
+Instruction: Construct specific and complete questions based on the entities mentioned in the sentence. Ensure each question is self-contained and avoids pronoun references.
+
+
+
+Reference: {reference}
+
+
+
+Question 1:
+
+Question 2:
+
+Question 3:
+
+...
+
+
+
+
+
+To answer a given question, we use this prompt:
+
+
+⬇
+Instruction: Answer the following question using as few words as possible (no more than 5 words). Ensure your response is brief and to the point.
+
+
+
+Question: {question}
+
+
+
+Answer:
+
+
+
+
+
+For a given sentence, question, and answer triple, we use the following prompt to evaluate the quality of the generated QA pair:
+
+
+⬇
+
+
+Instruction: Determine if the following question can be answered by the given reference. Respond with "yes" or "no".
+
+
+
+Question: {question}
+
+Reference: {reference}
+
+Answer: {answer}
+
+Response:
+
+
+
+
+
+
+
+
+Appendix B Time Consumption
+
+
+
+We evaluated the inference time under different pruning ratios on three datasets: HotpotQA, EntityQuestion, and TriviaQA. As shown in Table 7, Zero-RAG with a 30% pruning ratio significantly reduces the overall time cost. For example, on the TriviaQA dataset, the total processing time decreases from about 1600 s to around 400 s. This improvement can be mainly attributed to two factors: (1) reduced indexing time due to a smaller index size, and (2) reduced retrieval overhead for questions that are pruned, thereby saving subsequent computation time. Moreover, as future models and knowledge bases continue to expand, the amount of redundant information that can be pruned is expected to increase, leading to even greater reductions in overall time consumption.
+
+
+
+
+
+
+Dataset
+Prune Ratio
+Total Time (s)
+
+
+
+
+HotpotQA
+0
+717.13
+
+
+30
+531.94
+
+
+EntityQuestion
+0
+1924.47
+
+
+30
+1476.23
+
+
+TriviaQA
+0
+1655.54
+
+
+30
+441.80
+
+
+Table 7: Performance Metrics under Different Prune Ratios for Various Datasets.
+
+
+
+
+
+Appendix C The effect of Differen Model
+
+
+
+Table 7 reports the performance of the Qwen-2-72B model on PopQA, HotpotQA, TriviaQA. Compared to the baseline zero-RAG system that uses the full corpus, pruning 30% of the database results in only minimal performance degradation—averaging less than a three-point drop at moderate pruning levels.
+
+
+
+
+
+
+
+Method
+PopQA
+HotpotQA
+TriviaQA
+
+
+Qwen-2-72B
+
+
+
+
+Llama3-70B-Instruct
+11.06
+46.32
+78.80
+
+
++ Retrieval
+14.36
+48.18
+79.43
+
+
+Noise-Tolerant Tuning
+32.77
+47.50
+82.19
+
+
++ Retrieval
+32.56
+46.58
+78.91
+
+
+Zero-RAG
+32.76
+49.18
+81.76
+
+
+Zero-RAG (- 30% Corpus
+29.13
+45.17
+80.90
+
+
+
+Table 8: Qwen-2-72B results
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

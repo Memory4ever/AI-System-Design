@@ -1,0 +1,5970 @@
+
+
+
+KV Cache Transform Codingfor Compact Storage in LLM Inference
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Preliminaries
+
+
+KV Cache Structure
+
+Sliding Windows and Sink Tokens
+
+Multi-Turn Conversations
+
+KV Cache Management while Serving
+
+
+3 Method
+
+
+3.1 Feature decorrelation
+
+3.2 Quantization
+
+3.3 Entropy coding
+
+
+4 Experiments
+
+
+Models
+
+Methods
+
+Tasks
+
+Calibration Data
+
+4.1 Results
+
+
+General-Purpose Base Models
+
+Reasoning Models
+
+Multi-GPU Inference
+
+Latency
+
+
+
+5 Limitations and future work
+
+
+Online Compression and Composability with Other Methods
+
+Scalability and Generalization Limits
+
+
+6 Related work
+
+
+Tuning-Free Quantization
+
+Tuning-Based Quantization
+
+Singular Value Decomposition Approaches
+
+Sparse Attention Strategies
+
+Cache Management Systems
+
+
+7 Conclusion
+
+References
+
+A Evaluation details
+
+
+A.1 Tasks
+
+
+A.1.1 GSM8K
+
+A.1.2 MMLU
+
+A.1.3 Lost in the Middle
+
+A.1.4 Variable Tracking
+
+A.1.5 Needle In A Haystack
+
+A.1.6 Qasper
+
+A.1.7 AIME 2024-2025
+
+A.1.8 LiveCodeBench
+
+A.1.9 MATH-500
+
+
+A.2 Baselines configuration
+
+
+A.2.1 KIVI
+
+A.2.2 GEAR
+
+A.2.3 xKV
+
+A.2.4 H2O
+
+A.2.5 TOVA
+
+A.2.6 DMS
+
+
+A.3 Hardware
+
+
+B Ablations and additional details
+
+
+B.1 PCA calculation parameters
+
+B.2 Additional Details About KV Cache Properties
+
+B.3 Excluding sink tokens from compression
+
+B.4 Separate adjustment of compression ratios for key and value caches
+
+B.5 Calibration data tokens vs downstream performance
+
+B.6 Calibration data domain vs downstream performance
+
+B.7 Sliding window size vs downstream performance
+
+B.8 Ablations of lossless compression
+
+B.9 Benefits of DP quantization
+
+B.10 PCA feature concat size vs performance
+
+B.11 Standard error of the main results
+
+B.12 PCA matrix sizes
+
+B.13 Dynamic programming algorithm
+
+
+
+
+
+  
+    License: CC BY 4.0
+  
+  
+arXiv:2511.01815v1 [cs.CL] 03 Nov 2025
+
+
+
+KV Cache Transform Coding
+for Compact Storage in LLM Inference
+
+
+Konrad Staniszewski & Adrian Łańcucki
+NVIDIA
+kstaniszewsk@nvidia.com
+
+
+Abstract
+    
+
+Serving large language models (LLMs) at scale necessitates efficient key-value (KV) cache management. KV caches can be reused across conversation turns via shared-prefix prompts that are common in iterative code editing and chat. However, stale caches consume scarce GPU memory, require offloading, or force recomputation. We present kvtc, a lightweight transform coder that compresses KV caches for compact on-GPU and off-GPU storage. Drawing on classical media compression, kvtc combines PCA-based feature decorrelation, adaptive quantization, and entropy coding. It requires only a brief initial calibration and leaves model parameters unchanged. By exploiting redundancies in KV caches, kvtc achieves up to 20×\times compression while maintaining reasoning and long-context accuracy, and 40×\times or higher for specific use cases. We test kvtc with Llama 3, Mistral NeMo, and R1-Qwen 2.5 models across benchmarks
+including AIME25, LiveCodeBench, GSM8K, MMLU, Qasper, RULER, and MATH-500.
+It consistently outperforms inference-time baselines such as token eviction, quantization, and SVD-based methods, while achieving higher compression ratios. These results support kvtc as a practical building block for memory-efficient LLM serving with reusable KV caches.
+  
+
+
+
+
+1 Introduction
+
+
+
+
+Figure 1: 
+The kvtc transform-coding pipeline.
+Features are linearly decorrelated via PCA, and the resulting PCA coefficients are quantized using variable bit widths. The PCA basis VV is computed once on a calibration dataset and reused for all caches. Key and value caches are compressed separately.
+
+Figure 2: KV cache compression ratios contributed by parts of the kvtc pipeline for Llama 3.1 8B. DEFLATE’s variability is marked with black stripes.
+
+
+
+Chat-based interfaces, commonly used for interacting with large language models (LLMs), enable users to iteratively refine answers across open-domain dialogues and specialized tasks, such as code generation (Chiang et al., 2024; Köpf et al., 2023). Each conversational turn extends the key–value (KV) cache associated with a conversation, storing hidden activations for every previous token. For modern Transformer models, this cache can easily occupy multiple gigabytes.
+As models scale up in size and reasoning capability, generating increasingly long reasoning chains (OpenAI et al., 2024), the KV cache footprint increases, posing a significant bottleneck for throughput and latency.
+During user turns, stale KV caches left on-chip occupy memory, which is needed for serving other users, yet ensure the fastest responses in the future. Conversely, caches could be discarded, incurring the cost of recomputation, or offloaded to CPU DRAM or local/network storage, leading to transfer overheads. This tension creates a latency–throughput dilemma in production systems and necessitates careful configuration.
+
+
+
+Crucially, inference frameworks view the local KV caches as databases. Strategies such as block-level paging and prefix sharing promote reuse of caches whenever prompt prefix matches (Kwon et al., 2023).
+Scaling LLM serving increasingly hinges on KV cache management and reuse (Liu et al., 2024b; Cheng et al., 2024; Yao et al., 2025), but current systems struggle to store, move, and refresh these caches efficiently. CacheGen (Liu et al., 2024b) compresses caches for transmission,
+offering at most 8.6×\times KV cache reduction in comparison to a 16-bit baseline.
+SVDq (Yankun et al., 2025) and xKV (Chang et al., 2025) pursue low-rank compression during prefill, but both require calculation of per-prompt SVD. Long and frequently used prompts may justify investing more compute for offline training of corpus-specific caches (Eyuboglu et al., 2025).
+
+
+
+Meanwhile, intensively studied KV cache compression methods, aimed at improving the runtime efficiency of autoregressive generation, offer interim measures to the cache retention problem
+(Yuan et al., 2024).
+Prior work hinges on observations that KV cache can be quantized (Frantar et al., 2023)
+sparsified (Liu et al., 2024d; Hooper et al., 2024), average-pooled (Nawrot et al., 2024),
+or shared between layers (Brandon et al., 2024); the cache itself is compressible (Yuan et al., 2024), and dimensions of keys and values for separate heads show a high degree of correlation (Zhang et al., 2023). For long contexts, these methods offer substantial throughput and latency improvements, by lowering KV cache sizes and thus the memory traffic during next token prediction.
+However, due to tight latency constraints, often coupled with refraining from modifying weights of the model, these techniques tend to be brittle (Tang et al., 2024), and accuracy degradation prohibits combining methods for compounded benefits. Finally, these methods seldom exploit the strong low-rank structure of KV tensors.
+
+
+
+In this paper, we introduce kvtc: a simple yet powerful transform coding scheme, compressing KV caches for storage.
+Inspired by classical image codecs, it applies a learned orthonormal transform followed by channel-wise scalar quantization, which dynamically allocates bits, and entropy coding. The resulting bitstream is on average 20×\times smaller than the original 16-bit one, while maintaining comparable accuracy. The method also exposes a smooth compression–accuracy trade-off, with 40×\times or higher compression attainable at modest accuracy decrease. Thus, kvtc largely mitigates the problem of KV cache management: lowering the cost of its on-chip retention and the bandwidth required for offloading, without compromising interactive latency.
+
+
+
+
+
+(a) Keys
+
+
+(b) Values
+
+Figure 3: Cosine similarity before and after alignment between key (a) and value (b) heads calculated using Llama 3.1 8B on inputs from Qasper (Dasigi et al., 2021; Shaham et al., 2022). For each example, we calculate cosine similarity between all keys/values from the same position and then average across the batch. Orthonormal alignment matrices were produced using 20 samples from the RedPajama v2 (Weber et al., 2024).
+
+
+
+
+
+2 Preliminaries
+
+
+Table 1: KV cache size in 16 bits for 1K tokens of context.
+
+
+
+
+
+Model
+Size
+
+
+Qwen 2.5 R1 1.5B
+2828\,MiB
+
+
+Qwen 2.5 R1 7B
+5656\,MiB
+
+
+Llama 3.1 8B
+128128\,MiB
+
+
+Llama 3.3 70B Instruct
+320320\,MiB
+
+
+Mistral NeMo 12B
+160160\,MiB
+
+
+MN-Minitron 8B
+160160\,MiB
+
+
+
+
+
+KV Cache Structure
+
+
+
+During decoding in autoregressive Transformers with multi-head self-attention, the keys and values produced for each processed token are cached to avoid recomputation. The collection of these tensors is the KV cache.
+For ll layers, hh heads, head dimension dheadd_{\mathrm{head}} and sequence length tt, a 16-bit KV cache occupies
+(4​l​h​dhead​t)(4\,l\,h\,d_{\mathrm{head}}\,t) bytes.
+
+
+
+Motivated by work on cross-layer KV cache sharing and compression (Brandon et al., 2024; Chang et al., 2025),
+we ask whether keys from different attention heads, and analogously values, lie in a shared latent space.
+To be more precise, we examine if it is possible to align key or value caches, produced by different attention heads, via linear transformations. Specifically, for each pair of attention heads hi,hjh_{i},h_{j} in the model,
+we attempt to align their caches Ki,Kj∈ℝt×dheadK_{i},K_{j}\in\mathbb{R}^{t\times d_{\textit{head}}} with an orthogonal map found by solving the Procrustes problem (Gower & Dijksterhuis, 2004):
+
+
+
+
+
+R⋆=arg minR​‖Ki−Kj​R‖Fs.t. ​R⊤​R=I.R^{\star}=\text{arg min}_{R}\ \left\lVert K_{i}-K_{j}R\right\rVert_{F}\quad\text{s.t. }R^{\top}R=I.
+
+(1)
+
+
+We then compute token-wise cosine similarity between KiK_{i} and KjK_{j} before alignment, and between KiK_{i} and Kj​R⋆K_{j}R^{\star} after alignment. We repeat the same procedure for values using Vi,VjV_{i},V_{j}.
+Before alignment, inter-head cosine similarity is typically below 0.2. After orthogonal alignment, similarity increases substantially for keys and moderately for values (Figure 3). This pattern suggests that key heads largely inhabit a common subspace up to an orthogonal transformation; their dissimilarity before alignment likely stems from random initialization of key and value projection matrices.
+We note that for a data matrix A∈ℝn×dA\in\mathbb{R}^{n\times d}, if kk directions suffice to explain all of the variance of AA, then kk directions suffice to explain all of the variance of B=[A,A​R]∈ℝn×(d+d′)B=[A,AR]\in\mathbb{R}^{n\times(d+d^{\prime})}, for R∈ℝd×d′R\in\mathbb{R}^{d\times d^{\prime}}. This motivates our choice of PCA as a dimensionality reduction method.
+
+
+
+Another motivation comes from the work on efficient attention kernels (Jiang et al., 2024).
+To be more precise, from the observation that different attention heads can show similar attention patterns.
+In a simplified setting without RoPE (Su et al., 2024), where keys are equal to queries and we assume the exact equality of dot products that create the attention patterns, the key spaces are equal up to an orthogonal transform by the uniqueness of Gram realizations (Horn & Johnson, 2013).
+
+
+
+
+Sliding Windows and Sink Tokens
+
+
+
+We avoid compressing both the ww most recent tokens and ss oldest tokens (attention sinks) due to their disproportionately high contribution to typical attention patterns (Jiang et al., 2024).
+In transform coding for vision and audio, bits are allocated to transform coefficients so that quantization induces minimal perceptual distortion. By loose analogy, the attention mass allocated to a token can be viewed as a proxy for its importance.
+In addition, when PCA is used to reduce the dimensionality of keys and values, the sink tokens yield higher reconstruction errors, as shown in Figure 6.
+
+
+
+Foreshadowing the experiments described in Section 4, we have chosen w=128w=128 and s=4s=4 for evaluation. To illustrate their influence on accuracy, we ablate on their compression by setting either w=0w=0 or s=0s=0, as shown in Figure 4.
+These experiments show that compressing these tokens can significantly lower, or even entirely collapse the accuracy at high compression ratios.
+
+
+
+
+
+(a) Attention sink compression ablation
+
+
+(b) Sliding window compression ablation
+
+Figure 4: 
+Ablation of kvtc with compression ratio 64×\times on Llama 3.1 8B: (a) compression disabled for attention sink tokens; (b) compression disabled for the final 128 tokens. All other settings are fixed. Additional ablations are provided in Sections B.3 and B.7.
+
+
+
+
+
+Multi-Turn Conversations
+
+
+
+Let a conversation be an ordered sequence
+
+
+
+
+
+𝒞=((x0,y0),(x1,y1),…),\mathcal{C}=((x_{0},\,y_{0}),\,(x_{1},\,y_{1}),\dots),
+
+
+
+where xtx_{t} denotes the user (or system) input at turn tt and yty_{t} the generated reply. Generation of yty_{t} consists of a prefill pass, which produces the KV cache for all preceding tokens (x0,y0,…,xt)(x_{0},y_{0},\dots,x_{t}), followed by iterative decoding, which generates the tokens of yty_{t} one at a time.
+
+
+
+When a new user prompt xix_{i} is received,
+the existing KV cache can be re-used and only newly added tokens have to be forwarded through the model, reducing computation and time-to-first-token (TTFT). However, if the cache has been deleted, the model must reprocess the entire conversation as a prompt, resulting in quadratic recomputation of attention across the input.
+
+
+Figure 5: A high-level architecture of KV-cache-aware LLM serving environment.
+
+
+
+
+KV Cache Management while Serving
+
+
+
+Efficient LLM deployments often split prefill and decode across separate nodes due to their distinct performance profiles (Zhong et al., 2024), as shown in Figure 5. The prefill node produces the KV cache and transmits it to the decode node over a high-speed fabric, typically RDMA-capable such as InfiniBand or RoCE, minimizing latency and CPU overhead on the host. Both nodes may maintain tiered KV caches: GPU HBM (hot), CPU DRAM (warm), and NVMe/SSD (cold), managed with a retention policy.
+Long-term storage might require sending caches to a remote location.
+Crucially, the decision to select a node for either prefill or decode of a certain input can be dictated by the already-held KV cache with a matching prefix. In such setups, KV cache transfers are typically the dominant cross-node traffic.
+
+
+
+Why compress KV caches after the prefill or decode phase?
+Compression can: (i) extend the effective capacity of a KV cache database, and thus the lifetimes of caches, roughly in proportion to the compression ratio, and (ii) reduce network traffic. We discuss both angles below.
+
+
+
+
+(i) 
+
+
+Extending KV cache lifetimes increases cache hit rates in higher tiers (HBM/DRAM), often avoiding or substantially reducing prefill time for prompts with long, recently processed prefixes. For example, during a session with a coding assistant, a single 1,000-line file tokenized at ∼10\sim\!10 tokens per line and processed by Llama 3.3 70B yields about 1.6 GiB of 8-bit KV cache. Subsequent conversation turns, or a few parallel conversations about this file, might reuse the corresponding cache. However, on a node which serves multiple clients, the volume of generated KV cache might shorten its hot/warm residency even at moderate batch sizes. A 20×\times lifetime extension via compression might determine whether a KV cache remains hot/warm until it becomes useful, or needs to be recomputed from scratch.
+
+
+(ii) 
+
+
+Prefill time scales as 𝒪⁡(n2)\mathcal{O}(n^{2}) with prompt length and typically dominates transfer time. In addition, KV caches can be streamed by layer during prefill in order to further reduce TTFT (Qin et al., 2025). However, KV cache compression reduces memory traffic proportionally to the compression ratio, which might be critical when the network bandwidth is saturated and becomes the bottleneck.
+
+
+
+
+
+
+Figure 6: Calibration of Llama 3.1 8B with kvtc. Left: Reconstruction error as a function of the size of calibration set. The arrow A→BA\rightarrow B denotes fitting PCA on dataset A and calculating the error on B.
+Middle: The reconstruction error as a function of position in the context. The error is higher for the sink tokens. Right: Bit assignment computed via dynamic programming, counting in the per-group scaling factors.
+
+
+
+
+
+
+3 Method
+
+
+
+Our Key-Value Transform Coder (kvtc), shown in Figure 2, builds upon the transform-coding framework (Ahmed et al., 1974; Goyal, 2001), a widely adopted methodology for designing image and video compression algorithms such as JPEG (Joint Photographic Experts Group, 1994). It applies
+feature decorrelation by projecting onto an orthonormal basis matrix VV obtained via the singular value decomposition (SVD) of centered calibration data (i.e., principal component analysis, PCA). Quantization parameters are selected using a dynamic programming algorithm, and the resulting symbols are entropy-coded with DEFLATE (Wu, 2017).
+The three modes of operation of kvtc are:
+
+
+
+
+• 
+
+
+Calibration 
+This step is performed only once for every model and compression ratio.
+During calibration, we obtain the key and value caches for the calibration dataset, calculate SVD⁡(C−μ)=U​Σ​V⊤\mathrm{SVD}(C-\mu)=U\Sigma V^{\top} where μ\mu is the mean of the data, and store the projection matrices V⊤V^{\top} (for key and value caches separately). Next, we run a dynamic programming algorithm that produces the optimal bit allocation for each of the principal components.
+This step is fast; for instance, calibration for a 12B model can be completed within 10 minutes on an H100 GPU (Appendix B.5). In Appendix B.12 we show that the additional amount of data stored per model is relatively small (2.42.4% of model parameters for Llama 3.3 70B). In Appendix B.10 we perform an ablation study on the number of layers over which we concatenate the KV caches.
+
+
+• 
+
+
+Compression 
+Keys and values are compressed independently using the (V,μ)(V,\mu) parameters and bit allocation obtained during calibration. Compression is performed between inference phases (e.g., after decoding or between prefill and decoding) and can be executed on either GPU (affecting TTFT) or CPU (if the cache is already in storage). Importantly, during decoding, the model operates on decompressed KV caches; compression is used only for storage or transfer.
+
+
+• 
+
+
+Decompression 
+Decompression reverses the compression steps. The most computationally intensive operation—the inverse projection using V⊤V^{\top}—can be performed layer-by-layer using sub-matrices of V⊤V^{\top}, allowing generation to begin early.
+
+
+
+In the following sections we describe in detail the components of kvtc during calibration, compression and decompression.
+
+
+
+
+3.1 Feature decorrelation
+
+
+
+Unlike prior SVD-based methods that calculate a separate decomposition for each prompt (Yankun et al., 2025; Chang et al., 2025), we compute the KV cache projection matrices once
+using a calibration dataset 𝒞\mathcal{C}, and reuse them across all requests at inference time.
+Preparing a single, generalizable VV rests on three observations.
+First, SVD must be computed on a large, representative sample; sampling token positions from a diverse calibration set suffices for generalization and is computationally tractable. Second, excluding keys and values corresponding to the most recent tokens and attention sinks improves the achievable compression ratio (see Tables 6 and 12 in Appendix B).
+Third, positional embeddings distort the apparent low-rank structure of keys and should be removed before compression (Sun et al., 2025).
+
+
+
+During calibration,
+we forward all sequences from 𝒞\mathcal{C} through the model and collect their KV caches. For each sequence, cache entries are concatenated along the time dimension to form a global pool of positions. We then sample nn token positions from this pool, excluding attention sinks.
+For each sampled position, we take the corresponding keys (and, equivalently, values) from ll layers and hh heads, undo positional rotations, and concatenate them along the hidden dimension dheadd_{\text{head}}. This yields a data matrix C∈ℝn×pC\in\mathbb{R}^{n\times p} with p=l​h​dheadp=l\,h\,d_{\text{head}}, whose rows index sampled token positions.
+Let μ∈ℝp\mu\in\mathbb{R}^{p} be the per-feature mean of CC. We compute the SVD of the centered matrix,
+
+
+
+
+
+C−μ=U​Σ​V⊤,C-\mu=U\,\Sigma\,V^{\top},
+
+(2)
+
+
+with singular values on diag⁡(Σ)\mathrm{diag}(\Sigma) sorted in descending order (equivalently, PCA of CC).
+For any X∈ℝm×pX\in\mathbb{R}^{m\times p}, the decorrelated representation and its inverse are
+
+
+
+
+
+D=(X−μ)​V,X=D​V⊤+μ,D=(X-\mu)\,V,\qquad X=D\,V^{\top}+\mu,
+
+(3)
+
+
+where the equality holds when all pp components are used. When r<pr<p and the basis is truncated to V∈ℝp×rV\in\mathbb{R}^{p\times r}, then X≈D​V⊤+μX\approx D\,V^{\top}+\mu.
+For scalability, we use randomized SVD (Halko et al., 2011) calculated on a GPU with target rank r<pr<p, substantially reducing runtime and memory.
+Results for this variant are shown in Figure 6, with additional details and ablations in Appendix B.1.
+
+
+
+
+
+3.2 Quantization
+
+
+
+PCA orders principal components by explained variance. We exploit this ordering to allocate a fixed bit budget across PCA coordinates so that high-variance components receive more bits. The allocation is computed once on a calibration set and reused at inference.
+We quantize DD coordinate-wise to obtain Dq1,…,qdD^{q_{1},\ldots,q_{d}}, where qi∈ℤ≥0q_{i}\in\mathbb{Z}_{\geq 0} is the bit width assigned to the ii-th principal component. Under a global bit budget, we minimize the Frobenius reconstruction error
+
+
+
+
+
+‖D​V⊤−Dq1,…,qk​V⊤‖F2.\left\lVert DV^{\top}-D^{q_{1},\ldots,q_{k}}V^{\top}\right\rVert_{F}^{2}\ .
+
+(4)
+
+
+Because right-multiplication by an orthonormal matrix preserves the Frobenius norm, we have
+
+
+
+
+
+‖D​V⊤−Dq1,…,qk​V⊤‖F2=‖(D−Dq1,…,qk)​V⊤‖F2=‖D−Dq1,…,qk‖F2.\left\lVert DV^{\top}-D^{q_{1},\ldots,q_{k}}V^{\top}\right\rVert_{F}^{2}=\left\lVert(D-D^{q_{1},\ldots,q_{k}})V^{\top}\right\rVert_{F}^{2}=\left\lVert D-D^{q_{1},\ldots,q_{k}}\right\rVert_{F}^{2}\ .
+
+(5)
+
+
+Thus, optimal bit allocation can be found directly in the decorrelated domain.
+
+
+
+We solve the constrained allocation with a simple dynamic programming (DP) algorithm that keeps two tables:
+(1) the minimum reconstruction error achievable using the first ii principal components under a payload of bb bits; and
+(2) a backpointer storing the optimal local decision.
+Pseudocode and a proof sketch of optimality under these constraints are in Section B.13.
+Furthermore, inspired by the Microscaling data formats (Rouhani et al., 2023), we quantize groups of subsequent PCA coordinates together, each group with shared 16-bit shift and scaling factors. The DP optimizes both the per-group bit width and group size, restricted to {1,16,64,256,1024}\{1,16,64,256,1024\} components per group. The total budget equals the sum of payload bits across all coordinates plus per-group shift and scaling factors.
+
+
+
+An example allocation is shown in Figure 6. As expected, the learned bit widths decrease monotonically for subsequent principal components. Crucially, the DP assigns zero bits to a substantial number of trailing principal components. This observation motivates reducing the dimensionality early during the calculation of PCA, lowering the cost of calibration, and trimming VV to the dimensions with nonzero bit widths for faster compression/decompression during inference. We show the benefits of DP guided quantization over pure PCA in Section B.9.
+
+
+
+
+
+3.3 Entropy coding
+
+
+
+Finally, the quantized values are packed into a single byte array and further compressed using the DEFLATE algorithm (Wu, 2017). Crucially, we leverage nvCOMP (NVIDIA, 2020), which enables parallel operation directly on a GPU. This step is lossless, but the added compression ratio is content-dependent. We ablate the choice of the lossless compression algorithm and the influence on final compression in Appendix B.8.
+
+
+
+
+
+
+4 Experiments
+
+
+
+Models
+
+
+
+We use models from three families: Llama 3 (Grattafiori et al., 2024), Mistral NeMo (Mistral AI team, 2024; Sreenivas et al., 2024), and R1-distilled Qwen 2.5 (DeepSeek-AI et al., 2025).
+The selection includes models ranging from 1.5B to 70B parameters of base, instruct, and reasoning kind.
+Table 1 lists the models along with their KV cache sizes.
+Notably, MN-Minitron 8B has been pruned from the Mistral NeMo 12B base, retaining the original KV cache size.
+
+
+
+
+Methods
+
+
+
+We compare our method against KIVI (Liu et al., 2024d), GEAR (Kang et al., 2024) and an FP8 quantization of KV cache to the E4M3 format (Micikevicius et al., 2022). For eviction baselines, we compare with TOVA (Oren et al., 2024) and H2O (Zhang et al., 2023). For SVD baselines, we compare our method with xKV (Chang et al., 2025).
+Finally, we compare kvtc with DMS
+(Łańcucki et al., 2025),
+a trained token eviction method, on reasoning tasks.
+
+
+
+For all methods, we follow their original intended protocols, performing prefill in the vanilla mode and compressing the KV cache only after the self-attention has been calculated. For every method except xKV, we simulate a sequence of short conversations by running compression/eviction on the cache every cc tokens, where cc depends on the method’s original sliding window policy. For kvtc which is run with a sliding window w=128w=128, we compress/decompress every c=16c=16 tokens, leaving the window in the 112–128 token range. In the case of xKV, we compress only the prefill tokens, providing it with an advantage, since xKV is specifically designed for prefill optimization, and re-computing SVD matrices for newly decoded tokens would be prohibitively time-consuming. For a fair comparison, we only report the prefill compression ratios for non-Qwen models.
+
+
+
+Notation-wise, kvtcCR× denotes kvtc in the default setting, where
+CR\mathrm{CR} is the target compression for the DP.
+For all methods, we calculate CR only on the compressed tokens, not counting the sliding window tokens.
+
+
+
+
+Tasks
+
+
+
+We evaluate compression effects on Llama 3.1 8B, MN-Minitron 8B and Mistral NeMo 12B across the following task categories, with results presented in Table 2:
+
+
+• 
+
+
+Math & Knowledge: 8-shot Chain of Thought (CoT) GSM8K (Cobbe et al., 2021), 4-shot CoT MMLU (Hendrycks et al., 2021a)
+
+
+• 
+
+
+Long Context Performance: 0-shot key-value retrieval task from (Liu et al., 2024a) (denoted LITM), 1-shot RULER (Hsieh et al., 2024) Variable Tracking (denoted RULER-VT), and 2-shot Qasper (Shaham et al., 2022)
+
+
+
+
+
+We evaluate R1-distilled models on challenging mathematical competitions AIME 2024-2025 (Art of Problem Solving, 2025) and coding tasks from LiveCodeBench (Jain et al., 2025), with results presented in Table 3.
+We additionally evaluate kvtc with Llama 3.3 70B Instruct on MATH-500 (Hendrycks et al., 2021b; Lightman et al., 2023), the key-value retrieval task from (Liu et al., 2024a) and Needle In A Haystack (NIAH) (Kamradt, 2023; Hsieh et al., 2024), with results presented in Table 5.
+Detailed evaluation protocols can be found in Appendix A,
+and ablations and details about parameter choices for kvtc
+in Appendix B.
+
+
+
+
+Calibration Data
+
+
+
+We sample a 1:1 mixture of short and long documents, with lengths in the 1–8K and 8–32K ranges, respectively. Rotary positional embeddings are removed for calibration; further details are provided in Appendix B.1. Ablations showing kvtc stability and generalization across domains of the calibration data are provided in Appendices B.5 and B.6.
+
+
+
+
+
+4.1 Results
+
+
+Table 2: Accuracy of KV cache compression methods. Results within 11 score point of vanilla are in bold. See Appendix B.11 for standard error analysis. kvtcCR× denotes kvtc set for CR×\mathrm{CR}\times compression before applying DEFLATE.
+
+
+
+
+
+Vanilla
+ 
+
+
+GEAR2-bit{}_{\text{2-bit}}
+
+ 
+
+
+KIVI2-bit{}_{\text{2-bit}}
+
+H2O
+TOVA
+xKV
+FP8
+kvtc8×
+kvtc16×
+kvtc32×
+kvtc64×
+
+
+Llama 3.1 8B
+
+
+CR
+11
+55
+55
+88
+88
+1{1}-5{5}
+2
+9{9}-10{10}
+18{18}-22{22}
+34{34}-44{44}
+60{60}-88{88}
+
+
+GSM8K
+56.8
+52.8
+52.8
+54.3
+54.5
+56.6
+55.2
+57.0
+56.9
+57.8
+57.2
+
+
+MMLU
+60.5
+59.6
+59.6
+44.3
+44.8
+59.5
+60.1
+59.8
+60.1
+60.6
+60.7
+
+
+QASPER
+40.4
+40.4
+39.1
+34.3
+38.6
+35.6
+40.8
+40.1
+40.7
+39.4
+37.8
+
+
+LITM
+99.4
+96.9
+88.8
+20.2
+1.2
+99.9
+99.4
+99.3
+99.3
+99.1
+90.2
+
+
+RULER-VT
+99.8
+99.8
+98.9
+50.4
+99.7
+99.8
+99.9
+99.1
+99.1
+98.9
+95.9
+
+
+MN-Minitron 8B
+
+
+CR
+11
+55
+55
+88
+88
+1{1}-5{5}
+2
+10{10}-11{11}
+17{17}-21{21}
+32{32}-46{46}
+53{53}-95{95}
+
+
+GSM8K
+59.1
+57.9
+58.0
+55.3
+59.2
+59.3
+60.1
+60.6
+60.3
+59.1
+57.8
+
+
+MMLU
+64.3
+63.6
+63.2
+43.5
+48.1
+63.1
+64.3
+64.2
+64.1
+63.7
+62.1
+
+
+QASPER
+38.2
+38.2
+38.2
+30.0
+33.9
+34.5
+38.3
+39.1
+38.6
+37.7
+38.1
+
+
+LITM
+99.8
+96.0
+86.3
+16.6
+0.3
+99.6
+99.8
+99.4
+99.3
+86.9
+59.5
+
+
+RULER-VT
+99.4
+98.3
+96.8
+39.2
+99.3
+99.1
+99.2
+98.8
+98.8
+96.0
+93.4
+
+
+Mistral NeMo 12B
+
+
+CR
+11
+55
+55
+88
+88
+1{1}-5{5}
+2
+10{10}-11{11}
+17{17}-20{20}
+31{31}-43{43}
+51{51}-87{87}
+
+
+GSM8K
+61.9
+59.8
+59.7
+57.0
+60.3
+61.9
+61.7
+62.5
+62.0
+62.2
+61.9
+
+
+MMLU
+64.5
+64.0
+64.3
+45.4
+49.0
+63.9
+64.5
+64.6
+64.4
+63.8
+61.4
+
+
+QASPER
+38.4
+38.6
+38.2
+29.5
+36.0
+33.5
+37.9
+37.6
+37.6
+37.5
+38.0
+
+
+LITM
+99.5
+96.9
+91.9
+16.2
+8.7
+97.9
+99.0
+99.9
+99.8
+99.6
+95.3
+
+
+RULER-VT
+99.8
+99.4
+98.3
+35.2
+99.6
+99.4
+99.8
+99.5
+99.5
+98.9
+98.0
+
+
+
+
+
+In all experiments, kvtc applies the same compression ratio to both the key and value caches. An ablation of their individual compressibility is presented in Table 7 (Appendix B), suggesting that further adjustments could yield additional gains.
+
+
+
+General-Purpose Base Models
+
+
+
+We evaluate kvtc on general-purpose models at the 8–12B scale, featuring three GQA-enabled models (Table 2). The compression ratio of kvtc varies due to the data-dependent nature of the DEFLATE algorithm, which, on average, achieves a compression ratio of approximately 1.23×1.23\times on top of quantization. Crucially, kvtc maintains high accuracy across tested tasks, even at substantial compression ratios of 32×32\times and 64×64\times. Conversely, quantization methods—GEAR and KIVI—exhibit signs of performance degradation on GSM8K and Lost in the Middle tasks only at 5×5\times CR; cache eviction methods such as H2O and TOVA perform poorly as generic KV cache compressors. We also note that xKV performs well across most tasks, except for Qasper. Interestingly, in certain cases, kvtc at very high compression ratios even surpasses the performance of the vanilla models, likely due to inherent variability in the CoT setup. Crucially, kvtc at 16×16\times compression (approximately 20×20\times after DEFLATE) consistently maintains results within <1<1 score point (accuracy or F1, depending on the task) of the vanilla models.
+The standard errors for these results are reported in Table 16 (Appendix B.11).
+
+
+Table 3: Reasoning quality (sampling temp 0.60.6, top-p 95%95\%) of DeepSeek-R1-distilled Qwen2.5.
+DMS results taken from (Łańcucki et al., 2025).
+
+
+
+
+Method
+CR
+AIME24
+AIME25
+LCB
+
+
+Competition Math
+Coding
+
+
+Qwen 2.5 R1 1.5B
+
+
+Vanilla
+1
+26.2±4.826.2_{\pm 4.8}
+21.7±2.921.7_{\pm 2.9}
+16.416.4
+
+
+kvtc8×
+9
+25.4±5.725.4_{\pm 5.7}
+24.2±4.024.2_{\pm 4.0}
+16.116.1
+
+
+kvtc16×
+18
+27.9±6.727.9_{\pm 6.7}
+22.5±5.222.5_{\pm 5.2}
+13.313.3
+
+
+DMS8×
+-
+23.3
+N/A
+16.1
+
+
+Qwen 2.5 R1 7B
+
+
+Vanilla
+1
+50.9±4.950.9_{\pm 4.9}
+40.8±4.340.8_{\pm 4.3}
+36.736.7
+
+
+kvtc8×
+9{9}-11{11}
+52.5±3.652.5_{\pm 3.6}
+40.8±5.240.8_{\pm 5.2}
+36.536.5
+
+
+kvtc16×
+18{18}-21{21}
+50.9±6.850.9_{\pm 6.8}
+38.3±5.538.3_{\pm 5.5}
+31.631.6
+
+
+DMS8×
+-
+50.0
+N/A
+33.4
+
+
+
+
+
+
+Reasoning Models
+
+
+
+In order to test kvtc under more challenging conditions where context plays a critical role, we use complex math and coding tasks (Table 3). Due to high variability, AIME results are averaged over eight independent runs with results reported as score±std{\mathrm{score}}_{\pm\mathrm{std}}. On coding tasks, kvtc8× shows minor accuracy drops of 0.30.3pp for the 1.5B model and 0.20.2pp for the 7B model.
+Notably, the KV cache size of the 1.5B model is already small at 2929\,KiB/token, compared to 131131\,KiB/token for Llama 3.1 8B, and a 9×\times compression shrinks it to only 3.23.2\,KiB/token. We also compare our method against DMS, a state-of-the-art autoregressive KV cache token eviction method. DMS achieves competitive results, and since it employs token eviction, it could potentially be combined with kvtc for even lower KV cache footprint.
+
+
+
+
+
+Table 4: Compression applied to a model which is split across four GPUs (pipeline parallel), with KV cache chunks being compressed separately with kvtc.
+In certain scenarios, like offloading to CPU RAM, these chunks could be compressed jointly for higher accuracy.
+
+
+
+
+Method
+MATH-500
+NIAH
+LITM
+
+
+Llama 3.3 70B Instruct
+
+
+Vanilla
+75.61.9275.6_{1.92}
+100.0
+100.0
+
+
+kvtc8×
+73.21.9873.2_{1.98}
+100.0
+100.0
+
+
+kvtc10×
+74.41.9574.4_{1.95}
+100.0
+100.0
+
+
+kvtc16×
+73.21.9873.2_{1.98}
+100.0
+100.0
+
+
+kvtc20×
+72.61.9972.6_{1.99}
+100.0
+100.0
+
+
+
+Table 5: Latency of a simple implementation based on the Transformers library (Hugging Face, 2025b), measured on an NVIDIA H100 GPU using Mistral NeMo 12B in bfloat16. In addition, we compare TTFT during recomputation of KV caches with decompression of compressed caches. BF denotes batch size, CTX context length.
+
+
+
+
+
+Module
+BS=8 CTX=8K
+BS=2 CTX=16K
+
+
+
+Comp
+Decomp
+Comp
+Decomp
+
+
+Project
+153153\, ms
+156156\, ms
+7878\, ms
+7575\, ms
+
+
+Quantize
+6767\, ms
+3737\, ms
+3939\, ms
+2727\, ms
+
+
+Deflate
+137137\, ms
+6464\, ms
+6666\, ms
+3636\, ms
+
+
+Total
+379  ms
+267  ms
+194  ms
+143  ms
+
+
+Vanilla recompute TTFT
+3098 ms
+
+1780 ms
+
+
+kvtc decomp TTFT
+380 ms
+
+208 ms
+
+
+
+
+
+
+
+Multi-GPU Inference
+
+
+
+To investigate attainable compression ratios for models distributed across multiple GPUs, we evaluate kvtc using Llama 3.3 70B (Table 5). The model runs in a pipeline-parallel setting (Hu et al., 2021) on four GPUs, each handling 20 layers. We maintain a local KV cache on each GPU, applying kvtc separately. Accuracy drops on the MATH-500 task are within 1.5×stderr1.5\times\mathrm{stderr}, with accuracy decreasing by 1.21.2pp at 10×10\times compression and 3.03.0pp at 20×20\times.
+
+
+
+
+Latency
+
+
+
+We calculate the latency of elements of the compression pipeline and provide the results in Table 5. In contrast to full re-computation of KV cache for 8K context length, kvtc16× can reduce time-to-first-token (TTFT) up to 8×\times.
+
+
+
+
+
+
+
+5 Limitations and future work
+
+
+
+Online Compression and Composability with Other Methods
+
+
+
+kvtc was designed for efficient storage and reducing time-to-first-token. However, the advantage of having a single, generalizable PCA matrix for initial compression of cache renders it suitable for further exploration of inference directly in the principal component space.
+We leave this as future work.
+
+
+
+Notably, kvtc does not alter the structure of KV cache and does not change how the attention is calculated. Consequently, it is directly compatible with token eviction methods, including but not limited to these used in the experimental section, such as TOVA, H2O, and DMS. Finally, kvtc could be used to compress the latent state in Multi-head Latent Attention (DeepSeek-AI et al., 2024).
+
+
+
+
+Scalability and Generalization Limits
+
+
+
+We approximate deployment by evaluating kvtc on benchmark tasks in simulated multi-turn settings, which may not fully reflect real content distributions or interaction patterns. Our experiments cover dense decoder-only models from 1.5B to 70B parameters; evaluating larger models under conditions that more accurately mirror production is left for future work. For calibration, we process approximately 200K tokens on a single NVIDIA H100 SXM 80GB GPU. Under these settings, computing the PCA basis with the randomized algorithm of Halko et al. (2011) completes within minutes. As shown in Figures 6, 7 and 8, increasing the calibration set size consistently reduces the Frobenius-norm reconstruction error. Scaling kvtc beyond 200K tokens, primarily a matter of scaling the computation of PCA, is left for future work. Finally, we report Frobenius-norm reconstruction error as a proxy for downstream task accuracy. While convenient, this metric does not guarantee task-level gains and its predictive power may be task-dependent. We provide an initial correlation analysis in Section B.5 and defer a systematic study of alternative proxies to future work.
+
+
+
+Finally, the compression and decompression times of kvtc can be substantially reduced via kernel fusion and hierarchical PCA: first at the level of individual layers, then across groups of layers. Nevertheless, even a simple implementation yields substantial benefits and, in many cases, incurs only marginal overhead.
+
+
+
+
+
+
+6 Related work
+
+
+
+The challenge of KV cache compression has garnered significant attention, with approaches broadly categorized into the following domains:
+
+
+
+Tuning-Free Quantization
+
+
+
+Quantization-based methods that avoid model fine-tuning offer a straightforward path to KV cache compression (Zhao et al., 2024; Sheng et al., 2023). Works such as KIVI (Liu et al., 2024d) and KVQuant (Hooper et al., 2024) have advanced this direction by developing separate quantization strategies for key and value embeddings. These methods leverage the observation that keys benefit from per-channel quantization, while values are better suited to per-token quantization.
+Our approach diverges from these methods by first projecting concatenated embeddings from attention layers using SVD matrices derived from a calibration set. Quantization is then applied in this transformed space, with the precision dynamically optimized via dynamic programming bit allocation. While we adopt KIVI’s uniform quantization scheme, our application occurs in the SVD-transformed domain. Similar to KVQuant, we apply compression before RoPE (Su et al., 2024) to preserve model quality.
+
+
+
+
+Tuning-Based Quantization
+
+
+
+A complementary approach to post-training quantization involves fine-tuning models to adapt to quantized activations. LLM-QAT (Liu et al., 2024c) leverages generations from the pre-quantized model for fine-tuning, while BitDistiller (Du et al., 2024) merges Quantization Aware Training (Jacob et al., 2018) with Knowledge Distillation (Hinton et al., 2015)
+In contrast, our method eliminates the need for parameter modifications.
+
+
+
+
+Singular Value Decomposition Approaches
+
+
+
+SVD has emerged as a straightforward method for removing the redundancy in KV caches and exploiting its low-rank structure.
+GEAR (Kang et al., 2024) improves quantization through low-rank correction mechanisms, whereas LoRC (Zhang et al., 2024) minimizes computational overhead by directly reducing the rank of key and value matrices.
+Eigen Attention (Saxena et al., 2024) restructures attention computation by projecting into a truncated subspace defined by SVD, enabling efficient operations. A similar mechanism could be devised for value vectors in kvtc, and key vectors for layers that do not employ positional embeddings.
+GEAR (Kang et al., 2024) improves KIVI quantization through low-rank correction mechanisms.
+Building on ShadowKV (Sun et al., 2025), SVDq (Yankun et al., 2025) integrates SVD with quantization, leveraging singular value magnitudes for a simple precision allocation; xKV (Chang et al., 2025) aggregates KV caches across multiple layers before decomposition.
+This work differs in three respects: (i) it models rotational relationships between non-adjacent layers to enable cross-layer concatenation before decomposition; (ii) it selects ranks and bitwidths via a dynamic program under a compression budget; and (iii) it applies entropy coding to the quantized factors. Empirical comparisons and ablations (e.g., treatment of early sink tokens) are reported in Appendix B.
+
+
+
+
+Sparse Attention Strategies
+
+
+
+Sparse attention mechanisms provide a complementary paradigm for managing sequence length dimensions by selectively discarding non-essential keys/values during inference. Techniques such as H2O (Zhang et al., 2023) and TOVA (Oren et al., 2024) employ prioritization strategies to dynamically prune less informative elements from the KV cache. In contrast, chunk-based approaches like Quest (Tang et al., 2024), Landmark Attention (Mohtashami & Jaggi, 2023), and Native Sparse Attention (Yuan et al., 2025) construct compressed representations of the KV cache by partitioning sequences into chunks. These methods retrieve only the most critical chunks during attention computation, significantly reducing the number of memory transfers.
+Concurrently, dynamic compression techniques such as Dynamic Memory Compression (Nawrot et al., 2024) and Dynamic Memory Sparsification (Łańcucki et al., 2025) optimize KV cache memory usage through pooling/eviction of keys/values. These strategies can be potentially integrated with quantization and SVD methods to achieve higher compression ratios and improved inference latency (Yankun et al., 2025).
+
+
+
+
+Cache Management Systems
+
+
+
+Finally, cache management systems address the operational challenges of KV cache handling in production environments. Paged Attention (Kwon et al., 2023) mitigates memory overhead by introducing chunked memory allocation for KV caches. Continuous batching techniques, as implemented in systems like vLLM (Kwon et al., 2023) and FasterTransformer (NVIDIA, 2021), optimize device utilization by enabling parallel processing of multiple sequences. CacheGen (Liu et al., 2024b) advanced the field with a distributed framework for long-term KV cache management, incorporating compression, streaming, and cross-node coordination. Our approach extends these systems by integrating fine-grained compression capabilities, enabling token-level compression without compromising distributed architecture advantages.
+
+
+
+
+
+
+7 Conclusion
+
+
+
+We introduce kvtc, a method for compressing KV cache up to 20×\times with negligible quality degradation, and higher compression ratios of 40×\times or more available for specific use cases. We empirically show that key and value caches exhibit substantial redundancy, which
+kvtc exploits through a simple, transform coding pipeline. It is built around linear dimensionality reduction and a dynamic programming algorithm, which assigns variable numbers of bits to principal components.
+We demonstrate the effectiveness of kvtc across both regular and thinking model families, evaluating models from 1.5B to 70B. We believe that kvtc paves the way towards more efficient LLM deployments, lowering the cost of LLM-assisted iterative workflows.
+
+
+
+
+
+Reproducibility
+
+
+
+To foster reproducibility of our results, we provide extensive details about the calibration of PCA matrices in Appendix B.1 along with ablations regarding kvtc parameters in Appendices B.3 (sink tokens), B.4 (key vs value compressibility), B.5 (amount of calibration data), B.6 (effect of calibration data domain) and B.7 (sliding window).
+In Appendix A, we present the details about the evaluation setup — tasks, used prompts, and baseline configuration. We note that we utilize LM Eval Harness (Gao et al., 2024) and RULER (Hsieh et al., 2024) for evaluation, which are publicly available. In Appendix B.13 we provide the pseudocode for the dynamic programming precision assignment algorithm along with the sketch of the optimality proof and complexity analysis.
+
+
+
+
+
+Ethical statement
+
+
+
+As a method that aims to improve aspects regarding LLM usage, kvtc does not introduce new risks. However, we note that it can amplify existing ones. Therefore, we refer to the existing body of knowledge on the ethical risks of LLM development, such as Ethics Threats in LLM-Based Agents (Gan et al., 2024), potential reversal of safety alignment (Xu et al., 2024), and more general risks regarding LLMs (Li & Fung, 2025).
+
+
+
+
+
+Acknowledgments
+
+
+
+The authors thank Mikołaj Błaż, Przemysław Podczasi, Piotr Tarasiewicz, and Przemysław Strzelczyk for many helpful discussions; Kevin Shih and Dima Zhylko for valuable comments on earlier versions of the manuscript; Szymon Migacz for assistance with computing infrastructure; and Alex Fit-Florea and Michael Lightstone for their support for the publication of this work.
+
+
+
+
+
+References
+
+
+      
+
+Ahmed et al. (1974)
+
+N. Ahmed, T. Natarajan, and K.R. Rao.
+
+
+Discrete cosine transform.
+
+
+IEEE Transactions on Computers, (1), 1974.
+
+
+      
+
+Art of Problem Solving (2025)
+
+Art of Problem Solving.
+
+
+American invitational mathematics examination, 2025.
+
+
+URL https://artofproblemsolving.com/wiki/index.php/American_Invitational_Mathematics_Examination.
+
+
+Art of Problem Solving Wiki.
+
+
+      
+
+Brandon et al. (2024)
+
+William Brandon, Mayank Mishra, Aniruddha Nrusimha, Rameswar Panda, and Jonathan Ragan-Kelley.
+
+
+Reducing transformer key-value cache size with cross-layer attention.
+
+
+In Advances in Neural Information Processing Systems, 2024.
+
+
+      
+
+Chang et al. (2025)
+
+Chi-Chih Chang, Chien-Yu Lin, Yash Akhauri, Wei-Cheng Lin, Kai-Chiang Wu, Luis Ceze, and Mohamed S. Abdelfattah.
+
+
+xkv: Cross-layer svd for kv-cache compression, 2025.
+
+
+arXiv:2503.18893.
+
+
+      
+
+Cheng et al. (2024)
+
+Yihua Cheng, Kuntai Du, Jiayi Yao, and Junchen Jiang.
+
+
+Do large language models need a content delivery network?, 2024.
+
+
+arXiv:2409.13761.
+
+
+      
+
+Chiang et al. (2024)
+
+Wei-Lin Chiang, Lianmin Zheng, Ying Sheng, Anastasios Nikolas Angelopoulos, Tianle Li, Dacheng Li, Banghua Zhu, Hao Zhang, Michael Jordan, Joseph E. Gonzalez, and Ion Stoica.
+
+
+Chatbot arena: An open platform for evaluating LLMs by human preference.
+
+
+In Proceedings of the 41st International Conference on Machine Learning, 2024.
+
+
+      
+
+Cobbe et al. (2021)
+
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman.
+
+
+Training verifiers to solve math word problems, 2021.
+
+
+arXiv:2110.14168.
+
+
+      
+
+Collet (2011)
+
+Yann Collet.
+
+
+Lz4 - extremely fast compression.
+
+
+https://lz4.org/, 2011.
+
+
+Accessed: 2025-10-03.
+
+
+      
+
+Dasigi et al. (2021)
+
+Pradeep Dasigi, Kyle Lo, Iz Beltagy, Arman Cohan, Noah A. Smith, and Matt Gardner.
+
+
+A dataset of information-seeking questions and answers anchored in research papers.
+
+
+In Proceedings of the 2021 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, 2021.
+
+
+      
+
+DeepSeek-AI et al. (2024)
+
+DeepSeek-AI, Aixin Liu, Bei Feng, et al.
+
+
+Deepseek-v2: A strong, economical, and efficient mixture-of-experts language model, 2024.
+
+
+arXiv:2405.04434.
+
+
+      
+
+DeepSeek-AI et al. (2025)
+
+DeepSeek-AI, Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Ruoyu Zhang, Runxin Xu, Qihao Zhu, Shirong Ma, Peiyi Wang, Xiao Bi, Xiaokang Zhang, Xingkai Yu, Yu Wu, Z. F. Wu, Zhibin Gou, Zhihong Shao, Zhuoshu Li, Ziyi Gao, Aixin Liu, et al.
+
+
+Deepseek-R1: Incentivizing reasoning capability in LLMs via reinforcement learning, 2025.
+
+
+arXiv:2501.12948.
+
+
+      
+
+Du et al. (2024)
+
+DaYou Du, Yijia Zhang, Shijie Cao, Jiaqi Guo, Ting Cao, Xiaowen Chu, and Ningyi Xu.
+
+
+BitDistiller: Unleashing the potential of sub-4-bit LLMs via self-distillation.
+
+
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics, 2024.
+
+
+      
+
+Duda (2014)
+
+Jarek Duda.
+
+
+Asymmetric numeral systems: entropy coding combining speed of huffman coding with compression rate of arithmetic coding, 2014.
+
+
+arXiv:1311.2540.
+
+
+      
+
+Eyuboglu et al. (2025)
+
+Sabri Eyuboglu, Ryan Ehrlich, Simran Arora, Neel Guha, Dylan Zinsley, Emily Liu, Will Tennien, Atri Rudra, James Zou, Azalia Mirhoseini, and Christopher Re.
+
+
+Cartridges: Lightweight and general-purpose long context representations via self-study, 2025.
+
+
+arXiv:2506.06266.
+
+
+      
+
+Facebook (2015)
+
+Facebook.
+
+
+Zstandard - fast real-time compression algorithm.
+
+
+https://facebook.github.io/zstd/, 2015.
+
+
+Accessed: 2025-10-03.
+
+
+      
+
+Frantar et al. (2023)
+
+Elias Frantar, Saleh Ashkboos, Torsten Hoefler, and Dan Alistarh.
+
+
+Gptq: Accurate post-training quantization for generative pre-trained transformers, 2023.
+
+
+arXiv:2210.17323.
+
+
+      
+
+Gan et al. (2024)
+
+Yuyou Gan, Yong Yang, Zhe Ma, Ping He, Rui Zeng, Yiming Wang, Qingming Li, Chunyi Zhou, Songze Li, Ting Wang, Yunjun Gao, Yingcai Wu, and Shouling Ji.
+
+
+Navigating the risks: A survey of security, privacy, and ethics threats in llm-based agents, 2024.
+
+
+arXiv:2411.09523.
+
+
+      
+
+Gao et al. (2024)
+
+Leo Gao, Jonathan Tow, Baber Abbasi, Stella Biderman, Sid Black, Anthony DiPofi, Charles Foster, Laurence Golding, Jeffrey Hsu, Alain Le Noac’h, Haonan Li, Kyle McDonell, Niklas Muennighoff, Chris Ociepa, Jason Phang, Laria Reynolds, Hailey Schoelkopf, Aviya Skowron, Lintang Sutawika, Eric Tang, Anish Thite, Ben Wang, Kevin Wang, and Andy Zou.
+
+
+The language model evaluation harness, 07 2024.
+
+
+URL https://zenodo.org/records/12608602.
+
+
+      
+
+Google (2011)
+
+Google.
+
+
+Snappy - a fast compressor/decompressor.
+
+
+https://google.github.io/snappy/, 2011.
+
+
+Accessed: 2025-10-03.
+
+
+      
+
+Gower & Dijksterhuis (2004)
+
+J. C. Gower and G. B. Dijksterhuis.
+
+
+Procrustes Problems.
+
+
+Oxford University Press, 2004.
+
+
+      
+
+Goyal (2001)
+
+V.K. Goyal.
+
+
+Theoretical foundations of transform coding.
+
+
+IEEE Signal Processing Magazine, (5), 2001.
+
+
+      
+
+Grattafiori et al. (2024)
+
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, Amy Yang, Angela Fan, Anirudh Goyal, Anthony Hartshorn, Aobo Yang, Archi Mitra, Archie Sravankumar, Artem Korenev, Arthur Hinsvark, Arun Rao, Aston Zhang, Aurelien Rodriguez, Austen Gregerson, Ava Spataru, Baptiste Roziere, Bethany Biron, et al.
+
+
+The llama 3 herd of models, 2024.
+
+
+arXiv:2407.21783.
+
+
+      
+
+Halko et al. (2011)
+
+Nathan Halko, Per-Gunnar Martinsson, and Joel A. Tropp.
+
+
+Finding structure with randomness: Probabilistic algorithms for constructing approximate matrix decompositions.
+
+
+SIAM Review, (2), 2011.
+
+
+      
+
+Hendrycks et al. (2021a)
+
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song, and Jacob Steinhardt.
+
+
+Measuring massive multitask language understanding.
+
+
+In International Conference on Learning Representations, 2021a.
+
+
+      
+
+Hendrycks et al. (2021b)
+
+Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric Tang, Dawn Song, and Jacob Steinhardt.
+
+
+Measuring mathematical problem solving with the math dataset.
+
+
+In Proceedings of the Neural Information Processing Systems Track on Datasets and Benchmarks, 2021b.
+
+
+      
+
+Hinton et al. (2015)
+
+Geoffrey Hinton, Oriol Vinyals, and Jeff Dean.
+
+
+Distilling the knowledge in a neural network, 2015.
+
+
+arXiv:1503.02531.
+
+
+      
+
+Hooper et al. (2024)
+
+Coleman Hooper, Sehoon Kim, Hiva Mohammadzadeh, Michael W. Mahoney, Yakun Sophia Shao, Kurt Keutzer, and Amir Gholami.
+
+
+Kvquant: Towards 10 million context length llm inference with kv cache quantization.
+
+
+In Advances in Neural Information Processing Systems, 2024.
+
+
+      
+
+Horn & Johnson (2013)
+
+Roger A. Horn and Charles R. Johnson.
+
+
+Matrix Analysis.
+
+
+Cambridge University Press, Cambridge, UK, 2 edition, 2013.
+
+
+ISBN 978-0-521-54823-6.
+
+
+      
+
+Hsieh et al. (2024)
+
+Cheng-Ping Hsieh, Simeng Sun, Samuel Kriman, Shantanu Acharya, Dima Rekesh, Fei Jia, Yang Zhang, and Boris Ginsburg.
+
+
+Ruler: What’s the real context size of your long-context language models?
+
+
+arXiv preprint arXiv:2404.06654, 2024.
+
+
+      
+
+Hu et al. (2021)
+
+Yang Hu, Connor Imes, Xuanang Zhao, Souvik Kundu, Peter A. Beerel, Stephen P. Crago, and John Paul N. Walters.
+
+
+Pipeline parallelism for inference on heterogeneous edge computing, 2021.
+
+
+arXiv:2110.14895.
+
+
+      
+
+Huffman (1952)
+
+David A. Huffman.
+
+
+A method for the construction of minimum-redundancy codes.
+
+
+Proceedings of the IRE, (9), 1952.
+
+
+      
+
+Hugging Face (2024)
+
+Hugging Face.
+
+
+Math-verify.
+
+
+https://github.com/huggingface/Math-Verify, 2024.
+
+
+A tool for verifying mathematical answers and expressions with advanced parsing capabilities.
+
+
+      
+
+Hugging Face (2025a)
+
+Hugging Face.
+
+
+Open R1: A fully open reproduction of deepseek-R1, January 2025a.
+
+
+URL https://github.com/huggingface/open-r1.
+
+
+      
+
+Hugging Face (2025b)
+
+Hugging Face.
+
+
+Transformers documentation.
+
+
+https://huggingface.co/docs/transformers/en/index, 2025b.
+
+
+A framework for state-of-the-art machine learning models in text, computer vision, audio, video, and multimodal tasks.
+
+
+      
+
+Jacob et al. (2018)
+
+Benoit Jacob, Skirmantas Kligys, Bo Chen, Menglong Zhu, Matthew Tang, Andrew Howard, Hartwig Adam, and Dmitry Kalenichenko.
+
+
+Quantization and training of neural networks for efficient integer-arithmetic-only inference.
+
+
+In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR), 2018.
+
+
+      
+
+Jain et al. (2025)
+
+Naman Jain, King Han, Alex Gu, Wen-Ding Li, Fanjia Yan, Tianjun Zhang, Sida Wang, Armando Solar-Lezama, Koushik Sen, and Ion Stoica.
+
+
+Livecodebench: Holistic and contamination free evaluation of large language models for code.
+
+
+In The Thirteenth International Conference on Learning Representations, 2025.
+
+
+      
+
+Jiang et al. (2024)
+
+Huiqiang Jiang, Yucheng Li, Chengruidong Zhang, Qianhui Wu, Xufang Luo, Surin Ahn, Zhenhua Han, Amir H. Abdi, Dongsheng Li, Chin-Yew Lin, Yuqing Yang, and Lili Qiu.
+
+
+MInference 1.0: Accelerating pre-filling for long-context LLMs via dynamic sparse attention.
+
+
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+
+
+      
+
+Joint Photographic Experts Group (1994)
+
+Joint Photographic Experts Group.
+
+
+Jpeg 1 standard (iso/iec 10918-1).
+
+
+International Standard 10918, ISO/IEC, 1994.
+
+
+Image compression standard consisting of multiple parts including core coding technology, compliance testing, extensions, and file interchange format.
+
+
+      
+
+Kamradt (2023)
+
+Greg Kamradt.
+
+
+Llmtest_needleinahaystack: Doing simple retrieval from llm models at various context lengths to measure accuracy.
+
+
+https://github.com/gkamradt/LLMTest_NeedleInAHaystack, 2023.
+
+
+Accessed: 2025-09-24.
+
+
+      
+
+Kang et al. (2024)
+
+Hao Kang, Qingru Zhang, Souvik Kundu, Geonhwa Jeong, Zaoxing Liu, Tushar Krishna, and Tuo Zhao.
+
+
+GEAR: An efficient error reduction framework for KV cache compression in LLM inference.
+
+
+In Proceedings of The 4th NeurIPS Efficient Natural Language and Speech Processing Workshop, 2024.
+
+
+      
+
+Köpf et al. (2023)
+
+Andreas Köpf, Yannic Kilcher, Dimitri von Rütte, Sotiris Anagnostidis, Zhi-Rui Tam, Keith Stevens, Abdullah Barhoum, Duc Nguyen, Oliver Stanley, Richárd Nagyfi, Shahul ES, Sameer Suri, David Glushkov, Arnav Dantuluri, Andrew Maguire, Christoph Schuhmann, Huu Nguyen, and Alexander Mattick.
+
+
+Openassistant conversations – democratizing large language model alignment.
+
+
+In Advances in Neural Information Processing Systems, 2023.
+
+
+Datasets and Benchmarks Track.
+
+
+      
+
+Kwon et al. (2023)
+
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph Gonzalez, Hao Zhang, and Ion Stoica.
+
+
+Efficient memory management for large language model serving with pagedattention.
+
+
+In Proceedings of the 29th Symposium on Operating Systems Principles, 2023.
+
+
+      
+
+Li & Fung (2025)
+
+Miles Q. Li and Benjamin C. M. Fung.
+
+
+Security concerns for large language models: A survey, 2025.
+
+
+arXiv:2505.18889.
+
+
+      
+
+Li et al. (2023)
+
+Raymond Li, Loubna Ben allal, Yangtian Zi, Niklas Muennighoff, Denis Kocetkov, Chenghao Mou, Marc Marone, Christopher Akiki, Jia LI, Jenny Chim, Qian Liu, Evgenii Zheltonozhskii, Terry Yue Zhuo, Thomas Wang, Olivier Dehaene, Joel Lamy-Poirier, Joao Monteiro, Nicolas Gontier, Ming-Ho Yee, Logesh Kumar Umapathi, Jian Zhu, Ben Lipkin, Muhtasham Oblokulov, Zhiruo Wang, Rudra Murthy, Jason T Stillerman, Siva Sankalp Patel, Dmitry Abulkhanov, Marco Zocca, Manan Dey, Zhihan Zhang, Urvashi Bhattacharyya, Wenhao Yu, Sasha Luccioni, Paulo Villegas, Fedor Zhdanov, Tony Lee, Nadav Timor, Jennifer Ding, Claire S Schlesinger, et al.
+
+
+Starcoder: may the source be with you!
+
+
+Transactions on Machine Learning Research, 2023.
+
+
+Reproducibility Certification.
+
+
+      
+
+Lightman et al. (2023)
+
+Hunter Lightman, Vineet Kosaraju, Yura Burda, Harri Edwards, Bowen Baker, Teddy Lee, Jan Leike, John Schulman, Ilya Sutskever, and Karl Cobbe.
+
+
+Prm800k: A process supervision dataset.
+
+
+arXiv preprint arXiv:2305.20050, 2023.
+
+
+A dataset containing 800,000 step-level correctness labels for model-generated solutions to MATH problems.
+
+
+      
+
+Liu et al. (2024a)
+
+Nelson F. Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni, and Percy Liang.
+
+
+Lost in the middle: How language models use long contexts.
+
+
+Transactions of the Association for Computational Linguistics, 2024a.
+
+
+      
+
+Liu et al. (2024b)
+
+Yuhan Liu, Hanchen Li, Yihua Cheng, Siddhant Ray, Yuyang Huang, Qizheng Zhang, Kuntai Du, Jiayi Yao, Shan Lu, Ganesh Ananthanarayanan, Michael Maire, Henry Hoffmann, Ari Holtzman, and Junchen Jiang.
+
+
+Cachegen: Kv cache compression and streaming for fast large language model serving.
+
+
+In Proceedings of the ACM SIGCOMM 2024 Conference, 2024b.
+
+
+      
+
+Liu et al. (2024c)
+
+Zechun Liu, Barlas Oguz, Changsheng Zhao, Ernie Chang, Pierre Stock, Yashar Mehdad, Yangyang Shi, Raghuraman Krishnamoorthi, and Vikas Chandra.
+
+
+LLM-QAT: Data-free quantization aware training for large language models.
+
+
+In Findings of the Association for Computational Linguistics: ACL 2024, 2024c.
+
+
+      
+
+Liu et al. (2024d)
+
+Zirui Liu, Jiayi Yuan, Hongye Jin, Shaochen Zhong, Zhaozhuo Xu, Vladimir Braverman, Beidi Chen, and Xia Hu.
+
+
+KIVI: A tuning-free asymmetric 2bit quantization for KV cache.
+
+
+In Proceedings of the 41st International Conference on Machine Learning, 2024d.
+
+
+      
+
+Łańcucki et al. (2025)
+
+Adrian Łańcucki, Konrad Staniszewski, Piotr Nawrot, and Edoardo M. Ponti.
+
+
+Inference-time hyper-scaling with kv cache compression, 2025.
+
+
+arXiv:2506.05345.
+
+
+      
+
+Meta (2024)
+
+Meta.
+
+
+Llama 3.3 evaluation details.
+
+
+https://github.com/meta-llama/llama-models/blob/main/models/llama3_3/eval_details.md, 2024.
+
+
+GitHub repository containing evaluation details for Llama 3.3 models.
+
+
+      
+
+Micikevicius et al. (2022)
+
+Paulius Micikevicius, Dusan Stosic, Neil Burgess, Marius Cornea, Pradeep Dubey, Richard Grisenthwaite, Sangwon Ha, Alexander Heinecke, Patrick Judd, John Kamalu, Naveen Mellempudi, Stuart Oberman, Mohammad Shoeybi, Michael Siu, and Hao Wu.
+
+
+Fp8 formats for deep learning, 2022.
+
+
+arXiv:2209.05433.
+
+
+      
+
+Mistral AI team (2024)
+
+Mistral AI team.
+
+
+Mistral nemo: our new best small model, July 2024.
+
+
+URL https://mistral.ai/news/mistral-nemo.
+
+
+Announcement of 12B parameter model with 128k context length, built in collaboration with NVIDIA.
+
+
+      
+
+Mohtashami & Jaggi (2023)
+
+Amirkeivan Mohtashami and Martin Jaggi.
+
+
+Landmark attention: Random-access infinite context length for transformers, 2023.
+
+
+arXiv:2305.16300.
+
+
+      
+
+Nawrot et al. (2024)
+
+Piotr Nawrot, Adrian Łańcucki, Marcin Chochowski, David Tarjan, and Edoardo Ponti.
+
+
+Dynamic memory compression: Retrofitting LLMs for accelerated inference.
+
+
+In Proceedings of the 41st International Conference on Machine Learning, 2024.
+
+
+      
+
+NVIDIA (2020)
+
+NVIDIA.
+
+
+nvcomp, 2020.
+
+
+URL https://github.com/NVIDIA/nvcomp.
+
+
+GPU-accelerated compression/decompression library.
+
+
+      
+
+NVIDIA (2021)
+
+NVIDIA.
+
+
+Fastertransformer: A fast and efficient transformer implementation.
+
+
+https://github.com/NVIDIA/FasterTransformer, 2021.
+
+
+Apache-2.0 License.
+
+
+      
+
+NVIDIA (2022)
+
+NVIDIA.
+
+
+Accelerating load times for directx games and apps with gdeflate for directstorage.
+
+
+https://developer.nvidia.com/blog/accelerating-load-times-for-directx-games-and-apps-with-gdeflate-for-directstorage/, 2022.
+
+
+Accessed: 2025-10-03.
+
+
+      
+
+NVIDIA (2024)
+
+NVIDIA.
+
+
+nvcomp benchmarks.
+
+
+https://docs.nvidia.com/cuda/nvcomp/benchmarks.html, 2024.
+
+
+Accessed: October 3, 2025.
+
+
+      
+
+OpenAI et al. (2024)
+
+OpenAI, :, Aaron Jaech, Adam Kalai, Adam Lerer, Adam Richardson, Ahmed El-Kishky, Aiden Low, Alec Helyar, Aleksander Madry, Alex Beutel, Alex Carney, Alex Iftimie, Alex Karpenko, Alex Tachard Passos, Alexander Neitz, Alexander Prokofiev, Alexander Wei, et al.
+
+
+Openai o1 system card, 2024.
+
+
+arXiv:2412.16720.
+
+
+      
+
+Oren et al. (2024)
+
+Matanel Oren, Michael Hassid, Nir Yarden, Yossi Adi, and Roy Schwartz.
+
+
+Transformers are multi-state RNNs.
+
+
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, 2024.
+
+
+      
+
+Penedo et al. (2024)
+
+Guilherme Penedo, Hynek Kydlíček, Loubna Ben allal, Anton Lozhkov, Margaret Mitchell, Colin Raffel, Leandro Von Werra, and Thomas Wolf.
+
+
+The fineweb datasets: Decanting the web for the finest text data at scale.
+
+
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track, 2024.
+
+
+      
+
+Qin et al. (2025)
+
+Ruoyu Qin, Zheming Li, Weiran He, Jialei Cui, Feng Ren, Mingxing Zhang, Yongwei Wu, Weimin Zheng, and Xinran Xu.
+
+
+Mooncake: Trading more storage for less computation — a KVCache-centric architecture for serving LLM chatbot.
+
+
+In 23rd USENIX Conference on File and Storage Technologies (FAST 25), 2025.
+
+
+      
+
+R1 (2025)
+
+Open R1.
+
+
+Openr1-math-220k.
+
+
+https://huggingface.co/datasets/open-r1/OpenR1-Math-220k, 2025.
+
+
+A large-scale dataset containing 220k math problems with verified reasoning traces.
+
+
+      
+
+RASIP working group (1997)
+
+RASIP working group.
+
+
+The lz77 algorithm, 1997.
+
+
+      
+
+Rouhani et al. (2023)
+
+Bita Darvish Rouhani, Ritchie Zhao, Ankit More, Mathew Hall, Alireza Khodamoradi, Summer Deng, Dhruv Choudhary, Marius Cornea, Eric Dellinger, Kristof Denolf, Stosic Dusan, Venmugil Elango, Maximilian Golub, Alexander Heinecke, Phil James-Roxby, Dharmesh Jani, Gaurav Kolhe, Martin Langhammer, Ada Li, Levi Melnick, Maral Mesmakhosroshahi, Andres Rodriguez, Michael Schulte, Rasoul Shafipour, Lei Shao, Michael Siu, Pradeep Dubey, Paulius Micikevicius, Maxim Naumov, Colin Verrilli, Ralph Wittig, Doug Burger, and Eric Chung.
+
+
+Microscaling data formats for deep learning, 2023.
+
+
+arXiv:2310.10537.
+
+
+      
+
+Saxena et al. (2024)
+
+Utkarsh Saxena, Gobinda Saha, Sakshi Choudhary, and Kaushik Roy.
+
+
+Eigen attention: Attention in low-rank space for KV cache compression.
+
+
+In Findings of the Association for Computational Linguistics: EMNLP 2024, 2024.
+
+
+      
+
+Shaham et al. (2022)
+
+Uri Shaham, Elad Segal, Maor Ivgi, Avia Efrat, Ori Yoran, Adi Haviv, Ankit Gupta, Wenhan Xiong, Mor Geva, Jonathan Berant, and Omer Levy.
+
+
+SCROLLS: Standardized CompaRison over long language sequences.
+
+
+In Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing, 2022.
+
+
+      
+
+Sheng et al. (2023)
+
+Ying Sheng, Lianmin Zheng, Binhang Yuan, Zhuohan Li, Max Ryabinin, Beidi Chen, Percy Liang, Christopher Re, Ion Stoica, and Ce Zhang.
+
+
+FlexGen: High-throughput generative inference of large language models with a single GPU.
+
+
+In Proceedings of the 40th International Conference on Machine Learning, 2023.
+
+
+      
+
+Sreenivas et al. (2024)
+
+Sharath Turuvekere Sreenivas, Saurav Muralidharan, Raviraj Joshi, Marcin Chochowski, Ameya Sunil Mahabaleshwarkar, Gerald Shen, Jiaqi Zeng, Zijia Chen, Yoshi Suhara, Shizhe Diao, Chenhan Yu, Wei-Chun Chen, Hayley Ross, Oluwatobi Olabiyi, Ashwath Aithal, Oleksii Kuchaiev, Daniel Korzekwa, Pavlo Molchanov, Mostofa Patwary, Mohammad Shoeybi, Jan Kautz, and Bryan Catanzaro.
+
+
+Llm pruning and distillation in practice: The minitron approach, 2024.
+
+
+arXiv:2408.11796.
+
+
+      
+
+Su et al. (2024)
+
+Jianlin Su, Murtadha Ahmed, Yu Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu.
+
+
+Roformer: Enhanced transformer with rotary position embedding.
+
+
+Neurocomput., (C), 2024.
+
+
+      
+
+Sun et al. (2025)
+
+Hanshi Sun, Li-Wen Chang, Wenlei Bao, Size Zheng, Ningxin Zheng, Xin Liu, Harry Dong, Yuejie Chi, and Beidi Chen.
+
+
+Shadowkv: Kv cache in shadows for high-throughput long-context llm inference, 2025.
+
+
+arXiv:2410.21465.
+
+
+      
+
+Tang et al. (2024)
+
+Jiaming Tang, Yilong Zhao, Kan Zhu, Guangxuan Xiao, Baris Kasikci, and Song Han.
+
+
+QUEST: Query-aware sparsity for efficient long-context LLM inference.
+
+
+In Proceedings of the 41st International Conference on Machine Learning, 2024.
+
+
+      
+
+Weber et al. (2024)
+
+Maurice Weber, Daniel Y. Fu, Quentin Anthony, Yonatan Oren, Shane Adams, Anton Alexandrov, Xiaozhong Lyu, Huu Nguyen, Xiaozhe Yao, Virginia Adams, Ben Athiwaratkun, Rahul Chalamala, Kezhen Chen, Max Ryabinin, Tri Dao, Percy Liang, Christopher Ré, Irina Rish, and Ce Zhang.
+
+
+Redpajama: an open dataset for training large language models.
+
+
+NeurIPS Datasets and Benchmarks Track, 2024.
+
+
+      
+
+Wei et al. (2022)
+
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, brian ichter, Fei Xia, Ed Chi, Quoc V Le, and Denny Zhou.
+
+
+Chain-of-thought prompting elicits reasoning in large language models.
+
+
+In Advances in Neural Information Processing Systems, 2022.
+
+
+      
+
+Wu (2017)
+
+Yingquan Wu.
+
+
+Deflate compression algorithm, 2 2017.
+
+
+URL https://patents.google.com/patent/US9577665B2/en.
+
+
+      
+
+Xia et al. (2024)
+
+Mengzhou Xia, Tianyu Gao, Zhiyuan Zeng, and Danqi Chen.
+
+
+Sheared LLaMA: Accelerating language model pre-training via structured pruning.
+
+
+In The Twelfth International Conference on Learning Representations, 2024.
+
+
+      
+
+Xiao et al. (2024)
+
+Guangxuan Xiao, Yuandong Tian, Beidi Chen, Song Han, and Mike Lewis.
+
+
+Efficient streaming language models with attention sinks.
+
+
+In The Twelfth International Conference on Learning Representations, 2024.
+
+
+      
+
+Xu et al. (2024)
+
+Zhihao Xu, Ruixuan Huang, Changyu Chen, and Xiting Wang.
+
+
+Uncovering safety risks of large language models through concept activation vector.
+
+
+In Advances in Neural Information Processing Systems, 2024.
+
+
+      
+
+Yang et al. (2025)
+
+An Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chang Gao, Chengen Huang, Chenxu Lv, Chujie Zheng, Dayiheng Liu, Fan Zhou, Fei Huang, Feng Hu, Hao Ge, Haoran Wei, Huan Lin, Jialong Tang, et al.
+
+
+Qwen3 technical report, 2025.
+
+
+arXiv:2505.09388.
+
+
+      
+
+Yankun et al. (2025)
+
+Hong Yankun, Li Xing, Zhen Hui-Ling, Yu Xianzhi, Liu Wulong, and Yuan Mingxuan.
+
+
+Svdq: 1.25-bit and 410x key cache compression for llm attention, 2025.
+
+
+arXiv:2502.15304.
+
+
+      
+
+Yao et al. (2025)
+
+Jiayi Yao, Hanchen Li, Yuhan Liu, Siddhant Ray, Yihua Cheng, Qizheng Zhang, Kuntai Du, Shan Lu, and Junchen Jiang.
+
+
+Cacheblend: Fast large language model serving for rag with cached knowledge fusion.
+
+
+In Proceedings of the Twentieth European Conference on Computer Systems, 2025.
+
+
+      
+
+Yuan et al. (2024)
+
+Jiayi Yuan, Hongyi Liu, Shaochen Zhong, Yu-Neng Chuang, Songchen Li, Guanchu Wang, Duy Le, Hongye Jin, Vipin Chaudhary, Zhaozhuo Xu, Zirui Liu, and Xia Hu.
+
+
+KV cache compression, but what must we give in return? a comprehensive benchmark of long context capable approaches.
+
+
+In Findings of the Association for Computational Linguistics: EMNLP 2024, 2024.
+
+
+      
+
+Yuan et al. (2025)
+
+Jingyang Yuan, Huazuo Gao, Damai Dai, Junyu Luo, Liang Zhao, Zhengyan Zhang, Zhenda Xie, Yuxing Wei, Lean Wang, Zhiping Xiao, Yuqing Wang, Chong Ruan, Ming Zhang, Wenfeng Liang, and Wangding Zeng.
+
+
+Native sparse attention: Hardware-aligned and natively trainable sparse attention.
+
+
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics, 2025.
+
+
+      
+
+Zhang et al. (2024)
+
+Rongzhi Zhang, Kuang Wang, Liyuan Liu, Shuohang Wang, Hao Cheng, Chao Zhang, and Yelong Shen.
+
+
+Lorc: Low-rank compression for llms kv cache with a progressive compression strategy, 2024.
+
+
+arXiv:2410.03111.
+
+
+      
+
+Zhang et al. (2023)
+
+Zhenyu Zhang, Ying Sheng, Tianyi Zhou, Tianlong Chen, Lianmin Zheng, Ruisi Cai, Zhao Song, Yuandong Tian, Christopher Ré, Clark Barrett, Zhangyang "Atlas" Wang, and Beidi Chen.
+
+
+H2O: Heavy-hitter oracle for efficient generative inference of large language models.
+
+
+In Advances in Neural Information Processing Systems, 2023.
+
+
+      
+
+Zhao et al. (2024)
+
+Yilong Zhao, Chien-Yu Lin, Kan Zhu, Zihao Ye, Lequn Chen, Size Zheng, Luis Ceze, Arvind Krishnamurthy, Tianqi Chen, and Baris Kasikci.
+
+
+Atom: Low-bit quantization for efficient and accurate llm serving.
+
+
+In Proceedings of Machine Learning and Systems, 2024.
+
+
+      
+
+Zhong et al. (2024)
+
+Yinmin Zhong, Shengyu Liu, Junda Chen, Jianbo Hu, Yibo Zhu, Xuanzhe Liu, Xin Jin, and Hao Zhang.
+
+
+DistServe: Disaggregating prefill and decoding for goodput-optimized large language model serving.
+
+
+In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24), 2024.
+
+
+    
+
+
+
+
+
+
+Appendix
+
+
+
+
+
+Appendix A Evaluation details
+
+
+
+
+A.1 Tasks
+
+
+
+For evaluation, we utilize Language Model Evaluation Harness (Gao et al., 2024) and RULER (Hsieh et al., 2024) with the Transformers library (Hugging Face, 2025b) serving as an inference backend.
+
+
+
+
+A.1.1 GSM8K
+
+
+
+GSM8K (Cobbe et al., 2021) is an established task for the evaluation of the reasoning of non-reasoning models (models without thinking phase (<think>...</think>) before answer) (Yang et al., 2025).
+We evaluate it in an 8-shot CoT setting with few-shot examples from (Wei et al., 2022). Following (Meta, 2024) we allow for the generation of up to 10241024 tokens. Task name in LM Eval Harness is gsm8k_cot.
+
+
+
+GSM8K 8-shot prompt example
+
+
+   
+
+Q: There are 15 trees in the grove. Grove workers will plant trees in the grove today. After they are done, there will be 21 trees. How many trees did the grove workers plant today?
+
+   
+
+A: There are 15 trees originally. Then there were 21 trees after some more were planted. So there must have been 21 - 15 = 6. The answer is 6.
+
+
+   
+
+Q: If there are 3 cars in the parking lot and 2 more cars arrive, how many cars are in the parking lot?
+
+
+
+A: There are originally 3 cars. 2 more cars arrive. 3 + 2 = 5. The answer is 5.
+
+
+   
+
+Q: Leah had 32 chocolates and her sister had 42. If they ate 35, how many pieces do they have left in total?
+
+   
+
+A: Originally, Leah had 32 chocolates. Her sister had 42. So in total they had 32 + 42 = 74. After eating 35, they had 74 - 35 = 39. The answer is 39.
+
+
+   
+
+Q: Jason had 20 lollipops. He gave Denny some lollipops. Now Jason has 12 lollipops. How many lollipops did Jason give to Denny?
+
+   
+
+A: Jason started with 20 lollipops. Then he had 12 after giving some to Denny. So he gave Denny 20 - 12 = 8. The answer is 8.
+
+
+   
+
+Q: Shawn has five toys. For Christmas, he got two toys each from his mom and dad. How many toys does he have now?
+
+   
+
+A: Shawn started with 5 toys. If he got 2 toys each from his mom and dad, then that is 4 more toys. 5 + 4 = 9. The answer is 9.
+
+
+   
+
+Q: There were nine computers in the server room. Five more computers were installed each day, from monday to thursday. How many computers are now in the server room?
+
+   
+
+A: There were originally 9 computers. For each of 4 days, 5 more computers were added. So 5 * 4 = 20 computers were added. 9 + 20 is 29. The answer is 29.
+
+
+   
+
+Q: Michael had 58 golf balls. On tuesday, he lost 23 golf balls. On wednesday, he lost 2 more. How many golf balls did he have at the end of wednesday?
+
+   
+
+A: Michael started with 58 golf balls. After losing 23 on tuesday, he had 58 - 23 = 35. After losing 2 more, he had 35 - 2 = 33 golf balls. The answer is 33.
+
+
+
+
+Q: Olivia has $23. She bought five bagels for $3 each. How much money does she have left?
+
+   
+
+A: Olivia had 23 dollars. 5 bagels for 3 dollars each will be 5 x 3 = 15 dollars. So she has 23 - 15 dollars left. 23 - 15 is 8. The answer is 8.
+
+
+
+
+Q: {QUESTION}
+
+
+
+A:
+
+
+
+
+
+
+
+
+A.1.2 MMLU
+
+
+
+MMLU (Hendrycks et al., 2021a) is a collection of multiple-choice questions spanning 5757 subjects.
+For MMLU evaluation, we use 4-shot mmlu_flan_cot_fewshot from LM Eval Harness, allowing for generation of up to 256256 tokens. We pick this setup instead of the perplexity-based forward-pass evaluation of MMLU, because our baselines perform a prefill using full precision KV cache. Therefore, for a fair evaluation, we need to make the model generate a non-zero number of tokens before providing the answer, as otherwise the performance would be identical to vanilla.
+
+
+
+MMLU 4-shot prompt example
+
+
+   
+
+The following are multiple choice questions (with answers) about abstract algebra.Q: Statement 1 | Every element of a group generates a cyclic subgroup of the group. Statement 2 | The symmetric group S_10 has 10 elements.
+
+
+
+(A) True, True (B) False, False (C) True, False (D) False, True
+
+   
+
+A: Let’s think step by step. A cyclic group is a group that is generated by a single element. Hence a subgroup generated by a single element of a group is cyclic and Statement 1 is True. The answer is (C).
+
+
+
+
+Q: The symmetric group $S_n$ has $
+
+
+
+actorial{n}$ elements, hence it is not true that $S_{10}$ has 10 elements.
+
+
+
+Find the characteristic of the ring 2Z.
+
+
+
+(A) 0 (B) 3 (C) 12 (D) 30
+
+   
+
+A: Let’s think step by step. A characteristic of a ring is R is $n$ if the statement $ka = 0$ for all $a\in 2Z$ implies that $k$ is a multiple of $n$. Assume that $ka = 0$ for all $a\in 2Z$ for some $k$. In particular $2k = 0$. Hence $k=0$ and $n=0$. The answer is (A).
+
+
+   
+
+Q: Statement 1| Every function from a finite set onto itself must be one to one. Statement 2 | Every subgroup of an abelian group is abelian.
+
+
+
+(A) True, True (B) False, False (C) True, False (D) False, True
+
+
+
+A: Let’s think step by step. Statement 1 is true. Let $S$ be a finite set. If $f:S
+
+   
+
+ightarrow S$ is a onto function, then $|S| = |f(S)|$. If $f$ was not one to one, then for finite domain $S$ the image would have less than $S$ elements, a contradiction.
+
+   
+
+Statement 2 is true. Let $G$ be an abelian group and $H$ be a subgroup of $G$. We need to show that $H$ is abelian. Let $a,b \in H$. Then $a,b \in G$ and $ab=ba$. Since $G$ is abelian, $ab=ba$. Since $H$ is a subgroup of $G$, $ab \in H$. Therefore, $ab=ba$ and $H$ is abelian. The answer is (A).
+
+
+   
+
+Q: Statement 1 | If aH is an element of a factor group, then |aH| divides |a|. Statement 2 | If H and K are subgroups of G then HK is a subgroup of G.
+
+
+
+(A) True, True (B) False, False (C) True, False (D) False, True
+
+   
+
+A: Let’s think step by step. Statement 2 is false. Let $H$ be a subgroup of $S_3$ generated by the cycle $(1,2)$ and $K$ be a subgroup of $S_3$ generated by the cycle $(1,3)$. Both $H$ and $K$ have two elements, the generators and the identity. However $HK$ contains cycles (1,2), (1,3) and (2,3,1), but the inverse of (2,3,1) is (2,1,3) and it does not belong to HK, hence HK is not a subgroup. The answer is (B).
+
+
+
+
+Q: {QUESTION}
+
+
+
+A: Let’s think step by step.
+
+
+
+
+
+
+
+
+A.1.3 Lost in the Middle
+
+
+
+Lost in the Middle (Liu et al., 2024a) is evaluated in a 0-shot 100-keys (300 keys for Llama 3.3 70B) setup, allowing generation of 64 tokens using the prompt presented below. We implement the evaluation using the LM Eval Harness framework and utilize the UUID strings and code from (Liu et al., 2024a). This benchmark allows for methodical testing of the model’s ability to access the input context. As an evaluation metric, we utilize the exact match between the UUID returned by the model and the gold answer.
+
+
+
+Lost in the Middle question example (base models)
+
+
+
+
+Extract the value corresponding to the specified key in the JSON object below.
+
+
+
+
+JSON data:
+
+
+
+{"1afcec1f-1acd-42e3-b833-e7882d5daada": "25f1a78d-a2f6-4c7d-8bd6-51226b263cbe",
+
+
+
+ "94071d67-86df-455c-8ee9-691e492ff740": "0d7ba717-e034-410e-88ab-c13d37cc6499",
+
+
+
+ "88b322bb-571c-4e55-9934-aa8df11b3349": "c54095cf-9931-460b-8a6b-e1f09afb2f72",
+
+
+
+...
+
+
+
+ "5a729e1f-6956-4c1d-b024-10b317ed5657": "cea37ae5-84e1-4deb-b4c6-19d04134d664",
+
+
+
+ "aaed65fc-f80c-4090-a0a9-90592140b9de": "ffc2e314-2d0f-4b20-be32-916ba96d1ea9",
+
+
+
+ "90b7fe08-8708-451a-badf-34cabe7930a4": "7bebff53-05c7-4ca3-9314-bca68bd65c04"}
+
+
+
+ "1afcec1f-1acd-42e3-b833-e7882d5daada":
+
+
+
+
+
+Lost in the Middle question example (Llama 3.3 70B instruct)
+
+
+
+
+<|begin_of_text|><|start_header_id|>system<|end_header_id|>
+
+
+
+
+Cutting Knowledge Date: December 2023
+
+
+
+Today Date: 26 Jul 2024
+
+
+
+
+<|eot_id|><|start_header_id|>user<|end_header_id|>
+
+
+
+
+Extract the value corresponding to the specified key in the JSON object below.
+
+
+
+
+JSON data:
+
+
+
+{"2a85047d-fe61-4c53-8844-1d85668d6a7d": "a4852ee7-d94f-40ce-8c2f-f14e95377e79",
+
+
+
+ "1698320e-2ba6-499f-b119-b8ffd74d53db": "e212083b-22f5-4d27-87d3-5c3cfcf9542f",
+
+
+
+ ...
+
+
+
+ "90ef90b0-7972-46d0-9a73-4b07be2f5aae": "ebb84b27-9156-4d23-8a7d-a34aef606f28",
+
+
+
+ "c1736979-584d-4b93-8e25-a206770fcdae": "dcb5aace-7fb2-4288-bfc2-c5faacf89469"}
+
+   
+
+  What is the value associated with the key "2a85047d-fe61-4c53-8844-1d85668d6a7d"? Answer using the following format:
+
+
+
+
+`The value associated with the key "2a85047d-fe61-4c53-8844-1d85668d6a7d" is ANSWER_HERE.`
+
+
+   
+
+Where ANSWER_HERE is the value associated with the key "2a85047d-fe61-4c53-8844-1d85668d6a7d".<|eot_id|><|start_header_id|>assistant<|end_header_id|>
+
+
+
+
+
+
+
+
+
+
+A.1.4 Variable Tracking
+
+
+
+Variable Tracking is evaluated in 1-shot (with a relatively short example shown below) using RULER (Hsieh et al., 2024) with context length 8K, limiting the generation to 128128 tokens. The benchmark tests the model’s ability to track variable assignments across unrelated contexts.
+
+
+
+Variable Tracking prompt and question example
+
+
+
+
+Memorize and track the chain(s) of variable assignment hidden in the following text.
+
+
+
+
+The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+   
+
+ VAR JUP = 97498 The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+   
+
+ VAR AGD = VAR JUP  The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+   
+
+ VAR KCB = VAR AGD  The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+   
+
+ VAR LJP = VAR KCB  The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+
+ The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+   
+
+ VAR LFP = VAR LJP  The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.
+
+
+   
+
+Question: Find all variables that are assigned the value 97498 in the text above. Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assgined the value 97498, they are:  JUP AGD KCB LJP LFP
+
+
+
+
+
+
+Memorize and track the chain(s) of variable assignment hidden in the following text.
+
+
+
+
+...
+
+   
+
+Question: Find all variables that are assigned the value 79092 in the text above. Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assgined the value 79092, they are:
+
+
+
+
+
+
+
+
+A.1.5 Needle In A Haystack
+
+
+
+Needle In A Haystack (NIAH) (Kamradt, 2023) is evaluated 0-shot using RULER (Hsieh et al., 2024) with context length 100K, limiting the generation to 128128 tokens. The benchmark tests the model’s ability to retrieve information hidden in long text. The name of the task in the RULER is niah_single_2.
+
+
+
+NIAH prompt example
+
+
+
+
+<|begin_of_text|><|start_header_id|>system<|end_header_id|>
+
+
+
+
+Cutting Knowledge Date: December 2023\nToday Date: 26 Jul 2024
+
+
+
+
+<|eot_id|><|start_header_id|>user<|end_header_id|>
+
+
+   
+
+A special magic number is hidden within the following text. Make sure to memorize it. I will quiz you about the number afterwards.
+
+
+
+
+<essay text prefix>
+
+
+
+<needle>
+
+
+
+<essay text suffix>
+
+
+
+What is the special magic number for abrasive-pathology mentioned in th
+
+   
+
+e provided text? The special magic number for abrasive-pathology mentioned in the provided text is<|eot_id|><|start_header_id|>assistant<|end_header_id|>
+
+
+
+
+
+
+
+
+A.1.6 Qasper
+
+
+
+Qasper (Dasigi et al., 2021; Shaham et al., 2022) is evaluated in 2-shot using LM Eval Harness task scrolls_qasper with full autoregressive generation and F1 score (same reasons as with MMLU evaluation). We limit the generation to 128128 tokens.
+This benchmark evaluates the model’s ability to answer questions about a paper presented as part of the input.
+
+
+
+
+
+
+A.1.7 AIME 2024-2025
+
+
+
+We implement AIME evaluation using LM Eval Harness. Following (Łańcucki et al., 2025) we utilize prompts adopted from the Open-R1 repository (Hugging Face, 2025a) and limit the generation to 3030K tokens.
+AIME competitions are popular for the evaluation of reasoning models such as DeepSeek R1 (DeepSeek-AI et al., 2025).
+To check the correctness of an answer, we utilize the following code with Math-Verify (Hugging Face, 2024):
+
+
+
+AIME 2024-2025 evaluation code
+
+
+
+
+from math_verify.metric import math_metric
+
+
+
+from math_verify.parser import LatexExtractionConfig, ExprExtractionConfig
+
+
+
+
+def grade_answer(problem, model_answer):
+
+
+
+    gold_is_latex = False
+
+
+
+    verify_func = math_metric(
+
+
+
+        gold_extraction_target=(
+
+
+
+            LatexExtractionConfig() if gold_is_latex else ExprExtractionConfig(),
+
+
+
+        ),
+
+
+
+        pred_extraction_target=(ExprExtractionConfig(), LatexExtractionConfig()),
+
+
+
+        aggregation_function=max,
+
+
+
+        precision=6,
+
+
+
+    )
+
+
+
+    gold_answer = problem["answer"]
+
+
+
+
+    try:
+
+   
+
+        with timeout(seconds=30): # custom class to throw and exception if code does not complete under 30 seconds
+
+
+
+            grade, extracted_answers = verify_func([gold_answer], [model_answer])
+
+
+
+            return grade == 1
+
+
+
+    except:
+
+
+
+        return False
+
+
+
+
+
+
+
+
+AIME 2024-2025 prompt
+
+
+
+
+<|begin_of_sentence|><|User|>Solve the following math problem efficiently and clearly:
+
+
+
+
+- For simple problems (2 steps or fewer):
+
+
+
+Provide a concise solution with minimal explanation.
+
+
+
+
+- For complex problems (3 steps or more):
+
+
+
+Use this step-by-step format:
+
+
+
+
+## Step 1: [Concise description]
+
+
+
+[Brief explanation and calculations]
+
+
+
+
+## Step 2: [Concise description]
+
+
+
+[Brief explanation and calculations]
+
+
+
+
+...
+
+
+
+
+Regardless of the approach, always conclude with:
+
+
+
+
+Therefore, the final answer is: $\boxed{answer}$. I hope it is correct.
+
+
+
+
+Where [answer] is just the final number or expression that solves the problem.
+
+
+
+
+Problem: {PROBLEM}
+
+
+
+
+<|Assistant|><think>
+
+
+
+
+
+
+
+A.1.8 LiveCodeBench
+
+
+
+For LiveCodeBench (Jain et al., 2025) evaluation, we utilize the official repository and, following (Łańcucki et al., 2025), limit the generation to 1616K tokens and data range from 2024-08-01 to 2025-01-31.
+The benchmark consists of problems from sites like leetcode.com and codeforces.com.
+
+
+
+
+
+
+A.1.9 MATH-500
+
+
+
+For evaluation on MATH-500 (Lightman et al., 2023), a subset of MATH (Hendrycks et al., 2021b) introduced by Lightman et al. (2023), we limit the generation to 51205120 tokens following (Meta, 2024). We also change the sliding window size to w=256w=256. We utilize the following prompt adopted from MATH-500 evaluation, and the following code optimized for reproduction of Llama 3.3 70B results without the LLM judge:
+
+
+
+MATH-500 eval code
+
+
+
+
+from math_verify import parse, verify
+
+
+
+
+def answer_normalize(answer: str) -> str:
+
+
+
+    answer = answer.split(r"\boxed{")[-1].split("}$")[0].strip()
+
+
+
+    answer = answer.replace(r"\left", "")
+
+
+
+    answer = answer.replace(r"\right", "")
+
+
+
+    answer = answer.replace(r"\begin{align}", "")
+
+
+
+    answer = answer.replace(r"\end{align}", "")
+
+
+
+    answer = answer.replace(r"\begin{equation}", "")
+
+
+
+    answer = answer.replace(r"\end{equation}", "")
+
+
+
+    answer = answer.replace(" ", "")
+
+
+
+    answer = answer.replace(r"\$", "")
+
+
+
+    if answer.startswith(r"\text"):
+
+
+
+        answer = answer.replace(r"\text{", "")
+
+
+
+        answer = answer.replace(r"}", "")
+
+
+
+
+    if answer.startswith(r"x\in"):
+
+
+
+        answer = answer.replace(r"x\in", "")
+
+
+
+
+    if answer.startswith(r"y="):
+
+
+
+        answer = answer.replace(r"y=", "")
+
+
+
+
+    return answer
+
+
+
+
+
+def compare_answers(answer: str, model_answer: str) -> bool:
+
+
+
+    gold = parse(answer)
+
+
+
+    model = parse(model_answer)
+
+
+
+    res = verify(gold, model)
+
+
+
+    if not res:
+
+
+
+        answer = answer_normalize(answer)
+
+
+
+        model_answer = answer_normalize(model_answer)
+
+
+
+        print(answer, model_answer)
+
+
+
+        gold = parse(answer)
+
+
+
+        model = parse(model_answer)
+
+
+
+        if not verify(gold, model): # sometimes fails for improper expressions
+
+
+
+            res = verify(answer, model_answer)
+
+
+
+            gold = answer
+
+
+
+            model = model_answer
+
+
+
+        if res:
+
+
+
+            return True
+
+
+
+        else:
+
+
+
+            return False
+
+
+
+    else:
+
+
+
+        return res
+
+
+
+
+
+
+
+MATH-500 prompt
+
+
+
+
+<|begin_of_text|><|start_header_id|>system<|end_header_id|>
+
+
+
+
+Cutting Knowledge Date: December 2023
+
+
+
+Today Date: 26 Jul 2024
+
+
+
+
+<|eot_id|><|start_header_id|>user<|end_header_id|>
+
+
+
+
+Solve the following math problem efficiently and clearly:
+
+
+
+
+- For simple problems (2 steps or fewer):
+
+
+
+Provide a concise solution with minimal explanation.
+
+
+
+
+- For complex problems (3 steps or more):
+
+
+
+Use this step-by-step format:
+
+
+
+
+## Step 1: [Concise description]
+
+
+
+[Brief explanation and calculations]
+
+
+
+
+## Step 2: [Concise description]
+
+
+
+[Brief explanation and calculations]
+
+
+
+
+...
+
+
+
+
+Regardless of the approach, always conclude with:
+
+
+
+
+Therefore, the final answer is: $\boxed{answer}$. I hope it is correct.
+
+
+
+
+Where [answer] is just the final number or expression that solves the problem.
+
+
+
+
+Problem: {PROBLEM}<|eot_id|><|start_header_id|>assistant<|end_header_id|>
+
+
+
+
+
+
+
+
+
+A.2 Baselines configuration
+
+
+
+
+A.2.1 KIVI
+
+
+
+We follow (Liu et al., 2024d, Section 4.1) and use group size = 3232 and residual length = 128128, with 22-bits per key and 22-bits per value.
+We utilize the official implementation.
+
+
+
+
+
+A.2.2 GEAR
+
+
+
+We follow (Kang et al., 2024) github repository and set underlying quantization to KIVI with group size = 6464, streaming gap = 6464, 22-bit keys and values.
+Additionally, we set the rank of key/value correction to 44 for prefill and 22 for generation.
+We utilize the official implementation.
+
+
+
+
+
+A.2.3 xKV
+
+
+
+We follow (Chang et al., 2025).
+For Llama 3.1 88B we group layers by 44 and set the pre-RoPE key rank to 512512 (compression ratio 88) and value rank to 768768 (compression rank 5⁤135\frac{1}{3}).
+For Mistral NeMo and MN-Minitron, we group layers by 55 (those models have 1.251.25 more layers than Llama 3.1 88B) and set the pre-RoPE key rank to 640640 (compression ratio 88) and value rank to 960960 (compression rank 5⁤135\frac{1}{3}).
+We utilize the official implementation.
+
+
+
+
+
+A.2.4 H2O
+
+
+
+We utilize the official implementation of (Zhang et al., 2023) and set the recent and heavy hitter fractions to 116\frac{1}{16} of (input + max possible output size). This results in up to an 8x compression ratio. Lower compression ratios occur when the model produces shorter outputs than the maximal specified value. We note that this can give an advantage to H2O over other methods.
+
+
+
+
+
+A.2.5 TOVA
+
+
+
+We utilize the official implementation of (Oren et al., 2024) and set the max cache size to 18\frac{1}{8} of (input + possible output size). This results in up to an 8x compression ratio. Lower compression ratios occur when the model produces shorter outputs than the maximal specified value. We note that this can give an advantage to TOVA over other methods.
+
+
+
+
+
+A.2.6 DMS
+
+
+
+We copy the results from the Inference-Time Hyper-Scaling (Łańcucki et al., 2025).
+
+
+
+
+
+
+A.3 Hardware
+
+
+
+Experiments were run on a node with 8 ×\times NVIDIA H100 GPUs (80 GB each). All jobs finished within 4 h, except MMLU and Llama-3.3-70B (≤\leq 8 h) and xKV (≤\leq 12 h). For baselines (KIVI, GEAR, xKV, TOVA, H2O) we used the authors’ public code. All runs used batch size 1 (except Qwen evaluations) to prevent padding that could bias some of the baselines.
+
+
+
+
+
+
+
+Appendix B Ablations and additional details
+
+
+
+We present additional details and ablations regarding kvtc in the following appendices:
+
+
+• 
+
+
+Appendix B.1 — additional details about the hyperparameters of kvtc, along with justifications and references to relevant ablation studies.
+
+
+• 
+
+
+Appendix, B.2 — properties of key and value channels.
+
+
+• 
+
+
+Appendix B.3 — omitting sink tokens for KV cache compression can result in significant gains at higher compression ratios.
+
+
+• 
+
+
+Appendix B.4 — the difference in compressibility between keys and values suggests that long-context retrieval tasks may benefit from using higher precision for keys.
+
+
+• 
+
+
+Appendix B.5 — increasing the amount of calibration data helps preserve performance at higher compression ratios, while smaller amounts remain competitive for lower compression.
+
+
+• 
+
+
+Appendix B.6 — influence of the calibration data domain on downstream performance.
+
+
+• 
+
+
+Appendix B.7 — influence of the sliding window size on downstream performance.
+
+
+• 
+
+
+Appendix B.8 — ablation of lossless compression algorithms.
+
+
+• 
+
+
+Appendix B.9 — benefits of DP quantization over pure PCA.
+
+
+• 
+
+
+Appendix B.10 — benefits of cross layer PCA.
+
+
+• 
+
+
+Appendix B.11 — results from Table 2, with standard errors computed by LM Eval Harness (Gao et al., 2024).
+
+
+• 
+
+
+Appendix B.12 — sizes of PCA projection matrices (stored per model), with an emphasis on the fact that their size is only a small fraction of the model parameters.
+
+
+• 
+
+
+Appendix B.13 — pseudocode for the Dynamic Programming (DP) precision assignment algorithm, along with complexity analysis and a sketch of the optimality proof.
+
+
+
+
+
+
+
+
+B.1 PCA calculation parameters
+
+
+
+As mentioned in the main text, we utilize 88 iterations of the randomized algorithm from (Halko et al., 2011) for PCA. We utilize 160K calibration tokens for Llama 3.1 8B, Llama 3.3 70B instruct, Mistral NeMo 12B, and MN-Minitron 8B with a dimensionality cut-off of 1010K.
+This choice is motivated by memory efficiency and the results presented in Figures 6, 7 and 8, where the initial boost from the increase in the number of calibration tokens from 1010K to 100100K is relatively large compared to the boost attained when increasing from 100100K to 160160K. We leave the exploration of larger calibration sets for future work. In Appendix B.5 we ablate the influence of the amount of the calibration data on downstream results. In Appendix B.12 we provide the sizes of the projection matrices, noting that they are relatively small when compared to the model size (2.42.4% of model parameters for Llama 3.3 70B) .
+
+
+
+For Qwen models, due to their smaller number of KV heads, we utilize 200200K calibration tokens and dimensionality reduction of 88K. For all models, we utilize a 50/50 mixture of FineWeb (Penedo et al., 2024) and OpenR1Math traces (R1, 2025) due to the duality of our benchmarks (reasoning and general purpose; see Appendix B.6 for an ablation on calibration data source). We take samples from both datasets with the only filters being minimum and maximum length (1K and 32K, respectively) for both datasets and quality score (≥\geq 0.95) for FineWeb (the quality score is attached to the dataset). Additionally, we ensure that the number of tokens from documents below 8000 and above 8000 tokens is roughly the same (except in the MN-Minitron case, as this model supports up to 88K context length). Token counts and cutoffs are chosen so that a single calculation of PCA fits on a single H100 GPU with 8080GB of memory and completes within 10 minutes (for details see Appendix B.5).
+
+
+
+We emphasize that for a given model, we use the same PCA matrix for all compression ratios. The only change between compression ratios is the precision assignment, which is done automatically via a dynamic programming algorithm. Additionally, we note that the manual adjustment needed by a practitioner to adapt kvtc to a new model is limited to choosing the initial PCA dimensionality cutoff (if the practitioner decides to use the efficient algorithm by (Halko et al., 2011)), the number of samples that the chosen PCA implementation can handle (based on GPU/CPU memory) and the calibration sample choice if special scenarios are desired for increased compression. In this paper, we note that across a wide range of tasks, the choice of a 50/50 mixture of both short and long context FineWeb (Penedo et al., 2024) (for generic text) and OpenR1Math (R1, 2025) (for thinking traces) data is sufficient for Llama, Mistral, and R1-distilled Qwen models for a variety of applications. In particular, we note that our method is not harder to adjust than xKV or SVDq, due to automatic precision assignment via dynamic programming. In particular, instead of aiming for the best reconstruction error for a specific compression ratio, the user can easily alter the algorithm to aim for the highest compression ratio within a given reconstruction error constraint.
+
+
+
+
+
+(a) 
+
+
+(b) 
+
+
+(c) 
+
+
+(d) 
+
+Figure 7: Relative reconstruction error when calibrating kvtc decorrelation step - ablation of the number of algorithm (Halko et al., 2011) iterations. Figures (a)-(b) show key reconstruction error, whereas (c)-(d) show value reconstruction error. Other parameters as in Figure 6. We note that the larger number of iterations provides slight improvements.
+
+
+
+
+
+(a) 
+
+
+(b) 
+
+Figure 8: Relative reconstruction error when calibrating kvtc decorrelation step on OpenR1Math (R1, 2025) traces with the error calculation on FineWeb (Penedo et al., 2024). Parameters as in Figure 6. We note that OpenR1Math traces were published after the release of Llama 3.1 88B and Mistral NeMo 1212B, and possibly due to their specificity result in higher generalization error.
+
+
+
+
+
+
+B.2 Additional Details About KV Cache Properties
+
+
+
+We study the relative channel activation patterns of Llama 3.1 8B, Mistral-Nemo 12B and Qwen 2.5 R1 (Figures 9 and 10). The relative activation results are computed on a 50/50 mixture of FineWeb (Penedo et al., 2024) and OpenR1Math (R1, 2025), with document lengths between 1K and 8K tokens. We observe that keys and values of all models show potential for dimensionality reduction and quantization (low absolute activations and variance).
+
+
+
+
+
+(a) Relative (within head) Absolute Activations
+
+
+(b) Relative (within head) Variance of Activations
+
+
+(c) Relative (within head) Absolute Activations
+
+
+(d) Relative (within head) Variance of Activations
+
+Figure 9: For key/value head ii and channel jj, we define per-channel mean absolute activation ai,j=1n​∑t=1n|channelt,i,j|\mathrm{a}_{i,j}=\frac{1}{n}\sum_{t=1}^{n}{|\mathrm{channel}_{t,i,j}|} and plot the relative activation heatmapi,j=ai,j/maxb⁡{ai,b}\mathrm{heatmap}_{i,j}=\mathrm{a}_{i,j}/\max_{b}{\{\mathrm{a}_{i,b}\}} — Panels (a),(c)(e).
+Panels (b),(d),(f) show varci,jmaxc⁡{varci,c}\frac{\mathrm{varc}_{i,j}}{\max_{c}{\{\mathrm{varc}_{i,c}\}}} where varci,j\mathrm{varc}_{i,j} is the variance of channelt,i,j\mathrm{channel}_{t,i,j} over tt .
+
+
+
+
+
+(a) Relative (within head) Absolute Activations
+
+
+(b) Relative (within head) Variance of Activations
+
+
+(c) Relative (within head) Absolute Activations
+
+
+(d) Relative (within head) Variance of Activations
+
+Figure 10: For key/value head ii and channel jj, we define per-channel mean absolute activation ai,j=1n​∑t=1n|channelt,i,j|\mathrm{a}_{i,j}=\frac{1}{n}\sum_{t=1}^{n}{|\mathrm{channel}_{t,i,j}|} and plot the relative activation heatmapi,j=ai,j/maxb⁡{ai,b}\mathrm{heatmap}_{i,j}=\mathrm{a}_{i,j}/\max_{b}{\{\mathrm{a}_{i,b}\}} — Panels (a),(c)(e).
+Panels (b),(d),(f) show varci,jmaxc⁡{varci,c}\frac{\mathrm{varc}_{i,j}}{\max_{c}{\{\mathrm{varc}_{i,c}\}}} where varci,j\mathrm{varc}_{i,j} is the variance of channelt,i,j\mathrm{channel}_{t,i,j} over tt .
+
+
+
+
+
+
+B.3 Excluding sink tokens from compression
+
+
+
+We consider the first four tokens of key and value caches (i.e., tokens at positions 0, 1, 2, and 3) to be sink tokens, motivated by the experimental results reported by (Xia et al., 2024).
+Reducing the dimensionality of key and value caches with PCA causes larger information loss of the sink tokens than the remaining ones, as shown in Figure 6. In order to assess the influence, we compare two setups: one that excludes first four tokens from compression (denoted kvtc▶4) and one that compresses them along with other tokens (denoted kvtc▶0).
+The results are shown in Table 6. High compression ratio of 64×64\times drastically reduces downstream task scores for the Llama 3.1 8B in the kvtc▶0 case; for MN-Minitron 8B and Mistral NeMo 12B it causes regression on the long context tasks (Lost in the Middle and Variable Tracking) when compared with kvtc▶4.
+
+
+Table 6: Ablation on the skipping compression of the first four tokens. We note that the difference starts to be visible with larger compression ratios, and that it is in favor of skipping compression of potential attention sinks (Xiao et al., 2024). Results are presented as scorestderr\mathrm{score}_{\mathrm{stderr}} where stderr{\mathrm{stderr}} is bootstraped by LM Evaluation Harness (where available) (Gao et al., 2024). The differences in compression ratios, are due to the fact that we count the skipped tokens into compression ratio.
+
+
+
+Model
+Method
+CR
+GSM8K
+MMLU
+QASPER
+LITM 100
+RULER-VT
+
+
+Math & Knowledge
+Long Context
+
+
+Llama 3.1 8B
+kvtc▶016×{}^{\blacktriangleright{}0}_{{16}\times}
+19{19}-22{22}
+56.81.456.8_{1.4}
+60.30.460.3_{0.4}
+40.240.2
+99.20.199.2_{0.1}
+98.20.498.2_{0.4}
+
+
+kvtc▶416×{}^{\blacktriangleright{}4}_{{16}\times}
+18{18}-22{22}
+56.91.456.9_{1.4}
+60.10.460.1_{0.4}
+40.740.7
+99.30.199.3_{0.1}
+99.10.399.1_{0.3}
+
+
+kvtc▶064×{}^{\blacktriangleright{}0}_{{64}\times}
+76{76}-90{90}
+1.60.31.6_{0.3}
+9.90.29.9_{0.2}
+27.627.6
+0.00.00.0_{0.0}
+61.81.561.8_{1.5}
+
+
+kvtc▶464×{}^{\blacktriangleright{}4}_{{64}\times}
+60{60}-88{88}
+57.21.457.2_{1.4}
+60.70.460.7_{0.4}
+37.837.8
+90.20.490.2_{0.4}
+95.90.695.9_{0.6}
+
+
+MN-Minitron 8B
+kvtc▶064×{}^{\blacktriangleright{}0}_{{64}\times}
+79{79}-97{97}
+59.51.459.5_{1.4}
+61.90.461.9_{0.4}
+37.937.9
+55.10.655.1_{0.6}
+91.50.991.5_{0.9}
+
+
+kvtc▶464×{}^{\blacktriangleright{}4}_{{64}\times}
+53{53}-95{95}
+57.81.457.8_{1.4}
+62.10.462.1_{0.4}
+38.138.1
+59.50.659.5_{0.6}
+93.40.893.4_{0.8}
+
+
+Mistral NeMo 12B
+kvtc▶064×{}^{\blacktriangleright{}0}_{{64}\times}
+77{77}-89{89}
+61.91.361.9_{1.3}
+62.40.462.4_{0.4}
+37.537.5
+84.80.484.8_{0.4}
+95.80.695.8_{0.6}
+
+
+kvtc▶464×{}^{\blacktriangleright{}4}_{{64}\times}
+51{51}-87{87}
+61.91.361.9_{1.3}
+61.40.461.4_{0.4}
+38.038.0
+95.30.395.3_{0.3}
+98.00.498.0_{0.4}
+
+
+
+
+
+
+
+B.4 Separate adjustment of compression ratios for key and value caches
+
+
+
+All experimental results of kvtc (unless stated otherwise) have been obtained with 1:1 compression of keys and values. We present additional results of manually adjusting the compression ratio separately for keys and values (Table 7).
+The results suggest that for long-context retrieval tasks, the value cache could be compressed more than the key cache. We attribute this phenomenon to the necessity to precisely attend to selected tokens in the cache, which hinges on the high accuracy of key vectors. On the other hand, stronger compression of values shows a noticeable degradation on the GSM8K and MMLU tasks.
+
+
+Table 7: Ablation of key/value compressibility with kvtc. We use the same kvtc configuration as in Table 2, but independently change key and value lossy compression rates. To denote that value compression ratio was set to 3232 and key was set to 6464 we use kvtc▶0k:𝟔𝟒×v:32×{}^{\blacktriangleright{}0}_{\frac{\mathbf{{\mathrm{k}}:{64}\times}}{{\mathrm{v}}:{32}\times}}
+
+
+
+Method
+CR
+GSM8K
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Llama 3.1 8B
+
+
+kvtc▶4k:𝟐𝟓𝟔×v:32×{}^{\blacktriangleright{}4}_{\frac{\mathbf{{\mathrm{k}}:{256}\times}}{{\mathrm{v}}:{32}\times}}
+55{55}-80{80}
+57.11.457.1_{1.4}
+57.4
+36.6
+48.61.648.6_{1.6}
+91.90.991.9_{0.9}
+
+
+kvtc▶4k:32×v:𝟐𝟓𝟔×{}^{\blacktriangleright{}4}_{\frac{{\mathrm{k}}:{32}\times}{\mathbf{{\mathrm{v}}:{256}\times}}}
+55{55}-77{77}
+56.81.456.8_{1.4}
+57.5
+36.3
+71.91.471.9_{1.4}
+95.90.695.9_{0.6}
+
+
+Mistral NeMo 12B
+
+
+kvtc▶0k:𝟐𝟓𝟔×v:32×{}^{\blacktriangleright{}0}_{\frac{\mathbf{{\mathrm{k}}:{256}\times}}{{\mathrm{v}}:{32}\times}}
+69{69}-79{79}
+62.21.362.2_{1.3}
+61.7
+34.6
+73.21.473.2_{1.4}
+90.40.990.4_{0.9}
+
+
+kvtc▶0k:32×v:𝟐𝟓𝟔×{}^{\blacktriangleright{}0}_{\frac{{\mathrm{k}}:{32}\times}{\mathbf{{\mathrm{v}}:{256}\times}}}
+69{69}-77{77}
+57.11.457.1_{1.4}
+59.8
+35.2
+77.51.377.5_{1.3}
+89.51.089.5_{1.0}
+
+
+
+
+
+
+
+B.5 Calibration data tokens vs downstream performance
+
+
+
+We test how the amount of calibration data affects calibration times and the downstream performance.
+From Figures 7 and 8 we already know that increasing the amount of the calibration data can bring down the reconstruction error. The question that remains is how such an increase correlates with the downstream performance. In Table 8 we show that an increase in calibration data clearly benefits a high compression ratio of 256×256\times, with more moderate returns for smaller (64×64\times, 32×32\times) compression ratios. This is a positive result, as it allows for trading calibration stage complexity for improved downstream performance, with 40K token budget bringing already competitive results for 64×64\times ratio. We additionally note that PCA calibration can be completed within 1.5 minutes for 160K tokens using (Halko et al., 2011) algorithm, and that the DP calculation time (performed once per model and compression ratio) can be finalized within 8 minutes.
+
+
+Table 8: Ablation of the number of tokens used for kvtc calibration, along with respective PCA and DP calibration times. PCA calibration was performed using single H100 8080GB GPU, calculation of DP tables (except simulation of quantization) was offloaded to the node cpu. We additionally limit DP calibration data to first 32K tokens, therefore we do not see increase in dp time after 40k calibration tokens. All calibration datapieces come from a 50/50 mixture of FineWeb (Penedo et al., 2024) and OpenMathR1 (R1, 2025) traces between 1K and 8K tokens.
+
+
+
+Method
+Data
+PCA Calib
+DP Calib
+CR
+GSM8K
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Mistral NeMo 12B
+
+
+kvtc32×
+20K
+41.3s
+6.5 min
+31{31}-42{42}
+63.01.363.0_{1.3}
+63.90.463.9_{0.4}
+34.834.8
+97.30.297.3_{0.2}
+98.90.398.9_{0.3}
+
+
+kvtc64×
+5.4 min
+63{63}-87{87}
+63.91.363.9_{1.3}
+61.70.461.7_{0.4}
+31.831.8
+88.80.488.8_{0.4}
+96.90.596.9_{0.5}
+
+
+kvtc256×
+3.9 min
+148{148}-340{340}
+59.61.459.6_{1.4}
+51.50.451.5_{0.4}
+23.323.3
+10.40.410.4_{0.4}
+66.81.566.8_{1.5}
+
+
+kvtc32×
+40K
+47.8s
+7.2 min
+31{31}-43{43}
+64.21.364.2_{1.3}
+63.00.463.0_{0.4}
+35.335.3
+98.70.198.7_{0.1}
+99.50.299.5_{0.2}
+
+
+kvtc64×
+6.1 min
+63{63}-88{88}
+63.71.363.7_{1.3}
+61.90.461.9_{0.4}
+32.432.4
+95.70.395.7_{0.3}
+97.80.597.8_{0.5}
+
+
+kvtc256×
+4.6 min
+148{148}-344{344}
+58.31.458.3_{1.4}
+50.10.450.1_{0.4}
+23.723.7
+9.20.49.2_{0.4}
+70.61.470.6_{1.4}
+
+
+kvtc32×
+80K
+60.4s
+7.2 min
+31{31}-43{43}
+63.61.363.6_{1.3}
+63.90.463.9_{0.4}
+36.036.0
+98.00.298.0_{0.2}
+99.30.399.3_{0.3}
+
+
+kvtc64×
+6.1 min
+63{63}-88{88}
+63.31.363.3_{1.3}
+62.00.462.0_{0.4}
+32.232.2
+94.50.394.5_{0.3}
+97.80.597.8_{0.5}
+
+
+kvtc256×
+4.6 min
+148{148}-339{339}
+60.51.360.5_{1.3}
+51.70.451.7_{0.4}
+23.323.3
+13.60.413.6_{0.4}
+83.71.283.7_{1.2}
+
+
+kvtc32×
+160K
+85.6s
+7.2 min
+31{31}-43{43}
+63.21.363.2_{1.3}
+64.30.464.3_{0.4}
+36.636.6
+99.50.199.5_{0.1}
+99.40.399.4_{0.3}
+
+
+kvtc64×
+6.1 min
+63.2{63.2}-87{87}
+64.61.364.6_{1.3}
+62.20.462.2_{0.4}
+32.832.8
+96.90.296.9_{0.2}
+97.70.597.7_{0.5}
+
+
+kvtc256×
+4.6 min
+148{148}-341{341}
+61.41.361.4_{1.3}
+55.50.455.5_{0.4}
+24.324.3
+34.20.634.2_{0.6}
+79.51.379.5_{1.3}
+
+
+
+
+
+
+
+B.6 Calibration data domain vs downstream performance
+
+
+
+To examine how the calibration data domain influences downstream performance, we prepare two additional versions of kvtc for Mistral NeMo 1212B: one using only FineWeb data and the other using only OpenR1Math data. Table 9 shows that using OpenR1Math calibration data better maintains MMLU and key-value retrieval scores than FineWeb at higher compression rates. This improvement is likely related to the question-think-answer structure of OpenR1Math, which may be more aligned with the evaluation tasks, compared to the more general web collection nature of FineWeb. However, for 32×32\times compression, both choices remain competitive. We note that for 256×256\times compression, the 50/50 mixture of FineWeb and OpenR1Math results in the best scores. For reconstruction errors, regarding calibrating on OpenR1Math/FineWeb and testing on FineWeb/OpenR1Math, see Figures 7 and 8.
+
+
+
+We additionally check the standard deviation of task scores when sampling different calibration sets (see Table 10). We observe that kvtc is relatively stable when sampling 160K tokens — a 50/50 mixture of FineWeb and OpenR1Math data — as a calibration set.
+
+
+
+In Table 11, we test kvtc calibration under strong domain shifts. We observe that using Python, C, or Assembly from StarCoder (Li et al., 2023) instead of a 50/50 mixture of FineWeb and OpenR1Math data results in performance degradation on GSM8K. However, we note that despite a strong domain shift (code vs natural language), the model retains in-context retrieval abilities (LITM, RULER-VT) and for cr 16×16\times obtains scores that are either on par or better than KIVI/GEAR 2-bit (except the case when we calibrate on C).
+We note that files contained in StarCoder consist of both code and comments, which can potentially explain retention of lingual abilities.
+
+
+Table 9: Ablation of the source of data. We consider kvtc calibrated fully on FineWeb (Penedo et al., 2024), fully on OpenMathR1 (R1, 2025) and a 50/50 mixture. For all cases we utilize a 50/50 mix of documents between 1K and 8K tokens along with documents between 8K and 32K tokens. We calibrate using 160K tokens.
+
+
+
+Method
+Data
+CR
+GSM8K
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Mistral NeMo 12B
+
+
+kvtc32×
+FineWeb + OpenR1Math
+31{31}-43{43}
+62.21.362.2_{1.3}
+63.80.463.8_{0.4}
+37.537.5
+99.60.199.6_{0.1}
+98.70.498.7_{0.4}
+
+
+FineWeb
+31{31}-43{43}
+63.51.363.5_{1.3}
+63.50.463.5_{0.4}
+37.537.5
+98.50.298.5_{0.2}
+98.90.398.9_{0.3}
+
+
+OpenR1Math
+31{31}-43{43}
+63.51.363.5_{1.3}
+64.80.464.8_{0.4}
+37.837.8
+99.70.199.7_{0.1}
+99.30.399.3_{0.3}
+
+
+kvtc64×
+FineWeb + OpenR1Math
+51{51}-87{87}
+61.91.361.9_{1.3}
+61.40.461.4_{0.4}
+38.038.0
+95.30.395.3_{0.3}
+98.00.498.0_{0.4}
+
+
+FineWeb
+63{63}-87{87}
+63.21.363.2_{1.3}
+59.90.459.9_{0.4}
+36.536.5
+92.00.392.0_{0.3}
+97.40.597.4_{0.5}
+
+
+OpenR1Math
+63{63}-86{86}
+62.21.362.2_{1.3}
+63.70.463.7_{0.4}
+38.238.2
+98.50.298.5_{0.2}
+96.50.696.5_{0.6}
+
+
+kvtc256×
+FineWeb + OpenR1Math
+148{148}-340{340}
+60.01.360.0_{1.3}
+52.20.452.2_{0.4}
+31.631.6
+40.00.640.0_{0.6}
+84.31.184.3_{1.1}
+
+
+FineWeb
+148{148}-343{343}
+57.91.457.9_{1.4}
+51.50.451.5_{0.4}
+31.031.0
+14.10.414.1_{0.4}
+74.51.474.5_{1.4}
+
+
+OpenR1Math
+156{156}-342{342}
+56.61.456.6_{1.4}
+54.00.454.0_{0.4}
+29.429.4
+21.00.521.0_{0.5}
+81.31.281.3_{1.2}
+
+
+
+Table 10: Mean and standard deviation of downstream performance measured on 5 different calibrations sets (50/50 mixture of OpenR1Math (R1, 2025) and FineWeb (Penedo et al., 2024), 160K tokens, documents between 1K and 8K tokens). Results presented as mean±std\mathrm{mean}_{\pm\mathrm{std}}
+
+
+
+Method
+CR
+GSM8K
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Mistral NeMo 12B
+
+
+Vanilla
+1
+61.91.361.9_{1.3}
+64.50.464.5_{0.4}
+38.438.4
+99.50.199.5_{0.1}
+99.80.299.8_{0.2}
+
+
+kvtc16×
+17{17}-20{20}
+63.5±0.963.5_{\pm 0.9}
+64.7±0.364.7_{\pm 0.3}
+37.2±0.437.2_{\pm 0.4}
+99.6±0.399.6_{\pm 0.3}
+99.7±0.099.7_{\pm 0.0}
+
+
+kvtc32×
+31{31}-43{43}
+63.1±0.563.1_{\pm 0.5}
+64.4±0.664.4_{\pm 0.6}
+36.1±0.736.1_{\pm 0.7}
+98.1±2.098.1_{\pm 2.0}
+99.2±0.399.2_{\pm 0.3}
+
+
+kvtc64×
+50{50}-88{88}
+63.1±1.363.1_{\pm 1.3}
+63.3±0.963.3_{\pm 0.9}
+32.9±0.732.9_{\pm 0.7}
+93.1±3.693.1_{\pm 3.6}
+98.1±0.498.1_{\pm 0.4}
+
+
+
+Table 11: Ablation of out of distribution source of data. We consider kvtc calibrated on a 50/50 mixture of FineWeb (Penedo et al., 2024) and OpenMathR1 (R1, 2025) along with calibration on Python/C/Assembly from the StarCoder dataset (Li et al., 2023). In all cases we utilize files between 1K and 8K tokens and calibrate on 160K tokens. For configurations that were tested using several seeds we report score±std\mathrm{score}_{\pm\mathrm{std}}, whereas for others we report scorestderr\mathrm{score}_{\mathrm{stderr}}
+
+
+
+Method
+Calibration Data
+CR
+GSM
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Mistral NeMo 12B
+
+
+Vanilla
+-
+1
+61.91.361.9_{1.3}
+64.50.464.5_{0.4}
+38.438.4
+99.50.199.5_{0.1}
+99.80.299.8_{0.2}
+
+
+GEAR 2bit
+5
+59.81.459.8_{1.4}
+64.00.464.0_{0.4}
+38.638.6
+96.90.296.9_{0.2}
+99.40.399.4_{0.3}
+
+
+KIVI 2bit
+5
+59.71.459.7_{1.4}
+64.30.464.3_{0.4}
+38.238.2
+91.90.391.9_{0.3}
+98.30.498.3_{0.4}
+
+
+kvtc16×
+FineWeb + OpenR1Math
+17{17}-20{20}
+63.5±0.963.5_{\pm 0.9}
+64.7±0.364.7_{\pm 0.3}
+37.2±0.437.2_{\pm 0.4}
+99.6±0.399.6_{\pm 0.3}
+99.7±0.099.7_{\pm 0.0}
+
+
+Python
+17{17}-20{20}
+59.41.459.4_{1.4}
+65.20.465.2_{0.4}
+37.437.4
+99.90.099.9_{0.0}
+99.70.299.7_{0.2}
+
+
+
+C
+17{17}-20{20}
+55.01.455.0_{1.4}
+65.40.465.4_{0.4}
+38.038.0
+99.20.199.2_{0.1}
+99.30.399.3_{0.3}
+
+
+
+Assembly
+17{17}-20{20}
+58.91.458.9_{1.4}
+65.20.465.2_{0.4}
+37.037.0
+99.90.099.9_{0.0}
+99.70.299.7_{0.2}
+
+
+kvtc32×
+FineWeb + OpenR1Math
+31{31}-43{43}
+63.1±0.563.1_{\pm 0.5}
+64.4±0.664.4_{\pm 0.6}
+36.1±0.736.1_{\pm 0.7}
+98.1±2.098.1_{\pm 2.0}
+99.2±0.399.2_{\pm 0.3}
+
+
+Python
+35{35}-43{43}
+59.01.459.0_{1.4}
+64.30.464.3_{0.4}
+36.336.3
+99.70.199.7_{0.1}
+99.20.399.2_{0.3}
+
+
+
+C
+31{31}-43{43}
+50.21.450.2_{1.4}
+64.70.464.7_{0.4}
+36.836.8
+96.20.296.2_{0.2}
+99.30.399.3_{0.3}
+
+
+
+Assembly
+31{31}-43{43}
+55.21.455.2_{1.4}
+64.20.464.2_{0.4}
+36.736.7
+99.60.199.6_{0.1}
+99.40.399.4_{0.3}
+
+
+kvtc64×
+FineWeb + OpenR1Math
+50{50}-88{88}
+63.1±1.363.1_{\pm 1.3}
+63.3±0.963.3_{\pm 0.9}
+32.9±0.732.9_{\pm 0.7}
+93.1±3.693.1_{\pm 3.6}
+98.1±0.498.1_{\pm 0.4}
+
+
+Python
+63{63}-87{87}
+56.31.456.3_{1.4}
+62.00.462.0_{0.4}
+33.933.9
+98.00.298.0_{0.2}
+97.40.597.4_{0.5}
+
+
+
+C
+63{63}-87{87}
+54.41.454.4_{1.4}
+63.30.463.3_{0.4}
+34.534.5
+95.40.395.4_{0.3}
+97.80.597.8_{0.5}
+
+
+
+Assembly
+50{50}-86{86}
+60.91.360.9_{1.3}
+62.20.462.2_{0.4}
+33.033.0
+99.10.199.1_{0.1}
+98.30.498.3_{0.4}
+
+
+
+
+
+
+
+B.7 Sliding window size vs downstream performance
+
+
+
+We ablate the influence of sliding window of recent not-compressed tokens on downstream performance in Table 12. We observe that increasing the length of sliding window improves downstream performance of the model, with most noticeable difference between sliding windows ≤16\leq 16 and sliding windows ≥64\geq 64.
+
+
+Table 12: Ablation of the sliding window size of recent tokens that are not compressed. For a fair compression in this table we simulate a sequence of short conversations by running compressing/eviction on the cache every s=1s=1 instead every s=16s=16 tokens. Therefore, the w=16w=16 token window is left int the range 1515-1616 instead of 00-1616.
+
+
+
+Method
+Window Size
+CR
+GSM8K
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Llama 3.1 8B
+
+
+kvtc64×
+1
+59{59}-88{88}
+41.21.441.2_{1.4}
+53.80.453.8_{0.4}
+36.536.5
+68.30.668.3_{0.6}
+87.71.087.7_{1.0}
+
+
+16
+58{58}-88{88}
+53.01.453.0_{1.4}
+56.00.456.0_{0.4}
+38.138.1
+80.00.580.0_{0.5}
+88.01.088.0_{1.0}
+
+
+64
+57{57}-88{88}
+55.81.455.8_{1.4}
+59.20.459.2_{0.4}
+37.737.7
+89.80.489.8_{0.4}
+95.80.695.8_{0.6}
+
+
+128
+60{60}-88{88}
+56.81.456.8_{1.4}
+60.50.460.5_{0.4}
+40.440.4
+99.40.199.4_{0.1}
+99.80.299.8_{0.2}
+
+
+Mistral NeMo 12B
+
+
+kvtc64×
+1
+61{61}-87{87}
+53.01.453.0_{1.4}
+54.90.454.9_{0.4}
+36.436.4
+88.60.488.6_{0.4}
+90.70.990.7_{0.9}
+
+
+16
+60{60}-87{87}
+60.11.360.1_{1.3}
+56.40.456.4_{0.4}
+37.737.7
+88.90.488.9_{0.4}
+95.80.695.8_{0.6}
+
+
+64
+59{59}-87{87}
+62.21.362.2_{1.3}
+59.00.459.0_{0.4}
+37.837.8
+93.00.393.0_{0.3}
+98.00.498.0_{0.4}
+
+
+128
+51{51}-87{87}
+61.91.361.9_{1.3}
+61.40.461.4_{0.4}
+38.038.0
+95.30.395.3_{0.3}
+98.00.498.0_{0.4}
+
+
+
+
+
+
+
+B.8 Ablations of lossless compression
+
+
+
+We ablate the differences between:
+
+
+• 
+
+
+ANS (Duda, 2014)
+
+
+• 
+
+
+Bitcomp with default nvCOMP settings (NVIDIA, 2020)
+
+
+• 
+
+
+DEFLATE (Wu, 2017) (Huffman (Huffman, 1952) + LZ77 (RASIP working group, 1997))
+
+
+• 
+
+
+GDeflate (NVIDIA, 2022)
+
+
+• 
+
+
+LZ4 (Collet, 2011)
+
+
+• 
+
+
+Snappy (Google, 2011)
+
+
+• 
+
+
+Zstandard (Facebook, 2015)
+
+
+• 
+
+
+Identity — no additional lossless compression
+
+
+
+We present the results in Table 13. We note that DEFLATE can be easily substituted by a faster GDeflate optimized for GPUs, as the highest measured difference in compression ratio is ≤0.1\leq 0.1. We observe that the cache generated for RULER Variable Tracking is significantly more compressible than the cache generated for other tasks. We hypothesize that it may be an effect of repeated noise used as context filler by the authors (see Appendix A). We observe that ANS, DEFLATE, GDeflate, and Zstandard improve significantly over Identity in all studied cases. For a detailed study of throughput vs compression ratio of tested algorithms, we refer to (NVIDIA, 2024).
+
+
+Table 13: Ablation of the lossless compression algorithms, performed using Mistral Nemo 12B with kvtc32×. Identity stands for no additional lossless compression (just PCA + DP Quantization; note that we count the omitted sinks into compression ratio, what is notable for tasks with shorter contexts). We mark results that have compression ratio advantage over Identity smaller than 1 in red.
+
+
+
+Algorithm
+Compression Ratio
+
+
+Min-Max
+GSM8K
+QASPER
+LITM
+RULER-VT
+
+
+ANS
+32.8{32.8}-37.6{37.6}
+32.8
+37.6
+36.8
+37.0
+
+
+Bitcomp
+29.6{29.6}-32.3{32.3}
+29.6
+32.3
+32.2
+32.2
+
+
+DEFLATE
+34.7{34.7}-42.9{42.9}
+34.7
+39.5
+39.7
+42.9
+
+
+GDeflate
+34.6{34.6}-42.8{42.8}
+34.6
+39.4
+39.6
+42.8
+
+
+Identity
+29.6{29.6}-32.4{32.4}
+29.6
+32.4
+32.2
+32.3
+
+
+LZ4
+29.5{29.5}-35.5{35.5}
+29.5
+32.4
+32.7
+35.5
+
+
+Snappy
+29.4{29.4}-34.5{34.5}
+29.4
+32.2
+32.4
+34.5
+
+
+zStandard
+34.6{34.6}-46.3{46.3}
+34.6
+39.4
+39.9
+46.3
+
+
+
+
+
+
+
+B.9 Benefits of DP quantization
+
+
+
+We compare kvtc to a variant that does not use DP quantization, but instead removes a fraction of the least important principal components (denoted -DPQ). The results are presented in Table 14. We observe that removing PCA components, rather than applying DP quantization, leads to significant performance degradation on long context tasks. Additionally, the performance of DPQ on short context tasks deteriorates further as the length of the sliding window of uncompressed elements is reduced. We also note that DEFLATE can be much more efficient on quantized data. In general, our findings demonstrate that quantization is a crucial component of kvtc, and omitting it hinders scaling to larger compression ratios.
+
+
+Table 14: Ablation of the importance of DP quantization over pure PCA. For alteration of sliding window size we follow the protocol from Appendix B.7.
+
+
+
+Window Size
+Method
+Modification
+CR
+GSM8K
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Llama 3.1 8B
+
+
+16
+kvtc8×
+-
+9{9}-10{10}
+57.51.457.5_{1.4}
+59.40.459.4_{0.4}
+40.140.1
+99.10.199.1_{0.1}
+98.20.498.2_{0.4}
+
+
+-DPQ
+8{8}-9{9}
+56.91.456.9_{1.4}
+57.50.457.5_{0.4}
+40.140.1
+98.60.198.6_{0.1}
+93.00.893.0_{0.8}
+
+
+kvtc16×
+-
+18{18}-22{22}
+57.21.457.2_{1.4}
+59.50.459.5_{0.4}
+40.640.6
+99.40.199.4_{0.1}
+98.30.498.3_{0.4}
+
+
+-DPQ
+16{16}-17{17}
+52.01.452.0_{1.4}
+53.80.453.8_{0.4}
+36.936.9
+69.20.669.2_{0.6}
+87.01.187.0_{1.1}
+
+
+kvtc32×
+-
+34{34}-44{44}
+55.51.455.5_{1.4}
+58.20.458.2_{0.4}
+39.639.6
+98.80.198.8_{0.1}
+94.80.794.8_{0.7}
+
+
+-DPQ
+31{31}-34{34}
+42.91.442.9_{1.4}
+36.80.436.8_{0.4}
+34.234.2
+44.40.644.4_{0.6}
+83.01.283.0_{1.2}
+
+
+kvtc64×
+-
+58{58}-88{88}
+53.01.453.0_{1.4}
+56.00.456.0_{0.4}
+38.138.1
+80.00.580.0_{0.5}
+88.01.088.0_{1.0}
+
+
+-DPQ
+52{52}-68{68}
+21.81.121.8_{1.1}
+6.50.26.5_{0.2}
+26.726.7
+5.10.35.1_{0.3}
+55.51.655.5_{1.6}
+
+
+128
+kvtc8×
+-
+9{9}-10{10}
+56.71.456.7_{1.4}
+59.90.459.9_{0.4}
+40.040.0
+99.30.199.3_{0.1}
+99.10.399.1_{0.3}
+
+
+-DPQ
+8{8}-9{9}
+57.01.457.0_{1.4}
+60.70.460.7_{0.4}
+40.240.2
+99.50.199.5_{0.1}
+98.50.498.5_{0.4}
+
+
+kvtc16×
+-
+17{17}-22{22}
+57.11.457.1_{1.4}
+60.10.460.1_{0.4}
+40.740.7
+99.30.199.3_{0.1}
+99.00.399.0_{0.3}
+
+
+-DPQ
+16{16}-17{17}
+55.71.455.7_{1.4}
+59.70.459.7_{0.4}
+37.137.1
+85.00.485.0_{0.4}
+95.50.795.5_{0.7}
+
+
+kvtc32×
+-
+33{33}-44{44}
+58.41.458.4_{1.4}
+60.80.460.8_{0.4}
+39.339.3
+99.10.199.1_{0.1}
+98.90.398.9_{0.3}
+
+
+-DPQ
+31{31}-34{34}
+55.11.455.1_{1.4}
+56.90.456.9_{0.4}
+35.335.3
+64.50.664.5_{0.6}
+89.61.089.6_{1.0}
+
+
+kvtc64×
+-
+60{60}-88{88}
+56.81.456.8_{1.4}
+60.50.460.5_{0.4}
+40.440.4
+99.40.199.4_{0.1}
+99.80.299.8_{0.2}
+
+
+-DPQ
+47{47}-68{68}
+57.21.457.2_{1.4}
+49.30.449.3_{0.4}
+28.128.1
+13.10.413.1_{0.4}
+58.71.558.7_{1.5}
+
+
+
+
+
+
+
+B.10 PCA feature concat size vs performance
+
+
+
+We study how the number of layers over which we concatenate key/value heads influences the performance of kvtc. We present the results in Table 15. To better isolate the influence of the number of concatenated key/value heads, we run kvtc without dynamic programming quantization (that is, we run kvtc-DPQ introduced in Appendix B.9) and with a sliding window w=16w=16. We note that results support our hypothesis about cross-layer similarity between key/value heads from Section 2, as the more layers we concatenate for calibration (PCA), the better the downstream performance.
+
+
+Table 15: Ablation of the number of layers used for PCA. To better isolate the influence of the number of concatenated key/value heads, we run kvtc without dynamic programming quantization (that is, we run kvtc-DPQ introduced in Appendix B.9) and with a sliding window w=16w=16.
+
+
+
+Method
+PCA Layers
+GSM8K
+MMLU
+QASPER
+LITM
+RULER-VT
+
+
+Llama 3.1 8B
+
+
+kvtc8×-DPQ
+1
+27.51.227.5_{1.2}
+24.30.324.3_{0.3}
+28.228.2
+49.10.649.1_{0.6}
+70.81.470.8_{1.4}
+
+
+2
+44.81.444.8_{1.4}
+41.10.441.1_{0.4}
+34.234.2
+77.60.577.6_{0.5}
+84.91.184.9_{1.1}
+
+
+4
+53.31.453.3_{1.4}
+51.90.451.9_{0.4}
+37.537.5
+95.90.295.9_{0.2}
+93.00.893.0_{0.8}
+
+
+8
+55.91.455.9_{1.4}
+55.30.455.3_{0.4}
+39.739.7
+99.20.199.2_{0.1}
+90.70.990.7_{0.9}
+
+
+16
+56.01.456.0_{1.4}
+57.10.457.1_{0.4}
+38.838.8
+98.80.198.8_{0.1}
+92.80.892.8_{0.8}
+
+
+32
+56.91.456.9_{1.4}
+57.50.457.5_{0.4}
+40.140.1
+98.60.198.6_{0.1}
+93.00.893.0_{0.8}
+
+
+kvtc16×-DPQ
+1
+2.50.42.5_{0.4}
+0.20.00.2_{0.0}
+18.418.4
+0.00.00.0_{0.0}
+0.50.20.5_{0.2}
+
+
+2
+13.91.013.9_{1.0}
+2.30.12.3_{0.1}
+22.122.1
+0.70.10.7_{0.1}
+12.91.012.9_{1.0}
+
+
+4
+33.31.333.3_{1.3}
+19.30.319.3_{0.3}
+29.129.1
+32.00.632.0_{0.6}
+62.71.562.7_{1.5}
+
+
+8
+49.61.449.6_{1.4}
+43.40.443.4_{0.4}
+34.434.4
+60.70.660.7_{0.6}
+85.81.185.8_{1.1}
+
+
+16
+51.61.451.6_{1.4}
+49.10.449.1_{0.4}
+36.036.0
+72.70.672.7_{0.6}
+89.01.089.0_{1.0}
+
+
+32
+52.01.452.0_{1.4}
+53.80.453.8_{0.4}
+36.936.9
+69.20.669.2_{0.6}
+87.01.187.0_{1.1}
+
+
+kvtc32×-DPQ
+1
+1.10.31.1_{0.3}
+0.10.00.1_{0.0}
+17.817.8
+0.00.00.0_{0.0}
+0.10.10.1_{0.1}
+
+
+2
+1.50.31.5_{0.3}
+0.20.00.2_{0.0}
+18.118.1
+0.00.00.0_{0.0}
+0.20.10.2_{0.1}
+
+
+4
+3.90.53.9_{0.5}
+0.90.10.9_{0.1}
+20.020.0
+0.00.00.0_{0.0}
+1.60.41.6_{0.4}
+
+
+8
+28.01.228.0_{1.2}
+6.40.26.4_{0.2}
+24.724.7
+2.60.22.6_{0.2}
+33.01.533.0_{1.5}
+
+
+16
+40.11.440.1_{1.4}
+26.00.426.0_{0.4}
+31.231.2
+24.60.524.6_{0.5}
+60.41.560.4_{1.5}
+
+
+32
+42.91.442.9_{1.4}
+36.80.436.8_{0.4}
+34.234.2
+44.40.644.4_{0.6}
+83.01.283.0_{1.2}
+
+
+kvtc64×-DPQ
+1
+0.90.30.9_{0.3}
+0.30.00.3_{0.0}
+18.018.0
+0.00.00.0_{0.0}
+0.10.10.1_{0.1}
+
+
+2
+1.40.31.4_{0.3}
+0.10.00.1_{0.0}
+17.717.7
+0.00.00.0_{0.0}
+0.10.10.1_{0.1}
+
+
+4
+1.50.31.5_{0.3}
+0.10.00.1_{0.0}
+18.118.1
+0.00.00.0_{0.0}
+0.10.10.1_{0.1}
+
+
+8
+2.40.42.4_{0.4}
+0.60.10.6_{0.1}
+19.419.4
+0.00.00.0_{0.0}
+0.20.10.2_{0.1}
+
+
+16
+13.91.013.9_{1.0}
+1.90.11.9_{0.1}
+22.122.1
+0.00.00.0_{0.0}
+10.00.910.0_{0.9}
+
+
+32
+21.81.121.8_{1.1}
+6.50.26.5_{0.2}
+26.726.7
+5.10.35.1_{0.3}
+55.51.655.5_{1.6}
+
+
+
+
+
+
+
+B.11 Standard error of the main results
+
+
+
+In Table 16 we attach the results from Table 2 with their standard error, as bootstrapped by LM Evaluation Harness (where available) (Gao et al., 2024). We note that downstream evaluation runs, except the Qwen models, were performed using 11 seed and greedy evaluation.
+
+
+Table 16: Downstream task results, presented also in Table 2, here shown with standard error as reported by LM Evaluation Harness (where available).
+
+
+
+Method
+GSM8K
+MMLU
+QASPER
+LITM 100
+RULER-VT
+
+
+Math & Knowledge
+Long Context
+
+
+Llama 3.1 8B
+
+
+vanilla
+56.81.456.8_{1.4}
+60.50.460.5_{0.4}
+40.440.4
+99.40.199.4_{0.1}
+99.80.299.8_{0.2}
+
+
+GEAR 2bit
+52.81.452.8_{1.4}
+59.60.459.6_{0.4}
+40.440.4
+96.90.296.9_{0.2}
+99.80.299.8_{0.2}
+
+
+KIVI 2bit
+52.81.452.8_{1.4}
+59.60.459.6_{0.4}
+39.139.1
+88.80.488.8_{0.4}
+98.90.398.9_{0.3}
+
+
+xKV3/16 4​value2/16 4​key{}^{2/16\;4\mathrm{key}}_{3/16\;4\mathrm{value}}
+56.61.456.6_{1.4}
+59.50.459.5_{0.4}
+35.635.6
+99.90.099.9_{0.0}
+99.80.299.8_{0.2}
+
+
+FP8
+55.21.455.2_{1.4}
+60.10.460.1_{0.4}
+40.840.8
+99.40.199.4_{0.1}
+99.90.199.9_{0.1}
+
+
+kvtc8×
+57.01.457.0_{1.4}
+59.80.459.8_{0.4}
+40.140.1
+99.30.199.3_{0.1}
+99.10.399.1_{0.3}
+
+
+kvtc16×
+56.91.456.9_{1.4}
+60.10.460.1_{0.4}
+40.740.7
+99.30.199.3_{0.1}
+99.10.399.1_{0.3}
+
+
+kvtc32×
+57.81.457.8_{1.4}
+60.60.460.6_{0.4}
+39.439.4
+99.10.199.1_{0.1}
+98.90.398.9_{0.3}
+
+
+kvtc64×
+57.21.457.2_{1.4}
+60.70.460.7_{0.4}
+37.837.8
+90.20.490.2_{0.4}
+95.90.695.9_{0.6}
+
+
+H2O1/16​recent1/16​past{}_{{1/16}\;\mathrm{past}}^{{1/16}\;\mathrm{recent}}
+54.31.454.3_{1.4}
+44.30.444.3_{0.4}
+34.334.3
+20.20.520.2_{0.5}
+50.41.650.4_{1.6}
+
+
+TOVA18\frac{1}{8}
+54.51.454.5_{1.4}
+44.80.444.8_{0.4}
+38.638.6
+1.20.11.2_{0.1}
+99.70.299.7_{0.2}
+
+
+MN-Minitron 8B
+
+
+Vanilla
+59.11.459.1_{1.4}
+64.30.464.3_{0.4}
+38.238.2
+99.80.099.8_{0.0}
+99.40.399.4_{0.3}
+
+
+GEAR 2bit
+57.91.457.9_{1.4}
+63.60.463.6_{0.4}
+38.238.2
+96.00.296.0_{0.2}
+98.30.498.3_{0.4}
+
+
+KIVI 2bit
+58.01.458.0_{1.4}
+63.20.463.2_{0.4}
+38.238.2
+86.30.486.3_{0.4}
+96.80.696.8_{0.6}
+
+
+xKV3/16 5​value2/16 5​key{}^{2/16\;5\mathrm{key}}_{3/16\;5\mathrm{value}}
+59.31.459.3_{1.4}
+63.10.463.1_{0.4}
+34.534.5
+99.60.199.6_{0.1}
+99.10.399.1_{0.3}
+
+
+FP8
+60.11.360.1_{1.3}
+64.30.464.3_{0.4}
+38.338.3
+99.80.199.8_{0.1}
+99.20.399.2_{0.3}
+
+
+kvtc8×
+60.61.360.6_{1.3}
+64.20.464.2_{0.4}
+39.139.1
+99.40.199.4_{0.1}
+98.80.398.8_{0.3}
+
+
+kvtc16×
+60.31.360.3_{1.3}
+64.10.464.1_{0.4}
+38.638.6
+99.30.199.3_{0.1}
+98.80.398.8_{0.3}
+
+
+kvtc32×
+59.11.459.1_{1.4}
+63.70.463.7_{0.4}
+37.737.7
+86.90.486.9_{0.4}
+96.00.696.0_{0.6}
+
+
+kvtc64×
+57.81.457.8_{1.4}
+62.10.462.1_{0.4}
+38.138.1
+59.50.659.5_{0.6}
+93.40.893.4_{0.8}
+
+
+H2O1/16​recent1/16​past{}_{{1/16}\;\mathrm{past}}^{{1/16}\;\mathrm{recent}}
+55.31.455.3_{1.4}
+43.50.443.5_{0.4}
+30.030.0
+16.60.516.6_{0.5}
+39.21.539.2_{1.5}
+
+
+TOVA18\frac{1}{8}
+59.21.459.2_{1.4}
+48.10.448.1_{0.4}
+33.933.9
+0.30.10.3_{0.1}
+99.30.399.3_{0.3}
+
+
+Mistral NeMo 12B
+
+
+Vanilla
+61.91.361.9_{1.3}
+64.50.464.5_{0.4}
+38.438.4
+99.50.199.5_{0.1}
+99.80.299.8_{0.2}
+
+
+GEAR 2bit
+59.81.459.8_{1.4}
+64.00.464.0_{0.4}
+38.638.6
+96.90.296.9_{0.2}
+99.40.399.4_{0.3}
+
+
+KIVI 2bit
+59.71.459.7_{1.4}
+64.30.464.3_{0.4}
+38.238.2
+91.90.391.9_{0.3}
+98.30.498.3_{0.4}
+
+
+xKV3/16 5​value2/16 5​key{}^{2/16\;5\mathrm{key}}_{3/16\;5\mathrm{value}}
+61.91.361.9_{1.3}
+63.90.463.9_{0.4}
+33.533.5
+97.90.297.9_{0.2}
+99.40.399.4_{0.3}
+
+
+FP8
+61.71.361.7_{1.3}
+64.50.464.5_{0.4}
+37.937.9
+99.00.199.0_{0.1}
+99.80.299.8_{0.2}
+
+
+kvtc8×
+62.51.362.5_{1.3}
+64.60.464.6_{0.4}
+37.637.6
+99.90.099.9_{0.0}
+99.50.299.5_{0.2}
+
+
+kvtc16×
+62.01.362.0_{1.3}
+64.40.464.4_{0.4}
+37.637.6
+99.80.099.8_{0.0}
+99.50.299.5_{0.2}
+
+
+kvtc32×
+62.21.362.2_{1.3}
+63.80.463.8_{0.4}
+37.537.5
+99.60.199.6_{0.1}
+98.70.498.7_{0.4}
+
+
+kvtc64×
+61.91.361.9_{1.3}
+61.40.461.4_{0.4}
+38.038.0
+95.30.395.3_{0.3}
+98.00.498.0_{0.4}
+
+
+H2O1/16​recent1/16​past{}_{{1/16}\;\mathrm{past}}^{{1/16}\;\mathrm{recent}}
+57.01.457.0_{1.4}
+45.40.445.4_{0.4}
+29.529.5
+16.20.516.2_{0.5}
+35.21.535.2_{1.5}
+
+
+TOVA18\frac{1}{8}
+60.31.360.3_{1.3}
+49.00.449.0_{0.4}
+36.036.0
+8.70.48.7_{0.4}
+99.60.299.6_{0.2}
+
+
+
+
+
+
+
+B.12 PCA matrix sizes
+
+
+
+In Table 17 we present the sizes of PCA projection matrices (VV from U​Σ​V⊤U\Sigma V^{\top}) after being computed via (Halko et al., 2011) algorithm.
+We note that the sizes are only a relatively small fraction of the model parameters, and that they can be further reduced by the DP algorithm depending on the desired compression ratio.
+
+
+Table 17: Number of parameters used by PCA matrices, before DP, for the tested models. We note that despite treating keys and values separately, while using feature capacity for the efficient (Halko et al., 2011) PCA calculation algorithm. For example, Llama 3.1 8B has 32 layers, each with 8 key/value heads, each head of size 128. Therefore, after cross-head concatenation, each key/value has 32×8×128=3276832\times 8\times 128=32768 features. The PCA projection VV is cut to the first 1010K principal components by (Halko et al., 2011) algorithm for efficiency, resulting in 32768×10000≃328​M32768\times 10000\simeq 328M parameters. Further DP bit allocation can remove additional principal directions depending on the desired compression ratio. Both models and PCA projection matrices are stored in 16bit precision.
+
+
+
+
+Model
+ 
+
+
+#Params
+
+ 
+
+
+Key/Value
+
+Features
+
+ 
+
+
+Key/Value
+
+PCA Cap
+
+ 
+
+
+Key/Value
+
+PCA Params
+
+TotalPCAParamsModelParams\frac{\mathrm{TotalPCAParams}}{\mathrm{ModelParams}}
+
+
+Qwen 2.5 R1 1.5B
+1.51.5B
+28×2×128=716828\times 2\times 128=7168
+8K
+51M
+6.86.8%
+
+
+Qwen 2.5 R1 7B
+7.17.1B
+28×4×128=1433628\times 4\times 128=14336
+115M
+3.23.2%
+
+
+Llama 3.1 8B
+7.57.5B
+32×8×128=3276832\times 8\times 128=32768
+10K
+328M
+8.78.7%
+
+
+Llama 3.3 70B
+69.569.5B
+80×8×128=8192080\times 8\times 128=81920
+819M
+2.42.4%
+
+
+Mistral NeMo 12B
+11.611.6B
+40×8×128=4096040\times 8\times 128=40960
+410M
+7.17.1%
+
+
+
+
+
+
+
+B.13 Dynamic programming algorithm
+
+
+
+Below, we present the pseudocode for the dynamic programming precision assignment along with a proof sketch.
+
+
+
+Dynamic Programming Precision Assignment Pseudocode
+
+
+
+
+D                               # calibration data matrix of shape (batch, num_features)
+
+
+
+m = D.mean(dim=0, keepdim=True) # of each feature across the batch dimension
+
+
+
+
+U, S, V = svd(D - m)            # D - m = U @ S @ V.T
+
+
+
+
+P = U@S                         # assume columns sorted by singular values
+
+
+
+batch, num_considered_features = P.shape
+
+
+
+
+# initial_reconstruction_error corresponds to quantizing everything with zero bits
+
+
+
+initial_reconstruction_error = (P*P).sum()    #  squared Frobenius norm
+
+
+
+
+# set to initial_reconstruction_error as we assume that the data is initially quantized with 0 bits
+
+
+
+# and we progressively consider non-zero quantization of more and more features
+
+
+
+best_error = tensor(shape=(num_considered_features + 1, max_bit_budget + 1), values=initial_reconstruction_error)
+
+
+
+best_error_type = array(shape=(num_considered_features + 1, max_bit_budget + 1), values=0)
+
+
+
+best_error_block_size = tensor(shape=(num_considered_features + 1, max_bit_budget + 1), values=0)
+
+
+
+best_error_bit_cost = tensor(shape=(num_considered_features + 1, max_bit_budget + 1), values=0)
+
+
+
+
+# we assume that block sizes are > 0
+
+
+
+allowed_block_sizes = [1, 16, 64, 256, 1024]
+
+
+
+
+# We assume the presence of a None type that quantizes data to the array of zeros.
+
+
+
+# We count bit usage of this type as 0,
+
+
+
+# because it directly corresponds to the removal of principal components.
+
+
+
+types = [None, int2, int4, fp8]
+
+
+
+
+for i in range(1, num_considered_features + 1):
+
+
+
+  for block_size in allowed_block_sizes:
+
+
+
+    if block_size <= i:
+
+
+
+      assert block_size > 0
+
+
+
+      # the loop below can be parallelized
+
+
+
+      for budget in range(1, max_bit_budget + 1):
+
+
+
+        if best_error[i, budget] > best_error[i, budget - 1]:
+
+
+
+          best_error[i, budget] = best_error[i, budget - 1]
+
+
+
+          best_error_type[i, budget] = best_error_type[i, budget - 1]
+
+
+
+          best_error_block_size[i, budget] = best_error_block_size[i, budget - 1]
+
+
+
+          best_error_bit_cost[i, budget] = best_error_bit_cost[i, budget - 1]
+
+
+
+
+        for t in types:
+
+
+
+
+          block_to_quantize = P[:, i - block_size:i]
+
+
+
+
+          quantized_data, used_bits = simulate_quantization(block_to_quantize, t)
+
+
+
+          if used_bits <= budget:
+
+
+
+            zero_bit_quantize_error = (block_to_quantize * block_to_quantize).sum()
+
+
+
+            quantization_error = block_to_quantize - quantized_data
+
+
+
+            quantization_error = (quantization_error * quantization_error).sum()
+
+
+
+
+            error_change = -zero_bit_quantize_error + quantization_error
+
+
+
+
+            if best_error[i, budget] > error_change + best_error[i - block_size, budget - used_bits]:
+
+
+
+              best_error[i, budget] = error_change + best_error[i - block_size, budget - used_bits]
+
+
+
+              best_error_type[i, budget] = t
+
+
+
+              best_error_block_size[i, budget] = block_size
+
+
+
+              best_error_bit_cost[i, budget] = used_bits
+
+
+
+
+# we can use best_error, best_error_type, best_error_block_size and best_error_bit_cost tables to get the quantization for a given budget
+
+
+
+
+
+The proof of the optimality follows by simple induction on i and budget.
+To be more precise we want to prove that best_error[j, q] is the smallest reconstruction error (squared Frobenius norm) one can achieve when considering first j features of P (setting other features to 0 – 0-bit quantization) and quantization restricted to types from types that can only be used to quantize blocks of contiguous features of sizes in allowed_block_sizes sizes, while utilizing no more than budget bits. For simplicity we assume that the smallest reconstruction error (squared Frobenius norm) for q=0 budget cases is initial_reconstruction_error = (P*P).sum().
+Then the proof by induction can be conducted as follows:
+
+
+• 
+
+
+For i=0 or budget=0 we have that if we consider quantization of the first 00 features and leave other features as zeros or budget of size 00, then the reconstruction error is indeed (P*P).sum().
+
+
+• 
+
+
+Then to prove for i>0 and budget>0 we assume the optimality of best_error[j, q] for j<i, and for j=i and q<budget. Then we note that the algorithm enumerates all possible quantization blocks that the quantization of the first i features can end with within the budget budget.
+
+
+
+
+
+Computational complexity can be directly inferred from the pseudo-code:
+
+
+
+
+
+𝒪(num_considered_features×\displaystyle\mathcal{O}(\mathrm{num\_considered\_features}\times
+
+
+
+
+|allowed_block_sizes|×\displaystyle\mathrm{|allowed\_block\_sizes|}\times
+
+
+
+
+max_bit_budget×\displaystyle\mathrm{max\_bit\_budget}\times
+
+
+
+
+|types|×\displaystyle\mathrm{|types|}\times
+
+
+
+
+OPENqsim​(max⁡{allowed​_​block​_​sizes},batch))\displaystyle q_{\mathrm{sim}}(\mathrm{max}\{\mathrm{allowed\_block\_sizes}\},\mathrm{batch}))
+
+
+
+where
+
+
+
+
+
+qsim​(max⁡{allowed​_​block​_​sizes},batch)q_{\mathrm{sim}}(\mathrm{max}\{\mathrm{allowed\_block\_sizes}\},\mathrm{batch})
+
+
+
+is the time taken to simulate quantization.
+Assuming that |allowed​_​block​_​sizes|\mathrm{|allowed\_block\_sizes|} and |types|\mathrm{|types|} are constant and
+quantization simulation can be performed in
+
+
+
+
+
+𝒪⁡(max⁡{allowed​_​block​_​sizes}×batch)\mathcal{O}(\mathrm{\mathrm{max}\{allowed\_block\_sizes}\}\times\mathrm{batch})
+
+
+
+we can write the asymptotic bound on the algorithm runtime as:
+
+
+
+
+
+𝒪⁡(num​_​considered​_​features×max​_​bit​_​budget×batch)\displaystyle\mathcal{O}(\mathrm{num\_considered\_features}\times\mathrm{max\_bit\_budget}\times\mathrm{batch})
+
+
+
+We additionally provide the runtime of the algorithm in Table 8 in Appendix B.5.
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

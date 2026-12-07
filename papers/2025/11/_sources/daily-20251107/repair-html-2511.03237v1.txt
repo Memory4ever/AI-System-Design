@@ -1,0 +1,775 @@
+0001 IndicSuperTokenizer: An Optimized Tokenizer for Indic Multilingual LLMs Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Related Work
+
+0009 Tokenization Algorithms.
+
+0010 Multilingual Tokenizers.
+
+0011 Pre-tokenization.
+
+0012 3 IndicSuperTokenizer (IST)
+
+0013 3.1 Tokenizer Training
+
+0014 3.2 Pre-tokenization
+
+0015 3.3 Training data and Vocabulary
+
+0016 3.4 Baselines
+
+0017 3.5 Metrics
+
+0018 3.6 Evaluation Framework
+
+0019 4 Experiments and Results
+
+0020 4.1 Intrinsic Evaluation of Tokenizers
+
+0021 4.2 Extrinsic Evaluation on Downstream Tasks
+
+0022 4.3 How does tokenizer design impact model latency and throughput?
+
+0023 4.4 Vocabulary Allocation: Explicit vs. Corpus-Driven
+
+0024 4.5 Quality Analysis: Undertrained “Glitch” Token
+
+0025 4.6 Can we replace Opensource model tokenizer with IST?
+
+0026 5 Ablation studies
+
+0027 Two-Stage vs. One-Stage: Controlling Vocabulary
+
+0028 Dataset Size
+
+0029 Transition Point
+
+0030 Vocabulary Size
+
+0031 Effect of Normalization in Multilingual Tokenization
+
+0032 6 Conclusion
+
+0033 Ethics Statement
+
+0034 Reproducibility Statement
+
+0035 References
+
+0036 A Appendix
+
+0037 A.1 Language Details
+
+0038 B Implementation
+
+0039 B.1 Tokenizer implementation
+
+0040 B.2 Training details
+
+0041 C Additional Discussion
+
+0042 C.1 Mismatch Between Loss and Task Performance
+
+0043 C.2 Morphologically grounded token splitting
+
+0044 C.3 More on Glitch tokens
+
+0045 D Extended Results
+
+0046 E Metrics
+
+0047 E.1 Token-to-Word Ratio
+
+0048 E.2 Bytes-per-token
+
+0049 E.3 Normalized Sequence Length
+
+0050 E.4 Reyni’s Efficiency
+
+0051 License: CC BY 4.0 arXiv:2511.03237v1 [cs.CL] 05 Nov 2025
+
+0052 IndicSuperTokenizer: An Optimized Tokenizer for Indic Multilingual LLMs
+
+0053 Souvik Rana, Arul Menezes, Ashish Kulkarni, Chandra Khatri, Shubham AgarwalKrutrim AI, Bangalore, India Affiliation: Abstract
+
+0054 Tokenizers play a crucial role in determining the performance, training efficiency, and the inference cost of Large Language Models (LLMs). Designing effective tokenizers for multilingual LLMs is particularly challenging due to diverse scripts and rich morphological variation. While subword methods such as Byte Pair Encoding (BPE) are widely adopted, their effectiveness in multilingual settings remains underexplored. We present IndicSuperTokenizer, a tokenizer for Indic multilingual LLMs, that combines both subword and multi-word tokenization, along with language-specific pre-tokenization, leading to more linguistically aligned tokens and achieving a new state-of-the-art in fertility score. Evaluated across English, [TEX: 22] 2222 Indian languages and code data, our tokenizer improves the average fertility score by [TEX: 39.5\%] 39.5%39.5\% over LLaMA4 and by [TEX: 18\%] 18%18\% over Sutra (the current best). This translates to [TEX: 44\%] 44%44\% improvement in inference throughput over LLaMA4 while maintaining comparable performance on English and Indic benchmarks. We also present detailed ablations across tokenizer training data size, vocabulary size, merging techniques, and pre-tokenization strategies, demonstrating the robustness of our design choices.
+
+0055 1 Introduction
+
+0056 Large Language Models (LLMs) (Touvron and others, 2023; Grattafiori et al., 2024; Abdin et al., 2025; Guo et al., 2025; Yang et al., 2025; Team et al., 2025) rely on the crucial step of tokenization, the process of converting raw text into discrete units called tokens. A key metric for evaluating tokenizers is the “fertility score” (or token-to-word ratio) (Ali et al., 2024) where, a lower fertility score is desirable due to more efficient (and hence cheaper) LLM training and inference. Among the many proposed approaches, subword tokenization schemes such as BPE (Sennrich et al., 2016a), Unigram (Kudo, 2018), WordPiece (Song et al., 2021), and their byte-level extensions have become the de facto choice. However, tokenization remains an understudied topic within the LLM literature (Dagan et al., 2024; Mielke et al., 2021), especially in multilingual settings (Petrov et al., 2023), where, skewed fertility scores across languages, often lead to concerns around fairness, high inference latency, cost and context size. With 22 constitutionally recognized languages11 1 https://en.wikipedia.org/wiki/Languages_with_official_recognition_in_India, these issues are especially pronounced for Indic languages comprising multiple scripts and a rich morphology. Our analysis suggests that tokenizers of popular multilingual tokenizers, largely designed for English, could produce fertility scores as high as 10.5 (LLaMA-4 tokenizer for Oriya; Table 22) for Indic languages, far worse than the near-ideal scores achieved for English. This leads to longer token sequences, higher compute overheads, and poor alignment with linguistic units like morphemes and compounds.
+
+0057 Designing an efficient tokenizer involves making careful choices around the size of the vocabulary (of tokens), tokenizer training data, the tokenization approach, and, doing this across languages is nontrivial. In this work, we present IndicSuperTokenizer, an efficient tokenizer for Indic LLMs, that achieves state-of-the-art fertility scores across 22 Indic languages, English, and code. Our design choices are grounded in detailed ablations and our tokenizer combines linguistically grounded pre-tokenization with a two-stage subword–superword learning process (inspired from SuperBPE (Liu et al., 2025b)), yielding a more compact and semantically faithful vocabulary. Figure 1 illustrates some examples where our approach avoids fragmenting common words or idiomatic phrases into unnatural subunits across different languages. We make the following contributions:
+
+0058 Figure 1: IndicSuperTokenizer (IST) captures superwords (e.g. “wake up”, “in the morning”) and avoids fragmenting Indic words (see for e.g. Bengali, Tamil).
+
+0059 •
+
+0060 We present IndicSuperTokenizer, a state-of-the-art tokenizer for Indic LLMs, systematically benchmarking it against popular multilingual baselines.
+
+0061 •
+
+0062 We study the impact of vocabulary size, training data, and language-specific pre-tokenization choices on fertility score, showing that careful pre-tokenization outweighs naive vocabulary scaling.
+
+0063 •
+
+0064 To the best of our knowledge, we are the first to carry out a comprehensive benchmarking of a tokenizer across multiple intrinsic quality measures, as well as to study its downstream impact on task performance and LLM inference efficiency in both pretraining from scratch as well as continual pretraining settings.
+
+0065 2 Related Work
+
+0066 Tokenization Algorithms.
+
+0067 Tokenization strategies differ in both theory and practice. While alternate sub-word tokenization algorithms have been explored in the past such as WordPiece (Song et al., 2021), Unigram LM (Kudo and Richardson, 2018), Byte Pair Encoding (BPE) remains the most widely adopted. Originally developed for compression (Gage, 1994) and later adapted for neural MT (Sennrich et al., 2016b), BPE merges frequent character pairs to balance coverage with efficiency. Its variants aim to address inefficiencies: PickyBPE (Chizhov et al., 2024) discards uninformative merges to improve vocabulary utility, while Scaffold-BPE (Lian et al., 2024) iteratively prunes low-frequency scaffold tokens to reduce imbalance and enhance downstream performance. Recent extensions like SuperBPE (Liu et al., 2025a) expand beyond word boundaries, jointly learning subwords and multi-word “superwords” yielding improved compression and inference efficiency in a 2-stage curriculum. BoundlessBPE (Schmidt et al., 2024), another contemporary work, relaxes the Pre-tokenization word boundary constraint in an unified learning step. Our work compares these two recent approaches and builds upon SuperBPE that preserves subword coverage while capturing larger semantic units in morphologically rich Indian languages.
+
+0068 Multilingual Tokenizers.
+
+0069 Multilingual tokenization faces challenges from script diversity, morphology, and structural variation. Comparative studies show that vocabulary size and construction strategies strongly affect performance for morphologically rich languages (Karthika et al., 2025a), while inefficiencies in underrepresented ones, such as Ukrainian, translate to higher fertility and computational costs (Maksymenko and Turuta, 2025). Tokenization also influences how multilingual models encode morphology, as demonstrated in mT5 vs. ByT5 (Dang et al., 2024). For Indic languages, tailored resources (Kakwani and others, 2020) and IndicBERT (AI4Bharat, 2022) highlight the value of domain-specific tokenization. Recent benchmarks further reveal economic implications, with BLOOM’s tokenizer achieving the best cost efficiency among popular multilingual LLMs (ADA Sci, 2024). Together, these studies show that current multilingual tokenizers fragment low-resource and morphologically rich languages, motivating approaches like ours that combine normalization, language-tailored pre-tokenization, and multi-word learning to achieve better efficiency and fairness in Indic languages. Tokenization for Indic languages presents unique challenges due to their linguistic diversity, rich morphology, and script multiplicity.
+
+0070 Pre-tokenization.
+
+0071 Pre-tokenization plays a pivotal role in shaping token boundaries, directly influencing both compression efficiency and reasoning performance (Xue and others, 2024). SentencePiece (Kudo and Richardson, 2018) introduced a language-agnostic approach by treating input as raw streams, effective for languages without whitespace boundaries. More recent approaches like BoundlessBPE (Schmidt et al., 2024) relax pre-token constraints to improve frequency distributions, while regex-based designs continue to prove crucial for capturing script-specific structures.
+
+0072 3 IndicSuperTokenizer (IST)
+
+0073 Language modeling involves estimating the probability distribution over text sequences, [TEX: P(S)] P⁡(S)P(S), where [TEX: S] SS may represent a sentence, paragraph, or document. To achieve this, the text is first converted into a sequence of discrete tokens through a tokenization function [TEX: g(S)=X=(X_{1},X_{2},\ldots,X_{n})\in V^{n}] g⁡(S)=X=(X1,X2,…,Xn)∈Vng(S)=X=(X_{1},X_{2},\ldots,X_{n})\in V^{n}, where [TEX: V] VV denotes the vocabulary and [TEX: n] nn the sequence length. Tokenizers can be open-vocabulary, ensuring any string can be represented (e.g., byte-level), or closed-vocabulary, where unseen text maps to an out-of-vocabulary symbol (e.g., word lists) (Rae et al., 2021). In our work, we adopt an open-vocabulary approach that combines byte-pair encoding (BPE) with a UTF-8 byte fallback, following Radford et al. (2018). In this section, we describe our tokenizer training and evaluation approach.
+
+0074 3.1 Tokenizer Training
+
+0075 With the aim of improving fertility in Indic languages and scripts, we follow the curriculum principles as in the SuperBPE algorithm (Liu et al., 2025a). Specifically, we have:
+
+0076 Stage 1 (Subword Learning): Training begins with standard byte-pair encoding (BPE) applied after whitespace pre-tokenization. This ensures that merges occur only within word boundaries, allowing the tokenizer to learn fine-grained subword units such as roots, affixes, and common morphemes. Stage 1 continues until the vocabulary reaches a pre-defined transition point [TEX: t] tt ( [TEX: <|V|] <|V|<|V|).
+
+0077 Stage 2 (Superword Learning): After reaching [TEX: t] tt, training resumes without whitespace constraints, allowing BPE to merge across word boundaries. This enables the formation of superwords, frequent multiword expressions or collocations (e.g., “one of the”, “number of”), improving compression and reducing token counts for common phrases.
+
+0078 This two-stage tokenizer training is particularly effective for morphologically rich languages and scripts with complex variations where, meaningful subwords are first anchored and then composed into frequent multiword units.
+
+0079 3.2 Pre-tokenization
+
+0080 Pre-tokenization segments raw text before subword learning to improve token consistency and efficiency. We combine regex-based, Unicode normalization, and morphology-aware strategies. Unicode-aware regex separates punctuation, handles numeric groups, and aligns tokens with semantic units. NFKC normalization standardizes visually identical characters, reducing sparsity (Table 16 illustrates the effect of normalization). Morphology-aware segmentation decomposes words into roots and affixes to capture recurring morphemes. While we experimented with morphology-aware segmentation, including them in tokenization without impacting the latency is non-trivial (Refer to Appendix C.2 for details). In contrast to SuperBPE, in our Stage 1 pre-tokenization step we replace GPT-2 rules with LLaMA-4 regex for script-agnostic segmentation, improving token-to-word ratios by 38–40% (See Table 1) on Indic scripts. Stage 2 relaxes whitespace constraints to form multiword tokens capturing collocations and idioms. This design produces a script-robust tokenizer that efficiently supports multiword learning across English and Indic languages. However, unconstrained merging risks producing tokens that cross sentence boundaries,which destabilizes generation and distorts end-of-sentence probabilities. To mitigate this, we introduce sentence-level boundary constraints: merges are free within sentences but are disallowed across sentence delimiters.
+
+0081 Table 1: Fertility scores showing LLaMA-4 regex outperforms GPT-2 in stage-1 tokenizer training.
+
+0082 Regex as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0083 GPT-2 4.36 4.72 4.67 1.57 2.88 1.32 3.95 4.12 3.47 2.47 5.95 3.17 7.08 3.30 4.86 4.37 4.44 3.28 5.97 2.71 1.30 6.53 5.61 1.29
+
+0084 LLaMA-4 1.83 1.74 1.99 1.54 1.56 1.33 2.17 1.83 1.36 1.36 2.15 1.56 2.24 2.27 1.61 1.59 1.65 1.47 2.51 3.60 1.45 2.07 1.83 1.47
+
+0085 3.3 Training data and Vocabulary
+
+0086 Training a multilingual tokenizer involves careful design choices on the vocabulary size, language (or language script)-wise vocabulary distribution, and training data mix. We evaluate different vocabulary allocation strategies (Section 4.4) and conduct detailed ablations (Section 5) to inform these design choices. The final IndicSuperTokenizer that we train uses a shared vocabulary of [TEX: 200] 200200K tokens, distributed across language scripts (Figure 2), and is trained on [TEX: 10] 1010GB of multilingual high quality data curated from OLMo(OLMo et al., 2025), Wikipedia22 2 https://en.wikipedia.org/wiki/, books, PDFs, Common Crawl, and the Sangraha dataset (Khan et al., 2024).
+
+0087 Figure 2: Vocabulary size distribution across language scripts. See Appendix A.1 for script details.
+
+0088 3.4 Baselines
+
+0089 We benchmark against 9 tokenizers, comprising: i) Indic-focused tokenizers: tokenizers designed primarily for Indian languages: Sutra (Tamang and Bora, 2024) and Sarvam-2B (Team, 2024b) (referred as Sarvam). ii) Good Indic support tokenizers: multilingual tokenizers with demonstrated capabilities for Indic languages: Gemma-3-27B-it (Team et al., 2025) (referred as Gemma-3), GPT-oss (OpenAI, 2025) and LLaMA-4 (AI, 2025b). iii) General tokenizers: tokenizers of widely-used general-purpose LLMs: Qwen3-32B (Team, 2024a) (referred as Qwen-3), LLaMA-3.2-1B (Dubey and others, 2024), Mistral-Nemo (AI, 2024) and DeepSeek-R1 (AI, 2025a).
+
+0090 3.5 Metrics
+
+0091 We employ four intrinsic metrics capturing different aspects of token efficiency and informativeness: (i) Fertility score (Rust et al., 2021; Scao et al., 2022), measuring vocabulary granularity; (ii) Normalized Sequence Length (NSL) (Dagan et al., 2024), quantifying sequence compression relative to a base tokenizer; (iii) Rényi’s entropy and efficiency (Zouhar et al., 2023), assessing information density; and (iv) Bytes per token (Kocetkov et al., 2022), reflecting memory and storage efficiency. We report micro-average per line at the language level. More details on the metrics and definitions in Section E in Appendix.
+
+0092 3.6 Evaluation Framework
+
+0093 We construct an evaluation set spanning 22 Indic languages, English, and code, curated from the same sources as the training corpus. Table 2 reports dataset statistics: text volume, number of lines, and average words per line per language. All metrics are computed at the line level and aggregated to the language level.
+
+0094 We also develop a modular evaluation framework supporting HuggingFace33 3 https://github.com/huggingface/tokenizers, SentencePiece44 4 https://github.com/google/sentencepiece, and TikToken55 5 https://github.com/openai/tiktoken tokenizers along with a comprehensive set of intrinsic metrics, including, Fertility score, normalized sequence length (NSL), Rényi entropy and efficiency, and bytes per token. We will release both the evaluation dataset and the framework for reproducible benchmarking and fair comparison of multilingual tokenizers.
+
+0095 Table 2: Evaluation corpus statistics across 22 Indic languages, English, and code. We report standard ISO codes here. See Section A.1 for the actual language name.
+
+0096 as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0097 Size (MB) 56 562 13 4 1 148 67 83 422 30 252 60 311 34 152 82 46 144 110 0.47 38 502 486 38
+
+0098 # Lines (K) 65 681 19 118 2 449 135 91 545 21 273 129 337 64 257 126 59 198 139 1 69 658 773 27
+
+0099 Avg W/Line 51 47 41 3 43 56 37 59 59 145 41 39 35 43 33 40 45 57 36 26 70 32 32 185
+
+0100 4 Experiments and Results
+
+0101 4.1 Intrinsic Evaluation of Tokenizers
+
+0102 We achieve SOTA performance across 9 tokenizers for fertility score in consideration (see Table 3 for Indic focused or good Indic support tokenizers and an extended version Table 22 in Appendix for the rest). As shown in Table 3, IndicSuperTokenizer consistently achieves the lowest ratios across all evaluated languages, which reflects the degree of fragmentation. Bytes-per-token (Appendix E.2) measures the average raw text bytes per token, indicating information density and sequence compactness. Table 7 shows that IndicSuperTokenizer achieves consistently higher values across languages. See Appendix E.2 for details.
+
+0103 Table 3: Fertility score ( [TEX: \downarrow] ↓\downarrow) comparison for Indic focused and Good support tokenizers across languages here. IST performs best in 20 of 24 languages. An extended version in Table 22 (Appendix).
+
+0104 Tokenizer ( [TEX: \downarrow] ↓\downarrow) as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0105 Gemma-3 2.65 1.69 2.84 1.79 1.69 1.39 2.60 2.50 1.47 1.48 3.34 1.91 3.45 2.07 2.03 2.03 4.42 2.83 3.37 5.16 2.03 2.50 2.94 1.44
+
+0106 GPT-OSS 2.66 2.41 3.17 1.51 1.89 1.33 2.73 2.37 1.72 1.58 3.34 2.01 3.51 2.41 2.61 2.10 6.26 2.71 3.89 13.01 1.76 3.18 3.13 1.51
+
+0107 LLaMA-4 4.40 2.93 3.34 1.46 2.00 1.34 2.84 3.37 1.83 1.72 4.23 2.28 4.95 2.73 2.79 2.46 10.51 3.23 4.12 9.04 2.13 5.87 4.53 1.76
+
+0108 Sarvam 4.24 1.91 2.92 2.14 1.85 1.66 3.01 2.11 1.53 1.91 2.53 2.11 3.19 4.60 1.94 2.35 2.43 1.67 3.78 13.07 7.62 2.49 2.63 7.93
+
+0109 Sutra 2.12 2.07 3.06 2.12 1.78 1.17 2.68 2.15 1.62 1.48 2.71 2.08 3.10 2.40 2.18 2.01 2.24 1.50 3.76 2.03 2.23 2.58 2.77 1.55
+
+0110 IST 1.85 1.74 2.04 1.47 1.45 1.12 2.17 1.77 1.23 1.21 2.19 1.58 2.30 2.28 1.63 1.62 1.65 1.39 2.59 3.72 1.45 2.12 1.88 1.44
+
+0111 Table 4: NSL score ( [TEX: \downarrow] ↓\downarrow) comparison for Indic focused and Good support tokenizers across languages here. IST performs best in 23 of 24 languages. An extended version in Table 21 (Appendix).
+
+0112 Tokenizer ( [TEX: \downarrow] ↓\downarrow) as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0113 Gemma-3 0.63 0.59 0.87 1.31 0.91 1.06 0.94 0.76 0.83 0.93 0.81 0.89 0.73 0.81 0.76 0.83 0.44 0.89 0.84 0.59 0.99 0.45 0.67 0.85
+
+0114 GPT-oss 0.63 0.83 0.95 1.03 0.96 1.00 0.96 0.71 0.94 0.95 0.79 0.90 0.72 0.89 0.94 0.85 0.60 0.85 0.94 1.43 0.83 0.56 0.71 0.88
+
+0115 Sutra 0.55 0.74 0.93 2.09 0.92 0.89 0.96 0.68 0.92 0.91 0.67 0.94 0.65 0.92 0.84 0.82 0.24 0.51 0.91 0.26 1.10 0.47 0.59 0.90
+
+0116 Sarvam 0.99 0.66 0.91 1.50 1.00 1.27 1.13 0.64 0.85 1.19 0.62 0.99 0.65 2.19 0.72 0.96 0.24 0.54 0.93 1.45 3.63 0.45 0.56 4.25
+
+0117 IST 0.45 0.60 0.65 0.94 0.78 0.85 0.82 0.54 0.68 0.80 0.53 0.76 0.50 0.91 0.61 0.67 0.18 0.45 0.66 0.45 0.72 0.38 0.44 0.86
+
+0118 Normalized sequence length (Appendix E.3) quantifies tokenized sequence length relative to a base tokenizer, indicating relative compression efficiency. Table 4 shows that IndicSuperTokenizer achieves shorter normalized sequences across languages. Rényi’s entropy quantifies the uncertainty of token distributions, while Rényi’s efficiency normalizes entropy by vocabulary size to assess utilization. Table 6 shows that IndicSuperTokenizer achieves superior efficiency across languages, reflecting effective and balanced token allocation.
+
+0119 Table 5: Inference latency comparison of 1B models trained with LLaMA-4 and IST tokenizers.
+
+0120 Model TTFT (ms) [TEX: \downarrow] ↓\downarrow OTPT (tokens/s) [TEX: \uparrow] ↑\uparrow
+
+0121 LLaMA-4 19.17 [TEX: \pm] ±\pm 0.15 117.99
+
+0122 IST 18.98 [TEX: \pm] ±\pm 0.36 169.42
+
+0123 Table 6: Rényi’s Entropy and Efficiency across top Indic tokenizers. Higher efficiency indicates better balance between vocabulary capacity and token usage.
+
+0124 Gemma-3 GPT-oss LLaMA-4 Sarvam Sutra IST
+
+0125 Entropy [TEX: \downarrow] ↓\downarrow 20.70 20.81 21.09 20.71 20.62 20.42
+
+0126 Efficiency [TEX: \uparrow] ↑\uparrow 0.22 0.19 0.14 0.21 0.23 0.28
+
+0127 Table 7: Bytes-per-token score ( [TEX: \uparrow] ↑\uparrow) comparison for Indic focused and Good support tokenizers across languages here. IST performs best in 22 of 24 languages.
+
+0128 Tokenizer ( [TEX: \uparrow] ↑\uparrow) as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0129 Gemma-3 6.37 10.45 5.87 2.33 6.75 4.36 5.29 6.31 9.16 7.01 6.73 6.42 7.57 6.23 8.90 8.31 3.76 4.62 6.66 2.59 3.87 9.60 6.82 5.55
+
+0130 GPT-oss 6.36 7.35 5.27 2.77 6.04 4.55 5.02 6.68 7.83 6.54 6.74 6.11 7.43 5.34 6.94 8.04 2.65 4.83 5.79 1.03 4.46 7.56 6.41 5.28
+
+0131 LLaMA-4 3.84 6.05 4.99 2.85 5.70 4.53 4.84 4.69 7.37 6.03 5.33 5.39 5.26 4.71 6.49 6.84 1.58 4.05 5.45 1.48 3.69 4.10 4.43 4.54
+
+0132 Sarvam-2B 3.92 9.42 5.70 1.95 6.16 3.65 4.55 7.62 8.92 5.29 9.07 5.83 8.63 2.81 9.46 7.20 7.17 7.95 6.03 1.02 1.02 9.74 8.46 1.00
+
+0133 Sutra 8.04 8.50 5.44 1.97 6.39 5.15 4.98 7.36 8.33 7.00 8.38 5.88 8.75 5.36 8.35 8.45 7.73 8.76 6.04 6.59 3.49 9.38 8.04 5.15
+
+0134 IST 9.12 10.15 8.18 2.84 7.86 5.44 6.29 8.95 11.01 8.59 10.30 7.80 11.33 5.67 11.11 10.39 10.07 9.40 8.70 3.60 5.40 11.32 10.70 5.55
+
+0135 4.2 Extrinsic Evaluation on Downstream Tasks
+
+0136 We also evaluated the downstream model performance by pretraining LLaMA-3.2 1B models using two tokenizers: i) IndicSuperTokenizer, our proposed tokenizer optimized for morphologically meaningful segmentation in Indic and multilingual settings, and (ii) LLaMA-4 tokenizer, chosen for comparable vocabulary size and widespread use. Both models were trained on the same dataset in iso-compute setting to ensure a fair comparison. More details in the Appendix B. We find that our tokenizer shows competitive performance across the English and Indic benchmarks.
+
+0137 The pretraining corpus (Table 20 in Appendix) balances coverage and domain diversity. It combines web-scale sources (Nemotron CC) for general context with structured data including MegaMath, StackV2, synthetic generations, and books. Indic-language content constitutes roughly [TEX: 20\%] 20%20\% of the corpus, drawn from Indic CC, Wikipedia, and Sangraha Verified, providing sufficient signal to evaluate cross-lingual and morphologically rich representation quality.
+
+0138 Table 8: Performance comparison of English (left) and Indic benchmarks (right).
+
+0139 English Benchmarks Indic Benchmarks
+
+0140 Dataset LLaMA-4 IST Dataset LLaMA-4 IST
+
+0141 HellaSwag 0.353 0.357 Indic COPA 0.544 0.556
+
+0142 CommonsenseQA 0.206 0.204 Indic Sentiment 0.524 0.551
+
+0143 OpenBookQA 0.216 0.218 Indic XNLI 0.347 0.346
+
+0144 Winogrande 0.504 0.510 Indic Paraphrase 0.534 0.539
+
+0145 GSM8K 0.016 0.018 MILU (Indic Multi-turn LU) 0.261 0.258
+
+0146 ARC Easy 0.623 0.630 ARC Challenge (Indic) 0.236 0.244
+
+0147 ARC Challenge 0.291 0.292 TriviaQA (Indic) 0.268 0.262
+
+0148 MMLU 0.252 0.249
+
+0149 DROP 0.048 0.036
+
+0150 Average 0.279 0.279 Average 0.388 0.394
+
+0151 4.3 How does tokenizer design impact model latency and throughput?
+
+0152 Next, we evaluate how tokenization impacts end-to-end model efficiency. We trained two 1B-parameter models under identical conditions: one with our tokenizer and one with the LLaMA tokenizer of similar vocabulary size. We then evaluated inference efficiency over 200 samples spanning Indic languages and English, with varying input lengths. Latency66 6 https://tinyurl.com/4e7nh7c8 was measured using standard metrics, including Time-To-First-Token (TTFT), Output Throughput (OTPT), and Input Sequence Length (ISL), across 200 instances with 5 warm-up requests and results averaged over 10 runs. Experiments were served on 8 H100 GPUs using Triton Inference Server as backend, with a maximum generation limit of 256 new tokens. Our tokenizer yields clear efficiency gains (Table 6). These gains stem from improved compression: shorter token sequences encode more information per token, thereby lowering per-request computation without compromising expressivity. Overall, this demonstrates that tokenizer design directly shapes not only pretraining efficiency but also real-world deployment latency, making it a critical factor for practical model performance.
+
+0153 4.4 Vocabulary Allocation: Explicit vs. Corpus-Driven
+
+0154 We allocate vocabulary budgets proportionally across scripts to preserve subword/multi-word granularity. Budgets were derived from corpus sizes, ensuring that both high- and low-resource scripts retained sufficient capacity. We compared two strategies for realizing this allocation. The first, explicit merging, trains script-specific tokenizers and concatenates their vocabularies via a rule-stacking procedure. While conceptually modular, this approach introduces distributional interference across scripts, yielding higher token-to-word ratios and fragmented segmentation (Table 9). The second, corpus-driven alignment, trains a single tokenizer on the concatenated multilingual corpus, allowing the vocabulary to adapt naturally to language frequencies. This unified training not only mirrored corpus composition (Table 10) but also achieved the lowest fertility scores across scripts (Table 3), outperforming explicit merging and public baselines. While script-aware budget allocation is necessary, explicit merging is inefficient; corpus-driven alignment provides a more scalable and faithful multilingual tokenization strategy.
+
+0155 Table 9: Fertility comparison between individual script tokenizers and the merged tokenizer across selected Indic languages. Lower values are better.
+
+0156 Tokenizer as bn hi mai mr san te
+
+0157 Individual 2.05 2.13 1.21 1.35 1.75 2.49 1.40
+
+0158 Merged 2.32 2.14 1.55 1.57 1.73 2.79 1.95
+
+0159 Table 10: Script-specific training data size (Total corpus size 9.4 GB) and resulting vocabulary percentage distribution. Refer to Table 17 in Appendix for script mapping.
+
+0160 Metric ar bn deva en gu ka ml pa ta te
+
+0161 Data size (MB) 106 396 2200 3590 124 644 580 307 616 617
+
+0162 Percentage 1.12 4.18 23.25 37.94 1.31 6.81 6.13 3.24 6.51 6.52
+
+0163 Vocab perc dist 2.69 6.32 20.89 32.92 2.38 7.82 6.76 4.68 7.04 8.50
+
+0164 4.5 Quality Analysis: Undertrained “Glitch” Token
+
+0165 We analyze under-trained tokens in our tied-embedding LLaMA-3.2-1B models trained with both the IST tokenizer and a comparable BPE tokenizer of similar vocabulary size trained on the same corpus. Both tokenizers share the first 90% of the vocabulary. The IST tokenizer switches to superword training for the last 10% whereas the base BPE tokeniser continues standard subword training. Following Land and Bartolo (2024) to construct a reference for unused embeddings, we introduced a small set of dummy tokens into the vocabulary that have zero occurrences in the training data. Their embeddings were averaged to obtain a mean reference vector. We then retrieved the top- [TEX: K] KK nearest neighbors (cosine distance), which represent potential “glitch” tokens (Geiping et al., 2024). As shown in Figure 5 (in the Appendix) the IST tokenizer produces far fewer such glitch tokens than the base BPE tokenizer. These results suggest that incorporating multi-words promotes more efficient utilization of the vocabulary, while purely subword-based tokenizers overfit in the long tail, yielding a higher proportion of under-trained tokens. More discussion in Appendix Section C.3.
+
+0166 4.6 Can we replace Opensource model tokenizer with IST?
+
+0167 Following ReTok (Gu et al., 2024), we replace the tokenizer of a pre-trained LLaMA-3.2-1B model (denoted LLaMA-3.2-Orig) (Grattafiori et al., 2024) with IndicSuperTokenizer (referred as LLaMA-3.2-IST). Let [TEX: V_{\text{orig}}] VorigV_{\text{orig}} and [TEX: V_{\text{IST}}] VISTV_{\text{IST}} denote their corresponding vocabularies. For a token [TEX: t\in V_{\text{IST}}] t∈VISTt\in V_{\text{IST}}, we initialize its embedding [TEX: E_{\text{init}}(t)] Einit​(t)E_{\text{init}}(t) as: if [TEX: t\in V_{\text{orig}}\cap V_{\text{IST}}] t∈Vorig∩VISTt\in V_{\text{orig}}\cap V_{\text{IST}}, then [TEX: E_{\text{init}}(t)=E_{\text{orig}}(t)] Einit​(t)=Eorig​(t)E_{\text{init}}(t)=E_{\text{orig}}(t), its embedding from the pretrained model, otherwise, if [TEX: t\in V_{\text{IST}}\setminus V_{\text{orig}}] t∈VIST∖Vorigt\in V_{\text{IST}}\setminus V_{\text{orig}} and decomposes under the original tokenizer into [TEX: (t_{1},\ldots,t_{k})] (t1,…,tk)(t_{1},\ldots,t_{k}), then [TEX: E_{\text{init}}(t)=\tfrac{1}{k}\sum_{i=1}^{k}E_{\text{orig}}(t_{i})] Einit​(t)=1k​∑i=1kEorig​(ti)E_{\text{init}}(t)=\tfrac{1}{k}\sum_{i=1}^{k}E_{\text{orig}}(t_{i}).
+
+0168 We then continually pretrained the LLaMA-3.2-IST model, keeping just the embedding and LM head layers trainable, on a 40B-token corpus comprising English, Indic, code, and mathematics (see Appendix for details). As seen in Table 11, the LLaMA-3.2-IST model performs competitively with the original LLaMA-3.2-ORIG. This suggests that, in addition to pretraining-from-scratch settings, an optimized multilingual tokenizer, such as IndicSuperTokenizer, could also be leveraged in opensource models through CPT (Continual Pretraining (Chen et al., 2024)) leading to significant throughput gains (as seen in Table 6) while maintaining the original model quality.
+
+0169 Table 11: Performance comparison English (left) and Indic benchmarks (right).
+
+0170 English Benchmarks Indic Benchmarks
+
+0171 Dataset LLaMA-3.2-ORIG LLaMA-3.2-IST Dataset LLaMA-3.2-ORIG LLaMA-3.2-IST
+
+0172 Winogrande 0.60 0.61 Indic COPA 0.58 0.56
+
+0173 GSM8K 0.05 0.05 Indic Sentiment 0.82 0.85
+
+0174 ARC Challenge 0.40 0.39 Indic XNLI 0.35 0.34
+
+0175 MMLU 0.32 0.29 Indic Paraphrase 0.57 0.53
+
+0176 Average 0.34 0.34 Average 0.58 0.57
+
+0177 5 Ablation studies
+
+0178 Two-Stage vs. One-Stage: Controlling Vocabulary
+
+0179 Recently, BoundlessBPE (Schmidt et al., 2024) also explored a one-stage training paradigm in which pre-tokenization is governed by a fixed regular expression, enabling the direct learning of multiword units in a single pass. While effective in capturing frequent expressions, this strategy can also overfit to arbitrary character sequences lacking semantic value, ultimately reducing vocabulary efficiency. Our approach instead introduces a two-stage procedure. We replicate the one-stage setup of BoundlessBPE using its released regex (reffered as IST-BR) and compare against our two-stage tokenizer. As shown in Table 12, our method consistently achieves lower fertility across the top 10 Indic languages and English, indicating more compact and semantically grounded vocabularies. Overall, the comparison highlights a clear trade-off: while one-stage methods capture surface-level patterns indiscriminately, our two-stage design balances efficiency and linguistic integrity by decoupling subword and multiword learning.
+
+0180 Table 12: Fertility score ( [TEX: \downarrow] ↓\downarrow) comparison between one-stage and two-stage IST tokenizers.
+
+0181 Tokenizer as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0182 IST-BR (200K) 1.86 1.76 2.05 1.75 1.62 1.37 2.20 1.86 1.39 1.39 2.19 1.61 2.29 2.30 1.66 1.67 1.69 1.49 2.68 3.61 1.56 2.12 1.88 1.54
+
+0183 IST (180K/200K) 1.85 1.74 2.04 1.47 1.45 1.12 2.17 1.77 1.23 1.21 2.19 1.58 2.30 2.28 1.63 1.62 1.65 1.39 2.59 3.72 1.45 2.12 1.88 1.44
+
+0184 Table 13: Ablation of tokenizer training data size and its impact on fertility score ( [TEX: \downarrow] ↓\downarrow).
+
+0185 Size as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd Average
+
+0186 1G 3.02 2.32 2.71 1.62 1.64 1.33 1.97 1.62 1.50 1.43 2.16 1.85 2.83 2.62 1.72 2.13 1.68 1.50 2.46 13.02 1.43 1.92 1.82 1.91 2.42
+
+0187 5G 1.71 1.93 2.58 1.63 1.58 1.33 2.18 1.72 1.40 1.36 2.04 1.57 2.43 2.28 1.68 1.48 1.61 1.57 2.48 4.74 1.30 2.02 1.87 1.43 1.91
+
+0188 10G 1.83 1.74 1.99 1.54 1.56 1.33 2.17 1.83 1.36 1.36 2.15 1.56 2.24 2.27 1.61 1.59 1.65 1.47 2.51 3.60 1.45 2.08 1.83 1.47 1.80
+
+0189 25G 1.75 1.84 2.56 1.62 1.57 1.33 2.15 1.78 1.39 1.36 2.04 1.56 2.32 2.23 1.67 1.47 1.63 1.55 2.45 3.92 1.31 2.01 1.86 1.34 1.86
+
+0190 30G 1.76 1.84 2.32 1.62 1.57 1.33 2.13 1.78 1.39 1.36 2.03 1.57 2.31 2.24 1.67 1.47 1.63 1.54 2.45 4.02 1.31 2.00 1.87 1.35 1.86
+
+0191 50G 1.72 1.82 2.25 1.60 1.57 1.34 2.14 1.82 1.39 1.36 2.03 1.58 2.28 2.22 1.69 1.49 1.64 1.52 2.44 4.54 1.31 2.01 1.87 1.34 1.87
+
+0192 Dataset Size
+
+0193 Similar to (Reddy et al., 2025), we study the effects of scaling training data, however only in Stage 1 of our training. Figure 13 shows that our performance plateaus after 10G of data.
+
+0194 Transition Point
+
+0195 We ablate the transition point [TEX: t] tt (Section 3.1) at which training shifts from subword to cross-word merges. Varying [TEX: t] tt reveals a clear trade-off: early transitions favor frequent multiword expressions but weaken morphological coverage, while late transitions preserve subwords at the cost of longer sequences. Across Indic and non-Indic languages, intermediate values of 90% [TEX: t] tt yield the best balance, improving token efficiency and cross-lingual consistency (Table 14).
+
+0196 Table 14: Impact of varying transition point (as a [TEX: \%] %\% of vocab size [TEX: 200] 200200K) on fertility ( [TEX: \downarrow] ↓\downarrow).
+
+0197 Transition (%) as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0198 60 1.91 1.80 2.05 1.39 1.38 1.04 2.16 1.77 1.16 1.15 2.17 1.53 2.30 2.29 1.56 1.58 1.68 1.39 2.48 3.89 1.43 2.11 1.86 1.45
+
+0199 75 1.91 1.79 2.05 1.41 1.38 1.04 2.16 1.77 1.16 1.15 2.16 1.53 2.30 2.28 1.56 1.58 1.68 1.39 2.47 3.91 1.43 2.10 1.86 1.45
+
+0200 80 1.89 1.78 2.03 1.41 1.38 1.05 2.15 1.77 1.16 1.16 2.14 1.53 2.28 2.26 1.56 1.57 1.67 1.39 2.46 3.83 1.42 2.08 1.83 1.44
+
+0201 85 1.87 1.77 2.01 1.43 1.39 1.06 2.13 1.76 1.17 1.16 2.13 1.53 2.26 2.25 1.56 1.56 1.66 1.39 2.46 3.78 1.42 2.07 1.82 1.44
+
+0202 90 1.85 1.74 2.04 1.47 1.45 1.12 2.17 1.77 1.23 1.21 2.19 1.58 2.30 2.28 1.63 1.62 1.65 1.39 2.59 3.72 1.45 2.12 1.88 1.44
+
+0203 95 1.85 1.75 1.98 1.47 1.42 1.10 2.13 1.74 1.21 1.20 2.12 1.53 2.23 2.24 1.56 1.56 1.66 1.41 2.46 3.68 1.43 2.06 1.81 1.44
+
+0204 Vocabulary Size
+
+0205 Vocabulary size strongly influences tokenization-model efficiency with trade-offs. Smaller vocabularies yield finer subword units that generalize well to unseen words but lengthen sequences, raising compute costs. Larger vocabularies shorten sequences by encoding frequent forms as single tokens, but waste capacity on rare items, inflate embeddings and softmax layers (Shazeer et al., 2017), and bias toward high-resource languages, hurting multilingual balance. With the same transition point at 90%, we found no significant impact on fertility scores beyond 200K (Table 15).
+
+0206 Table 15: Ablation on vocab size ( [TEX: t=90\%] t=90%t=90\%) and its impact on fertility ( [TEX: \downarrow] ↓\downarrow) scores.
+
+0207 Vocab Size as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0208 162K/180K 1.89 1.78 2.08 1.48 1.47 1.13 2.21 1.80 1.24 1.22 2.22 1.60 2.35 2.27 1.65 1.65 1.68 1.42 2.62 3.84 1.48 2.16 1.91 1.47
+
+0209 180K/200K 1.85 1.74 2.04 1.47 1.45 1.12 2.17 1.77 1.23 1.21 2.19 1.58 2.30 2.27 1.63 1.62 1.65 1.39 2.59 3.72 1.45 2.12 1.88 1.44
+
+0210 202K/225K 1.81 1.70 1.99 1.44 1.43 1.10 2.14 1.72 1.20 1.19 2.14 1.55 2.24 2.21 1.59 1.59 1.60 1.36 2.55 3.59 1.41 2.08 1.82 1.41
+
+0211 225K/250K 1.78 1.67 1.95 1.42 1.42 1.09 2.11 1.69 1.19 1.17 2.10 1.53 2.20 2.17 1.57 1.57 1.57 1.34 2.52 3.45 1.38 2.04 1.77 1.38
+
+0212 Effect of Normalization in Multilingual Tokenization
+
+0213 Unicode normalization is crucial for multilingual settings (Karthika et al., 2025b), particularly for Indic languages, where a single grapheme can be represented by multiple Unicode sequences (e.g., pre-composed characters vs. base-plus-diacritic sequences), causing token fragmentation and inflated vocabulary size. Table 16 shows that NFKC yielded marginal but consistent gains by unifying character forms. Accordingly, we adopt NFKC to reduce variability and improve tokenizer robustness.
+
+0214 Table 16: Fertility scores with NFC, NFD, NFKC normalization for all languages.
+
+0215 Tokenizer as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0216 NFC 1.8520 1.7449 2.0412 1.4658 1.4520 1.1167 2.1741 1.7664 1.2250 1.2042 2.1845 1.5761 2.3025 2.2421 1.6273 1.6241 1.6464 1.3915 2.5859 3.7170 1.4515 2.1226 1.8754 1.4371
+
+0217 NFD 1.8518 1.7454 2.0413 1.4665 1.4521 1.1168 2.1661 1.7667 1.2252 1.2044 2.1905 1.5765 2.3019 2.2487 1.6274 1.6246 1.6465 1.3917 2.5864 3.7170 1.4523 2.1227 1.8757 1.4377
+
+0218 NFKC 1.8512 1.7430 2.0409 1.4647 1.4520 1.1155 2.1738 1.7644 1.2239 1.2041 2.1812 1.5762 2.2991 2.2327 1.6258 1.6234 1.6420 1.3884 2.5855 3.7172 1.4505 2.1200 1.8724 1.4369
+
+0219 6 Conclusion
+
+0220 In this work, we revisit tokenization as a central design choice for multilingual LLMs, focusing on Indic languages that expose the limitations of existing subword methods. Our proposed IndicSuperTokenizer combines linguistically grounded pre-tokenization with a two-stage subword–superword learning process, yielding more compact and semantically faithful vocabularies. Experiments across intrinsic metrics, downstream task performance, ablations, and inference latency demonstrate consistent gains in efficiency, morphological alignment, and deployment cost, establishing tokenization as a key lever for building equitable and scalable multilingual models.
+
+0221 Ethics and Reproducibility Statement
+
+0222 Ethics Statement
+
+0223 This work focuses on the responsible development of multilingual tokenization methods for Indian languages. We did not collect or utilize any sensitive or Personally Identifiable Information (PII). All external datasets, libraries, and tools employed in this work are appropriately acknowledged through citations. Since the study did not involve personal, medical, or otherwise sensitive information, formal IRB approval was not required. Throughout the process, we aimed to minimize biases that could disadvantage low-resource languages. We provide our exhaustive study to advance the development of inclusive and efficient multilingual language models.
+
+0224 Reproducibility Statement
+
+0225 To promote transparency and reproducibility, we will release the artifacts publicly to benchmark performance of Indian tokenizers, along with detailed documentation. Detailed records of experimental setups, hyperparameters, and evaluation protocols are maintained to allow replication of our results with the implementation details in the Appendix. In addition, we provide ablation studies to facilitate fair benchmarking and enable future research on Indian and multilingual tokenization.
+
+0226 Acknowledgments
+
+0227 We sincerely thank the Krutrim leadership for their continued support in conducting this research. We would also like to thank Gautam Rajeev, Guduru Manoj, Shaharukh Khan and Neel Rachamalla for their help in different parts of this work, and the Research team at Krutrim for their valuable suggestions and insightful discussions.
+
+0228 References
+
+0229 Abdin et al. (2025) M. Abdin, S. Agarwal, A. Awadallah, V. Balachandran, H. Behl, L. Chen, G. de Rosa, S. Gunasekar, M. Javaheripi, N. Joshi, et al. Phi-4-reasoning technical report. arXiv preprint arXiv:2504.21318. Cited by: §1.
+
+0230 ADA Sci (2024) ADA Sci Multilingual tokenization efficiency in large language models: a study on Indian languages. Lattice 5 (2). Cited by: §2.
+
+0231 AI (2025a) D. AI DeepSeek-r1: incentivizing reasoning capability in llms via reinforcement learning. Note: https://github.com/deepseek-ai/DeepSeek-R1 Cited by: §3.4.
+
+0232 AI (2025b) M. AI The llama 4 herd: the beginning of a new era of natively multimodal intelligence. Note: https://ai.meta.com/blog/llama-4-multimodal-intelligence/ Cited by: §3.4.
+
+0233 AI (2024) M. AI Mistral nemo. Note: https://mistral.ai/news/mistral-nemo Cited by: §3.4.
+
+0234 AI4Bharat (2022) AI4Bharat IndicBERT: a multilingual ALBERT model for Indian languages. Note: https://huggingface.co/ai4bharat/indic-bert Cited by: §2.
+
+0235 Ali et al. (2024) M. Ali, M. Fromm, K. Thellmann, R. Rutmann, M. Lübbering, J. Leveling, K. Klug, J. Ebert, N. Doll, J. Buschhoff, et al. Tokenizer choice for llm training: negligible or crucial?. In Findings of the Association for Computational Linguistics: NAACL 2024, pp. 3907–3924. Cited by: §1.
+
+0236 Brahma et al. (2025) M. Brahma, N. Karthika, A. Singh, D. Adiga, S. Bhate, G. Ramakrishnan, R. Saluja, and M. S. Desarkar Morphtok: morphologically grounded tokenization for indian languages. arXiv preprint arXiv:2504.10335. Cited by: §C.2.
+
+0237 Chen et al. (2024) J. Chen, Z. Chen, J. Wang, K. Zhou, Y. Zhu, J. Jiang, Y. Min, W. X. Zhao, Z. Dou, J. Mao, et al. Towards effective and efficient continual pre-training of large language models. arXiv preprint arXiv:2407.18743. Cited by: §4.6.
+
+0238 Chizhov et al. (2024) P. Chizhov, C. Arnett, E. Korotkova, and I. P. Yamshchikov BPE gets picky: efficient vocabulary refinement during tokenizer training. In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, pp. 16587–16604. Cited by: §2.
+
+0239 Dagan et al. (2024) G. Dagan, G. Synnaeve, and B. Roziere Getting the most out of your tokenizer for pre-training and domain adaptation. arXiv preprint arXiv:2402.01035. Cited by: §1, §3.5.
+
+0240 Dang et al. (2024) A. Dang, L. Raviv, and L. Galke Tokenization and morphology in multilingual language models: a comparative analysis of mT5 and ByT5. arXiv preprint arXiv:2410.11627. Cited by: §2.
+
+0241 Doddapaneni et al. (2023) S. Doddapaneni, R. Aralikatte, G. Ramesh, S. Goyal, M. M. Khapra, A. Kunchukuttan, and P. Kumar Towards leaving no indic language behind: building monolingual corpora, benchmark and models for indic languages. External Links: 2212.05409, Link Cited by: §B.2.
+
+0242 Dubey et al. (2024) A. Dubey et al. The llama 3 herd of models. arXiv preprint arXiv:2407.21783. Cited by: §3.4.
+
+0243 Gage (1994) P. Gage A new algorithm for data compression. The C Users Journal 12 (2), pp. 23–38. Cited by: §2.
+
+0244 Gao et al. (2024) L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou The language model evaluation harness. Zenodo. External Links: Document, Link Cited by: §B.2.
+
+0245 Geiping et al. (2024) J. Geiping, A. Stein, M. Shu, K. Saifullah, Y. Wen, and T. Goldstein Coercing llms to do and reveal (almost) anything. arXiv preprint arXiv:2402.14020. Cited by: §C.3, §4.5.
+
+0246 Grattafiori et al. (2024) A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al. The llama 3 herd of models. arXiv preprint arXiv:2407.21783. Cited by: §1, §4.6.
+
+0247 Gu et al. (2024) S. Gu, M. Zhao, B. Zhang, L. Wang, J. Li, and G. Liu ReTok: replacing tokenizer to enhance representation efficiency in large language model. External Links: 2410.04335, Link Cited by: §4.6.
+
+0248 Guo et al. (2025) D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al. Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning. arXiv preprint arXiv:2501.12948. Cited by: §1.
+
+0249 Jain (2022) S. M. Jain Hugging face. In Introduction to transformers for NLP: With the hugging face library and models to solve problems, pp. 51–67. Cited by: §B.1.
+
+0250 Kakwani et al. (2020) D. Kakwani et al. Monolingual corpora, evaluation benchmarks and pre-trained models for 11 major Indian languages. In Findings of the Association for Computational Linguistics: EMNLP 2020, pp. 4948–4961. Cited by: §2.
+
+0251 Karthika et al. (2025a) N. J. Karthika, M. Brahma, R. Saluja, G. Ramakrishnan, and M. S. Desarkar Multilingual tokenization through the lens of indian languages: challenges and insights. arXiv preprint arXiv:2506.17789. Cited by: §2.
+
+0252 Karthika et al. (2025b) N. J. Karthika, M. Brahma, R. Saluja, G. Ramakrishnan, and M. S. Desarkar Multilingual tokenization through the lens of indian languages: challenges and insights. External Links: 2506.17789, Link Cited by: §5.
+
+0253 Khan et al. (2024) M. S. U. R. Khan, P. Mehta, A. Sankar, U. Kumaravelan, S. Doddapaneni, S. G, V. B. G, S. Jain, A. Kunchukuttan, P. Kumar, R. Dabre, and M. M. Khapra IndicLLMSuite: a blueprint for creating pre-training and fine-tuning datasets for indian languages. arXiv preprint arXiv: 2403.06350. Cited by: §3.3.
+
+0254 Kocetkov et al. (2022) D. Kocetkov, R. Li, L. Ben Allal, J. Li, C. Mou, C. Muñoz Ferrandis, Y. Jernite, M. Mitchell, S. Hughes, T. Wolf, et al. The stack: 3 tb of permissively licensed source code. Transactions on Machine Learning Research. Cited by: §3.5.
+
+0255 Kudo and Richardson (2018) T. Kudo and J. Richardson SentencePiece: a simple and language independent subword tokenizer and detokenizer for neural text processing. In Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing: System Demonstrations, pp. 66–71. Cited by: §2, §2.
+
+0256 Kudo (2018) T. Kudo Subword regularization: improving neural network translation models with multiple subword candidates. In Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), Melbourne, Australia, pp. 66–75. External Links: Link, Document Cited by: §1.
+
+0257 Kunchukuttan (2020) A. Kunchukuttan The IndicNLP Library. Note: https://github.com/anoopkunchukuttan/indic_nlp_library/blob/master/docs/indicnlp.pdf Cited by: §C.2.
+
+0258 Land and Bartolo (2024) S. Land and M. Bartolo Fishing for magikarp: automatically detecting under-trained tokens in large language models. External Links: 2405.05417, Link Cited by: §C.3, §4.5.
+
+0259 Lian et al. (2024) H. Lian, Y. Xiong, J. Niu, S. Mo, Z. Su, Z. Lin, H. Chen, P. Liu, J. Han, and G. Ding Scaffold-BPE: enhancing byte pair encoding for large language models with simple and effective scaffold token removal. arXiv preprint arXiv:2404.17808. Cited by: §2.
+
+0260 Liu et al. (2025a) A. Liu, J. Hayase, V. Hofmann, S. Oh, N. A. Smith, and Y. Choi SuperBPE: space travel for language models. arXiv preprint arXiv:2503.13423. Cited by: §C.1, §2, §3.1.
+
+0261 Liu et al. (2025b) A. Liu, J. Hayase, V. Hofmann, S. Oh, N. A. Smith, and Y. Choi SuperBPE: space travel for language models. External Links: 2503.13423, Link Cited by: §1.
+
+0262 Maksymenko and Turuta (2025) D. Maksymenko and O. Turuta Tokenization efficiency of current foundational large language models for the Ukrainian language. PMC Digital Health 12380774. Cited by: §2.
+
+0263 Mielke et al. (2021) S. J. Mielke, Z. Alyafeai, E. Salesky, C. Raffel, M. Dey, M. Gallé, A. Raja, C. Si, W. Y. Lee, B. Sagot, et al. Between words and characters: a brief history of open-vocabulary modeling and tokenization in nlp. arXiv preprint arXiv:2112.10508. Cited by: §1.
+
+0264 OLMo et al. (2025) T. OLMo, P. Walsh, L. Soldaini, D. Groeneveld, K. Lo, S. Arora, A. Bhagia, Y. Gu, S. Huang, M. Jordan, N. Lambert, D. Schwenk, O. Tafjord, T. Anderson, D. Atkinson, F. Brahman, C. Clark, P. Dasigi, N. Dziri, M. Guerquin, H. Ivison, P. W. Koh, J. Liu, S. Malik, W. Merrill, L. J. V. Miranda, J. Morrison, T. Murray, C. Nam, V. Pyatkin, A. Rangapur, M. Schmitz, S. Skjonsberg, D. Wadden, C. Wilhelm, M. Wilson, L. Zettlemoyer, A. Farhadi, N. A. Smith, and H. Hajishirzi 2 olmo 2 furious. External Links: 2501.00656, Link Cited by: §3.3.
+
+0265 OpenAI (2025) OpenAI Gpt-oss-120b & gpt-oss-20b model card. External Links: 2508.10925, Link Cited by: §3.4.
+
+0266 Petrov et al. (2023) A. Petrov, E. La Malfa, P. Torr, and A. Bibi Language model tokenizers introduce unfairness between languages. Advances in neural information processing systems 36, pp. 36963–36990. Cited by: §1.
+
+0267 Radford et al. (2018) A. Radford, K. Narasimhan, T. Salimans, I. Sutskever, et al. Improving language understanding by generative pre-training. TODO. Cited by: §3.
+
+0268 Rae et al. (2021) J. W. Rae, S. Borgeaud, T. Cai, K. Millican, J. Hoffmann, F. Song, J. Aslanides, S. Henderson, R. Ring, S. Young, et al. Scaling language models: methods, analysis & insights from training gopher. arXiv preprint arXiv:2112.11446. Cited by: §3.
+
+0269 Reddy et al. (2025) V. Reddy, C. W. Schmidt, Y. Pinter, and C. Tanner How much is enough? the diminishing returns of tokenization training data. arXiv preprint arXiv:2502.20273. Cited by: §5.
+
+0270 Rust et al. (2021) P. Rust, J. Pfeiffer, I. Vulić, S. Ruder, and I. Gurevych How good is your tokenizer? on the monolingual performance of multilingual language models. In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers), pp. 3118–3135. Cited by: §3.5.
+
+0271 Sarvam AI (2025) Sarvam AI Arc-challenge-indic. Note: https://huggingface.co/datasets/sarvamai/arc-challenge-indic Cited by: §B.2.
+
+0272 Scao et al. (2022) T. L. Scao, A. Fan, C. Akiki, E. Pavlick, S. Ilić, D. Hesslow, R. Castagné, A. S. Luccioni, F. Yvon, M. Gallé, et al. BLOOM: a 176b-parameter open-access multilingual language model. arXiv preprint arXiv:2211.05100. Cited by: §3.5.
+
+0273 Schmidt et al. (2024) C. W. Schmidt, V. Reddy, C. Tanner, and Y. Pinter Boundless byte pair encoding: breaking the pre-tokenization barrier. arXiv preprint arXiv:2504.00178. Cited by: §2, §2, §5.
+
+0274 Sennrich et al. (2016a) R. Sennrich, B. Haddow, and A. Birch Neural machine translation of rare words with subword units. In Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), Berlin, Germany, pp. 1715–1725. External Links: Link, Document Cited by: §1.
+
+0275 Sennrich et al. (2016b) R. Sennrich, B. Haddow, and A. Birch Neural machine translation of rare words with subword units. In Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp. 1715–1725. Cited by: §2.
+
+0276 Shazeer et al. (2017) N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean Outrageously large neural networks: the sparsely-gated mixture-of-experts layer. External Links: 1701.06538, Link Cited by: §5.
+
+0277 Song et al. (2021) X. Song, A. Salcianu, Y. Song, D. Dopson, and D. Zhou Fast WordPiece tokenization. In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing, pp. 2089–2103. Cited by: §1, §2.
+
+0278 Tamang and Bora (2024) S. Tamang and D. J. Bora Evaluating tokenizer performance of large language models across official indian languages. arXiv preprint arXiv:2411.12240. Cited by: §3.4.
+
+0279 Team et al. (2025) G. Team, A. Kamath, J. Ferret, S. Pathak, N. Vieillard, R. Merhej, S. Perrin, T. Matejovicova, A. Ramé, M. Rivière, et al. Gemma 3 technical report. arXiv preprint arXiv:2503.19786. Cited by: §1, §3.4.
+
+0280 Team (2024a) Q. Team Qwen3 technical report. Note: https://qwenlm.github.io/blog/qwen3/ Cited by: §3.4.
+
+0281 Team (2024b) S. A. Team Sarvam-1: a 2b parameter language model optimized for indian languages. Note: https://www.sarvam.ai/blogs/sarvam-1 Cited by: §3.4.
+
+0282 Touvron et al. (2023) H. Touvron et al. LLaMA: open and efficient foundation language models. arXiv preprint arXiv:2302.13971. Cited by: §1.
+
+0283 Verma et al. (2024) S. Verma, M. S. U. R. Khan, V. Kumar, R. Murthy, and J. Sen MILU: a multi-task indic language understanding benchmark. arXiv preprint arXiv: 2411.02538. Cited by: §B.2.
+
+0284 Xue et al. (2024) W. Xue et al. Getting the most out of your tokenizer for pre-training and domain adaptation. arXiv preprint arXiv:2402.01035. Cited by: §2.
+
+0285 Yang et al. (2025) A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. Qwen3 technical report. arXiv preprint arXiv:2505.09388. Cited by: §1.
+
+0286 Zouhar et al. (2023) V. Zouhar, C. Meister, J. L. Gastaldi, L. Du, M. Sachan, and R. Cotterell Tokenization and the noiseless channel. In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp. 5184–5207. Cited by: §3.5.
+
+0287 Appendix A Appendix
+
+0288 A.1 Language Details
+
+0289 Table 17: Linguistic composition of the 22 scheduled Indian languages analyzed in this work, with their corresponding scripts.
+
+0290 Family Script Languages
+
+0291 Indo-Aryan Devanagari Hindi, Marathi, Maithili, Dogri, Konkani, Sanskrit, Nepali, Kashmiri
+
+0292 Bengali (bn) Assamese, Bengali
+
+0293 Gurmukhi (pa) Punjabi
+
+0294 Arabic (ar) Urdu, Sindhi
+
+0295 Dravidian Kannada (kn) Kannada
+
+0296 Malayalam (ml) Malayalam
+
+0297 Tamil (ta) Tamil
+
+0298 Telugu (te) Telugu
+
+0299 Tibeto-Burman Devanagari Bodo
+
+0300 Meitei Mayek Manipuri (Meitei Mayek script)
+
+0301 Austroasiatic Ol Chiki (sat) Santali
+
+0302 Table 18: Mapping of ISO codes to corresponding 22 Indic languages.
+
+0303 Code Language Code Language Code Language
+
+0304 as Assamese bn Bengali brx Bodo
+
+0305 doi Dogri gu Gujarati hi Hindi
+
+0306 kn Kannada ks Kashmiri gom Konkani
+
+0307 mai Maithili ml Malayalam mni Manipuri
+
+0308 mr Marathi ne Nepali or Odia
+
+0309 pa Punjabi san Sanskrit sat Santali
+
+0310 snd Sindhi ta Tamil te Telugu
+
+0311 ur Urdu
+
+0312 Appendix B Implementation
+
+0313 B.1 Tokenizer implementation
+
+0314 We based our training code for the tokenizer on the open implementation of SuperBPE77 7 https://github.com/PythonNut/superbpe/tree/main using HuggingFace library (Jain, 2022). We also explored merging tokenizers based on the default priority based BPE in SentencePiece88 8 https://github.com/google/sentencepiece. While we explored implementing the multi-word two stage curriculum in the SentencePiece, we found that it was not trivial. On the other hand, HuggingFace showed issues with the merging strategy. We thus relied on different implementations for different approaches.
+
+0315 B.2 Training details
+
+0316 We provide more details about our training setup as discussed in Section 4.2. Each model was trained for 50B tokens under matched hyperparameters (learning rate, batch size, training steps), aligning FLOPs to isolate tokenizer effects. The evaluation was performed using lm-eval-harness (Gao et al., 2024) across standard English benchmarks (MMLU, GSM8K, Winogrande, TriviaQA, HellaSwag, ARC, OpenBookQA, CommonsenseQA, DROP) and Indic benchmarks (IndicCOPA, IndicSentiment, IndicXParaphrase, IndicXNLI (Doddapaneni et al., 2023), ARC Challenge Indic (Sarvam AI, 2025), and MILU Verma et al. (2024)). We report EM for GSM8K and TriviaQA, F1 for DROP, and Accuracy for other benchmarks. Shot settings were fixed per task: [TEX: 25] 2525-shot for ARC/ARC Challenge Indic, [TEX: 10] 1010-shot for HellaSwag, [TEX: 5] 55-shot for MMLU, GSM8K, and TriviaQA, and zero-shot for the remainder. This setup allows a direct assessment of how tokenizer design influences pretraining efficiency, semantic representation, and generalization across English and Indic tasks.
+
+0317 Table 19: Pretraining configuration for different tokenizers.
+
+0318 Tokenizer Architecture Parameters Data Size (B ) Learning Rate Train Steps Context Length Batch Size Vocab Size
+
+0319 LLaMA-4 LLaMA-3.2 1B 53.24 [TEX: 5\times 10^{-5}] 5×10−55\times 10^{-5} 68000 4096 192 201134
+
+0320 IST LLaMA-3.2 1B 53.18 [TEX: 5\times 10^{-5}] 5×10−55\times 10^{-5} 68000 4096 192 200008
+
+0321 Table 20: Pretraining corpus distribution across domains and token count. Indic content is emphasized to reflect multilingual objectives.
+
+0322 Category Sources Percentage (%) Token Count (B)
+
+0323 Web Nemotron CC 30 15
+
+0324 Math MegaMath 15 7.5
+
+0325 Code StackV2 15 7.5
+
+0326 Synthetic New Generations 10 5
+
+0327 Books Archive 10 5
+
+0328 Indic Indic CC 8 4
+
+0329 Indic Indic Wiki 4 2
+
+0330 Indic Sangraha Verified 8 4
+
+0331 Total 100 50
+
+0332 Appendix C Additional Discussion
+
+0333 C.1 Mismatch Between Loss and Task Performance
+
+0334 Although toknizers, incorporating multi-word often show slightly higher loss(Liu et al., 2025a) during training compared to models using traditional atomic tokenizers like SentencePiece/BPE, this does not necessarily translate to worse downstream performance. We hypothesize that this is due to two complementary factors. First, the introduction of longer or multi-word tokens such as “to the” or “as well as” increases the number of semantically overlapping candidates, making the model’s prediction space less sharply peaked. This means the model may distribute probability across several plausible completions (e.g., “to”, “to the”, “to be”), thereby lowering the maximum assigned probability to the correct token and inflating the cross-entropy loss. In contrast, other BPE tokenizers often yield only one atomic candidate for such function words, allowing sharper predictions with lower loss. Second, IST tokenizes text into fewer, more meaningful units, so when computing the average loss per token, each mistake contributes more heavily to the total. As a result, although the model learns more compact and generalizable representations, its token-level loss appears higher. This creates a divergence between model loss and real-world task accuracy, indicating that traditional loss curves may underrepresent the representational efficiency and practical utility of compositional tokenizers like IST.
+
+0335 C.2 Morphologically grounded token splitting
+
+0336 We investigate the impact of incorporating morphological information into tokenization for Indic languages (Brahma et al., 2025). The approach involves pre-processing text with a morphology analyzer to segment words into morphemes prior to training. This experiment focuses on languages in the Devanagari script.
+
+0337 We compare two variants: Tokenizer A, trained on raw text, and Tokenizer B, trained on morphologically segmented text using morphology analyzer (Kunchukuttan, 2020). At inference time, Tokenizer B requires the same pre-processing for consistency. Tokenizer B exhibits more semantically coherent superwords, reflecting meaningful morpheme combinations (Figure 4, 4). This promotes better generalization across related forms and reduces the raw token-to-word ratio, as morpheme-based units are more compressible. Sample outputs (Figures 4, 4) illustrate the contrast between surface-level splits and linguistically aligned segmentations.
+
+0338 Despite these gains, we do not adopt this approach in our final tokenizer. The primary limitation is latency, as the pipeline requires both language identification and morphological analysis. Extending robust analyzers across all Indic languages also introduces engineering overhead and brittle dependencies. Nevertheless, morphology-aware tokenization remains a promising direction if fast, reliable analyzers become widely available.
+
+0339 Figure 3: Tokenized output of morph-aware tokenizer
+
+0340 Figure 4: Tokenized output of non morph-aware tokenizer
+
+0341 C.3 More on Glitch tokens
+
+0342 For each tokenizer, we vary [TEX: K\in\{10,50,100,150,\dots,400\}] K∈{10,50,100,150,…,400}K\in\{10,50,100,150,\dots,400\} to select the top- [TEX: K] KK embeddings closest to a reference vector derived from artificially unused tokens in the vocabulary (Land and Bartolo, 2024; Geiping et al., 2024). For the IST tokenizer, we count the number of multi-word tokens within the top- [TEX: K] KK. For the BPE variant, we count tokens with IDs [TEX: >180{,}000] >180,000>180{,}000, which corresponds to the upper 20K of the vocabulary. Both tokenizers share the first 180K IDs; the difference lies in how the final 20K IDs are utilized: IST allocates this space for frequent multi-word tokens, while the BPE tokenizer continues learning subwords. This design choice allows IST to more effectively utilize the tail of the vocabulary for meaningful units, whereas the BPE tokenizer exhibits overfitting in low-frequency subwords. The trend of these counts across different top- [TEX: K] KK values is visualized in Figure 5. As [TEX: K] KK increases, the fraction of multi-word tokens in IST remains low but stable, while the BPE variant consistently shows a higher fraction of under-trained subwords, indicating overfitting in the residual vocabulary space.
+
+0343 Figure 5: Trend of potential glitch tokens in upper 20K of vocabulary for different K.
+
+0344 Appendix D Extended Results
+
+0345 In the main paper, due to space constraints, we limited the number of tokenizers presented. Here, we provide an extended list including all of our baseline tokenizers.
+
+0346 Table 21: Comparison of NSL scores (Base LLaMA-4) for different tokenizers across all languages.
+
+0347 Tokenizer ( [TEX: \downarrow] ↓\downarrow) as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0348 DeepSeek-R1 0.83 0.97 1.25 1.03 1.29 0.98 1.28 1.48 1.59 1.29 1.41 1.34 1.52 0.99 1.49 1.61 0.67 1.41 1.19 0.69 1.34 0.82 1.34 1.21
+
+0349 Gemma-3 0.63 0.59 0.87 1.31 0.91 1.06 0.94 0.76 0.83 0.93 0.81 0.89 0.73 0.81 0.76 0.83 0.44 0.89 0.84 0.59 0.99 0.45 0.67 0.85
+
+0350 GPT-oss 0.63 0.83 0.95 1.03 0.96 1.00 0.96 0.71 0.94 0.95 0.79 0.90 0.72 0.89 0.94 0.85 0.60 0.85 0.94 1.43 0.83 0.56 0.71 0.88
+
+0351 LLaMA-3.2-1B 1.90 2.71 1.08 1.02 1.36 0.99 1.22 2.91 1.47 1.36 3.30 1.16 3.25 1.92 1.41 1.44 1.48 2.45 1.19 1.34 1.33 2.11 3.01 1.58
+
+0352 LLaMA-4 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00
+
+0353 Mistral-Nemo 1.00 0.95 1.06 1.15 1.07 1.06 1.09 1.09 1.12 1.08 0.91 1.08 0.95 0.95 1.13 1.21 1.57 0.98 1.04 1.34 1.20 0.63 0.64 0.95
+
+0354 Qwen-3 1.68 2.37 1.78 1.11 1.85 1.03 1.72 2.59 2.65 2.16 2.69 1.97 2.57 1.72 2.35 2.47 1.19 2.37 1.92 0.96 1.37 1.63 2.45 1.63
+
+0355 Sutra 0.55 0.74 0.93 2.09 0.92 0.89 0.96 0.68 0.92 0.91 0.67 0.94 0.65 0.92 0.84 0.82 0.24 0.51 0.91 0.26 1.10 0.47 0.59 0.90
+
+0356 Sarvam 0.99 0.66 0.91 1.50 1.00 1.27 1.13 0.64 0.85 1.19 0.62 0.99 0.65 2.19 0.72 0.96 0.24 0.54 0.93 1.45 3.63 0.45 0.56 4.25
+
+0357 IST-BR 0.45 0.61 0.66 1.28 0.89 1.04 0.84 0.57 0.77 0.91 0.54 0.80 0.50 0.94 0.63 0.69 0.18 0.48 0.70 0.45 0.78 0.38 0.44 0.92
+
+0358 IST 0.45 0.60 0.65 0.94 0.78 0.85 0.82 0.54 0.68 0.80 0.53 0.76 0.50 0.91 0.61 0.67 0.18 0.45 0.66 0.45 0.72 0.38 0.44 0.86
+
+0359 Table 22: Fertility scores across tokenizers and languages. Lower is better.
+
+0360 Tokenizer ( [TEX: \downarrow] ↓\downarrow) as bn brx code doi eng gom gu hi kas kn mai ml mni mr nep or pa san sat snd ta te urd
+
+0361 DeepSeek-R1 3.54 2.88 4.23 1.53 2.66 1.34 3.68 4.92 3.02 2.49 6.01 3.21 7.95 2.67 4.17 3.97 7.13 4.48 5.07 6.12 2.82 4.92 6.13 2.17
+
+0362 Gemma3 2.65 1.69 2.84 1.79 1.69 1.39 2.60 2.50 1.47 1.48 3.34 1.91 3.45 2.07 2.03 2.03 4.42 2.83 3.37 5.16 2.03 2.50 2.94 1.44
+
+0363 GPT-OSS 2.66 2.41 3.17 1.51 1.89 1.33 2.73 2.37 1.72 1.58 3.34 2.01 3.51 2.41 2.61 2.10 6.26 2.71 3.89 13.01 1.76 3.18 3.13 1.51
+
+0364 Llama-3.2-1B 8.44 8.08 3.64 1.51 2.92 1.35 3.46 9.95 2.74 2.70 14.44 2.79 16.26 5.31 3.90 3.52 15.68 7.88 4.86 12.15 2.85 12.25 13.68 2.73
+
+0365 LLaMA-4 4.40 2.93 3.34 1.46 2.00 1.34 2.84 3.37 1.83 1.72 4.23 2.28 4.95 2.73 2.79 2.46 10.51 3.23 4.12 9.04 2.13 5.87 4.53 1.76
+
+0366 Mistral-Nemo 4.28 2.82 3.52 1.75 2.12 1.41 3.08 3.63 2.05 1.82 3.84 2.48 4.82 2.67 3.10 2.97 16.92 3.04 4.34 12.16 2.51 3.67 3.71 1.65
+
+0367 Qwen3-32B 7.47 7.11 6.10 1.68 4.05 1.41 5.08 8.87 4.86 3.70 11.48 4.53 12.77 4.76 6.56 6.10 12.37 7.60 8.04 8.81 2.95 9.69 11.10 2.90
+
+0368 Sarvam-2B 4.24 1.91 2.92 2.14 1.85 1.66 3.01 2.11 1.53 1.91 2.53 2.11 3.19 4.60 1.94 2.35 2.43 1.67 3.78 13.07 7.62 2.49 2.63 7.93
+
+0369 Sutra 2.12 2.07 3.06 2.12 1.78 1.17 2.68 2.15 1.62 1.48 2.71 2.08 3.10 2.40 2.18 2.01 2.24 1.50 3.76 2.03 2.23 2.58 2.77 1.55
+
+0370 IST-BR 1.86 1.76 2.05 1.75 1.62 1.37 2.20 1.86 1.39 1.39 2.19 1.61 2.29 2.30 1.66 1.67 1.69 1.49 2.68 3.61 1.56 2.12 1.88 1.54
+
+0371 IST 1.85 1.74 2.04 1.47 1.45 1.12 2.17 1.77 1.23 1.21 2.19 1.58 2.30 2.28 1.63 1.62 1.65 1.39 2.59 3.72 1.45 2.12 1.88 1.44
+
+0372 Appendix E Metrics
+
+0373 E.1 Token-to-Word Ratio
+
+0374 The Token-to-word ratio measures the average number of tokens required to represent a single word. It captures the degree of segmentation induced by a tokenizer and is particularly informative for morphologically rich languages where excessive fragmentation increases sequence length. We report this metric to evaluate whether tokenizers balance compact representations with sufficient linguistic coverage.
+
+0375 E.2 Bytes-per-token
+
+0376 Bytes-per-token quantifies the average number of raw text bytes contained in a token. Since scripts differ substantially in character set size and encoding, this metric provides a language-agnostic measure of efficiency. Higher values indicate that tokens encode more information per unit, which reduces sequence length. We include this metric to enable direct comparison of tokenizers across writing systems.
+
+0377 E.3 Normalized Sequence Length
+
+0378 Normalized sequence length measures the average length of tokenized sequences relative to a chosen base tokenizer. Instead of reporting absolute sequence lengths, this metric highlights how much longer or shorter sequences become when compared to an established reference. It enables fairer cross-tokenizer comparisons since raw lengths can vary significantly across languages and corpora. A normalized value greater than one indicates that the tokenizer produces longer sequences than the baseline, while a value less than one reflects more compact tokenization. We include this metric to directly assess relative efficiency in sequence compression.
+
+0379 E.4 Reyni’s Efficiency
+
+0380 Rényi’s entropy measures the uncertainty of token distributions induced by a tokenizer, extending Shannon entropy by allowing different orders to emphasize frequent or rare tokens. A tokenizer with a very large vocabulary may contain many infrequent tokens that are poorly utilized, while a very small vocabulary forces overuse of common tokens. Entropy therefore reflects how effectively the vocabulary is allocated. To complement this, Rényi’s efficiency normalizes entropy with respect to vocabulary size, providing a scale-invariant view of how well the vocabulary capacity is utilized. Together, these metrics characterize both the distributional balance of tokens and the comparative efficiency of different vocabulary scales.
+
+0381 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0382 Instructions for reporting errors
+
+0383 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0384 Click the "Report Issue" ( ) button, located in the page header.
+
+0385 Tip: You can select the relevant text first, to include it in your report.
+
+0386 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0387 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0388 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

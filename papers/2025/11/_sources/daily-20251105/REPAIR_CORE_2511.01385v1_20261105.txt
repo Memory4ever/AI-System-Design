@@ -1,0 +1,1643 @@
+
+
+
+Memory-Efficient Training with In-Place FFT Implementation
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Works
+
+3 Preliminary
+
+
+3.1 Standard FFT and rFFT
+
+3.2 In-place Transform via Butterfly Operation
+
+3.3 FFT based Model Training via Circulant Matrix
+
+
+4 Method
+
+
+4.1 In-place FFT with Real-valued Input
+
+
+Conjugate Symmetry in Cooley–Tukey Sub-FFTs.
+
+Squeeze N+2N+2 into NN.
+
+Memory Layout Design.
+
+
+4.2 In-place IFFT with Symmetric Complex-valued Input
+
+
+Symmetry in Circulant Matrix based Training.
+
+
+
+5 Experiments
+
+
+5.1 Memory Efficiency
+
+
+5.1.1 Single Layer Training
+
+5.1.2 Full Model Training
+
+
+5.2 Runtime Efficiency and Numerical Accuracy
+
+
+5.2.1 Operator-Level Evaluation
+
+5.2.2 Model-Level Evaluation
+
+
+
+6 Conclusion
+
+
+Limitations.
+
+
+References
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01385v1 [cs.LG] 03 Nov 2025
+
+
+
+Memory-Efficient Training with In-Place FFT Implementation
+
+
+Xinyu Ding
+
+Affiliation: School of Integrated Circuits, Sun Yat-sen University{dingxy33, liaosy36, wangzf83}@mail.sysu.edu.cn,
+liubangtian@gmail.com,
+
+  
+Bangtian Liu
+
+  
+Siyu Liao
+††thanks: Siyu Liao is the corresponding author.
+Affiliation: School of Integrated Circuits, Sun Yat-sen University{dingxy33, liaosy36, wangzf83}@mail.sysu.edu.cn,
+liubangtian@gmail.com,
+
+  
+Zhongfeng Wang
+
+Affiliation: School of Integrated Circuits, Sun Yat-sen University{dingxy33, liaosy36, wangzf83}@mail.sysu.edu.cn,
+liubangtian@gmail.com,
+
+
+Abstract
+    
+
+Fast Fourier Transforms (FFT) are widely used to reduce memory and computational costs in deep learning. However, existing implementations, including standard FFT and real FFT (rFFT), cannot achieve true in-place computation. In particular, rFFT maps an input of size nn to a complex output of size n/2+1n/2+1, causing dimensional mismatch and requiring additional memory allocation.
+We propose the first real-domain, fully in-place FFT framework (rdFFT) that preserves input-output memory space consistency.
+By leveraging butterfly operation symmetry and conjugate properties in the frequency domain, we design an implicit complex encoding scheme that eliminates intermediate cache usage entirely.
+Experiments on multiple natural language understanding tasks demonstrate the method effectiveness in reducing training memory cost, offering a promising direction for frequency-domain lightweight adaptation.
+  
+
+
+
+
+1 Introduction
+
+
+
+Large-scale neural models have achieved remarkable success across a wide range of applications, such as natural language processing [1][2] and computer vision [3].
+As model sizes increase, memory consumption has emerged as a significant challenge.
+Notably, model training memory cost is larger than the deployment cost, primarily due to the backpropagation process [4].
+Thus, reducing memory usage has become a critical research study, especially for the training stage.
+
+
+
+
+Numerous methods have been proposed to reduce memory usage during model training and deployment.
+Commonly used approaches such as model distillation [5], quantization [6], and pruning [7] mainly aim to reduce memory consumption by decreasing the number or precision of model parameters.
+In contrast, this work takes a novel approach at the arithmetic operator level, implementing in-place Fast Fourier Transform (FFT) operations for model training through the use of circulant-structured parameter matrices [8, 9, 10].
+
+The FFT operator has been widely employed in various neural network architectures due to its efficiency in capturing global patterns and enabling structured transformations.
+For instance, Fourier-based fine-tuning methods such as FourierFT [11] and Block Circulant Adapter (BCA) [10] rely heavily on FFT to perform efficient parameter transformations in the frequency domain.
+
+
+
+It should be noted that FFT-based operators typically involve both FFT and IFFT computations, which generate intermediate tensors that consume memory and use different data type since the result of FFT is complex number.
+
+Numerous studies have explored memory optimization strategies for FFT operators, particularly in high-performance programming libraries such as FFTW [12] and cuFFT [13].
+These libraries support in-place computation, where input and output share memory space.
+However, they suffer from the inability to maintain the original (input) memory space and lack of support for bfloat16 data type that is widely used for modern neural models.
+
+
+
+
+To overcome the limitations of existing FFT libraries, we introduce rdFFT—a real-domain, fully in-place Fourier transform that produces the same output as rFFT, but operates entirely within the original nn real-valued input memory space.
+We notice that the first and middle point of FFT results have zeros in their imaginary part.
+Thus, they can be squeezed together so the final output only requires nn real-valued input memory space.
+
+Besides, our method exploits the symmetry of butterfly operations and the conjugate structure of real-valued spectra to implicitly encode complex information within real-valued tensors.
+This design enables in-place computation without the need for auxiliary buffers or dimension mismatches, facilitating seamless integration into modern deep learning workflows.
+Crucially, our in-place design supports consistent forward and backward passes entirely within the real domain.
+In summary, our main contributions are as follows:
+
+
+• 
+
+
+We propose rdFFT, a novel real-valued, fully in-place Fourier transform operator that eliminates memory space mismatches, offering improved practicality and usability for neural network applications compared to existing libraries.
+
+
+• 
+
+
+We introduce a new memory layout design, develop a novel butterfly execution scheme for IFFT computation, and provide support for the bfloat16 data type, which is widely used in modern neural networks.
+
+
+• 
+
+
+We integrate our rdFFT into neural network models via circulant-structured parameter matrix and validate on real-world models, achieving zero-memory allocation for intermediate tensor computations.
+
+
+
+
+
+
+
+2 Related Works
+
+
+
+Current automatic differentiation frameworks often discourage in-place operations due to their challenges in gradient computation during training.
+The key benefit of in-place computation lies in its ability to save memory by eliminating the need for storing intermediate tensors.
+For instance, combining batch normalization and activation into a single in-place operation has been shown to reduce memory usage by up to half [14].
+In neural network based hardware placement tasks [15], in-place operations are found beneficial due to their inherent memory efficiency.
+Similarly, in-place operations are integrated into convolutional neural networks for anomaly detection [16], achieving notable memory savings.
+The in-place operation can also be extended to broader contexts.
+For example, in in-place distillation [17], a student model is distilled directly from the teacher model without additional memory allocation.
+
+
+
+The FFT operator can be found across various neural network models, particularly in tasks involving the Fourier domain, which is common in computer vision.
+Some convolutional neural networks run entirely in the Fourier domain [18].
+In beampattern synthesis [19], an IFFT operator is applied to the hidden representations generated by the neural network.
+Additionally, 2D FFT has proven beneficial for fine-tuning large language models [11].
+Circulant-structured matrix-vector products can also be efficiently computed using 1D FFT and IFFT, facilitating neural network training [10].
+Beyond these applications, FFT also plays a key role in spectral convolution [20] and in approximating global attention mechanisms [21].
+
+
+
+From the perspective of automatic differentiation, each operator can be seen as a neural network layer, with or without trainable parameters.
+For example, the low-rank fine-tuning method for large language models [22] represents a full weight matrix using two low-rank matrices, which is equivalent to introducing two linear layers, thereby requiring storage for intermediate activations.
+Similarly, circulant-structured weight matrices [10] leverage FFT and IFFT to transform inputs and parameters.
+Although FFT operators themselves does not contain trainable parameters, they still require the preservation of intermediate results to support automatic differentiation and to handle complex-valued data types that is different from the real-valued inputs.
+Moreover, libraries such as FFTW [12] and cuFFT [13] demand pre-allocated memory buffers of size N+2N+2 real numbers.
+This memory pre-allocation should be handled during the neural model loading phase, which complicates integration and limits the practicality of using these libraries in real-world neural network applications.
+Besides, they also does not support bfloat16 data type which is common in modern neural networks.
+
+
+
+
+
+3 Preliminary
+
+
+
+
+3.1 Standard FFT and rFFT
+
+
+
+Fast Fourier Transform (FFT) is a computationally efficient algorithm for computing the Discrete Fourier Transform and its inverse. Given a sequence of NN real or complex values x⁡(n),n=0,1,…,N−1x(n),n=0,1,\dots,N-1, the FFT and inverse FFT are defined as follows:
+
+
+
+
+
+
+
+yk=∑n=0N−1xn⋅e−i​2​πN​k​n,xn=1N​∑k=0N−1yk⋅ei​2​πN​k​n.y_{k}=\sum_{n=0}^{N-1}x_{n}\cdot e^{-i\frac{2\pi}{N}kn},\quad x_{n}=\frac{1}{N}\sum_{k=0}^{N-1}y_{k}\cdot e^{i\frac{2\pi}{N}kn}.
+
+(1)
+
+
+
+
+This formulation, referred to as the standard FFT, transforms NN input elements into NN complex outputs.
+However, when the input is real, the FFT exhibits Hermitian symmetry, i.e., yN−k=yk¯y_{N-k}=\overline{y_{k}}.
+Real-valued input based FFT (rFFT) exploits this property by computing only the first N/2+1N/2+1 complex values.
+
+
+
+The rFFT significantly reduces the memory requirement compared to the complex-valued FFT, decreasing the output size from 2​N2N real numbers (i.e., NN complex numbers) to N+2N+2 real numbers.
+This improvement is based on the following fundamental property of the FFT:
+
+
+Theorem 1 (Conjugate Symmetry of Real FFT [23]).
+
+
+Let x∈ℝNx\in\mathbb{R}^{N} be a real-valued sequence, and let yky_{k} denote its Fast Fourier Transform (FFT). Then the FFT output satisfies the conjugate symmetry property:
+
+
+
+
+
+yN−k=yk¯,for all k=1,2,…,⌊N2⌋.y_{N-k}=\overline{y_{k}},\quad\text{for all }k=1,2,\dots,\left\lfloor\frac{N}{2}\right\rfloor.
+
+(2)
+
+
+
+
+
+This property implies that the FFT of a real-valued signal is redundant—the full frequency-domain spectrum can be uniquely reconstructed from only the first ⌊N2⌋+1\left\lfloor\frac{N}{2}\right\rfloor+1 complex coefficients:
+y0,y1,…,y⌊N2⌋.y_{0},y_{1},\dots,y_{\left\lfloor\frac{N}{2}\right\rfloor}.
+Leveraging this redundancy, rFFT implementations store only the non-redundant half of the spectrum, thereby reducing both computation and memory footprint.
+
+
+
+However, this comes at the cost of mismatched memory sizes between the input and output: in the FFT, NN real-valued inputs are transformed into outputs that take the memory space of N+2N+2 real values; in the IFFT, the complex inputs taking the space of N+2N+2 real values are mapped back to NN real outputs.
+In both directions, the input and output cost different amount of memory.
+
+
+
+This memory misalignment is difficult for neural network training, where tensors are generally allocated with fixed shapes.
+The requirement to expand an NN-element real tensor to N+2N+2 elements necessitates either pre-allocation or runtime reallocation, which causes integration difficulty, prevents true in-place computation and potentially incur significant overhead in memory-constrained environments.
+
+
+Figure 1: Overview of our method and its differences from standard FFT and rFFT implementations. The green section depicts the Butterfly Operation Diagram using a 16-point FFT (16-FFT) as an example. The orange section illustrates the storage formats of different FFT implementations, shown on an 8-point FFT (8-FFT). Two representative butterfly computation paths in the 16-FFT are highlighted in red, and expanded into: (i) the blue section showing Complex-to-Complex FFT and IFFT operations, and (ii) the red section showing Float-to-Float FFT and IFFT operations—both derived from the red paths in the 16-FFT diagram. This figure summarizes the key computational flows and memory layouts addressed by our in-place real-domain FFT design.
+
+
+
+
+
+3.2 In-place Transform via Butterfly Operation
+
+
+
+The FFT can be efficiently computed using the Cooley–Tukey algorithm [24], which recursively decomposes given FFT into smaller FFTs.
+As illustrated in the Butterfly Operation Diagram section of Fig.1, a 16-point FFT is first recursively decomposed into smaller FFTs—two 8-point FFTs, then four 4-point FFTs, and finally eight 2-point FFTs.
+Following this hierarchical decomposition, the FFT is computed through a series of butterfly operations applied at each level of the recursion.
+At the core of the algorithm lies the butterfly operation, a fundamental computation that transforms a pair of complex values into two outputs using addition, subtraction, and multiplication by a twiddle factor.
+
+
+
+As illustrated in the blue-shaded region of Fig.1, the “Complex-to-Complex FFT” section provides two butterfly operations, both originating from FFT16, which are highlighted in red. The butterfly operation for an rr-point FFT is defined as:
+
+
+
+
+
+
+
+yk=xk+xk+r2⋅WNm,yk+r2=xk−xk+r2⋅WNm,\begin{split}y_{k}&=x_{k}+x_{k+\frac{r}{2}}\cdot W_{N}^{m},\\
+y_{k+\frac{r}{2}}&=x_{k}-x_{k+\frac{r}{2}}\cdot W_{N}^{m},\end{split}
+
+(3)
+
+
+
+
+where WNmW_{N}^{m} is the twiddle factor, NN is the total size of the FFT, and rr is the size of the current sub-FFT. The exponent mm is given by m=1+log2⁡(N/r)m=1+\log_{2}\left(N/r\right).
+For each rr-point FFT, there are r2\frac{r}{2} such butterfly pairs, with k=0,1,…,r/2−1k=0,1,\ldots,r/2-1. The same butterfly operations are used in the “Complex-to-Complex IFFT” section, differing only in the choice of twiddle factors.
+The overall structure of the Cooley–Tukey FFT and its inverse (IFFT) is almost the same, except that the IFFT applies a final normalization factor of 1/N1/N.
+
+
+
+It can be noticed that butterfly operations are inherently in-place, allowing outputs to overwrite inputs without the need for extra memory.
+This makes FFT especially suitable for memory-efficient implementations.
+However, since most neural network computations involve real-valued tensors, converting these to complex-valued representations usually requires additional memory allocation.
+With real-valued input and in-place constraint, given the aforementioned memory mismatch, the butterfly process is not directly applicable.
+
+
+
+
+
+3.3 FFT based Model Training via Circulant Matrix
+
+
+
+The circulant matrix based neural network training can be converted to FFT and IFFT operations for acceleration [8].
+Given a real-valued circulant weight matrix 𝐂∈ℝN×N\mathbf{C}\in\mathbb{R}^{N\times N} defined by its first column 𝐜∈ℝN\mathbf{c}\in\mathbb{R}^{N}, the linear transformation 𝐲=𝐂𝐱\mathbf{y}=\mathbf{C}\mathbf{x} can be equivalently computed in the frequency domain as follows:
+
+
+
+
+
+𝐲=IFFT​(FFT​(𝐜)⊙FFT​(𝐱)),\mathbf{y}=\texttt{IFFT}\left(\texttt{FFT}(\mathbf{c})\odot\texttt{FFT}(\mathbf{x})\right),
+
+(4)
+
+
+where ⊙\odot denotes elementwise multiplication.
+
+
+
+This structure not only accelerates computation but also simplifies the gradient computation during training.
+By leveraging the linearity and conjugate of the FFT results [10], gradients with respect to both input 𝐱\mathbf{x} and parameter 𝐜\mathbf{c} can be computed by:
+
+
+
+
+
+∂ℒ∂𝐱\displaystyle\frac{\partial\mathcal{L}}{\partial\mathbf{x}}
+=IFFT​(FFT​(𝐜)¯⊙FFT​(∂ℒ∂𝐲)),∂ℒ∂𝐜=IFFT​(FFT​(𝐱)¯⊙FFT​(∂ℒ∂𝐲)),\displaystyle=\texttt{IFFT}\left(\overline{\texttt{FFT}(\mathbf{c})}\odot\texttt{FFT}\left(\frac{\partial\mathcal{L}}{\partial\mathbf{y}}\right)\right),~~~~~~\frac{\partial\mathcal{L}}{\partial\mathbf{c}}=\texttt{IFFT}\left(\overline{\texttt{FFT}(\mathbf{x})}\odot\texttt{FFT}\left(\frac{\partial\mathcal{L}}{\partial\mathbf{y}}\right)\right),
+
+(5)
+
+
+where FFT​(⋅)¯\overline{\texttt{FFT}(\cdot)} means taking the conjugate of the FFT results.
+There is also block circulant matrix based training that aims to fit non-square matrix [9], where the matrix is divided into blocks by partition size pp.
+
+
+
+
+
+
+4 Method
+
+
+
+
+4.1 In-place FFT with Real-valued Input
+
+
+
+While the Cooley–Tukey algorithm enables efficient in-place computation of the Fast Fourier Transform (FFT), it operates inherently in the complex domain. However, in modern neural networks, the vast majority of model parameters are real-valued. Transitioning between real and complex representations introduces unnecessary memory overhead, especially in memory-constrained training settings.
+To address this issue, we propose new strategies to reduce the memory footprint of Fourier-based transformations at the layer level.
+
+
+
+Conjugate Symmetry in Cooley–Tukey Sub-FFTs.
+
+
+
+The Cooley–Tukey algorithm recursively decomposes a length-NN FFT into smaller FFTs.
+If the original input sequence x∈ℝNx\in\mathbb{R}^{N} is real-valued, then each recursively computed sub-FFT also receives a real-valued input (or a linear combination of real values).
+Since the FFT is a linear operation and conjugate symmetry is preserved under linear combinations, each sub-FFT applied to real-valued data also satisfies the conjugate symmetry property:
+
+
+
+
+
+yr−k=yk¯,for all k=1,…,⌊r2⌋,y_{r-k}=\overline{y_{k}},\quad\text{for all }k=1,\dots,\left\lfloor\frac{r}{2}\right\rfloor,
+
+(6)
+
+
+where yy denotes the output of a size-rr FFT block.
+Thus, conjugate symmetry is preserved at every level of the Cooley–Tukey decomposition. This property enables memory-efficient computation in real-input FFTs throughout the recursive stages.
+
+
+
+
+Squeeze N+2N+2 into NN.
+
+
+
+Although the rFFT reduces memory usage of complex-valued FFT by exploiting conjugate symmetry, it stores N/2+1N/2+1 complex numbers in the memory space of N+2N+2 real numbers, which is different from the the original real-valued input of length NN.
+This result does not allow for true in-place computation within the original real-valued buffer.
+We further analyze the structure of the sub-FFTs in the Cooley–Tukey decomposition.
+For any rr-point FFT of real-valued input, the output satisfies:
+
+
+
+
+
+y0,yr/2∈ℝ,andyk=yr−k¯,for ​k=1,…,r/2−1.y_{0},\ y_{r/2}\in\mathbb{R},\quad\text{and}\quad y_{k}=\overline{y_{r-k}},\ \text{for }k=1,\dots,r/2-1.
+
+
+
+
+
+This implies that only the real parts of y0y_{0} and yr/2y_{r/2} need to be stored.
+For remaining r−2r-2 complex values, we only store the real and imaginary parts of y1,…,yr/2−1y_{1},\dots,y_{r/2-1} , and the rest can be reconstructed via conjugation.
+As a result, we successfully reduce the memory space of N+2N+2 real values to the size of NN real values.
+
+
+
+
+Memory Layout Design.
+
+
+
+Based on aforementioned observation, we propose a data layout design where each complex coefficient yky_{k} (1≤k<r/21\leq k<r/2) stores its real part at index kk and stores its imaginary part at the conjugate-symmetric index r−kr-k. In this way, the entire frequency-domain representation fits into a real-valued buffer of size rr, without requiring any complex-valued memory.
+The special cases y0y_{0} and yr/2y_{r/2}, which are always real, each occupy a single real-valued slot.
+The “Storage Format of Different FFTs” in Fig.1 illustrates our layout design in comparison to standard FFT and rFFT formats.
+
+
+Proposition 1.
+
+
+In the Cooley–Tukey FFT algorithm on real-valued input, at each stage of the recursive decomposition, every conjugate-symmetric pair and its butterfly counterparts form a symmetric four-element group. This structural symmetry ensures that the butterfly operations preserve conjugate symmetry and can be performed entirely in-place.
+
+
+
+Proof.
+
+
+Consider two conjugate-symmetric outputs x⁡(a1)x(a_{1}) and x⁡(b1)x(b_{1}) from an mm-point FFT stage, where their indices are given by
+
+
+
+
+
+a1=2​k​m+m2−i,b1=2​k​m+m2+ia_{1}=2km+\tfrac{m}{2}-i,\quad b_{1}=2km+\tfrac{m}{2}+i
+
+
+
+for some integers kk and ii. In the next 2​m2m-point FFT stage, these values participate in butterfly operations with their counterparts at
+
+
+
+
+
+a2=(2​k+1)​m+m2−i,b2=(2​k+1)​m+m2+i.a_{2}=(2k+1)m+\tfrac{m}{2}-i,\quad b_{2}=(2k+1)m+\tfrac{m}{2}+i.
+
+
+
+
+
+Define the center of the 2​m2m-point FFT block as c=(2​k+1)​mc=(2k+1)m. Then, the offsets from the center are:
+
+
+
+
+
+c−a1\displaystyle c-a_{1}
+=m2+i,\displaystyle=\tfrac{m}{2}+i,
+c−b1\displaystyle c-b_{1}
+=m2−i,\displaystyle=\tfrac{m}{2}-i,
+
+
+
+
+c−a2\displaystyle c-a_{2}
+=−m2+i,\displaystyle=-\tfrac{m}{2}+i,
+c−b2\displaystyle c-b_{2}
+=−m2−i.\displaystyle=-\tfrac{m}{2}-i.
+
+
+
+
+
+This confirms that the set {a1,b1,a2,b2}\{a_{1},b_{1},a_{2},b_{2}\} is symmetric with respect to the center index cc, and forms two conjugate-symmetric pairs placed at symmetric offsets.Since the FFT butterfly operations preserve conjugate symmetry when applied to conjugate inputs, the output values at this stage also maintain the same symmetry.
+
+
+
+Therefore, all computations involving these four values can be performed in-place, and the symmetric layout remains valid in the next FFT stage.
+∎
+
+
+
+
+This symmetry ensures that at every level of the decomposition, each butterfly involving a conjugate pair produces another conjugate pair. As a result, conjugate symmetry is recursively preserved across all stages of the Cooley–Tukey FFT algorithm.
+
+
+
+As a concrete example, consider the case shown in Fig. 1 (Float-to-Float FFT), where an 8-point FFT stage has a conjugate pair located at indices a=2a=2 and b=6b=6. In the following 16-point FFT stage, these values participate in butterfly operations with elements at indices 1010 and 1414. The resulting index pairs (2,14)(2,14) and (6,10)(6,10) are symmetric with respect to the center of the 16-point block and thus also form conjugate pairs.
+
+
+
+Consequently, the interleaved memory layout—where the real part of yky_{k} is stored at index kk and the imaginary part at index r−kr-k—remains consistent throughout the entire FFT computation. This enables the algorithm to be executed entirely in-place within a real-valued buffer, eliminating the need to explicitly store redundant conjugate components.
+
+
+
+Based on the recursive structure and symmetry, we summarize our in-place real-domain FFT algorithm:
+
+
+1. 
+
+
+Store real and imaginary parts of conjugate pairs in an interleaved layout within the input real-valued memory space;
+
+
+2. 
+
+
+Perform all butterfly operations entirely in-place without auxiliary buffers;
+
+
+3. 
+
+
+Reconstructs the complex frequency spectrum from a real input of length NN.
+
+
+
+Overall, our design enables fully in-place FFT computation for real-valued input, with zero memory overhead and compatible with the Cooley–Tukey algorithm.
+
+
+
+
+
+
+4.2 In-place IFFT with Symmetric Complex-valued Input
+
+
+
+While the FFT benefits from conjugate symmetry in real-valued inputs, the inverse transform receives conjugate-symmetric complex values as input.
+However, unlike FFT computation, the outputs of sub-IFFTs in the Cooley–Tukey recursion are not guaranteed to be real-valued or conjugate-structured.
+This makes it difficult to directly apply the aforementioned in-place memory sharing mechanism.
+
+
+
+To overcome the input difference in IFFT, we exploit the linearity of the FFT.
+Since each butterfly operation is a linear combination of its inputs, we can reverse the forward FFT computation structure to recover the original real-valued signal.
+Specifically, we compute the inverse using the same butterfly graph but reverse the direction of data flow and scale the results appropriately.
+
+
+
+As illustrated in Fig.1 (Float-to-Float IFFT section), we compute intermediate outputs from the complex input YY as follows:
+
+
+
+
+
+x2=y2+y102,x6=y6+y142,x10=y2−y102​WN2,x14=y6−y142​WN6,\begin{split}x_{2}&=\frac{y_{2}+y_{10}}{2},\quad x_{6}=\frac{y_{6}+y_{14}}{2},\\
+x_{10}&=\frac{y_{2}-y_{10}}{2W_{N}^{2}},\quad x_{14}=\frac{y_{6}-y_{14}}{2W_{N}^{6}},\end{split}
+
+(7)
+
+
+where WNk=exp(−2πik/N)W_{N}^{k}=\exp\left(-2\pi ik/N\right) denotes the kk-th twiddle factor.
+
+
+
+In this formulation, we split each conjugate pair into symmetric and anti-symmetric components, enabling recovery of the original signal through only real-domain operations. By carefully reusing buffer locations during this process, we implement the in-place IFFT computation without auxiliary memory for intermediate complex arrays.
+
+
+
+Symmetry in Circulant Matrix based Training.
+
+
+
+According to Eq. 4, even though the FFT results are naturally symmetric for real-valued inputs, there is elementwise multiplication between two FFT results.
+Given that A⋅B¯=A¯⋅B¯\overline{A\cdot B}=\overline{A}\cdot\overline{B}, it follows that the elementwise multiplication result maintains the symmetry property as in FFT results of input and circulant weight vector.
+Therefore, the IFFT operation input in Eq. 4 and Eq. 5 are with symmetric complex-valued input.
+
+
+
+
+
+
+
+5 Experiments
+
+
+
+All our experiments compare three different FFT implementations:
+(1) fft: standard complex-valued FFT using torch.fft.fft/ifft from PyTorch [25];
+(2) rfft: real-input FFT using torch.fft.rfft/irfft, exploiting Hermitian symmetry;
+(3) ours: custom CUDA-based real-domain FFT with in-place forward/backward implementation, reusing the input real-valued memory for intermediate result storage.
+
+
+
+We also include two common baselines:
+(1) FF: updating all trainable parameters;
+(2) lora[22]: low-rank adaptation with parameter-efficient updates.
+For fair comparison, all runs use the same training configuration (batch size, optimizer, precision).
+
+
+
+
+5.1 Memory Efficiency
+
+
+
+To evaluate the memory efficiency of our proposed in-place training, we conduct experiments in two settings:
+(1) single-layer analysis:
+we perform training on a singular linear layer with different training methods, where circulant matrix based training [10] are accomplished with different FFT implementations;
+(2) full-model training: we apply the circulant fine-tuning approach [10] to RoBERTa-large and LLaMA2-7B and monitor memory usage throughout training.
+All circulant variants share the same number of trainable parameters, differing only in FFT backend.
+
+
+
+Peak memory is recorded using PyTorch memory profiler.
+To better understand the memory distribution, we also visualize the breakdown of memory usage (model weights, trainable params, gradients, others) in both the single-layer and full-model training.
+
+
+
+
+5.1.1 Single Layer Training
+
+
+Table 1: Peak GPU memory usage (in MB) measured during single layer training (up to the end of the backward pass) for different methods under varying input shapes.
+For inputs of shape D=4096D=4096, LoRA uses rank 64; for D=1024D=1024, the rank is 32.
+Entries marked as “N/A” indicate that the specified block size (e.g., 4096) is incompatible with the given input shape (e.g., 1024).
+Values in parentheses denote how many times memory is reduced compared to full fine-tuning.
+
+
+
+
+
+GPU Mem.
+D = 4096
+D = 1024
+
+
+(MB)
+B=1
+B=16
+B=256
+B=1
+B=16
+B=256
+
+
+full-finetune
+144.33144.33
+145.50145.50
+164.25164.25
+24.2724.27
+24.5624.56
+29.2529.25
+
+
+lora
+20.31(×7.11)20.31(\times 7.11)
+21.25(×6.85)21.25(\times 6.85)
+39.38(×4.17)39.38(\times 4.17)
+16.77(×1.45)16.77(\times 1.45)
+17.00(×1.44)17.00(\times 1.44)
+21.69(×1.35)21.69(\times 1.35)
+
+
+fftp=128\text{fft}_{p=128}
+3.65(×39.55)3.65(\times 39.55)
+35.88(×4.06)35.88(\times 4.06)
+551.50(×0.30)551.50(\times 0.30)
+0.25(×95.22)0.25(\times 95.22)
+2.66(×9.22)2.66(\times 9.22)
+41.22(×0.71)41.22(\times 0.71)
+
+
+rfftp=128\text{rfft}_{p=128}
+3.14(×45.93)3.14(\times 45.93)
+35.14(×4.14)35.14(\times 4.14)
+547.13(×0.30)547.13(\times 0.30)
+0.22(×111.20)0.22(\times 111.20)
+2.53(×9.72)2.53(\times 9.72)
+40.30(×0.73)40.30(\times 0.73)
+
+
+oursp=128\text{ours}_{p=128}
+1.06(×135.78\times 135.78)
+2.00(×72.73\times 72.73)
+20.50(×8.01\times 8.01)
+0.08(×308.73\times 308.73)
+0.34(×71.35\times 71.35)
+5.03(×5.81\times 5.81)
+
+
+fftp=256\text{fft}_{p=256}
+1.89(×76.24)1.89(\times 76.24)
+19.03(×7.65)19.03(\times 7.65)
+293.25(×0.56)293.25(\times 0.56)
+0.15(×166.80)0.15(\times 166.80)
+1.61(×15.24)1.61(\times 15.24)
+25.08(×1.17)25.08(\times 1.17)
+
+
+rfftp=256\text{rfft}_{p=256}
+1.62(×89.17)1.62(\times 89.17)
+18.35(×7.93)18.35(\times 7.93)
+286.06(×0.57)286.06(\times 0.57)
+0.12(×194.92)0.12(\times 194.92)
+1.48(×16.63)1.48(\times 16.63)
+24.02(×1.22)24.02(\times 1.22)
+
+
+oursp=256\text{ours}_{p=256}
+0.56(×256.36\times 256.36)
+1.50(×96.97\times 96.97)
+20.25(×8.11\times 8.11)
+0.05(×512.42\times 512.42)
+0.33(×74.74\times 74.74)
+5.02 (×5.83\times 5.83)
+
+
+fftp=512\text{fft}_{p=512}
+1.02(×141.97)1.02(\times 141.97)
+10.63(×13.68)10.63(\times 13.68)
+164.50(×1.00)164.50(\times 1.00)
+0.09(×267.23)0.09(\times 267.23)
+1.09(×22.60)1.09(\times 22.60)
+17.03(×1.72)17.03(\times 1.72)
+
+
+rfftp=512\text{rfft}_{p=512}
+0.86(×167.28)0.86(\times 167.28)
+10.03(×14.51)10.03(\times 14.51)
+156.66(×1.05)156.66(\times 1.05)
+0.08(×312.61)0.08(\times 312.61)
+0.96(×25.68)0.96(\times 25.68)
+15.05(×1.94)15.05(\times 1.94)
+
+
+oursp=512\text{ours}_{p=512}
+0.31(×461.14\times 461.14)
+1.38(×105.78\times 105.78)
+20.13 (×8.16\times 8.16)
+0.03 (×764.69\times 764.69)
+0.32 (×76.56\times 76.56)
+5.01(×5.84\times 5.84)
+
+
+fftp=1024\text{fft}_{p=1024}
+0.58(×249.23)0.58(\times 249.23)
+6.44(×22.59)6.44(\times 22.59)
+100.22(×1.64)100.22(\times 1.64)
+0.06(×382.35)0.06(\times 382.35)
+0.83(×29.76)0.83(\times 29.76)
+13.01(×2.25)13.01(\times 2.25)
+
+
+rfftp=1024\text{rfft}_{p=1024}
+0.49(×295.88)0.49(\times 295.88)
+5.88(×24.73)5.88(\times 24.73)
+92.24(×1.78)92.24(\times 1.78)
+0.05(×447.79)0.05(\times 447.79)
+0.70(×35.15)0.70(\times 35.15)
+11.02(×2.65)11.02(\times 2.65)
+
+
+oursp=1024\text{ours}_{p=1024}
+0.19(×767.76\times 767.76)
+1.31(×110.82\times 110.82)
+20.06 (×8.19\times 8.19)
+0.02 (×1,014.39\times 1,014.39)
+0.32 (×77.50\times 77.50)
+5.00(×5.84\times 5.84)
+
+
+fftp=4096\text{fft}_{p=4096}
+0.25(×575.07)0.25(\times 575.07)
+3.30(×44.12)3.30(\times 44.12)
+52.05(×3.16)52.05(\times 3.16)
+N/A
+N/A
+N/A
+
+
+rfftp=4096\text{rfft}_{p=4096}
+0.21(×698.79)0.21(\times 698.79)
+2.78(×52.25)2.78(\times 52.25)
+44.04(×3.73)44.04(\times 3.73)
+N/A
+N/A
+N/A
+
+
+oursp=4096\text{ours}_{p=4096}
+0.09(×1,531.54\times 1,531.54)
+1.27(×114.92\times 114.92)
+20.02(×8.21\times 8.21)
+N/A
+N/A
+N/A
+
+
+
+
+
+
+Setups.
+To isolate the memory overhead introduced by different FFT implementations, we conduct controlled experiments on a single fine-tuned layer using an NVIDIA A100 GPU.
+We vary the input dimension 𝐱∈ℝB×D\mathbf{x}\in\mathbb{R}^{B\times D}, with D∈{1024,4096}D\in\{1024,4096\} and batch size B∈{1,16,256}B\in\{1,16,256\}.
+For circulant-based methods, we further vary the block size to evaluate its influence on memory usage.
+Peak memory is recorded during both forward and backward passes, and the results are reported in Tab.1.
+Fig.2 shows the memory breakdown for the large setup (D=4096D=4096) under batch sizes B=1B=1 and B=256B=256, highlighting the memory footprint of intermediate tensors created during forward computation and gradients allocated during backpropagation.
+This breakdown reveals the impact of in-place FFT on reducing transient memory usage.
+
+
+
+
+
+((a)) 
+
+
+((b)) 
+
+Figure 2: 
+Memory breakdown during single-layer fine-tuning with hidden dimension D=4096D=4096, under two batch sizes: (a) B=1B=1 and (b) B=256B=256. Intermediate tensors are allocated during the forward pass, while gradients appear in the backward pass. This illustrates how batch size impacts memory allocation for activations and gradients.
+
+
+
+
+Results.
+Tab.1 and Fig.2 clearly demonstrate the effectiveness of our in-place method.
+When the batch size is small, all circulant variants show memory advantages over full fine-tuning and LoRA. However, as the block size decreases and the batch size increases, standard FFT-based circulant layers incur increasing overhead from intermediate tensors, especially during the forward pass.
+In contrast, our method performs the entire forward computation in-place, introducing no intermediate tensors. As shown in Fig.2, this leads to significant memory savings in the single-layer setup. Moreover, by overwriting the grad_output in-place at the final stage of the backward pass, our method also reduces memory usage during gradient computation.
+
+
+
+
+
+5.1.2 Full Model Training
+
+
+Table 2: Peak GPU memory usage across different training stages during one epoch on LLaMA2-7B and RoBERTa-large.
+model indicates memory used to load the base model; trainable refers to memory allocated for trainable parameters;
+gradient denotes the analytically estimated memory for gradients of trainable parameters;
+others represents the remaining memory, computed as the difference between the peak usage and the sum of the above three, accounting for buffers, activations, and miscellaneous overhead.
+
+
+
+
+
+Method
+LLaMA2-7b
+Method
+RoBERTa-Large
+
+
+model
+trainable
+gradient
+others
+total
+model
+trainable
+gradient
+others
+total
+
+
+(GB)
+(MB)
+(MB)
+(GB)
+(GB)
+(GB)
+(MB)
+(MB)
+(GB)
+(GB)
+
+
+FF
+12.6112.61
+0.000.00
+6144.006144.00
+8.288.28
+26.9026.90
+FF
+1.331.33
+0.000.00
+192.00192.00
+4.634.63
+6.156.15
+
+
+lorar=32\text{lora}_{r=32}
+12.6112.61
+48.0048.00
+96.0096.00
+6.206.20
+18.9618.96
+lorar=8\text{lora}_{r=8}
+1.331.33
+3.003.00
+3.003.00
+4.904.90
+6.246.24
+
+
+lorar=64\text{lora}_{r=64}
+12.6112.61
+96.0096.00
+192.00192.00
+6.266.26
+19.1519.15
+lorar=16\text{lora}_{r=16}
+1.331.33
+6.006.00
+6.006.00
+4.924.92
+6.266.26
+
+
+fftp=512\text{fft}_{p=512}
+12.6112.61
+6.006.00
+12.0012.00
+8.178.17
+20.8120.81
+fftp=256\text{fft}_{p=256}
+1.331.33
+0.750.75
+0.750.75
+5.395.39
+6.726.72
+
+
+rfftp=512\text{rfft}_{p=512}
+12.6112.61
+6.006.00
+12.0012.00
+6.656.65
+19.2819.28
+rfftp=256\text{rfft}_{p=256}
+1.331.33
+0.750.75
+0.750.75
+4.804.80
+6.136.13
+
+
+oursp=512\text{ours}_{p=512}
+12.61
+6.00
+12.00
+5.30
+17.93
+oursp=256\text{ours}_{p=256}
+1.33
+0.75
+0.75
+4.44
+5.77
+
+
+fftp=1024\text{fft}_{p=1024}
+12.6112.61
+3.003.00
+6.006.00
+6.586.58
+19.2019.20
+fftp=512\text{fft}_{p=512}
+1.331.33
+0.380.38
+0.380.38
+5.415.41
+6.746.74
+
+
+rfftp=1024\text{rfft}_{p=1024}
+12.6112.61
+3.003.00
+6.006.00
+6.556.55
+19.1719.17
+rfftp=512\text{rfft}_{p=512}
+1.331.33
+0.380.38
+0.380.38
+4.764.76
+6.086.08
+
+
+oursp=1024\text{ours}_{p=1024}
+12.61
+3.00
+6.00
+5.30
+17.92
+oursp=512\text{ours}_{p=512}
+1.33
+0.38
+0.38
+4.44
+5.77
+
+
+fftp=4096\text{fft}_{p=4096}
+12.6112.61
+0.750.75
+1.501.50
+8.098.09
+20.7120.71
+fftp=1024\text{fft}_{p=1024}
+1.331.33
+0.190.19
+0.190.19
+5.395.39
+6.726.72
+
+
+rfftp=4096\text{rfft}_{p=4096}
+12.6112.61
+0.750.75
+1.501.50
+6.556.55
+19.1619.16
+rfftp=1024\text{rfft}_{p=1024}
+1.331.33
+0.190.19
+0.190.19
+4.764.76
+6.096.09
+
+
+oursp=4096\text{ours}_{p=4096}
+12.61
+0.75
+1.50
+5.29
+17.91
+oursp=1024\text{ours}_{p=1024}
+1.33
+0.19
+0.19
+4.44
+5.77
+
+
+
+
+
+
+Setups.
+We conduct full-model experiments on both LLaMA2-7B and RoBERTa-large using an NVIDIA A100 GPU.
+For LLaMA2-7B, we use the GSM8K dataset with per_device_train_batch_size set to 2 and gradient_accumulation_steps set to 4.
+For RoBERTa-large, we use the MRPC dataset with a batch size of 32.
+These configurations follow the standard precision training setups for each task [10], and we retain them to reflect real-world GPU memory cost.
+We use stochastic gradient descent (SGD) as the optimizer in all experiments.
+
+
+
+Results.
+From Tab.2, we observe that all methods have the same base model memory, and the memory for trainable_params is negligible compared to the total model size.
+It can be noticed that others take up the second largest memory consumption, which is managed by PyTorch framework for storing activations, dynamic memory allocation and release, etc.
+In LLaMA2-7B, gradient memory is approximately twice that of trainable_params because the forward pass uses bf16 to reduce memory usage, but gradients must be stored in float32 as backward computations do not support bf16.
+In contrast, RoBERTa-large uses full-precision training, so the gradient memory matches the parameter memory size.
+
+
+
+It is also worth noting that fft and rfft implementations do not support bf16 arithmetic, limiting their memory optimization potential during the forward pass. While full fine-tuning does not incur extra memory for trainable_params (as the base model is updated directly), it still requires large gradient storage due to the number of trained parameters.
+
+
+
+Our method, in contrast, outperforms all FFT and inverse FFT operations in-place with native support for real-valued bf16 input.
+Besides, our method also outperforms LoRA adapters which has been widely adopted due to its small parameter amount and memory consumption.
+As a result, it consistently achieves the lowest peak memory usage across training steps, showing superior memory efficiency in practical fine-tuning setups.
+
+
+
+
+
+
+5.2 Runtime Efficiency and Numerical Accuracy
+
+
+
+To comprehensively evaluate the proposed rdfft operator, we analyze both its low-level computational efficiency and numerical accuracy (operator-level), as well as its end-to-end performance when integrated into large-scale fine-tuning tasks (model-level). This dual perspective allows us to capture both micro-level operator behavior and macro-level training characteristics.
+
+
+
+
+5.2.1 Operator-Level Evaluation
+
+
+
+At the operator level, Tab.3 presents both runtime and numerical accuracy.
+At small to medium sizes (512 and 1024), ours achieves competitive runtime with rfft, suggesting that in-place execution can be efficient when synchronization cost is limited. At larger sizes (4096), however, the runtime overhead increases due to CUDA thread-block limitations, where synchronization is required both within and across blocks. Moreover, the inverse transform (ours) is faster than the forward one, since it reuses the butterfly structure in reverse order, thereby reducing dependencies.
+
+
+
+In terms of accuracy, since rdfft only reformulates the memory layout to support true in-place execution, it introduces no information loss and preserves the mathematical equivalence of the Fourier transform.
+Tab.3 shows that both absolute and relative errors remain at the level of floating-point numerical noise, confirming that rdfft faithfully reproduces the FFT spectrum.
+
+
+Table 3: Standalone operator runtime and numerical accuracy of FFT variants.
+Runtime (RT, in ms) is measured on an A800 GPU with FP32 precision, averaged over 1000 runs.
+Each operator is evaluated for both forward and inverse transforms, as shown in the table.
+Operator-level numerical accuracy of rfft and ours is evaluated against the torch.fft.fft baseline, with errors reported as absolute and relative values.
+Entries marked as “N/A” indicate that the baseline fft is used for reference, and thus its self-comparison is unnecessary.
+
+
+
+
+
+
+
+p=512
+p=1024
+p=4096
+
+
+
+
+Method
+fft
+rfft
+ours
+fft
+rfft
+ours
+fft
+rfft
+ours
+
+
+RT
+forward
+0.0246
+0.0195
+0.0279
+0.0249
+0.0197
+0.0319
+0.0252
+0.0199
+0.0687
+
+
+inverse
+0.0325
+0.0450
+0.0233
+0.0322
+0.0421
+0.0272
+0.0327
+0.0470
+0.0503
+
+
+Acc.
+absolute
+N/A
+1.88e-07
+5.99e-07
+N/A
+1.92e-07
+5.75e-07
+N/A
+2.55e-07
+5.84e-07
+
+
+relative
+N/A
+0.0001
+0.0008
+N/A
+0.0001
+0.0005
+N/A
+0.0012
+0.0018
+
+
+
+
+
+
+
+
+5.2.2 Model-Level Evaluation
+
+
+Table 4: 
+Runtime throughput and MRPC accuracy of different fine-tuning methods.
+Token-level throughput (Thr., in k tokens/sec) is measured on LLaMA-2-7B using the GSM8K dataset with one A800 GPU,
+while MRPC classification accuracy (Acc., %) is evaluated on RoBERTa-large.
+Accuracy results are reported from the Block-Circulant Adapter (BCA) work [10], where only limited configurations were provided, leading to some “N/A” entries.
+All lora experiments use rank r=32r=32.
+For circulant-based methods, p denotes the block size.
+
+
+
+
+
+Method
+FF
+lora
+p=512
+p=1024
+p=4096
+
+
+fft
+rfft
+ours
+fft
+rfft
+ours
+fft
+rfft
+ours
+
+
+Thr. (k)
+3.29
+3.36
+1.45
+1.77
+0.92
+1.45
+1.77
+0.93
+1.45
+1.77
+0.93
+
+
+Acc. (%)
+90.9
+90.2
+N/A
+90.7
+90.0
+N/A
+89.7
+90.3
+N/A
+N/A
+N/A
+
+
+
+
+
+At the model level, Tab. 4 reports both training throughput and downstream task accuracy.
+While our method exhibit lower throughput compared to fft and rfft, they eliminate all intermediate buffer allocations during both forward and backward passes, resulting in substantial GPU memory savings—a key advantage for large-scale fine-tuning under limited hardware.
+
+
+
+In downstream evaluation on the MRPC benchmark, all experiments were repeated with multiple random seeds for consistency. Our method achieves task-level accuracy on par with rfft and full fine-tuning, indicating no degradation in learning quality.
+Together with the operator-level evidence, these results verify that rdfft is a reliable drop-in replacement for real-input FFT computations, offering strong memory efficiency while maintaining runtime competitiveness and numerical fidelity.
+
+
+
+
+
+
+
+6 Conclusion
+
+
+
+In this work, we present rdFFT, a novel real-domain, fully in-place Fourier transform framework designed for memory-efficient neural computation.
+Our method enables seamless integration into modern deep learning pipelines and supports consistent forward and backward passes entirely in the real domain.
+Extensive experiments on NLU benchmarks demonstrate that rdFFT significantly reduces memory consumption.
+Our results highlight the potential of operator-level memory optimization as a complementary and lossless strategy to existing model compression methods.
+In future work, we plan to extend rdFFT to support broader classes of structured transformations and explore its integration with hardware-aware training frameworks for edge deployment.
+
+
+
+Limitations.
+
+
+
+While our method enables real-valued inputs to undergo Fourier transformation and remain in real-valued storage with a corresponding inverse transform, it inherently encodes frequency-domain information in an implicit form.
+This design is well-suited for use cases that do not require direct manipulation of the complex spectrum.
+However, for scenarios where explicit access to the complex-valued frequency representation is needed—such as spectral filtering or custom frequency-domain operations—additional logic is required to decode the real-valued encoding into a usable complex form.
+Once this conversion is performed, it typically involves casting the data to a complex type, which breaks the in-place memory symmetry and incurs additional memory overhead.
+As such, our framework is most effective in applications where complex-domain access is not strictly required.
+
+
+
+
+
+
+
+Acknowledgments
+
+
+
+This work was financially supported by the National Key R&D Program of China (Grant No. 2024YFA1211400) and the Key Project of Shenzhen Basic Research Program (Grant No. JCYJ20241206180301003).
+
+
+
+
+
+References
+
+
+      
+
+[1]
+
+T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell et al., “Language models are few-shot learners,” Advances in neural information processing systems, vol. 33, pp. 1877–1901, 2020.
+
+
+      
+
+[2]
+
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu, “Exploring the limits of transfer learning with a unified text-to-text transformer,” Journal of machine learning research, vol. 21, no. 140, pp. 1–67, 2020.
+
+
+      
+
+[3]
+
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly et al., “An image is worth 16x16 words: Transformers for image recognition at scale,” arXiv preprint arXiv:2010.11929, 2020.
+
+
+      
+
+[4]
+
+Y. LeCun, D. Touresky, G. Hinton, and T. Sejnowski, “A theoretical framework for back-propagation,” in Proceedings of the 1988 connectionist models summer school, vol. 1, 1988, pp. 21–28.
+
+
+      
+
+[5]
+
+G. Hinton, O. Vinyals, and J. Dean, “Distilling the knowledge in a neural network,” arXiv preprint arXiv:1503.02531, 2015.
+
+
+      
+
+[6]
+
+M. Courbariaux, Y. Bengio, and J.-P. David, “Low precision arithmetic for deep learning.” in ICLR (Workshop), 2015.
+
+
+      
+
+[7]
+
+S. Han, H. Mao, and W. J. Dally, “Deep compression: Compressing deep neural network with pruning, trained quantization and huffman coding,” in 4th International Conference on Learning Representations, ICLR 2016, San Juan, Puerto Rico, May 2-4, 2016, Conference Track Proceedings, Y. Bengio and Y. LeCun, Eds., 2016. [Online]. Available: http://arxiv.org/abs/1510.00149
+
+
+      
+
+[8]
+
+Y. Cheng, F. X. Yu, R. S. Feris, S. Kumar, A. Choudhary, and S.-F. Chang, “An exploration of parameter redundancy in deep networks with circulant projections,” in Proceedings of the IEEE international conference on computer vision, 2015, pp. 2857–2865.
+
+
+      
+
+[9]
+
+C. Ding, S. Liao, Y. Wang, Z. Li, N. Liu, Y. Zhuo, C. Wang, X. Qian, Y. Bai, G. Yuan et al., “Circnn: accelerating and compressing deep neural networks using block-circulant weight matrices,” in Proceedings of the 50th Annual IEEE/ACM International Symposium on Microarchitecture, 2017, pp. 395–408.
+
+
+      
+
+[10]
+
+X. Ding, M. Wang, S. Liao, and Z. Wang, “Block Circulant Adapter for Large Language Models,” arXiv e-prints, p. arXiv:2505.00582, May 2025.
+
+
+      
+
+[11]
+
+Z. Gao, Q. Wang, A. Chen, Z. Liu, B. Wu, L. Chen, and J. Li, “Parameter-efficient fine-tuning with discrete fourier transform,” arXiv preprint arXiv:2405.03003, 2024.
+
+
+      
+
+[12]
+
+M. Frigo and S. G. Johnson, “The design and implementation of fftw3,” Proceedings of the IEEE, vol. 93, no. 2, pp. 216–231, 2005.
+
+
+      
+
+[13]
+
+“Cufft data layout,” https://docs.nvidia.com/cuda/cufft/index.html#data-layout, accessed: 2025-05-01.
+
+
+      
+
+[14]
+
+S. R. Bulo, L. Porzi, and P. Kontschieder, “In-place activated batchnorm for memory-optimized training of dnns,” in Proceedings of the IEEE conference on computer vision and pattern recognition, 2018, pp. 5639–5647.
+
+
+      
+
+[15]
+
+L. Liu, B. Fu, M. D. Wong, and E. F. Young, “Xplace: An extremely fast and extensible global placement framework,” in Proceedings of the 59th ACM/IEEE Design Automation Conference, 2022, pp. 1309–1314.
+
+
+      
+
+[16]
+
+Y. Sun, T. Chen, Q. V. H. Nguyen, and H. Yin, “Tinyad: Memory-efficient anomaly detection for time-series data in industrial iot,” IEEE Transactions on Industrial Informatics, vol. 20, no. 1, pp. 824–834, 2023.
+
+
+      
+
+[17]
+
+J. Yu and T. S. Huang, “Universally slimmable networks and improved training techniques,” in Proceedings of the IEEE/CVF international conference on computer vision, 2019, pp. 1803–1811.
+
+
+      
+
+[18]
+
+H. Pratt, B. Williams, F. Coenen, and Y. Zheng, “Fcnn: Fourier convolutional neural networks,” in Machine Learning and Knowledge Discovery in Databases: European Conference, ECML PKDD 2017, Skopje, Macedonia, September 18–22, 2017, Proceedings, Part I 17. Springer, 2017, pp. 786–798.
+
+
+      
+
+[19]
+
+C. Zhao, Y. Chen, Y. Feng, and S. Yang, “Efficient synthesis of large-scale time-modulated antenna arrays using artificial neural networks and inverse fft,” IEEE Transactions on Antennas and Propagation, vol. 72, no. 2, pp. 1568–1580, 2023.
+
+
+      
+
+[20]
+
+O. Rippel, J. Snoek, and R. P. Adams, “Spectral representations for convolutional neural networks,” Advances in neural information processing systems, vol. 28, 2015.
+
+
+      
+
+[21]
+
+J. Lee-Thorp, J. Ainslie, I. Eckstein, and S. Ontanon, “Fnet: Mixing tokens with fourier transforms,” arXiv preprint arXiv:2105.03824, 2021.
+
+
+      
+
+[22]
+
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen et al., “Lora: Low-rank adaptation of large language models.” ICLR, vol. 1, no. 2, p. 3, 2022.
+
+
+      
+
+[23]
+
+A. V. Oppenheim, A. S. Willsky, and S. H. Nawab, “Signals & systems,” 1996.
+
+
+      
+
+[24]
+
+J. W. Cooley and J. W. Tukey, “An algorithm for the machine calculation of complex fourier series,” Mathematics of computation, vol. 19, no. 90, pp. 297–301, 1965.
+
+
+      
+
+[25]
+
+A. Paszke, S. Gross, S. Chintala, G. Chanan, E. Yang, Z. DeVito, Z. Lin, A. Desmaison, L. Antiga, and A. Lerer, “Automatic differentiation in pytorch,” in NIPS-W, 2017.
+
+
+    
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

@@ -1,0 +1,2517 @@
+
+
+
+Training with Fewer Bits: Unlocking Edge LLMs Training with Stochastic Rounding
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Works
+
+
+2.1 Mixed-Precision Training
+
+2.2 Quantization-Aware Training
+
+
+2.2.1 Stochastic Rounding
+
+2.2.2 Mixed-Precision Matrix Multiplication
+
+
+
+3 A General Framework for Mixed-Precision SGD
+
+
+3.1 Mixed-Precision SGD with Deterministic Rounding
+
+3.2 Weight-Only QAT
+
+3.3 Stochastic Rounding Mixed-Precision SGD for QAT Objectives
+
+
+4 Convergence Analysis
+
+
+4.1 Bias from weight quantization
+
+4.2 Variance Reduction via Mini-Batching for Per-Sample Quantization
+
+4.3 Convergence Theorem
+
+
+5 Experiment
+
+6 Practical Implications
+
+
+6.1 Trading Precision for Batch Size on Edge Devices
+
+6.2 Hardware Overhead of Stochastic Rounding
+
+
+7 Conclusion
+
+References
+
+A Proof of Lemma 
+
+B Proof of MSE Decomposition in Lemma 
+
+C Proof of Lemma 
+
+D Proof of Theorem 
+
+
+Step 1: ℒ\mathcal{L}-smoothness.
+
+Step 2: Bounds using the bias lemma.
+
+Step 3: Substitute () and () into ().
+
+Step 4: Rearrangement and Young’s inequality.
+
+Step 5: Telescoping
+
+
+E Experiment setup
+
+F Licenses, Models, and Datasets
+
+G Potential Risk
+
+H Use Of AI Assistants
+
+
+
+
+  
+    License: CC BY-SA 4.0
+  
+  
+arXiv:2511.00874v1 [cs.LG] 02 Nov 2025
+
+
+
+Training with Fewer Bits: Unlocking Edge LLMs Training with Stochastic Rounding
+
+
+Taowen Liu
+
+Affiliation: Department of Electrical and Electronic Engineering
+
+  
+Marta Andronic
+
+Affiliation: Imperial College London
+
+  
+Deniz Gündüz
+
+Affiliation: London, UK
+
+  
+George A. Constantinides
+
+Affiliation: {tony.liu20, marta.andronic18, d.gunduz, g.constantinides}@imperial.ac.uk
+
+
+Abstract
+    
+
+LLM training is resource-intensive. Quantized training improves computational and memory efficiency but introduces quantization noise, which can hinder convergence and degrade model accuracy. Stochastic Rounding (SR) has emerged as a theoretically attractive alternative to deterministic rounding, offering unbiased gradient estimates. However, its interaction with other training factors—especially batch size—remains underexplored. In this paper, we present a theoretical and empirical study of mini-batch stochastic gradient descent (SGD) with SR, showing that increased batch sizes can compensate for reduced precision during backpropagation. Furthermore, we show that quantizing weights and activations impacts gradient variance in distinct ways. Our experiments validate these theoretical insights.
+  
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Training large language models (LLMs) demands significant computational and memory resources. Mixed-precision training, using lower-precision formats, offers a crucial path to efficiency Micikevicius et al. (2017); Das et al. (2018); Wu et al. (2018); Lee et al. (2023), enabling training on edge devices Kandala and Varshney (2024). However, reduced precision introduces quantization noise, potentially hindering convergence. Stochastic rounding (SR) Croci et al. (2022) provides an attractive, unbiased alternative to deterministic rounding methods for managing this noise. As shown in Figure 1, SR can maintain training stability and performance where round-to-nearest (RTN) fails, especially under aggressive quantization.
+
+
+
+Despite SR’s advantages, its practical interaction with mini-batch stochastic gradient descent (SGD), particularly the role of batch size in mitigating SR-induced noise, remains underexplored. Key questions persist: Can larger batch sizes—a common variance reduction tool—effectively counteract SR noise? How does this apply distinctly to quantizing shared model weights versus per-sample activations and gradients? And crucially, how does SR’s variance impact SGD convergence guarantees? Addressing these is vital for establishing theoretically grounded guidelines for optimal precision, rounding, and batch size selection, especially to unlock aggressive quantization for training LLMs on edge devices.
+
+
+
+Although prior work has explored mixed-precision training empirically Micikevicius et al. (2017); Blake et al. (2023); Peng et al. (2023) and theoretically analyzed aspects like gradient quantization for efficient communication (Xia et al., 2021; Xia et al., 2022; Xia et al., 2025; Xia et al., 2024) or weight quantization Li et al. (2017), a rigorous understanding of low-precision arithmetic within the backpropagation process itself, combined with the specific variance characteristics introduced by SR in a mini-batch context, remains limited. Chen et al. (2020) analyzed the impact of quantization error but did not explicitly incorporate batch size as a variable interacting with different sources of SR noise.
+
+
+
+This paper addresses this gap through a theoretical and empirical analysis of SR within mini-batch SGD. We explicitly model and differentiate the statistical properties of noise from quantizing shared weights versus per-sample activations and gradients during backpropagation. Our core theoretical finding, supported by empirical validation, is that increased batch sizes can effectively compensate for reduced precision during backpropagation by mitigating SR-induced variance from per-sample operations. Specifically, we demonstrate that reducing precision in activation and gradient quantization can be offset by a quantifiable increase in batch size—for instance, a 1-bit reduction may be balanced by at most a fourfold batch increase to maintain convergence quality, with practical increases often being milder.
+
+
+
+Our main contributions are:
+
+
+
+
+• 
+
+
+We develop a comprehensive theoretical analysis that explicitly models the impact of mini-batch size on SGD convergence when employing SR for quantizing different components in the training pipeline. This framework distinguishes between noise originating from weight quantization and noise from per-sample activation and gradient quantization.
+
+
+• 
+
+
+Leveraging our framework, we prove that the variance introduced by stochastically rounding per-sample activations and their gradients during backpropagation (specifically, for computing weight gradients like A^i​nT​∇A^o​u​t\widehat{A}_{in}^{T}\widehat{\nabla A}_{out} and input activation gradients like ∇A^o​u​t​W^T\widehat{\nabla A}_{out}\widehat{W}^{T}) decays inversely with the mini-batch size (1/b1/b). This provides a theoretical underpinning for using larger batches to counteract reduced precision in these operations.
+
+
+• 
+
+
+We conduct experiments on both image classification and LLM fine-tuning to validate our theoretical predictions. These experiments demonstrate SR’s superiority over RTN and confirm the predicted batch size scaling effect. From these results, we derive practical guidelines quantifying the trade-off, e.g., showing that a 1-bit precision reduction in activation/gradient quantization can be compensated by approximately doubling the batch size in practice to maintain similar convergence behavior.
+
+
+
+
+
+
+
+2 Related Works
+
+
+
+
+2.1 Mixed-Precision Training
+
+
+
+Mixed-precision training has emerged as a crucial approach for efficient LLMs training by quantizing weights, activations, and gradients. Typically, general matrix-matrix multiplication (GEMM) operations are performed in mixed-precision during gradient computation. Early research demonstrated the viability of training with reduced precision using FP16 Gupta et al. (2015); Micikevicius et al. (2017) and INT16 Das et al. (2018). The field progressed with the development of FP8-based methods Wang et al. (2018b); Banner et al. (2018); Yang et al. (2020) and even 4-bit methods Sun et al. (2020); Chmiel et al. (2021). Various techniques have been proposed to address the challenges of mixed-precision training, including loss scaling Micikevicius et al. (2017), precision-aware parameter initialization Blake et al. (2023), and blockwise quantization Peng et al. (2023).
+
+
+
+
+
+2.2 Quantization-Aware Training
+
+
+
+Quantization-aware training (QAT) represents another significant direction, focusing on learning quantized weights during training Hubara et al. (2018). Researchers have explored diverse approaches, including uniform and non-uniform quantization methods Zhou et al. (2017), mixed-precision quantization Dong et al. (2019), and learned quantization strategies Esser et al. (2019).
+
+
+Figure 1: Stochastic rounding (SR) achieves higher accuracy with larger batch sizes, while round-to-nearest (RTN) fails to converge at the same precision. 22
+              2
+              
+              
+              
+              
+              
+              
+              
+            Validation accuracy of WideResNet-16 on CIFAR-10.
+
+
+
+
+2.2.1 Stochastic Rounding
+
+
+
+Stochastic rounding (SR) Croci et al. (2022); Xia et al. (2021); Xia et al. (2022); Xia et al. (2025); Xia et al. (2024) is a probabilistic technique used to mitigate the errors introduced by quantization, especially in low-precision arithmetic by providing unbiased estimates of quantized values. Most theoretical analyses of mixed-precision training have focused on gradient quantization for communication efficiency or storage efficiency Xia et al. (2021); Xia et al. (2022); Xia et al. (2025); Xia et al. (2024). Chen et al. (2020) proposed a framework for analyzing the impact of gradient quantization on convergence properties. SR randomly rounds the value to one of the two nearest levels, with probabilities proportional to the distance of the value from each level. SR can be efficiently implemented in hardware using a pseudo-random number generator such as a linear feedback shift register (LFSR). SR has been adopted in modern hardware implementations such as Graphcore processors Knowles (2021). To define SR formally, we first define the threshold quantization function, which can express both round-to-nearest and stochastic rounding.
+
+
+Definition 1 (Threshold Quantization Function).
+
+
+Let xx be the number to be quantized, let Δ\Delta be the precision level, and let ϵ\epsilon be the threshold. The threshold quantization function is defined as:
+
+
+
+
+
+ℚΔ​(x,ϵ)=Δ⋅{⌊xΔ⌋,when ​xΔ−⌊xΔ⌋<ϵ⌊xΔ+1⌋,otherwise\begin{split}\mathbb{Q}_{\Delta}(x,\epsilon)=\Delta\cdot\begin{cases}\lfloor\frac{x}{\Delta}\rfloor,\text{when }\frac{x}{\Delta}-\lfloor\frac{x}{\Delta}\rfloor<\epsilon\\
+\lfloor\frac{x}{\Delta}+1\rfloor,\text{otherwise}\end{cases}\end{split}
+
+(1)
+
+
+Note: Specifically, when Δ=0\Delta=0, for any ϵ\epsilon, define ℚ0​(x,ϵ)=x\mathbb{Q}_{0}(x,\epsilon)=x.
+
+
+
+Definition 2 (Round-to-nearest (RTN)).
+
+
+Given a real number xx and a quantization step size Δ\Delta, the RTN quantization of xx is defined as:
+
+
+
+
+
+x^=ℚΔ​(x,12),\hat{x}=\mathbb{Q}_{\Delta}(x,\frac{1}{2}),
+
+(2)
+
+
+where rounding is performed towards positive infinity in the event of a tie.
+
+
+
+Definition 3 (Stochastic Rounding (SR)).
+
+
+Given a real number xx, a quantization step size Δ\Delta, and a randomly sampled threshold ϵ∼U⁡[0,1]\epsilon\sim U[0,1], the SR quantization of xx is defined as:
+
+
+
+
+
+x^=ℚΔ​(x,ϵ).\hat{x}=\mathbb{Q}_{\Delta}(x,\epsilon).
+
+(3)
+
+
+A matrix stochastic rounding is an element-wise stochastic rounding with the thresholds drawn independently for each element.
+
+
+
+
+SR provides an unbiased estimator of the true arithmetic result, though this accuracy comes at the cost of increased variance compared to deterministic methods. For example, consider summing the value 0.70.7 exactly ten times using integer arithmetic. Deterministic RTN consistently rounds 0.70.7 up to 11, yielding a fixed sum of 1010. This deterministic approach introduces a bias of +3+3, as the exact sum should be 77, but it exhibits zero variance. In contrast, SR probabilistically rounds 0.70.7 either up to 11 with a 70%70\% probability or down to 00 with a 30%30\% probability. Consequently, repeated summations using SR yield varying outcomes such as 66, 77, or 88. Crucially, the expected sum over many trials converges precisely to the unbiased value of 77.
+
+
+
+
+
+2.2.2 Mixed-Precision Matrix Multiplication
+
+
+
+In LLMs training, the most arithmetic-intensive operation is matrix multiplication in linear or convolution layers. In accelerators like GPUs, the mixed-precision multiplication performs the scalar multiplication operations in low precision and the accumulation in high precision. Mathematically, this is equivalent to full-precision matrix multiplication of two quantized matrices. A^=ℚΔ​(A,ϵA),B^=ℚΔ​(B,ϵB)\hat{A}=\mathbb{Q}_{\Delta}(A,\epsilon_{A}),\hat{B}=\mathbb{Q}_{\Delta}(B,\epsilon_{B}). Therefore, A​BAB is approximated through A^​B^\hat{A}\hat{B}.
+
+
+
+
+
+
+
+3 A General Framework for Mixed-Precision SGD
+
+
+
+In mixed-precision SGD, matrix multiplications are performed using lower precision. This involves quantizing the layer’s input activations, its weight matrix, and the gradients backpropagated from the subsequent layer before they are used in the forward and backward pass matrix multiplications. The choice of quantization parameters (precision levels Δ\Delta and rounding thresholds ϵ\epsilon) for each of these affects training dynamics.
+
+
+
+
+
+
+
+Note: Forward and backward passes are deterministic for fixed ϵ\boldsymbol{\epsilon}. Stochasticity can arise if thresholds ϵ\epsilon are sampled, otherwise round-to-nearest is applied.
+Algorithm 1  Mixed-Precision Forward Pass
+
+
+              1:
+              
+              
+            function F(Ai​n,W,ΔAfwd,ϵAfwd,ΔWfwd,ϵWfwdA_{in},W,\Delta_{A}^{\text{fwd}},\epsilon_{A}^{\text{fwd}},\Delta_{W}^{\text{fwd}},\epsilon_{W}^{\text{fwd}})
+
+
+
+              2:
+              
+              
+              A^i​n←ℚΔAfwd​(Ai​n,ϵAfwd)\widehat{A}_{in}\leftarrow{\color[rgb]{0,0,0.6}\mathbb{Q}_{\Delta_{A}^{\text{fwd}}}({A_{in},\epsilon_{A}^{\text{fwd}}})}
+
+
+
+              3:
+              
+              
+              W^←ℚΔWfwd​(W,ϵWfwd)\widehat{W}\leftarrow{\color[rgb]{0,0,0.6}\mathbb{Q}_{\Delta_{W}^{\text{fwd}}}({W,\epsilon_{W}^{\text{fwd}}})}
+
+
+
+              4:
+              
+              
+              Ao​u​t←A^i​n​W^A_{out}\leftarrow\widehat{A}_{in}\widehat{W}
+
+
+
+              5:
+              
+              
+              return Ao​u​tA_{out}
+
+
+
+              6:
+              
+              
+            end function
+
+
+
+
+Algorithm 2  Mixed-Precision Backward Pass
+
+
+              1:
+              
+              
+            function B(Ai​n,W,∇Ao​u​t,ΔAbwd,ϵAbwd,…A_{in},W,\nabla A_{out},\Delta_{A}^{\text{bwd}},\epsilon_{A}^{\text{bwd}},\dots) 
+
+
+              2:
+              
+              
+              A^i​n←ℚΔAbwd​(Ai​n,ϵAbwd)\widehat{A}_{in}\leftarrow{\color[rgb]{0.7,0,0}\mathbb{Q}_{\Delta_{A}^{\text{bwd}}}({A_{in},\epsilon_{A}^{\text{bwd}}})}
+
+
+
+              3:
+              
+              
+              W^←ℚΔWbwd​(W,ϵWbwd)\widehat{W}\leftarrow{\color[rgb]{0.7,0,0}\mathbb{Q}_{\Delta_{W}^{\text{bwd}}}({W,\epsilon_{W}^{\text{bwd}}})}
+
+
+
+              4:
+              
+              
+              ∇^Ao​u​t←ℚΔ∇Abwd​(∇Ao​u​t,ϵ∇Abwd)\widehat{\nabla}_{A_{out}}\leftarrow{\color[rgb]{0.7,0,0}\mathbb{Q}_{\Delta_{\nabla A}^{\text{bwd}}}({\nabla A_{out},\epsilon_{\nabla A}^{\text{bwd}}})}
+
+
+
+              5:
+              
+              
+              ∇Ai​n←∇^Ao​u​t​W^T\nabla A_{in}\leftarrow\widehat{\nabla}_{A_{out}}\widehat{W}^{T}
+
+
+
+              6:
+              
+              
+              ∇W←A^i​nT​∇^Ao​u​t\nabla W\leftarrow\widehat{A}_{in}^{T}\widehat{\nabla}_{A_{out}}
+
+
+
+              7:
+              
+              
+              return ∇Ai​n,∇W\nabla A_{in},\nabla W
+
+
+
+              8:
+              
+              
+            end function
+
+
+
+
+
+ℚΔAfwd\mathbb{Q}_{\Delta_{A}^{\text{fwd}}}ℚΔWfwd\mathbb{Q}_{\Delta_{W}^{\text{fwd}}}×\timesAinA_{\text{in}}WWAoutA_{\text{out}}ℚΔWbwd\mathbb{Q}_{\Delta_{W}^{\text{bwd}}}ℚΔAbwd\mathbb{Q}_{\Delta_{A}^{\text{bwd}}}×\times×\timesℚΔ∇Abwd\mathbb{Q}_{\Delta_{\nabla A}^{\text{bwd}}}∇Aout\nabla A_{\mathrm{out}}∇Ain\nabla A_{\text{in}}∇W\nabla W
+
+Figure 2: 
+The forward pass is in blue, and the backward pass in red. Solid arrows represent data flow, while dashed arrows indicate the flow of quantized values.
+
+
+
+
+Our analysis focuses on the quantization within linear layers (including convolutional layers viewed as matrix multiplications), as they typically dominate the computational cost Joshi et al. (2020). Consider a network with nn linear layers, indexed i=1,…,ni=1,\dots,n. The weights for linear layers are 𝒘=W1,…,Wn\boldsymbol{w}={W_{1},\dots,W_{n}}. The input activation to layer ii is Ai−1A_{i-1}, the weight is WiW_{i}, and the output activation is AiA_{i}. xx and yy are the network input and label, respectively. For simplicity, we exclude the bias. We denote ∇Ai\nabla A_{i} as the gradient of the loss LL with respect to AiA_{i}. We also denote f⁡(𝒘)=𝔼x,y​[L⁡(𝒘,x,y)]f(\boldsymbol{w})=\mathbb{E}_{x,y}[L(\boldsymbol{w},x,y)].
+
+
+
+For each layer, 55 quantization operations are involved. The exact quantization operation behavior is exactly defined through quantization thresholds ϵ\epsilon and quantization precision Δ\Delta. We define Δi={ΔAfwd,ΔWfwd,ΔAbwd,ΔWbwd,Δ∇Abwd}\Delta_{i}=\{{\color[rgb]{0,0,0.6}\Delta_{A}^{\mathrm{fwd}}},{\color[rgb]{0,0,0.6}\Delta_{W}^{\mathrm{fwd}}},{\color[rgb]{0.7,0,0}\Delta_{A}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\Delta_{W}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\Delta_{\nabla A}^{\mathrm{bwd}}}\} and ϵi={ϵAfwd,ϵWfwd,ϵAbwd,ϵWbwd,ϵ∇Abwd}\epsilon_{i}=\{{\color[rgb]{0,0,0.6}\epsilon_{A}^{\mathrm{fwd}}},{\color[rgb]{0,0,0.6}\epsilon_{W}^{\mathrm{fwd}}},{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\epsilon_{W}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}}\}. Let 𝚫={Δi}i=1n\boldsymbol{\Delta}=\{\Delta_{i}\}_{i=1}^{n} and ϵ={ϵi}i=1n\boldsymbol{\epsilon}=\{\epsilon_{i}\}_{i=1}^{n} represent the collection of all quantization parameters for the entire network.
+
+
+Definition 4 (Gradient Approximation).
+
+
+The gradient approximation g⁡(𝐰,x,y,𝚫,ϵ)g(\boldsymbol{w},x,y,\boldsymbol{\Delta},\boldsymbol{\epsilon}) for a sample (x,y)(x,y) is computed via the forward and backward passes described in Algorithms 1,2 and Figure 2.
+
+
+
+
+
+3.1 Mixed-Precision SGD with Deterministic Rounding
+
+
+
+One approach is to use round-to-nearest (RTN) rounding. This corresponds to setting all quantization thresholds ϵ\boldsymbol{\epsilon} to 0.5. The approximate gradient is then computed as g⁡(𝒘,x,y,𝚫,ϵ0.5)g(\boldsymbol{w},x,y,\boldsymbol{\Delta},\boldsymbol{\epsilon}_{0.5}), where 𝚫\boldsymbol{\Delta} contains the desired low-precision levels. A drawback of this approach is that deterministic rounding introduces systematic bias. Consequently, the resulting approximate gradient g⁡(𝒘,x,y,𝚫,ϵ0.5)g(\boldsymbol{w},x,y,\boldsymbol{\Delta},\boldsymbol{\epsilon}_{0.5}) is usually a biased estimator of the true gradient ∇𝒘L​(𝒘,x,y)\nabla_{\boldsymbol{w}}L(\boldsymbol{w},x,y), unless extreme cases, for example, the intermediate values are exactly lying on the quantization points. This means that even when averaged over the data distribution, the expected approximate gradient may not equal the true expected gradient:
+
+
+
+
+
+𝔼x,y​[g⁡(𝒘,x,y,𝚫,ϵ0.5)]≠𝔼x,y​[∇𝒘L​(𝒘,x,y)].\mathbb{E}_{x,y}\left[g(\boldsymbol{w},x,y,\boldsymbol{\Delta},\boldsymbol{\epsilon}_{0.5})\right]\neq\mathbb{E}_{x,y}\left[\nabla_{\boldsymbol{w}}L(\boldsymbol{w},x,y)\right].
+
+(4)
+
+
+
+
+This lack of unbiasedness complicates theoretical convergence analysis, as many standard SGD proofs rely on the assumption of an unbiased gradient estimator.
+
+
+
+
+
+3.2 Weight-Only QAT
+
+
+
+In a weight-only QAT setup Jacob et al. (2018), the weight is quantized using the same threshold and precision in both forward and backward passes.
+
+
+
+In our framework g⁡(𝒘,x,y,𝚫,ϵ)g(\boldsymbol{w},x,y,\boldsymbol{\Delta},\boldsymbol{\epsilon}), this strategy corresponds to the following settings: quantize weight 𝒘^=𝒘^fwd=𝒘^bwd=ℚΔ​𝒘​(𝒘,ϵ𝒘)\widehat{\boldsymbol{w}}=\widehat{\boldsymbol{w}}^{\mathrm{fwd}}=\widehat{\boldsymbol{w}}^{\mathrm{bwd}}=\mathbb{Q}_{\Delta\boldsymbol{w}}(\boldsymbol{w},\epsilon_{\boldsymbol{w}}) and keep the activations/gradients in high precision ΔAfwd=ΔAbwd=Δ∇Abwd=0{\color[rgb]{0,0,0.6}\Delta_{A}^{\mathrm{fwd}}}={\color[rgb]{0.7,0,0}\Delta_{A}^{\mathrm{bwd}}}={\color[rgb]{0.7,0,0}\Delta_{\nabla A}^{\mathrm{bwd}}}=0. While the resulting solution may differ from that obtained with full-precision SGD, it is known that SGD for weight-only QAT can converge near a stationary point Li et al. (2017). The quantization threshold can either be selected deterministically or stochastically.
+
+
+
+Mathematically, the gradient approximation gg with this setup is equivalent to evaluating the loss with quantized weights, and then computing gradients with respect to the quantized weights.
+
+
+
+
+
+g⁡(𝒘,x,y,𝚫,ϵ)=∇𝒘^tL​(𝒘^t,x,y)g(\boldsymbol{w},x,y,\boldsymbol{\Delta},\boldsymbol{\epsilon})=\nabla_{\widehat{\boldsymbol{w}}_{t}}L(\widehat{\boldsymbol{w}}_{t},x,y)
+
+(5)
+
+
+
+
+It is also worth noting that only weights are quantized; the potential for hardware acceleration from mixed-precision units is limited. This motivates our exploration of stochastic rounding for other components in the following section.
+
+
+
+
+
+3.3 Stochastic Rounding Mixed-Precision SGD for QAT Objectives
+
+
+
+Our goal is to compute an estimate g⁡(𝒘,x,y,𝚫,ϵ)g(\boldsymbol{w},x,y,\boldsymbol{\Delta},\boldsymbol{\epsilon}) of the QAT gradient ∇𝒘^L​(𝒘^,x,y)\nabla_{\widehat{\boldsymbol{w}}}L(\widehat{\boldsymbol{w}},x,y) such that the estimate is unbiased and performing computation in low precision. SR can be employed in the backward pass Chen et al. (2020).
+
+
+AinA_{\text{in}}WWℚΔWfwd\mathbb{Q}_{{\color[rgb]{0,0,0.6}\Delta_{W}^{\mathrm{fwd}}}}×\timesAoutA_{\mathrm{out}}×\times×\times∇Aout\nabla A_{\mathrm{out}}∇Ain\nabla A_{\mathrm{in}}∇W\nabla WℚΔ∇Abwd\mathbb{Q}_{{\color[rgb]{0.7,0,0}\Delta_{\nabla A}^{\mathrm{bwd}}}}ℚΔAbwd\mathbb{Q}_{{\color[rgb]{0.7,0,0}\Delta_{A}^{\mathrm{bwd}}}}
+
+Figure 3: 
+Stochastic Rounding Mixed-Precision SGD for QAT Objectives: Weight quantization is shared across the forward and backward passes. Activation is kept with high precision in the forward pass.
+
+
+
+
+To achieve this, weights in both forward and backward pass, as well as activations/gradients in backward pass, are quantized in low precision ΔWfwd=ΔWbwd=ΔAbwd=Δ∇Abwd=Δ{\color[rgb]{0,0,0.6}\Delta_{W}^{\mathrm{fwd}}}={\color[rgb]{0.7,0,0}\Delta_{W}^{\mathrm{bwd}}}={\color[rgb]{0.7,0,0}\Delta_{A}^{\mathrm{bwd}}}={\color[rgb]{0.7,0,0}\Delta_{\nabla A}^{\mathrm{bwd}}}=\Delta. Forward pass activation remains high precision to ensure convergence ΔAfwd=0{\color[rgb]{0,0,0.6}\Delta_{A}^{\mathrm{fwd}}}=0. Activations/gradients are stochastically quantized; ϵAbwd{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}} and ϵ∇Abwd{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}} are sampled from U⁡[0,1]U[0,1]. Weight quantization threshold ϵ𝒘\epsilon_{\boldsymbol{w}} can be either stochastic or deterministic, which is discussed later in section 4.1. Denote (𝚫∗,ϵ∗)(\boldsymbol{\Delta}^{\ast},\boldsymbol{\epsilon}^{\ast}) to be the quantization parameters. This approach is captured by figure 3. Under these conditions, the resulting approximate gradient g⁡(𝒘,x,y,𝚫∗,ϵ∗)g(\boldsymbol{w},x,y,\boldsymbol{\Delta}^{\ast},\boldsymbol{\epsilon}^{\ast}) is an unbiased estimator of ∇𝒘^L​(𝒘^,x,y)\nabla_{\widehat{\boldsymbol{w}}}L(\widehat{\boldsymbol{w}},x,y):
+
+
+
+
+
+
+
+𝔼ϵAbwd,ϵ∇Abwd​[g⁡(𝒘,x,y,𝚫∗,ϵ∗)]=∇𝒘^L​(𝒘^,x,y).\mathbb{E}_{{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}}}\left[g(\boldsymbol{w},x,y,\boldsymbol{\Delta}^{\ast},\boldsymbol{\epsilon}^{\ast})\right]=\nabla_{\widehat{\boldsymbol{w}}}L(\widehat{\boldsymbol{w}},x,y).
+
+(6)
+
+
+Consequently, when taking expectation over the data distribution, the expected approximate gradient equals the expected QAT gradient:
+
+
+
+
+
+𝔼x,y,ϵAbwd,ϵ∇Abwd​[g⁡(𝒘,x,y,𝚫∗,ϵ∗)]=𝔼x,y​[∇𝒘^L​(𝒘^,x,y)].\begin{split}&\mathbb{E}_{x,y,{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}}}\left[g(\boldsymbol{w},x,y,\boldsymbol{\Delta}^{\ast},\boldsymbol{\epsilon}^{\ast})\right]\\
+=&\mathbb{E}_{x,y}\left[\nabla_{\widehat{\boldsymbol{w}}}L(\widehat{\boldsymbol{w}},x,y)\right].\end{split}
+
+(7)
+
+
+
+
+For mini-batch mixed-precision SGD, it corresponds to randomly sampling ϵAbwd{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}} and ϵ∇Abwd{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}} for each sample jj. However, the same copy of weight is used across a mini-batch, whether it is stochastically or deterministically quantized. We introduce the following simplified notation:
+
+
+Definition 5 (Stochastic Rounding Mini-batch Mixed-precision SGD).
+
+
+With a small abuse of notation, define a simplified notation for Stochastic Rounding Mini-batch Mixed-precision SGD
+
+
+
+
+
+G~​(𝒘)=1b​∑j=1bg⁡(CLOSE𝒘,xj,yj,𝚫∗,OPEN{ϵWfwd,ϵWbwd,ϵAbwd𝒋,ϵ∇Abwd𝒋}).\begin{split}\quad\tilde{G}(\boldsymbol{w})=\frac{1}{b}\sum_{j=1}^{b}g(&\boldsymbol{w},x^{j},y^{j},\boldsymbol{\Delta}^{\ast},\\
+&\{{\color[rgb]{0,0,0.6}\epsilon_{W}^{\mathrm{fwd}}},{\color[rgb]{0.7,0,0}\epsilon_{W}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}}^{\boldsymbol{j}},{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}}^{\boldsymbol{j}}\}).\end{split}
+
+(8)
+
+
+
+
+
+To emphasize, ϵWfwd{\color[rgb]{0,0,0.6}\epsilon_{W}^{\mathrm{fwd}}} and ϵWbwd{\color[rgb]{0.7,0,0}\epsilon_{W}^{\mathrm{bwd}}} do not have a superscript jj, whereas ϵAbwd𝒋{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}}^{\boldsymbol{j}} and ϵ∇Abwd𝒋{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}}^{\boldsymbol{j}} have superscript jj. For each mini-batch, the estimator G~​(𝒘)\tilde{G}(\boldsymbol{w}) remains an unbiased estimator of the mini-batch weight only QAT gradient:
+
+
+
+
+
+𝔼(x,y)∈batch,ϵAbwd,ϵ∇Abwd​[G~​(𝒘t)]=𝔼(x,y)​[∇𝒘^tL​(𝒘^t,x,y)]=∇𝒘^f​(𝒘^).\begin{split}&\mathbb{E}_{(x,y)\in\mathrm{batch},{\color[rgb]{0.7,0,0}\epsilon_{A}^{\mathrm{bwd}}},{\color[rgb]{0.7,0,0}\epsilon_{\nabla A}^{\mathrm{bwd}}}}[\tilde{G}(\boldsymbol{w}_{t})]\\
+=&\mathbb{E}_{(x,y)}[\nabla_{\widehat{\boldsymbol{w}}_{t}}L(\widehat{\boldsymbol{w}}_{t},x,y)]=\nabla_{\widehat{\boldsymbol{w}}}f(\widehat{\boldsymbol{w}}).\end{split}
+
+(9)
+
+
+
+
+
+
+
+4 Convergence Analysis
+
+
+
+This section presents a theoretical analysis of the convergence properties of mini-batch mixed-precision SGD in a non-convex setting. We aim to understand how weight quantization and activation/gradient quantization interact with the mini-batch size and hence affect convergence.
+
+
+
+The SGD update rule is given by:
+
+
+
+
+
+𝒘t+1=𝒘t−ηt​G~​(𝒘t),\boldsymbol{w}_{t+1}=\boldsymbol{w}_{t}-\eta_{t}\tilde{G}(\boldsymbol{w}_{t}),
+
+(10)
+
+
+where ηt\eta_{t} is the learning rate at iteration tt, and G~​(𝒘t)\tilde{G}(\boldsymbol{w}_{t}) is the mini-batch gradient estimator computed using low-precision arithmetic.
+
+
+
+One aspect of our analysis is the nature of this estimator. We denote 𝔼t[⋅]=𝔼[⋅|𝒘t]\mathbb{E}_{t}[\cdot]=\mathbb{E}[\cdot|\boldsymbol{w}_{t}] as the expectation conditional on 𝒘t\boldsymbol{w}_{t}. As stated in Equation 9, 𝔼t​[G~​(𝒘t)]=∇𝒘^tf​(𝒘^t)\mathbb{E}_{t}[\tilde{G}(\boldsymbol{w}_{t})]=\nabla_{\widehat{\boldsymbol{w}}_{t}}f(\widehat{\boldsymbol{w}}_{t}), meaning G~​(𝒘t)\tilde{G}(\boldsymbol{w}_{t}) is an unbiased gradient estimator of the QAT objective f⁡(𝒘^)f(\widehat{\boldsymbol{w}}). However, since ∇𝒘^tf​(𝒘^t)\nabla_{\widehat{\boldsymbol{w}}_{t}}f(\widehat{\boldsymbol{w}}_{t}) may differ from the true gradient ∇f​(𝒘t)\nabla f(\boldsymbol{w}_{t}), our SGD algorithm operates with a potentially biased estimate of the gradient of our ultimate objective.
+
+
+
+Another crucial aspect of our analysis involves quantifying the total variance of this estimator G~​(𝒘t)\tilde{G}(\boldsymbol{w}_{t}) and understanding how its components behave, particularly in relation to the mini-batch size bb. This variance arises from two primary sources: sampling variance as well as variance introduced by stochastic rounding. Our analysis assumes that quantization errors are i.i.d. per-sample. This is a reasonable assumption in our framework, as stochastic rounding is performed independently on each number before multiplication, and accumulation is performed in high precision. A key insight is that SR variance, similar to sampling variance, diminishes as the mini-batch size bb increases. Intuitively, because SR is applied independently to each of the bb samples’ activations/gradients, the errors introduced by these quantization steps tend to average out across the mini-batch. Lemma 3 provides a concrete derivation of this 1/b1/b scaling.
+
+
+
+The interplay between the bias and the two sources of variance (sampling and per-sample SR, both influenced by batch size) is the core of our convergence analysis. We operate on assumptions:
+
+
+Assumption 1 (Smoothness and Boundedness).
+
+
+The true loss function L⁡(𝐰,x,y)L(\boldsymbol{w},x,y) is ℒ\mathcal{L}-smooth, meaning its gradient is ℒ\mathcal{L}-Lipschitz continuous:
+‖∇L​(𝐰,x,y)−∇L​(𝐯,x,y)‖≤ℒ​‖𝐰−𝐯‖\|\nabla L(\boldsymbol{w},x,y)-\nabla L(\mathbf{v},x,y)\|\leq\mathcal{L}\|\boldsymbol{w}-\mathbf{v}\| for all 𝐰,𝐯\boldsymbol{w},\mathbf{v}.
+Furthermore, L⁡(𝐰,x,y)L(\boldsymbol{w},x,y) is bounded below by LminL_{\min}, i.e., L⁡(𝐰,x,y)≥LminL(\boldsymbol{w},x,y)\geq L_{\min}.
+
+
+
+
+
+4.1 Bias from weight quantization
+
+
+
+The use of quantized weights 𝒘^\widehat{\boldsymbol{w}} instead of full-precision weights 𝒘\boldsymbol{w} when defining the target gradient introduces a systematic bias. The following lemma bounds this bias.
+
+
+Lemma 1 (Bounded Gradient Bias from Weight Quantization).
+
+
+Let 𝐰^=ℚΔ​W​(𝐰,ϵW)\widehat{\boldsymbol{w}}=\mathbb{Q}_{\Delta W}(\boldsymbol{w},\epsilon_{W}) with quantization step Δ​W\Delta W. The difference between the QAT gradient ∇𝐰^L​(𝐰^,x,y)\nabla_{\widehat{\boldsymbol{w}}}L(\widehat{\boldsymbol{w}},x,y) and the true gradient ∇L​(𝐰,x,y)\nabla L(\boldsymbol{w},x,y) is uniformly bounded:
+
+
+
+
+
+‖∇𝒘^L​(𝒘^,x,y)−∇L​(𝒘,x,y)‖≤BW,\|\nabla_{\widehat{\boldsymbol{w}}}L(\widehat{\boldsymbol{w}},x,y)-\nabla L(\boldsymbol{w},x,y)\|\leq B_{W},
+
+(11)
+
+
+where BW=12​ℒ​d​ΔWB_{W}=\frac{1}{2}\mathcal{L}\sqrt{d}\Delta_{W} with RTN and BW=ℒ​d​ΔWB_{W}=\mathcal{L}\sqrt{d}\Delta_{W} with SR.
+
+
+
+Proof.
+
+
+The proof relies on the LL-smoothness of f⁡(𝒘)f(\boldsymbol{w}) and the bound on element-wise quantization error, ‖𝒘^−𝒘‖∝d​ΔW\|\widehat{\boldsymbol{w}}-\boldsymbol{w}\|\propto\sqrt{d}\Delta_{W}. A detailed derivation is provided in Appendix A.
+∎
+
+
+
+
+Lemma 1 establishes that the gradient bias BWB_{W} is proportional to the weight quantization precision ΔW\Delta_{W}. This bias term BWB_{W} will contribute to an error floor in our final convergence bound that is not reducible by increasing the mini-batch size bb.
+
+
+
+
+
+4.2 Variance Reduction via Mini-Batching for Per-Sample Quantization
+
+
+
+In addition to the bias, the gradient estimator G~​(𝐰t)\tilde{G}(\mathbf{w}_{t}) is subject to variance. This variance stems from both the stochastic sampling of data and the stochastic rounding. In this section, we focus on the computation ∇W=AT​Aout\nabla W=A^{T}A^{\mathrm{out}} since this would provide insight about why the variance of gradient estimator would decay by 1b\frac{1}{b}, whereas the variance of ∇A=Aout​WT\nabla A=A^{\mathrm{out}}W^{T} is independent from batch size.
+
+
+
+Consider the computation of a gradient component ∇Wi​j\nabla W_{ij} for a weight matrix. Let A∈ℝD×h1A\in\mathbb{R}^{D\times h_{1}} and Aout∈ℝD×h2A^{\mathrm{out}}\in\mathbb{R}^{D\times h_{2}} be the full-dataset activations and upstream gradients, respectively. The (i,j)(i,j)-th component of the true full-batch gradient is:
+
+
+
+
+
+∇Wi​j(full)=1D​∑k=1DAk​i​Ak​jout.\nabla W_{ij}^{\text{(full)}}\;=\;\frac{1}{D}\sum_{k=1}^{D}A_{ki}A^{\mathrm{out}}_{kj}.
+
+(12)
+
+
+
+
+For a mini-batch of bb samples, the corresponding component of the quantized gradient estimate is:
+
+
+
+
+
+∇^​Wi​j(quant-mini)=1b​∑k∈b​a​t​c​hℚΔA​(Ak​i,ϵAk​i)​ℚΔAout​(Ak​jout,ϵAk​jout),\begin{split}&\widehat{\nabla}W_{ij}^{\text{(quant-mini)}}\\
+=\;&\frac{1}{b}\sum_{k\in batch}\mathbb{Q}_{\Delta_{A}}(A_{ki},\epsilon_{A_{ki}})\,\mathbb{Q}_{\Delta_{A^{\mathrm{out}}}}(A^{\mathrm{out}}_{kj},\epsilon_{A^{\mathrm{out}}_{kj}}),\end{split}
+
+(13)
+
+
+where ϵAk​i\epsilon_{A_{ki}} and ϵAk​jout\epsilon_{A^{\mathrm{out}}_{kj}} are per-sample random thresholds for stochastic rounding.
+
+
+
+The following lemma characterizes the Mean Squared Error (MSE) of this quantized mini-batch estimate.
+
+
+Lemma 2 (Error Decomposition for Fully Quantized Gradient Component).
+
+
+Under assumption of stochastic rounding, the MSE of ∇^​Wi​j(quant-mini)\widehat{\nabla}W_{ij}^{\text{(quant-mini)}} with respect to ∇Wi​j(full)\nabla W_{ij}^{\text{(full)}} is:
+
+
+
+
+
+𝔼⁡[(∇Wi​j(full)−∇^​Wi​j(quant-mini))2]=Ti​js+Ti​jℚ,\begin{split}&\mathbb{E}\!\left[\left(\nabla W_{ij}^{\text{(full)}}-\widehat{\nabla}W_{ij}^{\text{(quant-mini)}}\right)^{2}\right]=T^{\text{s}}_{ij}+T^{\mathbb{Q}}_{ij},\end{split}
+
+(14)
+
+
+where
+
+
+
+
+
+
+
+
+
+
+Ti​js=𝔼⁡[(∇Wi​j(full)−1b​∑k∈batchAk​i​Ak​jout)2]Ti​jℚ=𝔼[1b∑k∈batch(Ak​i∇Aoutk​j−ℚ(Ak​i)ℚ(∇Aoutk​j))2].\begin{aligned} T^{\mathrm{s}}_{ij}&=\mathbb{E}\Big[(\nabla W_{ij}^{\text{(full)}}-\tfrac{1}{b}\!\sum_{k\in\text{batch}}A_{ki}A^{\mathrm{out}}_{kj})^{2}\Big]\\
+T^{\mathbb{Q}}_{ij}&=\mathbb{E}\Big[\tfrac{1}{b}\!\sum_{k\in\text{batch}}\big(A_{ki}\nabla A^{\mathrm{out}}_{kj}-\mathbb{Q}(A_{ki})\,\mathbb{Q}(\nabla A^{\mathrm{out}}_{kj})\big)^{2}\Big].\end{aligned}
+
+
+(15)
+
+
+
+
+
+The decomposition holds because the cross-term is zero due to the unbiased nature of stochastic rounding when conditioned on the mini-batch data. (See Appendix B for details).
+Standard SGD tells us that the sampling error Ti​jsT^{\text{s}}_{ij} can be reduced by increasing the batch size bb. We now show that the quantization error Ti​jℚT^{\mathbb{Q}}_{ij} also benefits from larger batch sizes.
+
+
+Lemma 3 (Quantization Error under Per-Sample SR Scaling and Batch Size).
+
+
+Let Ti​jℚT^{\mathbb{Q}}_{ij} be the quantization error term defined in Lemma 2.
+Assuming i.i.d. samples within each mini-batch and independent stochastic rounding for every element,
+
+
+
+
+
+
+
+
+Ti​jℚ≤1b​(𝔼⁡[Ak​i2]​σAout2+𝔼⁡[(Ak​jout)2]​σA2+σA2​σAout2)∝Cb⋅2−2​B.\begin{split}T^{\mathbb{Q}}_{ij}&\leq\;\frac{1}{b}\left(\mathbb{E}[A_{ki}^{2}]\sigma_{A^{\mathrm{out}}}^{2}+\mathbb{E}[(A^{\mathrm{out}}_{kj})^{2}]\sigma_{A}^{2}+\sigma_{A}^{2}\sigma_{A^{\mathrm{out}}}^{2}\right)\\
+&\propto\frac{C}{b}\cdot 2^{-2B}.\end{split}
+
+
+(16)
+
+
+
+
+
+Here σA2\sigma_{A}^{2} and σAout2\sigma_{A^{\mathrm{out}}}^{2} denote the quantization error variances of AA and AoutA^{\mathrm{out}}.
+For step size ΔX\Delta_{X}, we have σX2≤ΔX2\sigma_{X}^{2}\leq\Delta_{X}^{2}.
+With BB mantissa bits, Δ∝2−B\Delta\propto 2^{-B}, leading to σX2∝2−2​B\sigma_{X}^{2}\propto 2^{-2B}.
+The constant CC depends on the second moments of AA and AoutA^{\mathrm{out}}.
+A detailed proof is provided in Appendix C.
+
+
+
+Lemma 3 demonstrates that the SR variance component Ti​jℚT^{\mathbb{Q}}_{ij} decays inversely with the mini-batch size bb. This insight is crucial for understanding the trade-off depicted in Figure 4. Specifically, if reducing precision by 1 bit causes the 2−2​B2^{-2B} factor to increase by 44 times, this increase can be counteracted by increasing the batch size bb by a factor of 44 to maintain the same level of Ti​jℚT^{\mathbb{Q}}_{ij}. This provides a theoretical basis for the empirical observation that larger batch sizes can compensate for reduced precision when using SR for activations and gradients.
+
+
+Figure 4: To guarantee the same variance, increase batch size by at most 4×4\times when reducing 11 bit of precision.
+
+
+
+
+
+4.3 Convergence Theorem
+
+
+Assumption 2 (Bounded Gradient Variance Components).
+
+
+
+
+
+
+
+Let G^​(𝐰t)=𝔼(x,y)​[∇𝐰^tL​(𝐰^t,x,y)]\widehat{G}(\boldsymbol{w}_{t})=\mathbb{E}_{(x,y)}[\nabla_{\widehat{\boldsymbol{w}}_{t}}L(\widehat{\boldsymbol{w}}_{t},x,y)] be the expected QAT gradient. We assume the following for the stochastic gradient estimator G~​(𝐰t)\tilde{G}(\boldsymbol{w}_{t}):
+
+
+
+Sampling Variance: The variance of the true QAT gradients is bounded by σS2\sigma_{S}^{2}:
+
+
+
+
+
+
+
+𝔼(x,y)​‖∇𝒘^tL​(𝒘^t,x,y)−G^​(𝒘t)‖2≤σS2.\displaystyle\mathbb{E}_{(x,y)}\|\nabla_{\widehat{\boldsymbol{w}}_{t}}L(\widehat{\boldsymbol{w}}_{t},x,y)-\widehat{G}(\boldsymbol{w}_{t})\|^{2}\leq\sigma_{S}^{2}.
+
+(17)
+
+
+
+
+Quantization Noise Variance: The expected variance from stochastic rounding for a single sample, when estimating ∇𝐰^tL​(𝐰^t,x,y)\nabla_{\widehat{\boldsymbol{w}}_{t}}L(\widehat{\boldsymbol{w}}_{t},x,y) with g⁡(𝐰t,x,y,𝚫∗,ϵ∗)g(\boldsymbol{w}_{t},x,y,\boldsymbol{\Delta}^{\ast},\boldsymbol{\epsilon}^{\ast}), is bounded by σQ2\sigma_{Q}^{2}:
+
+
+
+
+
+
+
+𝔼x,y,ϵ∗\displaystyle\mathbb{E}_{x,y,\boldsymbol{\epsilon}^{\ast}}
+[‖g⁡(𝒘t,x,y,𝚫∗,ϵ∗)−∇𝒘^tL​(𝒘^t,x,y)‖2]\displaystyle\Bigl[\|g(\boldsymbol{w}_{t},x,y,\boldsymbol{\Delta}^{\ast},\boldsymbol{\epsilon}^{\ast})-\nabla_{\widehat{\boldsymbol{w}}_{t}}L(\widehat{\boldsymbol{w}}_{t},x,y)\|^{2}\Bigr]
+
+
+
+
+
+≤σQ2.\displaystyle\leq\sigma_{Q}^{2}.
+
+(18)
+
+
+
+
+The variance of the mini-batch gradient estimator G~​(𝐰t)\tilde{G}(\boldsymbol{w}_{t}) around G^​(𝐰t)\widehat{G}(\boldsymbol{w}_{t}) is bounded by:
+
+
+
+
+
+𝔼t​[‖G~​(𝒘t)−G^​(𝒘t)‖2]≤σS2+σQ2b,\mathbb{E}_{t}[\|\tilde{G}(\boldsymbol{w}_{t})-\widehat{G}(\boldsymbol{w}_{t})\|^{2}]\leq\frac{\sigma_{S}^{2}+\sigma_{Q}^{2}}{b},
+
+
+
+where bb is the mini-batch size.
+
+
+
+
+With the above setup and assumptions, we can state the convergence properties of the mixed-precision SGD algorithm.
+
+
+Theorem 1 (Convergence of SGD with Low-Precision Gradients).
+
+
+Under Assumptions 1 and 2, running low-precision SGD with a constant learning rate η≤1/4​ℒ\eta\leq 1/4\mathcal{L} for TT iterations, the average squared norm of the true gradient is bounded by:
+
+
+
+
+
+1T​∑t=0T−1𝔼⁡[‖∇L​(𝒘t)‖2]≤4​(L⁡(𝒘0)−Lmin)η​T+CB​BW2+CV​η​ℒ​(σS2+σQ2b),\begin{split}\frac{1}{T}\sum_{t=0}^{T-1}\mathbb{E}[\|\nabla L(\boldsymbol{w}_{t})\|^{2}]\leq\;\frac{4(L(\boldsymbol{w}_{0})-L_{\min})}{\eta T}\\
++C_{B}B_{W}^{2}+C_{V}\eta\mathcal{L}\left(\frac{\sigma_{S}^{2}+\sigma_{Q}^{2}}{b}\right),\end{split}
+
+(19)
+
+
+where CB=(2+4​η​ℒ)C_{B}=(2+4\eta\mathcal{L}) and CV=2C_{V}=2 are constants.
+
+
+
+
+
+
+(a) Gradient norm when trained with different batch sizes. The backward activations/gradients are RTN quantized. CIFAR-10, WideResNet-16Zagoruyko and Komodakis (2016).
+
+
+(b) Gradient norm when trained with different batch sizes. The backward activations/gradients are SR quantized. CIFAR-10, WideResNet-16.
+
+Figure 5: Practical experiments with image models. The error bars in (a) and (b) represent the 25th-75th percentiles across independent runs.
+
+
+
+The term 4​(L⁡(𝒘0)−Lmin)η​T\frac{4(L(\boldsymbol{w}_{0})-L_{\min})}{\eta T} diminishes as T→∞T\to\infty, indicating that the algorithm converges to a region where the expected squared gradient norm ‖∇L​(𝒘t)‖2\|\nabla L(\boldsymbol{w}_{t})\|^{2} is bounded by an error floor. The error from the difference between the QAT gradient ∇𝒘^L​(𝒘^)\nabla_{\widehat{\boldsymbol{w}}}L(\widehat{\boldsymbol{w}}) and the true gradient ∇L​(𝒘)\nabla L(\boldsymbol{w}) is not reduced by increasing the mini-batch size bb. The magnitude of BWB_{W} is primarily determined by the precision of weight quantization ΔW\Delta_{W}. The variance term CV​η​L​(σS2+σQ2)/bC_{V}\eta L(\sigma_{S}^{2}+\sigma_{Q}^{2})/b captures the noise from two sources: data sampling variance (σS2/b\sigma_{S}^{2}/b) and stochastic rounding variance. This entire variance contribution is inversely proportional to the mini-batch size bb. If activation/gradient precision is reduced, σQ2\sigma_{Q}^{2} increases (e.g., quadrupling if precision is reduced by 1 bit, as σQ2∝2−2​B\sigma_{Q}^{2}\propto 2^{-2B}). Theorem 1 shows that increasing the batch size bb can directly compensate for this increase in σQ2\sigma_{Q}^{2}, keeping the term (σS2+σQ2)/b(\sigma_{S}^{2}+\sigma_{Q}^{2})/b constant or even reducing it. This is a key mechanism for enabling aggressive quantization of activations/gradients.
+
+
+
+
+
+
+5 Experiment
+
+
+Figure 6: Gradient norm when trained with different batch sizes. The backward activations/gradients are SR quantized. LMSYS-chat, Llama-3.2-3B.
+
+
+
+Our experiments evaluate both gradient norms and downstream task performance, allowing us to verify the theoretical findings and examine their practical implications. Figure 5 reports results on CIFAR-10 and figure 6 reports results on LMSYS-Chat Zheng et al. (2023), showing that the degradation caused by SR in activation and gradient quantization can be substantially mitigated by increasing the batch size, whereas RTN does not benefit from such scaling.
+
+
+
+For downstream evaluation, we fine-tuned Llama-3.2-3B Dubey et al. (2024) on GSM8K Cobbe et al. (2021) using both Adam and SGD, and BERT-base-uncased Devlin et al. (2019) on the GLUE benchmark. The GSM8K results (Tables 1 and 2) are consistent with our theoretical predictions, showing clear accuracy improvements as the batch size increases across quantization formats. The GLUE Wang et al. (2018a) benchmark results (Table 3) further confirm this trend, with consistent gains across tasks. Taken together, our theoretical findings—validated by empirical evidence—provide actionable guidelines for training under tight resource constraints.
+
+
+Table 1: Llama-3.2B fine-tuning on GSM8K with Adam. Reported numbers are end-of-training accuracy.
+
+
+
+
+Quant / Batch Size
+8
+16
+32
+
+
+
+
+E4M0
+0.210
+0.265
+0.290
+
+
+E4M1
+0.245
+0.275
+0.345
+
+
+E4M2
+0.260
+0.305
+0.340
+
+
+
+
+Table 2: Llama-3.2B fine-tuning on GSM8K with SGD. Reported numbers are end-of-training accuracy.
+
+
+
+
+Quant / Batch Size
+8
+32
+
+
+
+
+E4M0
+0.180
+0.310
+
+
+E4M1
+0.290
+0.390
+
+
+E4M2
+0.315
+0.365
+
+
+
+
+Table 3: Fine-tuning BERT-base-uncased on GLUE benchmark tasks. We observe a general trend of improved scores as the batch size increases. 
+†Matthews correlation coefficient. ‡Pearson/Spearman correlation coefficients.
+
+
+
+
+
+Task
+Quant
+16
+32
+64
+128
+256
+
+
+
+
+CoLA†
+E4M0
+0.332
+0.442
+0.447
+0.485
+0.528
+
+
+
+E4M1
+0.341
+0.501
+0.404
+0.560
+0.564
+
+
+
+E4M2
+0.408
+0.443
+0.539
+0.580
+0.618
+
+
+MRPC
+E4M0
+0.815
+0.820
+0.840
+0.853
+0.862
+
+
+
+E4M1
+0.825
+0.826
+0.847
+0.853
+0.861
+
+
+
+E4M2
+0.846
+0.856
+0.879
+0.883
+0.908
+
+
+MNLI
+E4M0
+0.619
+0.647
+0.683
+0.717
+0.745
+
+
+
+E4M1
+0.652
+0.689
+0.712
+0.755
+0.782
+
+
+
+E4M2
+0.674
+0.731
+0.755
+0.777
+0.793
+
+
+QNLI
+E4M0
+0.766
+0.780
+0.820
+0.827
+0.826
+
+
+
+E4M1
+0.797
+0.837
+0.833
+0.846
+0.869
+
+
+
+E4M2
+0.818
+0.840
+0.862
+0.868
+0.898
+
+
+QQP
+E4M0
+0.732
+0.743
+0.768
+0.748
+0.806
+
+
+
+E4M1
+0.755
+0.768
+0.793
+0.808
+0.820
+
+
+
+E4M2
+0.773
+0.856
+0.799
+0.822
+0.835
+
+
+RTE
+E4M0
+0.553
+0.446
+0.511
+0.525
+0.554
+
+
+
+E4M1
+0.504
+0.489
+0.504
+0.482
+0.468
+
+
+
+E4M2
+0.540
+0.504
+0.518
+0.489
+0.554
+
+
+STS-B‡
+E4M0
+0.757
+0.816
+0.824
+0.824
+0.842
+
+
+
+E4M1
+0.808
+0.845
+0.833
+0.843
+0.845
+
+
+
+E4M2
+0.789
+0.826
+0.839
+0.848
+0.847
+
+
+SST-2
+E4M0
+0.869
+0.862
+0.862
+0.897
+0.897
+
+
+
+E4M1
+0.876
+0.873
+0.878
+0.901
+0.908
+
+
+
+E4M2
+0.860
+0.895
+0.897
+0.906
+0.906
+
+
+
+
+
+
+
+
+6 Practical Implications
+
+
+
+
+6.1 Trading Precision for Batch Size on Edge Devices
+
+
+
+A key takeaway from our analysis is the explicit trade-off between quantization precision and mini-batch size. On edge hardware, there is often a significant imbalance between the availability of low-precision and high-precision compute units. For instance, Qualcomm’s Snapdragon X Elite offers up to 45 TOPS of INT8 throughput via its Hexagon NPU, while its Adreno GPU provides 4.6 FP32 TFLOPS Qualcomm Technologies, Inc. (2024). This means low-precision compute exceeds high-precision compute by roughly an order of magnitude.
+
+
+
+Practitioners can leverage this imbalance by using our framework. By accumulating gradients over several micro-batches (e.g., 4–8), one can emulate a larger effective batch size. This allows the use of abundant INT8/INT4 MACs for the bulk of the computation. Our theorem guarantees that the extra stochastic variance introduced by the lower precision is compensated for, as it decays at a rate of 1/b1/b, ensuring that convergence remains stable.
+
+
+
+
+
+6.2 Hardware Overhead of Stochastic Rounding
+
+
+
+A natural concern is the hardware cost of implementing SR compared to the simpler RTN. While a fully precise SR unit can be expensive, practical approximations can be implemented with minimal overhead. To provide a concrete estimate, we analyzed the resource usage on an FPGA for converting from FP32 to FP8 (E4M3).
+
+
+
+The mantissa rounding logic requires 99 look-up tables (LUTs) for RTN. In contrast, an SR implementation using a 66-bit linear feedback shift register (LFSR) as a pseudo-random number generator requires only 66 extra registers and 99 LUTs. When compared to the overall cost of a fused multiply-add (FMA) unit (e.g., an E4M3 FMA requires 223223 LUTs and 140140 registers), the difference between SR and RTN is negligible. For a 16×1616\times 16 systolic array (256256 MACs), only 3232 rounding units are needed for the conversion, making the additional cost of SR insignificant in the context of the entire accelerator.
+
+
+
+Furthermore, the feasibility of efficient SR implementation in hardware has been demonstrated in prior work. For example, Zhang et al. (2022) reports that their BFP converter, which includes the LFSR for SR, accounts for just 4.56%4.56\% of the chip area and 1.77​W1.77W of power, compared to 47.79%47.79\% and 15.61​W15.61W for the systolic array itself. This confirms that the benefits of SR can be realized without a significant hardware penalty.
+
+
+
+
+
+
+7 Conclusion
+
+
+
+This paper studied SR in mixed-precision training and provided a theoretical analysis of mini-batch SGD under quantization. We showed that the variance introduced by SR in activation and gradient quantization decays inversely with batch size, while bias from weight quantization remains unaffected. Empirical results confirmed that SR consistently outperforms deterministic RTN, particularly under aggressive quantization.
+
+
+
+These results offer practical guidance for mixed-precision training: larger batch sizes can offset SR-induced noise, enabling more aggressive quantization without loss of convergence. This insight has direct implications for fine-tuning and training LLMs under resource constraints. Future work may examine adaptive batch sizing and broader quantization schemes.
+
+
+
+
+
+Acknowledgments
+
+
+
+We thank the anonymous reviewers for their insightful comments and suggestions that helped improve this paper. We are also grateful to Ebby Samson for his help during the rebuttal on hardware cost modeling. We acknowledge the resources provided by AMD that made this research possible.
+
+
+
+
+
+Limitations
+
+
+
+While this work provides valuable insights into SR-based mixed-precision training, several limitations should be acknowledged:
+
+
+
+
+• 
+
+
+Quantization Schemes and Complementary Techniques: Our analysis primarily centered on uniform quantization with SR. The interaction of SR and batch size with other advanced quantization techniques, such as non-uniform quantization, block-wise quantization (which we noted as complementary), or learned quantization, remains an area for future exploration. Similarly, a detailed investigation of the interplay with other mixed-precision optimization techniques like dynamic loss scaling or adaptive gradient clipping was beyond the scope of this paper.
+
+
+• 
+
+
+Hardware Considerations and Performance Metrics: Our experimental validation focused on convergence behavior (gradient norms, accuracy) rather than direct measurements of training speedup, memory footprint reduction, or energy consumption on target edge hardware. Such practical performance metrics are crucial for assessing the full benefits for edge deployment.
+
+
+
+
+
+These limitations offer avenues for future research to build upon the foundational understanding of SR in low-precision training established in this work.
+
+
+
+
+
+References
+
+
+      
+
+Banner et al. (2018)
+
+Ron Banner, Itay Hubara, Elad Hoffer, and Daniel Soudry. 2018.
+
+
+Scalable methods for 8-bit training of neural networks.
+
+
+Advances in neural information processing systems, 31.
+
+
+      
+
+Blake et al. (2023)
+
+Charlie Blake, Douglas Orr, and Carlo Luschi. 2023.
+
+
+Unit scaling: Out-of-the-box low-precision training.
+
+
+In International Conference on Machine Learning, pages
+2548–2576. PMLR.
+
+
+      
+
+Chen et al. (2020)
+
+Jianfei Chen, Yu Gai, Zhewei Yao, Michael W. Mahoney, and Joseph E. Gonzalez.
+2020.
+
+
+A statistical framework for low-bitwidth training of deep neural
+networks.
+
+
+In Advances in Neural Information Processing Systems,
+volume 33, pages 883–894.
+
+
+      
+
+Chmiel et al. (2021)
+
+Brian Chmiel, Ron Banner, Elad Hoffer, Hilla Ben Yaacov, and Daniel Soudry.
+2021.
+
+
+Logarithmic unbiased quantization: Practical 4-bit training in deep
+learning.
+
+
+arXiv preprint arXiv:1909.13863.
+
+
+      
+
+Cobbe et al. (2021)
+
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz
+Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, and
+1 others. 2021.
+
+
+Training verifiers to solve math word problems.
+
+
+arXiv preprint arXiv:2110.14168.
+
+
+      
+
+Croci et al. (2022)
+
+Matteo Croci, Massimiliano Fasi, Nicholas J. Higham, Theo Mary, and Mantas
+Mikaitis. 2022.
+
+
+Stochastic rounding:
+Implementation, error analysis and applications.
+
+
+Royal Society Open Science, 9(3):211631.
+
+
+      
+
+Das et al. (2018)
+
+Dipankar Das, Naveen Mellempudi, Dheevatsa Mudigere, Dhiraj Kalamkar, Sasikanth
+Avancha, Kunal Banerjee, Srinivas Sridharan, Karthik Vaidyanathan, Bharat
+Kaul, Evangelos Georganas, Alexander Heinecke, Pradeep Dubey, Jesus Corbal,
+Nikita Shustrov, Roma Dubtsov, Evarist Fomenko, and Vadim Pirogov. 2018.
+
+
+Mixed precision
+training of convolutional neural networks using integer operations.
+
+
+arXiv preprint arXiv:1802.00930.
+
+
+      
+
+Devlin et al. (2019)
+
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.
+
+
+Bert: Pre-training of deep bidirectional transformers for language
+understanding.
+
+
+In Proceedings of the 2019 conference of the North American
+chapter of the association for computational linguistics: human language
+technologies, volume 1 (long and short papers), pages 4171–4186.
+
+
+      
+
+Dong et al. (2019)
+
+Zhen Dong, Zhewei Yao, Amir Gholami, Michael W Mahoney, and Kurt Keutzer. 2019.
+
+
+Hawq: Hessian aware quantization of neural networks with
+mixed-precision.
+
+
+In Proceedings of the IEEE/CVF international conference on
+computer vision, pages 293–302.
+
+
+      
+
+Dubey et al. (2024)
+
+Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad
+Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Amy Yang, Angela Fan,
+and 1 others. 2024.
+
+
+The llama 3 herd of models.
+
+
+arXiv e-prints, pages arXiv–2407.
+
+
+      
+
+Esser et al. (2019)
+
+Steven K Esser, Jeffrey L McKinstry, Deepika Bablani, Rathinakumar Appuswamy,
+and Dharmendra S Modha. 2019.
+
+
+Learned step size quantization.
+
+
+arXiv preprint arXiv:1902.08153.
+
+
+      
+
+Gupta et al. (2015)
+
+Suyog Gupta, Ankur Agrawal, Kailash Gopalakrishnan, and Pritish Narayanan.
+2015.
+
+
+Deep learning with limited numerical precision.
+
+
+In International Conference on Machine Learning, pages
+1737–1746. PMLR.
+
+
+      
+
+Hubara et al. (2018)
+
+Itay Hubara, Matthieu Courbariaux, Daniel Soudry, Ran El-Yaniv, and Yoshua
+Bengio. 2018.
+
+
+Quantized
+neural networks: Training neural networks with low precision weights and
+activations.
+
+
+Journal of Machine Learning Research, 18(187):1–30.
+
+
+      
+
+Jacob et al. (2018)
+
+Benoit Jacob, Skirmantas Kligys, Bo Chen, Menglong Zhu, Matthew Tang, Andrew
+Howard, Hartwig Adam, and Dmitry Kalenichenko. 2018.
+
+
+Quantization and training of neural networks for efficient
+integer-arithmetic-only inference.
+
+
+In Proceedings of the IEEE conference on computer vision and
+pattern recognition, pages 2704–2713.
+
+
+      
+
+Joshi et al. (2020)
+
+Vinay Joshi, Geethan Karunaratne, Manuel Le Gallo, Irem Boybat, Christophe
+Piveteau, Abu Sebastian, Bipin Rajendran, and Evangelos Eleftheriou. 2020.
+
+
+ESSOP: Efficient and scalable stochastic outer product
+architecture for deep learning, pages 1–5.
+
+
+IEEE.
+
+
+      
+
+Kandala and Varshney (2024)
+
+Savitha Viswanadh Kandala and Ambuj Varshney. 2024.
+
+
+Your data, your model: A framework for training and deploying
+foundational language models for embedded devices.
+
+
+In Proceedings of the 30th Annual International Conference on
+Mobile Computing and Networking, pages 1704–1706.
+
+
+      
+
+Knowles (2021)
+
+Simon Knowles. 2021.
+
+
+Graphcore.
+
+
+In 2021 IEEE Hot Chips 33 Symposium (HCS), pages 1–25.
+
+
+      
+
+Lee et al. (2023)
+
+Wonyeol Lee, Rahul Sharma, and Alex Aiken. 2023.
+
+
+Training with mixed-precision floating-point assignments.
+
+
+Transactions on Machine Learning Research.
+
+
+      
+
+Li et al. (2017)
+
+Hao Li, Soham De, Zheng Xu, Christoph Studer, Hanan Samet, and Tom Goldstein.
+2017.
+
+
+Training quantized nets: A deeper understanding.
+
+
+In Advances in Neural Information Processing Systems,
+volume 30.
+
+
+      
+
+Micikevicius et al. (2017)
+
+Paulius Micikevicius, Sharan Narang, Jonah Alben, Gregory Diamos, Erich Elsen,
+David Garcia, Boris Ginsburg, Michael Houston, Oleksii Kuchaiev, Ganesh
+Venkatesh, and Hao Wu. 2017.
+
+
+Mixed precision training.
+
+
+arXiv preprint arXiv:1710.03740.
+
+
+      
+
+Peng et al. (2023)
+
+Houwen Peng, Kan Wu, Yixuan Wei, Guoshuai Zhao, Yuxiang Yang, Ze Liu, Yifan
+Xiong, Ziyue Yang, Bolin Ni, Jingcheng Hu, Ruihang Li, Miaosen Zhang, Chen
+Li, Jia Ning, Ruizhe Wang, Zheng Zhang, Shuguang Liu, Joe Chau, Han Hu, and
+Peng Cheng. 2023.
+
+
+Fp8-lm: Training fp8 large
+language models.
+
+
+arXiv preprint arXiv:2310.18313.
+
+
+      
+
+Qualcomm Technologies, Inc. (2024)
+
+Qualcomm Technologies, Inc. 2024.
+
+
+Snapdragon X Elite Laptop Platform.
+
+
+https://www.qualcomm.com/products/mobile/snapdragon/laptops-and-tablets/snapdragon-x-elite.
+
+
+Accessed: 2024-09-11.
+
+
+      
+
+Sun et al. (2020)
+
+Xiao Sun, Naigang Wang, Chia-Yu Chen, Jiamin Ni, Ankur Agrawal, Xiaodong Cui,
+Swagath Venkataramani, Kaoutar El Maghraoui, Vijayalakshmi Viji Srinivasan,
+and Kailash Gopalakrishnan. 2020.
+
+
+Ultra-low precision 4-bit training of deep neural networks.
+
+
+Advances in Neural Information Processing Systems,
+33:1796–1807.
+
+
+      
+
+Wang et al. (2018a)
+
+Alex Wang, Amanpreet Singh, Julian Michael, Felix Hill, Omer Levy, and Samuel R
+Bowman. 2018a.
+
+
+Glue: A multi-task
+benchmark and analysis platform for natural language understanding.
+
+
+arXiv preprint arXiv:1804.07461.
+
+
+      
+
+Wang et al. (2018b)
+
+Naigang Wang, Jungwook Choi, Daniel Brand, Chia-Yu Chen, and Kailash
+Gopalakrishnan. 2018b.
+
+
+Training deep neural networks with 8-bit floating point numbers.
+
+
+Advances in neural information processing systems, 31.
+
+
+      
+
+Wu et al. (2018)
+
+Shuang Wu, Guoqi Li, Feng Chen, and Luping Shi. 2018.
+
+
+Training and inference with integers in deep neural networks.
+
+
+In International Conference on Learning Representations.
+
+
+      
+
+Xia et al. (2021)
+
+Lu Xia, Martijn Anthonissen, Michiel Hochstenbach, and Barry Koren. 2021.
+
+
+A simple and efficient stochastic rounding method for training neural
+networks in low precision.
+
+
+arXiv preprint arXiv:2103.13445.
+
+
+      
+
+Xia et al. (2025)
+
+Lu Xia, Stefano Massei, and Michiel E Hochstenbach. 2025.
+
+
+On the convergence of the gradient descent method with stochastic
+fixed-point rounding errors under the polyak–łojasiewicz inequality.
+
+
+Computational Optimization and Applications, pages 1–47.
+
+
+      
+
+Xia et al. (2022)
+
+Lu Xia, Stefano Massei, Michiel E Hochstenbach, and Barry Koren. 2022.
+
+
+On the influence of stochastic roundoff errors and their bias on the
+convergence of the gradient descent method with low-precision floating-point
+computation.
+
+
+arXiv preprint arXiv:2202.12276.
+
+
+      
+
+Xia et al. (2024)
+
+Lu Xia, Stefano Massei, Michiel E Hochstenbach, and Barry Koren. 2024.
+
+
+On stochastic roundoff errors in gradient descent with low-precision
+computation.
+
+
+Journal of Optimization Theory and Applications,
+200(2):634–668.
+
+
+      
+
+Yang et al. (2020)
+
+Yukuan Yang, Lei Deng, Shuang Wu, Tianyi Yan, Yuan Xie, and Guoqi Li. 2020.
+
+
+Training high-performance and large-scale deep neural networks with
+full 8-bit integers.
+
+
+Neural Networks, 125:70–82.
+
+
+      
+
+Zagoruyko and Komodakis (2016)
+
+Sergey Zagoruyko and Nikos Komodakis. 2016.
+
+
+Wide residual networks.
+
+
+In British Machine Vision Conference 2016. British Machine
+Vision Association.
+
+
+      
+
+Zhang et al. (2022)
+
+Yiren Zhang, Pu Li, Xuefei Wang, Zizhang Liu, and Weisheng Zhao. 2022.
+
+
+Bfx: A bit-flexible format for training and inference of neural
+networks.
+
+
+In 2022 IEEE International Symposium on High-Performance
+Computer Architecture (HPCA), pages 63–78. IEEE.
+
+
+      
+
+Zheng et al. (2023)
+
+Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Tianle Li, Siyuan Zhuang, Zhanghao
+Wu, Yonghao Zhuang, Zhuohan Li, Zi Lin, Eric P Xing, and 1 others. 2023.
+
+
+Lmsys-chat-1m: A large-scale real-world llm conversation dataset.
+
+
+arXiv preprint arXiv:2309.11998.
+
+
+      
+
+Zhou et al. (2017)
+
+Aojun Zhou, Anbang Yao, Yiwen Guo, Lin Xu, and Yurong Chen. 2017.
+
+
+Incremental network quantization: Towards lossless cnns with
+low-precision weights.
+
+
+arXiv preprint arXiv:1702.03044.
+
+
+    
+
+
+
+
+
+Appendix A Proof of Lemma 1
+
+
+Proof.
+
+
+Assume L⁡(𝒘)L(\boldsymbol{w}) is ℒ\mathcal{L}-smooth, i.e. ‖∇L​(𝒘′)−∇L​(𝒘)‖≤ℒ​‖𝒘′−𝒘‖\|\nabla L(\boldsymbol{w}^{\prime})-\nabla L(\boldsymbol{w})\|\leq\mathcal{L}\|\boldsymbol{w}^{\prime}-\boldsymbol{w}\| for all 𝒘′,𝒘\boldsymbol{w}^{\prime},\boldsymbol{w}.
+Let 𝒘^\hat{\boldsymbol{w}} be obtained by elementwise uniform quantization with step ΔW\Delta_{W}. For RTN
+
+
+
+
+
+|wi−w^i|≤ΔW2∀i⇒‖𝒘^−𝒘‖2=∑i=1d(wi−w^i)2≤d​(ΔW2)2,|w_{i}-\hat{w}_{i}|\leq\tfrac{\Delta_{W}}{2}\quad\forall i\;\;\Rightarrow\;\;\|\hat{\boldsymbol{w}}-\boldsymbol{w}\|^{2}=\sum_{i=1}^{d}(w_{i}-\hat{w}_{i})^{2}\leq d\!\left(\tfrac{\Delta_{W}}{2}\right)^{\!2},
+
+(20)
+
+
+hence ‖𝒘^−𝒘‖≤d2​ΔW\|\hat{\boldsymbol{w}}-\boldsymbol{w}\|\leq\tfrac{\sqrt{d}}{2}\,\Delta_{W}.
+By ℒ\mathcal{L}-smoothness,
+
+
+
+
+
+‖∇L​(𝒘^)−∇L​(𝒘)‖≤ℒ​‖𝒘^−𝒘‖≤ℒ​d2​ΔW.\|\nabla L(\hat{\boldsymbol{w}})-\nabla L(\boldsymbol{w})\|\leq\mathcal{L}\,\|\hat{\boldsymbol{w}}-\boldsymbol{w}\|\leq\mathcal{L}\,\tfrac{\sqrt{d}}{2}\,\Delta_{W}.
+
+(21)
+
+
+Therefore the bias bound is
+
+
+
+
+
+BW:=‖∇L​(𝒘^)−∇L​(𝒘)‖≤ℒ​d2​ΔWB_{W}:=\|\nabla L(\hat{\boldsymbol{w}})-\nabla L(\boldsymbol{w})\|\;\leq\;\mathcal{L}\,\tfrac{\sqrt{d}}{2}\,\Delta_{W}
+
+(22)
+
+
+
+
+And for SR, |wi−w^i|≤ΔW|w_{i}-\hat{w}_{i}|\leq\Delta_{W}, the bias bound is
+
+
+
+
+
+
+
+BW≤ℒ​d​ΔWB_{W}\leq\mathcal{L}\sqrt{d}\Delta_{W}
+
+(23)
+
+
+
+
+∎
+
+
+
+
+
+
+Appendix B Proof of MSE Decomposition in Lemma 2
+
+
+Proof.
+
+
+Let ∇Wi​j(true-mini)=1b​∑k∈batchAk​i​Ak​jout\nabla W_{ij}^{(\text{true-mini})}=\frac{1}{b}\sum_{k\in\text{batch}}A_{ki}A^{\mathrm{out}}_{kj} and define
+
+
+
+
+
+E=∇Wi​j(full)−∇W^i​j(quant-mini)=S+Q′,E\;=\;\nabla W_{ij}^{(\text{full})}-\widehat{\nabla W}_{ij}^{(\text{quant-mini})}\;=\;S+Q^{\prime},
+
+(24)
+
+
+where S=∇Wi​j(full)−∇Wi​j(true-mini)S=\nabla W_{ij}^{(\text{full})}-\nabla W_{ij}^{(\text{true-mini})} and
+
+
+
+
+
+Q′=∇Wi​j(true-mini)−∇W^i​j(quant-mini)=1b​∑k∈batch(Ak​i​Ak​jout−A^k​i​Aout^k​j).Q^{\prime}\;=\;\nabla W_{ij}^{(\text{true-mini})}-\widehat{\nabla W}_{ij}^{(\text{quant-mini})}=\frac{1}{b}\sum_{k\in\text{batch}}\!\Big(A_{ki}A^{\mathrm{out}}_{kj}-\widehat{A}_{ki}\,\widehat{A^{\mathrm{out}}}_{kj}\Big).
+
+(25)
+
+
+
+
+Elementwise SR is unbiased and independent across elements/samples:
+𝔼⁡[A^∣A]=A\mathbb{E}[\widehat{A}\mid A]=A, 𝔼⁡[Aout^∣Aout]=Aout\mathbb{E}[\widehat{A^{\mathrm{out}}}\mid A^{\mathrm{out}}]=A^{\mathrm{out}}, and the errors are independent of (A,Aout)(A,A^{\mathrm{out}}) given the values.
+
+
+
+Conditioning on the realized mini-batch, SS is deterministic and
+
+
+
+
+
+𝔼ϵ​[Q′∣mini-batch]=1b​∑k(Ak​i​Ak​jout−𝔼ϵ​[A^k​i​Aout^k​j∣samples])=0,\mathbb{E}_{\epsilon}[Q^{\prime}\mid\text{mini-batch}]=\frac{1}{b}\sum_{k}\big(A_{ki}A^{\mathrm{out}}_{kj}-\mathbb{E}_{\epsilon}[\widehat{A}_{ki}\widehat{A^{\mathrm{out}}}_{kj}\mid\text{samples}]\big)=0,
+
+(26)
+
+
+because 𝔼⁡[A^k​i​Aout^k​j∣samples]=Ak​i​Ak​jout\mathbb{E}[\widehat{A}_{ki}\widehat{A^{\mathrm{out}}}_{kj}\mid\text{samples}]=A_{ki}A^{\mathrm{out}}_{kj} by independence and zero-mean error.
+Hence
+
+
+
+
+
+𝔼⁡[E2]=𝔼⁡[(S+Q′)2]=𝔼⁡[S2]+𝔼⁡[(Q′)2]+2​𝔼​[S​Q′]=𝔼⁡[S2]⏟Ti​js+𝔼⁡[(Q′)2]⏟Ti​jℚ,\mathbb{E}[E^{2}]=\mathbb{E}[(S+Q^{\prime})^{2}]=\mathbb{E}[S^{2}]+\mathbb{E}[(Q^{\prime})^{2}]+2\,\mathbb{E}[SQ^{\prime}]=\underbrace{\mathbb{E}[S^{2}]}_{T^{\mathrm{s}}_{ij}}+\underbrace{\mathbb{E}[(Q^{\prime})^{2}]}_{T^{\mathbb{Q}}_{ij}},
+
+(27)
+
+
+since 𝔼⁡[S​Q′]=𝔼samples​[S​𝔼ϵ​[Q′|samples]]=0\mathbb{E}[SQ^{\prime}]=\mathbb{E}_{\text{samples}}[S\,\mathbb{E}_{\epsilon}[Q^{\prime}|\text{samples}]]=0.
+∎
+
+
+
+
+
+
+Appendix C Proof of Lemma 3
+
+
+Proof.
+
+
+From Lemma 2,
+
+
+
+
+
+Ti​jℚ=𝔼⁡[(1b​∑kEk,i​j)2],Ek,i​j=Ak​i​Ak​jout−A^k​i​Aout^k​j.T^{\mathbb{Q}}_{ij}=\mathbb{E}\!\left[\!\left(\frac{1}{b}\sum_{k}E_{k,ij}\right)^{\!2}\right],\qquad E_{k,ij}=A_{ki}A^{\mathrm{out}}_{kj}-\widehat{A}_{ki}\,\widehat{A^{\mathrm{out}}}_{kj}.
+
+(28)
+
+
+Let X=Ak​iX=A_{ki}, Y=Ak​joutY=A^{\mathrm{out}}_{kj} and eX=X−X^e_{X}=X-\widehat{X}, eY=Y−Y^e_{Y}=Y-\widehat{Y}. Then
+
+
+
+
+
+Ek,i​j=X​Y−X^​Y^=X​eY+Y​eX−eX​eY.E_{k,ij}=XY-\widehat{X}\widehat{Y}=Xe_{Y}+Ye_{X}-e_{X}e_{Y}.
+
+(29)
+
+
+Under the SR assumptions, 𝔼⁡[eX∣X]=𝔼⁡[eY∣Y]=0\mathbb{E}[e_{X}\mid X]=\mathbb{E}[e_{Y}\mid Y]=0, (eX,eY)(e_{X},e_{Y}) are independent across elements/samples and independent of (X,Y)(X,Y); thus Ek,i​jE_{k,ij} are i.i.d., zero-mean across kk, and
+
+
+
+
+
+Ti​jℚ=1b​σEi​j2,σEi​j2=𝔼⁡[(X​eY+Y​eX−eX​eY)2].T^{\mathbb{Q}}_{ij}=\frac{1}{b}\,\sigma^{2}_{E_{ij}},\qquad\sigma^{2}_{E_{ij}}=\mathbb{E}\big[(Xe_{Y}+Ye_{X}-e_{X}e_{Y})^{2}\big].
+
+(30)
+
+
+Expanding and using the independence/zero-mean properties,
+
+
+
+
+
+σEi​j2=𝔼⁡[X2]​𝔼⁡[eY2]⏟σAout2+𝔼⁡[Y2]​𝔼⁡[eX2]⏟σA2+σA2​σAout2.\sigma^{2}_{E_{ij}}=\mathbb{E}[X^{2}]\,\underbrace{\mathbb{E}[e_{Y}^{2}]}_{\sigma_{A^{\mathrm{out}}}^{2}}+\mathbb{E}[Y^{2}]\,\underbrace{\mathbb{E}[e_{X}^{2}]}_{\sigma_{A}^{2}}+\sigma_{A}^{2}\,\sigma_{A^{\mathrm{out}}}^{2}.
+
+(31)
+
+
+For uniform quantization with step sizes ΔA,ΔAout\Delta_{A},\Delta_{A^{\mathrm{out}}},
+|eX|≤ΔA|e_{X}|\leq\Delta_{A} and |eY|≤ΔAout|e_{Y}|\leq\Delta_{A^{\mathrm{out}}}, hence
+σA2≤ΔA2\sigma_{A}^{2}\leq\Delta_{A}^{2} and σAout2≤ΔAout2\sigma_{A^{\mathrm{out}}}^{2}\leq\Delta_{A^{\mathrm{out}}}^{2}.
+Therefore
+
+
+
+
+
+Ti​jℚ≤1b​(𝔼⁡[Ak​i2]​ΔAout2+𝔼⁡[(Ak​jout)2]​ΔA2+ΔA2​ΔAout2).T^{\mathbb{Q}}_{ij}\;\leq\;\frac{1}{b}\left(\mathbb{E}[A_{ki}^{2}]\Delta_{A^{\mathrm{out}}}^{2}+\mathbb{E}[(A^{\mathrm{out}}_{kj})^{2}]\Delta_{A}^{2}+\Delta_{A}^{2}\,\Delta_{A^{\mathrm{out}}}^{2}\right).
+
+(32)
+
+
+If Δ∝2−B\Delta\propto 2^{-B} (bitwidth BB), then Ti​jℚ∝1b​ 2−2​BT^{\mathbb{Q}}_{ij}\propto\tfrac{1}{b}\,2^{-2B} with constants depending on 𝔼⁡[Ak​i2]\mathbb{E}[A_{ki}^{2}] and 𝔼⁡[(Ak​jout)2]\mathbb{E}[(A^{\mathrm{out}}_{kj})^{2}].
+∎
+
+
+
+
+
+
+Appendix D Proof of Theorem 1
+
+
+Proof.
+
+
+Let L⁡(𝒘)=𝔼x,y​[L⁡(𝒘,x,y)]L(\boldsymbol{w})=\mathbb{E}_{x,y}[L(\boldsymbol{w};x,y)] denote the expected loss. Assume:
+(i) L⁡(𝒘)L(\boldsymbol{w}) is ℒ\mathcal{L}-smooth, i.e., ‖∇L​(𝒘′)−∇L​(𝒘)‖≤ℒ​‖𝒘′−𝒘‖\|\nabla L(\boldsymbol{w}^{\prime})-\nabla L(\boldsymbol{w})\|\leq\mathcal{L}\|\boldsymbol{w}^{\prime}-\boldsymbol{w}\| for all 𝒘′,𝒘\boldsymbol{w}^{\prime},\boldsymbol{w};
+(ii) L⁡(𝒘)L(\boldsymbol{w}) is bounded below by LminL_{\min}.
+The SGD update is 𝒘t+1=𝒘t−η​G~​(𝒘t)\boldsymbol{w}_{t+1}=\boldsymbol{w}_{t}-\eta\,\tilde{G}(\boldsymbol{w}_{t}) with constant step size η>0\eta>0.
+Define
+
+
+
+
+
+G^​(𝒘t):=𝔼t​[G~​(𝒘t)],V2:=σS2+σQ2b,\widehat{G}(\boldsymbol{w}_{t}):=\mathbb{E}_{t}[\tilde{G}(\boldsymbol{w}_{t})],\qquad V^{2}:=\frac{\sigma_{S}^{2}+\sigma_{Q}^{2}}{b},
+
+(33)
+
+
+so that 𝔼t​[‖G~​(𝒘t)‖2]≤V2+‖G^​(𝒘t)‖2\mathbb{E}_{t}[\|\tilde{G}(\boldsymbol{w}_{t})\|^{2}]\leq V^{2}+\|\widehat{G}(\boldsymbol{w}_{t})\|^{2}.
+
+
+
+
+Step 1: ℒ\mathcal{L}-smoothness.
+
+
+
+By ℒ\mathcal{L}-smoothness and 𝒘t+1−𝒘t=−η​G~​(𝒘t)\boldsymbol{w}_{t+1}-\boldsymbol{w}_{t}=-\eta\tilde{G}(\boldsymbol{w}_{t}),
+
+
+
+
+
+𝔼t​[L​(𝒘t+1)]\displaystyle\mathbb{E}_{t}[L(\boldsymbol{w}_{t+1})]
+≤L⁡(𝒘t)+⟨∇L​(𝒘t),𝔼t​[𝒘t+1−𝒘t]⟩+ℒ2​𝔼t​[‖𝒘t+1−𝒘t‖2]\displaystyle\leq L(\boldsymbol{w}_{t})+\langle\nabla L(\boldsymbol{w}_{t}),\mathbb{E}_{t}[\boldsymbol{w}_{t+1}-\boldsymbol{w}_{t}]\rangle+\frac{\mathcal{L}}{2}\,\mathbb{E}_{t}[\|\boldsymbol{w}_{t+1}-\boldsymbol{w}_{t}\|^{2}]
+
+
+
+
+
+=L⁡(𝒘t)−η⁡⟨∇L​(𝒘t),G^​(𝒘t)⟩+η2​ℒ2​𝔼t​[‖G~​(𝒘t)‖2]\displaystyle=L(\boldsymbol{w}_{t})-\eta\langle\nabla L(\boldsymbol{w}_{t}),\widehat{G}(\boldsymbol{w}_{t})\rangle+\frac{\eta^{2}\mathcal{L}}{2}\,\mathbb{E}_{t}[\|\tilde{G}(\boldsymbol{w}_{t})\|^{2}]
+
+
+
+
+
+≤L⁡(𝒘t)−η⁡⟨∇L​(𝒘t),G^​(𝒘t)⟩+η2​ℒ2​(V2+‖G^​(𝒘t)‖2).\displaystyle\leq L(\boldsymbol{w}_{t})-\eta\langle\nabla L(\boldsymbol{w}_{t}),\widehat{G}(\boldsymbol{w}_{t})\rangle+\frac{\eta^{2}\mathcal{L}}{2}\Big(V^{2}+\|\widehat{G}(\boldsymbol{w}_{t})\|^{2}\Big).
+
+(34)
+
+
+
+
+
+Step 2: Bounds using the bias lemma.
+
+
+
+By Lemma 1, ‖G^​(𝒘t)−∇L​(𝒘t)‖≤BW\|\widehat{G}(\boldsymbol{w}_{t})-\nabla L(\boldsymbol{w}_{t})\|\leq B_{W}.
+
+
+
+
+
+⟨∇L​(𝒘t),G^​(𝒘t)⟩\displaystyle\langle\nabla L(\boldsymbol{w}_{t}),\widehat{G}(\boldsymbol{w}_{t})\rangle
+=‖∇L​(𝒘t)‖2+⟨∇L​(𝒘t),G^​(𝒘t)−∇L​(𝒘t)⟩\displaystyle=\|\nabla L(\boldsymbol{w}_{t})\|^{2}+\langle\nabla L(\boldsymbol{w}_{t}),\widehat{G}(\boldsymbol{w}_{t})-\nabla L(\boldsymbol{w}_{t})\rangle
+
+
+
+
+
+≥‖∇L​(𝒘t)‖2−‖∇L​(𝒘t)‖​‖G^​(𝒘t)−∇L​(𝒘t)‖\displaystyle\geq\|\nabla L(\boldsymbol{w}_{t})\|^{2}-\|\nabla L(\boldsymbol{w}_{t})\|\,\|\widehat{G}(\boldsymbol{w}_{t})-\nabla L(\boldsymbol{w}_{t})\|
+
+
+
+
+
+≥‖∇L​(𝒘t)‖2−BW​‖∇L​(𝒘t)‖,\displaystyle\geq\|\nabla L(\boldsymbol{w}_{t})\|^{2}-B_{W}\,\|\nabla L(\boldsymbol{w}_{t})\|,
+
+(35)
+
+
+and
+
+
+
+
+
+‖G^​(𝒘t)‖2\displaystyle\|\widehat{G}(\boldsymbol{w}_{t})\|^{2}
+=‖∇L​(𝒘t)+(G^​(𝒘t)−∇L​(𝒘t))‖2\displaystyle=\|\nabla L(\boldsymbol{w}_{t})+(\widehat{G}(\boldsymbol{w}_{t})-\nabla L(\boldsymbol{w}_{t}))\|^{2}
+
+
+
+
+
+≤(‖∇L​(𝒘t)‖+‖G^​(𝒘t)−∇L​(𝒘t)‖)2\displaystyle\leq\big(\|\nabla L(\boldsymbol{w}_{t})\|+\|\widehat{G}(\boldsymbol{w}_{t})-\nabla L(\boldsymbol{w}_{t})\|\big)^{2}
+
+
+
+
+
+≤(‖∇L​(𝒘t)‖+BW)2≤ 2​‖∇L​(𝒘t)‖2+2​BW2.\displaystyle\leq\big(\|\nabla L(\boldsymbol{w}_{t})\|+B_{W}\big)^{2}\;\leq\;2\|\nabla L(\boldsymbol{w}_{t})\|^{2}+2B_{W}^{2}.
+
+(36)
+
+
+
+
+
+Step 3: Substitute (35) and (36) into (34).
+
+
+
+We get
+
+
+
+
+
+𝔼t​[L​(𝒘t+1)]\displaystyle\mathbb{E}_{t}[L(\boldsymbol{w}_{t+1})]
+≤L⁡(𝒘t)−η⁡(‖∇L​(𝒘t)‖2−BW​‖∇L​(𝒘t)‖)+η2​ℒ2​(V2+2​‖∇L​(𝒘t)‖2+2​BW2)\displaystyle\leq L(\boldsymbol{w}_{t})-\eta\Big(\|\nabla L(\boldsymbol{w}_{t})\|^{2}-B_{W}\|\nabla L(\boldsymbol{w}_{t})\|\Big)+\frac{\eta^{2}\mathcal{L}}{2}\Big(V^{2}+2\|\nabla L(\boldsymbol{w}_{t})\|^{2}+2B_{W}^{2}\Big)
+
+
+
+
+
+=L⁡(𝒘t)−η​‖∇L​(𝒘t)‖2+η​BW​‖∇L​(𝒘t)‖+η2​ℒ​‖∇L​(𝒘t)‖2+η2​ℒ​BW2+η2​ℒ2​V2.\displaystyle=L(\boldsymbol{w}_{t})-\eta\|\nabla L(\boldsymbol{w}_{t})\|^{2}+\eta B_{W}\|\nabla L(\boldsymbol{w}_{t})\|+\eta^{2}\mathcal{L}\|\nabla L(\boldsymbol{w}_{t})\|^{2}+\eta^{2}\mathcal{L}B_{W}^{2}+\frac{\eta^{2}\mathcal{L}}{2}V^{2}.
+
+(37)
+
+
+
+
+
+Step 4: Rearrangement and Young’s inequality.
+
+
+
+Move the gradient-norm terms to the left:
+
+
+
+
+
+η​‖∇L​(𝒘t)‖2−η2​ℒ​‖∇L​(𝒘t)‖2\displaystyle\eta\|\nabla L(\boldsymbol{w}_{t})\|^{2}-\eta^{2}\mathcal{L}\|\nabla L(\boldsymbol{w}_{t})\|^{2}
+≤L⁡(𝒘t)−𝔼t​[L⁡(𝒘t+1)]+η​BW​‖∇L​(𝒘t)‖+η2​ℒ​BW2+η2​ℒ2​V2.\displaystyle\leq L(\boldsymbol{w}_{t})-\mathbb{E}_{t}[L(\boldsymbol{w}_{t+1})]+\eta B_{W}\|\nabla L(\boldsymbol{w}_{t})\|+\eta^{2}\mathcal{L}B_{W}^{2}+\frac{\eta^{2}\mathcal{L}}{2}V^{2}.
+
+
+
+Apply Young’s inequality to the linear term with ϵ=1\epsilon=1:
+
+
+
+
+
+η​BW​‖∇L​(𝒘t)‖≤η2​‖∇L​(𝒘t)‖2+η2​BW2.\eta B_{W}\|\nabla L(\boldsymbol{w}_{t})\|\;\leq\;\frac{\eta}{2}\|\nabla L(\boldsymbol{w}_{t})\|^{2}+\frac{\eta}{2}B_{W}^{2}.
+
+(38)
+
+
+Thus,
+
+
+
+
+
+(η−η2​ℒ−η2)​‖∇L​(𝒘t)‖2\displaystyle\big(\eta-\eta^{2}\mathcal{L}-\tfrac{\eta}{2}\big)\|\nabla L(\boldsymbol{w}_{t})\|^{2}
+≤L⁡(𝒘t)−𝔼t​[L⁡(𝒘t+1)]+(η2+η2​ℒ)​BW2+η2​ℒ2​V2.\displaystyle\leq L(\boldsymbol{w}_{t})-\mathbb{E}_{t}[L(\boldsymbol{w}_{t+1})]+\Big(\tfrac{\eta}{2}+\eta^{2}\mathcal{L}\Big)B_{W}^{2}+\frac{\eta^{2}\mathcal{L}}{2}V^{2}.
+
+
+
+Equivalently,
+
+
+
+
+
+η⁡(12−η​ℒ)​‖∇L​(𝒘t)‖2≤L⁡(𝒘t)−𝔼t​[L⁡(𝒘t+1)]+η⁡(12+η​ℒ)​BW2+η2​ℒ2​V2.\eta\Big(\tfrac{1}{2}-\eta\mathcal{L}\Big)\,\|\nabla L(\boldsymbol{w}_{t})\|^{2}\;\leq\;L(\boldsymbol{w}_{t})-\mathbb{E}_{t}[L(\boldsymbol{w}_{t+1})]+\eta\Big(\tfrac{1}{2}+\eta\mathcal{L}\Big)B_{W}^{2}+\frac{\eta^{2}\mathcal{L}}{2}V^{2}.
+
+(39)
+
+
+
+
+
+Step 5: Telescoping
+
+
+
+If η≤14​ℒ\eta\leq\tfrac{1}{4\mathcal{L}}, then 12−η​ℒ≥14\tfrac{1}{2}-\eta\mathcal{L}\geq\tfrac{1}{4}, so the left side of (39) is at least η4​‖∇L​(𝒘t)‖2\tfrac{\eta}{4}\|\nabla L(\boldsymbol{w}_{t})\|^{2}. Taking full expectation,
+
+
+
+
+
+η4​𝔼​[‖∇L​(𝒘t)‖2]≤𝔼⁡[L⁡(𝒘t)]−𝔼⁡[L⁡(𝒘t+1)]+η⁡(12+η​ℒ)​BW2+η2​ℒ2​V2.\frac{\eta}{4}\,\mathbb{E}[\|\nabla L(\boldsymbol{w}_{t})\|^{2}]\leq\mathbb{E}[L(\boldsymbol{w}_{t})]-\mathbb{E}[L(\boldsymbol{w}_{t+1})]+\eta\Big(\tfrac{1}{2}+\eta\mathcal{L}\Big)B_{W}^{2}+\frac{\eta^{2}\mathcal{L}}{2}V^{2}.
+
+(40)
+
+
+Summing t=0t=0 to T−1T-1 and using telescoping plus L⁡(𝒘T)≥LminL(\boldsymbol{w}_{T})\geq L_{\min},
+
+
+
+
+
+η4​∑t=0T−1𝔼⁡[‖∇L​(𝒘t)‖2]≤L⁡(𝒘0)−Lmin+T​η​(12+η​ℒ)​BW2+T​η2​ℒ2​V2.\frac{\eta}{4}\sum_{t=0}^{T-1}\mathbb{E}[\|\nabla L(\boldsymbol{w}_{t})\|^{2}]\leq L(\boldsymbol{w}_{0})-L_{\min}+T\,\eta\Big(\tfrac{1}{2}+\eta\mathcal{L}\Big)B_{W}^{2}+T\,\frac{\eta^{2}\mathcal{L}}{2}V^{2}.
+
+(41)
+
+
+Divide by TT and multiply by 4/η4/\eta:
+
+
+
+
+
+1T​∑t=0T−1𝔼⁡[‖∇L​(𝒘t)‖2]≤4​(L⁡(𝒘0)−Lmin)η​T+(2+4​η​ℒ)​BW2+2​η​ℒ​V2.\frac{1}{T}\sum_{t=0}^{T-1}\mathbb{E}[\|\nabla L(\boldsymbol{w}_{t})\|^{2}]\leq\frac{4\,(L(\boldsymbol{w}_{0})-L_{\min})}{\eta T}+(2+4\eta\mathcal{L})\,B_{W}^{2}+2\eta\mathcal{L}\,V^{2}.
+
+(42)
+
+
+Finally substitute V2=(σS2+σQ2)/bV^{2}=(\sigma_{S}^{2}+\sigma_{Q}^{2})/b to obtain
+
+
+
+
+
+1T​∑t=0T−1𝔼⁡[‖∇L​(𝒘t)‖2]≤4​(L⁡(𝒘0)−Lmin)η​T+(2+4​η​ℒ)​BW2+2​η​ℒ​σS2+σQ2b,\frac{1}{T}\sum_{t=0}^{T-1}\mathbb{E}[\|\nabla L(\boldsymbol{w}_{t})\|^{2}]\;\leq\;\frac{4\,(L(\boldsymbol{w}_{0})-L_{\min})}{\eta T}+(2+4\eta\mathcal{L})\,B_{W}^{2}+2\eta\mathcal{L}\,\frac{\sigma_{S}^{2}+\sigma_{Q}^{2}}{b},
+
+(43)
+
+
+which is the claimed bound with CB=2+4​η​ℒC_{B}=2+4\eta\mathcal{L} and CV=2C_{V}=2.
+∎
+
+
+
+
+
+
+Appendix E Experiment setup
+
+
+
+For CIFAR-10 experiments, we train a Wide ResNet-16-4 model on the CIFAR-10 dataset. A constant learning rate of 1×10−41\times 10^{-4} is used, and standard data augmentation is disabled to enhance stability and isolate the quantization effects under investigation. Training proceeds for 20,000 steps, which is sufficient for the training loss to stabilize near zero across most configurations. As a measure of convergence quality near a stationary point, we evaluate the squared ℓ2\ell_{2} norm of the full-precision gradient, |𝔼⁡[∇θL​(θ)]|2|\mathbb{E}[\nabla_{\theta}L(\theta)]|^{2}, computed at the end of each epoch after step 15,000.
+
+
+
+For LMSYS-Chat experiments, we fine-tune a Llama-3.2-3B model on the first 1,000 conversations from the LMSYS-Chat dataset, using a next-token prediction objective in SFT format (assistant prompts masked out). We train for 800 steps using the Adam optimizer with a learning rate of 5×10−55\times 10^{-5}. The training loss reliably stabilizes near zero across configurations. Convergence is assessed via the squared ℓ2\ell_{2} norm of the full-precision gradient, computed at the end of epochs after step 400.
+
+
+
+For downstream evaluation, we fine-tune Llama-3.2-3B on GSM8K for 100 steps with Adam (learning rate 5×10−75\times 10^{-7}, context length 512), and for 300 steps with vanilla SGD (learning rate 10−310^{-3}). End-of-training accuracy is reported across different batch sizes. Additionally, we fine-tune BERT-base-uncased on the GLUE benchmark, training each task for 1,500 steps with Adam (learning rate 2×10−52\times 10^{-5}) and batch sizes in 16,32,64,128,256{16,32,64,128,256}. Task-specific metrics are used for evaluation: accuracy for most tasks, Matthews correlation for CoLA, and Pearson/Spearman average for STS-B.
+
+
+
+Across all experiments, we evaluate multiple quantization formats (E4M0, E4M1, E4M2) applied to activations and gradients under both stochastic rounding (SR) and round-to-nearest (RTN). Training and fine-tuning are implemented in PyTorch 2.7 and executed on 2 NVIDIA H100 GPUs for around 1 week.
+
+
+
+
+
+Appendix F Licenses, Models, and Datasets
+
+
+
+This research makes use of publicly available models and datasets. Their sources and licenses are summarized below to ensure transparency and proper attribution.
+
+
+
+
+• 
+
+
+Llama Model Family:
+Llama 3 models are released under the Meta Llama 3 Community License Agreement.
+
+
+• 
+
+
+CIFAR-10 Dataset:
+Created by Alex Krizhevsky, Vinod Nair, and Geoffrey Hinton; hosted by the University of Toronto (https://www.cs.toronto.edu/~kriz/cifar.html).
+
+
+• 
+
+
+LMSYS-Chat Dataset:
+The lmsys-chat-1m dataset is distributed under the LMSYS-Chat-1M Dataset License Agreement.
+
+
+• 
+
+
+GSM8K (Grade School Math 8K):
+Released by OpenAI and licensed under the Apache2 License (https://huggingface.co/datasets/openai/gsm8k).
+
+
+• 
+
+
+BERT (Bidirectional Encoder Representations from Transformers):
+Released by Google AI Language and licensed under the Apache License 2.0 (https://github.com/google-research/bert).
+
+
+• 
+
+
+GLUE Benchmark:
+A collection of multiple NLP datasets, distributed under the Apache 2.0 License license (https://www.tensorflow.org/datasets/catalog/glue).
+
+
+
+
+
+All models and datasets were used in accordance with their respective licensing terms. All the models and datasets are used according to the intended usage. We thank the creators and maintainers of these resources for their contributions to the research community.
+
+
+
+We did not collect or use any data for this work. Therefore, no personally identifying information (PII) or offensive content is present, and no additional anonymization or protection steps were required. No datasets or artifacts were collected or produced as part of this work, so documentation of domains, languages, linguistic phenomena, or demographic groups is not applicable.
+
+
+
+
+
+Appendix G Potential Risk
+
+
+
+The methods presented in this paper aim to enhance the efficiency of training Large Language Models (LLMs), particularly through improved understanding and application of Stochastic Rounding (SR) in mixed-precision settings. By potentially lowering computational and memory barriers, our work could contribute to the democratization of LLM development and fine-tuning, enabling smaller research groups, startups, or even on-device applications. This increased accessibility can foster innovation and allow for more diverse applications tailored to specific needs, potentially benefiting areas like personalized education or assistive technologies.
+
+
+
+However, as with any technology that makes powerful AI more accessible, there are dual-use considerations. Lowering the technical threshold for training capable LLMs could inadvertently facilitate their misuse for generating disinformation, spam, or other harmful content if not accompanied by responsible development practices and robust safeguards. Furthermore, while our work focuses on training efficiency, it does not inherently address pre-existing biases within datasets or models. Therefore, the efficient training of LLMs must be paired with ongoing efforts in bias detection, mitigation, and the ethical deployment of these increasingly capable systems. We believe continued research into efficient and responsible AI development is crucial.
+
+
+
+
+
+Appendix H Use Of AI Assistants
+
+
+
+In this work, we used AI coding and polishing for writing.
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

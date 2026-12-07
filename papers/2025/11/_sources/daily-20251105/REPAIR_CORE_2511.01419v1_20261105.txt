@@ -1,0 +1,1869 @@
+
+
+
+Towards One-step Causal Video Generation via Adversarial Self-Distillation
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+
+2.1 Autoregressive/Diffusion Video Generation
+
+2.2 Adversarial Distillation
+
+2.3 Score Distillation
+
+
+3 Methodology
+
+
+3.1 Preliminary: Distribution Matching Distillation
+
+3.2 Adversarial Self-Distillation
+
+3.3 First-Frame Enhancement
+
+
+4 Experiments
+
+
+4.1 Implementations
+
+4.2 Comparison with Existing Baselines
+
+4.3 Ablation Study
+
+
+5 Conclusion
+
+6 Reproducibility statement
+
+7 Ethics Statement
+
+References
+
+A Details of Implementations
+
+B Hyperparameter Analysis
+
+C User Study Details
+
+D Usage of LLMs
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01419v1 [cs.CV] 03 Nov 2025
+
+
+
+Towards One-step Causal Video Generation via Adversarial Self-Distillation
+
+
+Yongqi Yang
+††thanks: Equal contribution.
+Affiliation: School of Computer Science, Wuhan University
+
+  
+Huayang Huang*
+
+Affiliation: School of Computer Science, Wuhan University
+
+  
+Xu Peng
+
+Affiliation: Tencent YouTu Lab
+
+  
+Xiaobin Hu
+
+Affiliation: Tencent YouTu Lab
+
+  
+Donghao Luo
+
+Affiliation: Tencent YouTu Lab
+
+  
+Jiangning Zhang
+
+Affiliation: Tencent YouTu Lab
+
+  
+Chengjie Wang
+
+Affiliation: Tencent YouTu Lab
+
+  
+Yu Wu
+
+Email: {yongqiyang, hyhuang}@whu.edu.cnProject page: https://github.com/BigAandSmallq/SAD.git
+
+Affiliation: School of Computer Science, Wuhan University
+
+
+Abstract
+    
+
+Recent hybrid video generation models combine autoregressive temporal dynamics with diffusion-based spatial denoising, but their sequential, iterative nature leads to error accumulation and long inference times.
+In this work, we propose a distillation-based framework for efficient causal video generation that enables high-quality synthesis with extreme limited denoising steps.
+Our approach builds upon Distribution Matching Distillation (DMD) framework and proposes a novel form of Adversarial Self-Distillation (ASD) strategy, which aligns the outputs of the student model’s nn-step denoising process with its (n+1)(n\!+\!1)-step version in the distribution level.
+This design provides smoother supervision by bridging small intra-student gaps and more informative guidance by combining teacher knowledge with locally consistent student behavior, substantially improving training stability and generation quality in extremely few-step scenarios.
+In addition, we present a First-Frame Enhancement (FFE) strategy, which allocates more denoising steps to the initial frames to mitigate error propagation while applying larger skipping steps to later frames.
+Extensive experiments on VBench demonstrate that our method surpasses state-of-the-art approaches in both one-step and two-step video generation. Notably, our framework produces a single distilled model that flexibly supports multiple inference-step settings, eliminating the need for repeated re-distillation and enabling efficient, high-quality video synthesis.
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Diffusion models (Ho et al., 2020; Song et al., 2021a; Nichol & Dhariwal, 2021) have achieved remarkable progress in high-quality image (Dhariwal & Nichol, 2021; Nichol et al., 2022; Rombach et al., 2022) and video generation (Ho et al., 2022; Brooks et al., 2024; Blattmann et al., 2023). However, their application to long-form video (Chen et al., 2023; Zhang et al., 2023) and interactive settings (Che et al., 2025) remains limited by the high computational cost of iterative denoising and the reliance on bidirectional attention, which requires synthesizing entire sequences jointly. Autoregressive methods (Liang et al., 2022; Ge et al., 2022; Wang et al., 2024), in contrast, allow causal frame-by-frame generation, but often suffer from error accumulation that compromises realism. Recent works (Chen et al., 2024; Jin et al., 2025; Li et al., 2025) have attempted to combine autoregressive temporal modeling with diffusion-based spatial refinement, yet these hybrid approaches inherit the efficiency bottleneck of multi-step denoising.
+
+
+
+To alleviate this limitation, distillation has emerged as a promising direction for accelerating diffusion models (Sauer et al., 2024b; Yin et al., 2024b; Lu et al., 2025). By reducing a multi-step model to a few-step counterpart, distillation greatly improves efficiency while preserving generation quality.
+Nonetheless, existing distillation objective primarily focuses on aligning the prediction distributions of the few-step student with those of the multi-step teacher.
+When the student performs only 1- or 2-step generation, the discrepancy from the multi-step teacher becomes excessively large, making direct alignment unstable and causing severe quality degradation (Cheng et al., 2025; Yin et al., 2025; Huang et al., 2025).
+In other words, the fewer the denoising steps, the larger the semantic and statistical gap to be bridged, which explains why extremely few-step distillation is particularly challenging.
+
+
+Figure 1: The different alignment strategies of DMD and ASD during distillation. pn-genp_{\text{n-gen}} represents the generation distribution of the nn-step distillation model. The points plotted in the figure indicate the multiple modes (or peaks) of the distribution, highlighting its multimodal nature.
+
+
+
+In this paper, we introduce a novel method to address the challenge of high-quality video generation with minimal denoising steps (e.g. 1 and 2 steps).
+We extend the distribution matching distillation (DMD) framework (Yin et al., 2024b; Yin et al., 2024a),
+and propose a novel Adversarial Self-Distillation (ASD) strategy.
+Unlike prior distillation methods (Song et al., 2023; Song & Dhariwal, 2024; Lin et al., 2024) that rely solely on supervision from the multi-step teacher, ASD provides the student with additional guidance from its own intermediate variants with slightly different denoising steps.
+Specifically, a discriminator is employed to adversarially match the nn-step and (n+1)(n\!+\!1)-step denoising distribution.
+As shown in Fig. 1,
+this step-wise self-alignment has two advantages:
+(1) it produces smoother supervision by bridging smaller step-to-step gaps instead of the large teacher–student gap, and
+(2) it yields more informative signals, since the student learns from both global teacher knowledge and its own locally consistent behavior.
+Together, these factors substantially enhance training stability and generation quality under extreme few-step settings.
+Fig. 2 also demonstrates that our method substantially reduces the performance degradation associated with a decreasing number of inference steps.
+Moreover, our framework introduces a step-unified design: instead of training a separate distilled model for each desired step size, a single student model trained with ASD can flexibly support multiple inference-step configurations at deployment. This property significantly improves practical usability, as it removes the need for repetitive re-distillation, which is especially valuable in scenarios such as dynamically balancing speed and quality trade-offs and accommodating deployment across varied resource settings.
+
+
+
+To further improve video fidelity, we first conduct empirical analysis and observe that later frames exhibit higher generative redundancy compared to the first frame.
+Motivated by this, we propose a frame-wise inference strategy with varying denoising strengths. Unlike previous methods that treat all frames equally, we allocate more denoising steps to the crucial initial frames to mitigate error accumulation, while later frames are generated with larger skipping steps. This First-Frame Enhancement (FFE) strategy maintains a low overall computational cost while notably improving visual quality.
+Extensive experiments on VBench demonstrate that our method surpasses state-of-the-art approaches in both one-step and two-step video generation. Importantly, it achieves both efficiency and flexibility by using a single distilled model to support a wide range of inference settings.
+
+
+Figure 2: Qualitative results of Self Forcing (Huang et al., 2025) and ours under 4-step, 2-step and 1-step generation. Our method consistently maintains high-quality generation across 4-step, 2-step, and 1-step inference.
+
+
+
+In summary, our contributions are as follows:
+
+
+
+
+• 
+
+
+We propose a unified adversarial self-distillation strategy that aligns prediction distributions across different denoising steps of the student model, significantly improving few-step generation quality.
+
+
+• 
+
+
+We propose a frame-wise inference strategy that allocates more denoising steps to crucial initial frames, reducing error accumulation and improving video fidelity.
+
+
+• 
+
+
+Our experiments demonstrate that our method surpasses the state-of-the-art in few-step generation quality while eliminating the need for separate distillation training for each desired step size.
+
+
+
+
+
+
+
+2 Related Work
+
+
+
+
+2.1 Autoregressive/Diffusion Video Generation
+
+
+
+Diffusion (Blattmann et al., 2023; Ho et al., 2022; Yang et al., 2025) and autoregressive models (Ge et al., 2022; Kondratyuk et al., 2024; Yu et al., 2024) are the two dominant paradigms in video generation due to their ability to produce high-quality results.
+Diffusion models employ bidirectional attention (Bao et al., 2022; Peebles & Xie, 2023) to denoise and synthesize all frames simultaneously, achieving strong temporal consistency but preventing frame-wise editing or interactive generation.
+In contrast, autoregressive models generate frames sequentially by predicting the next token conditioned on previously generated frames. However, this strong dependence on earlier outputs often leads to error accumulation, making it difficult to synthesize highly realistic long videos (Che et al., 2025).
+
+
+
+Recent works (Chen et al., 2024; Hu et al., 2025; Jin et al., 2025; Li et al., 2025; Yin et al., 2025; Weng et al., 2024) have proposed hybrid frameworks that integrate diffusion and autoregressive generation. A common design is to model temporal dynamics autoregressively while applying diffusion-based iterative denoising spatially.
+Despite their improved flexibility, their sequential and iterative nature introduces more complex generation processes and prolonged inference times. Building upon this line of research, our work adopts a distillation-based framework that significantly reduces generation latency, enhancing real-time interactivity in video synthesis.
+
+
+
+
+
+2.2 Adversarial Distillation
+
+
+
+A line of work (Song et al., 2023; Song & Dhariwal, 2024; Liu et al., 2022; Meng et al., 2023; Berthelot et al., 2023) focuses on distilling the multi-step generation process into a few steps to improve the sampling efficiency of diffusion models. These methods train a student model to approximate the ordinary differential equation (ODE) trajectory of the original teacher model. Adversarial distillation uses a discriminator to align the distribution of the student model with the target distribution. ADD (Sauer et al., 2024b) and UFOGen (Xu et al., 2024) aim for the student model’s final output to be indistinguishable from real data.
+
+
+
+Further advancements have sought to preserve the generation trajectory itself, not just the final output. SDXL-Lightning (Lin et al., 2024) and LADD (Sauer et al., 2024a) achieve this by aligning the intermediate denoising states of the student model with those of the teacher model.
+Our work employs a discriminator to align the generated results of an nn-step denoising process with those of an (n+1)(n+1)-step process. This approach enhances the model’s performance and consistency across various limited-step scenarios.
+
+
+
+
+
+2.3 Score Distillation
+
+
+
+Existing methods (Zhou et al., 2024; Lu et al., 2025) also utilize score-based models to achieve distribution matching across different noise states during distillation. For example, Dreamfusion (Poole et al., 2023) and ProlificDreamer (Wang et al., 2023) leverage a T2I diffusion model’s score function to guide text-conditioned 3D generation. Distribution Matching Distillation (DMD) (Yin et al., 2024b; Yin et al., 2024a) extends this approach to accelerate diffusion model generation by employing the original model as a score estimator for real data and a fine-tuned version as a score estimator for generated data.
+
+
+
+Our approach is similar in that it aims to maintain a consistent sample probability across distributions under a particular noise level. To achieve this, we align the noisy version of the predictions from our few-step model’s nn-step and (n+1)(n\!+\!1)-step denoising.
+
+
+
+
+
+
+3 Methodology
+
+
+
+To achieve high-quality and flexible causal video generation with minimal computational overhead, our distillation process employs two key strategies.
+We use Distribution Matching Distillation (DMD) to distill a multi-step generative model into a few-step student model through score-based alignment.
+Meantime, we introduce a novel form of self-supervision by aligning the student model’s nn-step denoising with its (n+1n\!+\!1)-step version in the distribution level.
+
+
+
+This dual supervision not only enhances the generation quality but also enables the final model to produce consistent, hight-quality output across a variety of few-step settings.
+The few-step generator, the generator’s score estimator and the discriminator are trained alternately to facilitate this process.
+The pipeline of the Adversarial Self-Distillation (ASD) process is depicted in Fig. 3.
+During inference, we further improve efficiency and quality by employing a First-Frame Enhancement (FFE) strategy, which uses a more intensive denoising process for the initial frame while reducing the number of steps for subsequent frames.
+
+
+Figure 3: Pipeline of our proposed adversarial self-distillation process. We employ a discriminator DnD_{n} to align the randomly noised nn-step video with the (n+1)(n\!+\!1)-step one through calculating the ASD loss in Equation 4.
+The generator GG is optimized using a combined objective function that includes the standard DMD loss and the ASD loss. Note that distillation is performed in the latent space, while the pixel domain is primarily used for visual analysis and display.
+
+
+
+
+3.1 Preliminary: Distribution Matching Distillation
+
+
+
+Distribution Matching Distillation (DMD) (Yin et al., 2024a; Yin et al., 2024b) presents a score-based approach to align a few-step student model with a multi-step teacher model. Unlike other distillation methods (Song et al., 2023; Song & Dhariwal, 2024), DMD not only accelerates generation but also improves output quality by aligning the output distributions. In diffusion models, the score function is represented by the gradient of the log probability of the distribution:
+
+
+
+
+
+sθ​(𝒙t,t)=∇𝒙t​log​p​(𝒙t)=−ϵθ​(𝒙t,t)σt,s_{\theta}(\bm{x}_{t},t)=\nabla_{\bm{x}_{t}}\log p(\bm{x}_{t})=-\frac{\epsilon_{\theta}(\bm{x}_{t},t)}{\sigma_{t}},
+
+(1)
+
+
+where 𝒙t\bm{x}_{t} is the noisy sample at timestep tt with p⁡(𝒙t)p(\bm{x}_{t}) as its corresponding data distribution, t∈{0,…,T}t\in\{0,...,T\}. p⁡(𝒙T)p(\bm{x}_{T}) is a standard Gaussian distribution. ϵθ​(𝒙t,t)\epsilon_{\theta}(\bm{x}_{t},t) is the predicted output of the generative model parameterized by θ\theta and σt\sigma_{t} is predefined by the noise schedule (Karras et al., 2022; Song et al., 2021b).
+DMD minimizes the reverse Kullback-Leibler (KL) divergence between the score of the true data distribution and the score of the student model’s generated data distribution. The gradient of DMD loss can be represented by:
+
+
+
+
+
+∇θℒDMD\displaystyle\nabla_{\theta}\mathcal{L}_{\text{DMD}}
+≜𝔼t(∇θKL(pgen,t∥pdata,t))\displaystyle\triangleq\mathbb{E}_{t}\left(\nabla_{\theta}\text{KL}\left(p_{\text{gen},t}\|p_{\text{data},t}\right)\right)
+
+
+
+
+
+≈−E𝒛,t,𝒙t[sdata(𝒙t,t)−sgen(𝒙t,t)d​Gθ​(𝒛)d​θ],\displaystyle\approx-\mathop{\mathbb{}}{E}\limits_{\bm{z},t,\bm{x}_{t}}[s_{\text{data}}\left(\bm{x}_{t},t\right)-s_{\text{gen}}\left(\bm{x}_{t},t\right)\frac{dG_{\theta}(\bm{z})}{d\theta}],
+
+(2)
+
+
+where sdatas_{\text{data}} and sgens_{\text{gen}} are the score functions that trained of real data and generated data, which point towards the higher density of data for pgen,tp_{\text{gen},t} and pdata,tp_{\text{data},t}. The noisy sample 𝒙t\bm{x}_{t} is obtained by the diffusion forwarding process 𝒙t=αt​𝒙^0+σt​ϵ,ϵ∼𝒩⁡(0,I)\bm{x}_{t}=\alpha_{t}\hat{\bm{x}}_{0}+\sigma_{t}\epsilon,\ \epsilon\sim\mathcal{N}(0,I), where 𝒙0^\hat{\bm{x}_{0}} is the generated output of the few-step student model GθG_{\theta}. αt,σT>0\alpha_{t},\sigma_{T}>0 are defined by the noise schedule. 𝒛∼𝒩⁡(𝟎,𝑰)\bm{z}\sim\mathcal{N}(\bm{0},\bm{I}) is the Gaussian distribution.
+The true data score sdatas_{\text{data}} is estimated by the original teacher model, while the generation score sgens_{\text{gen}} is estimated by a "teaching assistant" (TA) model, which is a fine-tuned version of the teacher. The TA model and the few-step generator are typically trained in an alternating fashion. The TA model is fine-tuned on the standard diffusion denoising loss on the generated data from the student model:
+
+
+
+
+
+ℒgenϕ=‖ϵgenϕ​(𝒙t,t)−ϵ‖22.\mathcal{L}_{\text{gen}}^{\phi}=\left\|\epsilon_{\text{gen}}^{\phi}(\bm{x}_{t},t)-\epsilon\right\|_{2}^{2}\,.
+
+(3)
+
+
+
+Algorithm 1  Adversarial Self-Distillation Process
+
+
+              1:
+              
+              
+            Few-step denoising steps 𝒯={t1,…,tN}\mathcal{T}=\{t_{1},\dots,t_{N}\}, score function of teacher model sdatas_{\text{data}}
+
+
+
+              2:
+              
+              
+            Initialize few-step student model GθG_{\theta} with the origianl model
+
+
+
+              3:
+              
+              
+            Initialize generator’s score function sgens_{\text{gen}} with sdatas_{\text{data}} estimated by the original model
+
+
+
+              4:
+              
+              
+            Initialize discriminator DψnD_{\psi}^{n} with the original model with trainable heads, DψnD_{\psi}^{n} and sgens_{\text{gen}} share the same backbone parameters
+
+
+
+              5:
+              
+              
+            while training do
+
+
+
+              6:
+              
+              
+              n←RandomInteger​(1,N)n\leftarrow\text{RandomInteger}(1,N)
+
+
+
+              7:
+              
+              
+              Predict few-step student model generate sample 𝒙0n+1=Gθn+1​(𝒛1),𝒛𝟏∼𝒩⁡(0,I)\bm{x}^{n+1}_{0}=G^{n+1}_{\theta}(\bm{z}_{1}),\bm{z_{1}}\sim\mathcal{N}(0,I)
+
+
+
+              8:
+              
+              
+              Add noise 𝒙t1=(1−t)​𝒙0n+1+t​ϵ,ϵ∼𝒩⁡(0,I),t∼Uniform​(𝒯)\bm{x}_{t}^{1}=(1-t)\bm{x}^{n+1}_{0}+t\epsilon,\ \epsilon\sim\mathcal{N}(0,I),t\sim\text{Uniform}(\mathcal{T})
+
+
+
+              9:
+              
+              
+              Predict few-step student model generate sample 𝒙0n=Gθn​(𝒛2),𝒛𝟐∼𝒩⁡(0,I)\bm{x}^{n}_{0}=G^{n}_{\theta}(\bm{z}_{2}),\bm{z_{2}}\sim\mathcal{N}(0,I)
+
+
+
+              10:
+              
+              
+              Add noise 𝒙t2=(1−t)​𝒙0n+t​ϵ,ϵ∼𝒩⁡(0,I),t∼Uniform​(𝒯)\bm{x}_{t}^{2}=(1-t)\bm{x}^{n}_{0}+t\epsilon,\ \epsilon\sim\mathcal{N}(0,I),t\sim\text{Uniform}(\mathcal{T})
+
+
+
+              11:
+              
+              
+              Update few-step generator GθG_{\theta} using DMD loss and ASD loss ⊳\triangleright Eq. 5
+
+
+
+              12:
+              
+              
+              Update discriminator DψnD_{\psi}^{n} with ASD loss ⊳\triangleright Eq. 4
+
+
+
+              13:
+              
+              
+              Update generator’s score function sdatas_{\text{data}} using diffusion loss ℒgenϕ\mathcal{L}_{\text{gen}}^{\phi} ⊳\triangleright Eq. 3
+
+
+
+              14:
+              
+              
+            end while
+
+
+
+
+
+
+
+3.2 Adversarial Self-Distillation
+
+
+
+A key drawback of DMD is its lack of flexibility. The resulting student model is optimized for a single, fixed number of steps, requiring a separate distillation for each desired configuration (e.g., 4 steps vs. 2 steps).
+To overcome this rigidity, we introduce a method that aligns the outputs of a single few-step model across varying step counts.
+
+
+
+Our core idea is to align the nn-step denoising distribution with the (n+1n\!+\!1)-step version.
+This ensures that the model can maintain consistent, high-quality output regardless of the chosen few-step setting. Similar to adversarial diffusion distillation (Sauer et al., 2024b; Lin et al., 2024), this alignment is performed using a discriminator DψnD_{\psi}^{n}, which is tasked with making the outputs of adjacent denoising steps indistinguishable through a relativistic pairing GAN objective (Jolicoeur-Martineau, 2018). The adversarial self-distillation loss is represented as:
+
+
+
+
+
+ℒASD​(θ,ψ)=𝔼𝒛𝟏∼𝒩⁡(𝟎,𝑰)𝒛𝟐∼𝒩⁡(𝟎,𝑰)​[f⁡(Dψn​(Ψ⁡(Gθn​(𝒛𝟏)))−Dψn​(Ψ⁡(Gθn+1​(𝒛𝟐))))],\mathcal{L}_{\text{ASD}}(\theta,\psi)=\underset{\begin{subarray}{c}\bm{z_{1}}\sim\mathcal{N}(\bm{0},\bm{I})\\
+\bm{z_{2}}\sim\mathcal{N}(\bm{0},\bm{I})\end{subarray}}{\mathbb{E}}\left[f\left(D_{\psi}^{n}\left(\Psi\left(G_{\theta}^{n}(\bm{z_{1}})\right)\right)-D_{\psi}^{n}(\Psi\left(G_{\theta}^{n+1}(\bm{z_{2}}))\right)\right)\right],
+
+(4)
+
+
+where GθnG_{\theta}^{n} tries to maxmize ℒASD\mathcal{L}_{\text{ASD}} and DψnD_{\psi}^{n} is optimizied to minimize it. f⁡(t)=−log⁡(1+e−t)f(t)=-\log\left(1+e^{-t}\right) is drawn from classic GAN (Goodfellow et al., 2020; Nowozin et al., 2016) and Ψ\Psi represents the adding noise process. GθnG_{\theta}^{n} and Gθn+1G_{\theta}^{n+1} are the generated output of the few-step generator with nn steps and (n+1)(n\!+\!1) steps.
+
+
+
+The few-step generator is trained with both DMD loss and ASD loss:
+
+
+
+
+
+ℒtotal=ℒDMD+α∗ℒASD,\mathcal{L}_{\text{total}}=\mathcal{L}_{\text{DMD}}+\alpha*\mathcal{L}_{\text{ASD}},
+
+(5)
+
+
+where α\alpha is the hyperparameter that weights the two loss functions. The detailed distillation process is shown in Alg. 1.
+
+
+
+Crucially, aligning the outputs of two adjacent few-step predictions is a much more stable training objective than directly aligning a few-step model with its multi-step teacher. The smaller distributional gap between adjacent steps makes our few-step generator significantly easier to train. This approach also provides a unique benefit: the nn-step generator receives a supervision signal not only from the teacher model’s trajectory but also from the (n+1n\!+\!1)-step prediction, a novel form of self-distillation that further boosts the model’s generation quality.
+
+
+Algorithm 2  Inference Procedure with First-Frame Enhancement
+
+
+              1:
+              
+              
+            Intensive denoising timesteps {t1,…,tT}\{t_{1},\dots,t_{T}\}, reduced denosing timesteps {t1,…,tR}\{t_{1},\dots,t_{R}\}, video length LL, few-step autoregressive video generator GθG_{\theta},
+
+
+
+              2:
+              
+              
+            for i=1i=1 to LL do
+
+
+
+              3:
+              
+              
+              Initialize: xi∼𝒩⁡(0,I)x^{i}\sim\mathcal{N}(0,I)
+
+
+
+              4:
+              
+              
+              K={Tif ​i=1RotherwiseK=\begin{cases}T&\text{if }i=1\\
+R&\text{otherwise}\end{cases}
+
+
+
+              5:
+              
+              
+              for j=1j=1 to KK do
+
+
+
+              6:
+              
+              
+               Predict x^0i=Gθ​(xi,tj)\hat{x}_{0}^{i}=G_{\theta}(x^{i},t_{j})
+
+
+
+              7:
+              
+              
+               Update xi=Ψ⁡(x^0i,ϵ,tj+1)x^{i}=\Psi(\hat{x}^{i}_{0},\epsilon,t_{j+1}), where ϵ∼𝒩⁡(0,I)\epsilon\sim\mathcal{N}(0,I)
+
+
+
+              8:
+              
+              
+              end for
+
+
+              9:
+              
+              
+            end for
+
+
+              10:
+              
+              
+            Return {x^0i}i=1L\{\hat{x}_{0}^{i}\}_{i=1}^{L}
+
+
+
+
+
+
+
+
+3.3 First-Frame Enhancement
+
+
+Figure 4: Cosine similarity matrices of different frames in causal diffusion video generation. Each matrix shows the similarity of the predicted x^0\hat{x}_{0} between different denoise steps (from 1 to 4).
+
+
+
+
+Existing causal video generation methods typically employ a uniform number of denoising steps for each frame.
+However, in causal generation process, the quality of subsequent frames is critically dependent on the preceding frames. The quality defects in earlier frames are highly likely to be propagated throughout the rest of the sequence.
+This is particularly true for the first frame, which has no prior context and must synthesize a high-quality initial state from a zero-data starting point.
+Consequently, the generation of the first frame requires dedicated attention to mitigate accumulated error and ensure high overall video quality.
+Fig. 4 shows the similarity of predicted x^0\hat{x}_{0} for different video frames across various denoising steps.
+It reveals that the first frame has low similarity across steps, indicating that each denoising step is crucial.
+In contrast, subsequent frames exhibit higher similarity, suggesting a greater redundancy that makes them more suitable for few-step prediction.
+
+
+
+Based on this observation, we propose a novel Frist-Frame Enhancement (FFE) denoising strategy, as detailed in Alg. 2. The first frame undergoes a more intensive denoising process, requiring a minimum of four steps, while subsequent frames can be generated with a significantly reduced number of steps, such as one or two. This frame-based control allows us to enhance the quality of the generated video in the few-step scenario.
+
+
+
+
+
+
+4 Experiments
+
+
+
+
+4.1 Implementations
+
+
+
+Our approach employs a causal video distillation framework based on the Self Forcing (Huang et al., 2025) training paradigm. The causal model architecture builds upon the Wan2.1-T2V-1.3B (Wang et al., 2025) backbone. We adopt CausVid’s (Yin et al., 2025) initialization protocol to stabilize early causal training phases via asymmetric distillation from a pre-trained bidirectional teacher model. For training data, we utilize the exact text prompts from Self Forcing for fair comparison. The diffusion process is optimized with a 4-step denoising schedule during training, while using our step-skipping strategy during inference to accelerate generation. Adversarial training objective is incorporated via integration of RpGAN (Jolicoeur-Martineau, 2019) objectives with R1 (Mescheder et al., 2018) and R2 regularization terms following R3GAN (Huang et al., 2024a). And we use the frozen fake score function as the backbone of the discriminator following DMD2 Yin et al. (2024a). To reduce computational cost and the number of parameters, we model discriminators DnD_{n}’s output logits as the n-th dimensional output logit of the final layer, thus different DnD_{n} share the same backbone and classifier head. The performance is rigorously assessed using VBench (Huang et al., 2024b) for multidimensional evaluation and user preference studies to quantify human-perceived visual quality and semantic alignment.
+
+
+Figure 5: Qualitative comparisons. We visualize videos generated by Ours against
+those by Wan2.1 (Wang et al., 2025), SkyReels-V2 (Chen et al., 2025), CausVid (Yin et al., 2025) and Self Forcing (Huang et al., 2025) at 4-step generation. All models share
+the same architecture with 1.3B parameters.
+
+
+
+
+
+4.2 Comparison with Existing Baselines
+
+
+Table 1: Comparison with relevant baselines. We compare our method with representative open-source video generation models of similar parameter sizes and resolutions. For simplicity, n-step generation with FFE strategy is denoted with n∗n^{*}. Self Forcing under 1 & 2 step generation is retrained for fair comparison, denoted as Self Forcing†.
+
+
+
+
+
+Model
+#Params
+Resolution
+Denoising Steps↓\downarrow
+Evaluation scores ↑\uparrow
+
+
+Total
+Quality
+Semantic
+
+
+
+
+
+
+Score
+Score
+Score
+
+
+Many Steps
+
+
+MAGI-1 (Sand-AI, 2025)
+4.5B
+832×480832{\times}480
+64
+79.18
+82.04
+67.74
+
+
+Wan2.1 (Wang et al., 2025)
+1.3B
+832×480832{\times}480
+50
+84.26
+85.30
+80.09
+
+
+SkyReels-V2 (Chen et al., 2025)
+1.3B
+960×540960{\times}540
+30
+82.67
+84.70
+74.53
+
+
+NOVA (Deng et al., 2025)
+0.6B
+768×480768{\times}480
+25
+80.12
+80.39
+79.05
+
+
+LTX-Video (HaCohen et al., 2024)
+1.9B
+768×512768{\times}512
+20
+80.00
+82.30
+70.79
+
+
+Pyramid Flow (Jin et al., 2025)
+2B
+640×384640{\times}384
+20
+81.72
+84.74
+69.62
+
+
+4 Steps
+
+
+CausVid (Yin et al., 2025)
+1.3B
+832×480832{\times}480
+4
+81.20
+84.05
+69.80
+
+
+Self Forcing (Huang et al., 2025)
+1.3B
+832×480832{\times}480
+4
+84.31
+85.07
+81.28
+
+
+Ours
+1.3B
+832×480832{\times}480
+4
+84.38
+85.16
+81.25
+
+
+2 Steps
+
+
+Self Forcing† (Huang et al., 2025)
+1.3B
+832×480832{\times}480
+2
+83.49
+84.20
+80.62
+
+
+Ours
+1.3B
+832×480832{\times}480
+2∗2^{*}
+84.32
+85.15
+81.02
+
+
+1 Steps
+
+
+Self Forcing† (Huang et al., 2025)
+1.3B
+832×480832{\times}480
+1
+80.62
+81.19
+78.35
+
+
+Ours
+1.3B
+832×480832{\times}480
+1∗1^{*}
+83.89
+84.55
+81.24
+
+
+
+
+
+Figure 6: User preference study. “(n)” indicates the number of denoising steps for each method. Self Forcing under 1 & 2 step generation is retrained for fair comparison, denoted as Self Forcing†.
+
+
+
+Following the protocol of Self-Forcing, we compare with representative open-source text-to-video models under various inference steps, ranging from 64 to 4, ensuring a comprehensive assessment. For fair comparison under 2-step and 1-step generation, we additionally train 2-step and 1-step distilled versions of Self-Forcing and evaluate them against our model.
+As shown in Tab. 1, our model achieves slightly better performance compared to Self-Forcing under 4-step generation. Notably, in both the 2-step and 1-step settings, our approach outperforms the specifically distilled versions of Self-Forcing without requiring additional parameter optimization. For instance, under 1-step inference, our model exceeds Self-Forcing by 3.27 points in Total Score.
+
+
+
+As illustrated in Fig. 5, our method is capable of generating high-fidelity videos using only approximately 8% and 13% of the denoising steps required by Wan 2.1(Wang et al., 2025) and SkyReels(Chen et al., 2025), respectively, while achieving visually superior results. This leads to a substantial reduction in computational cost. Moreover, under the same number of denoising steps, our approach yields improved detail and visual quality compared to CausVid(Yin et al., 2025) and better video details compared to Self-forcing(Huang et al., 2025).
+Fig. 6 shows the user study results comparing our model against several
+important baselines. Our approach is consistently preferred over many-step baselines, including the many-step Wan2.1 that our model is initialized from. Meanwhile, our results are 70% better than CausVid (Yin et al., 2025) and on par with Self Forcing. For the extreme 1-step and 2-step generation setting, our method yields a significantly 96% and 62% preference over Self-Forcing, respectively. This demonstrates the effectiveness of our proposed ASD and FFE strategy in improving extremely few-step video generation.
+
+
+
+
+
+4.3 Ablation Study
+
+
+Figure 7: Qualitative comparison illustrating the effects of training and inference strategies on video generation. Left: results using the ASD training method; right: results without it. For simplicity, inference with the FFE strategy is denoted with ∗.
+
+
+
+To better understand the contribution of each component to skip-step generation, we conducted a comprehensive ablation study, as shown in Tab. 2. As shown in the first two rows, using identical training data, our ASD training method consistently improves the quality of both 1-step and 2-step generation during inference. For example, it raises the Total Score by 2.52 and the Semantic Score by 6.84 under one-step generation.
+Comparison between the first and third rows reveals that the FFE inference strategy leads to substantial gains in overall video quality—notably, a 4.19 increase in Total Score and a 10.64 improvement in Semantic Score for one-step generation, even exceeding the quality of the original two-step generation results (row 1). Moreover, combining both methodology further enhances performance, as demonstrated in the last row.
+
+
+Table 2: Ablation Study. The symbols ✓\checkmark and ×\times denote the inclusion and exclusion of the corresponding strategy, respectively. ASD refers to the Adversarial Self-Distillation strategy in Section 3.2, and FFE denotes the First-Frame Enhancement strategy introduced in Section 3.3.
+
+
+
+
+Methods
+2-step Generation ↑\uparrow
+1-step Generation ↑\uparrow
+
+
+ASD
+FFE
+Total
+Quality
+Semantic
+Total
+Quality
+Semantic
+
+
+
+
+Score
+Score
+Score
+Score
+Score
+Score
+
+
+×\times
+×\times
+82.61
+83.84
+77.68
+78.13
+80.33
+69.31
+
+
+✓\checkmark
+×\times
+83.28
+84.17
+79.69
+80.65
+81.77
+76.15
+
+
+×\times
+✓\checkmark
+83.80
+84.65
+80.40
+83.04
+83.81
+79.95
+
+
+✓\checkmark
+✓\checkmark
+84.32
+85.15
+81.02
+83.89
+84.55
+81.24
+
+
+
+
+
+We qualitatively compare the quality of generated outputs with and without our proposed ASD training and FFE inference strategies, as illustrated in Fig. 7. For simplicity, n-step generation with the FFE inference strategy is denoted as n∗n^{*}-step.
+When adopting the ASD training strategy, the generation quality at 2∗2^{*}-step is comparable to that achieved with 4 steps, while even under the challenging 1∗1^{*}-step setting, video quality is well maintained. Moreover, at both 2-step and 1-step inference, the frame quality is noticeably superior to variants trained without the ASD strategy. This shows the effectiveness of our ASD training strategy under skip-step generation.
+More specifically, the variant trained without the ASD strategy exhibits obvious error accumulation under the 2∗2^{*} setting, resulting in noticeable background shifts and character blurring at t = 5s. And under the 1∗1^{*}-step condition, the severe blurring occurs as early as t = 2.5s.
+As demonstrated by the comparison between rows 2 & 4 and rows 3 & 5, the FFE inference strategy that increases the denoising steps for the initial frame substantially enhances overall video quality by effectively mitigating artifacts such as background and subject blurring in the first frame.
+
+
+
+
+
+
+5 Conclusion
+
+
+
+In this work, we introduce an Adversarial Self-Distillation training objective for causal video diffusion models’ distillation, along with a First-Frame Enhancement inference strategy for efficient sampling. The adversarial objective encourages the nn-step generated video distribution to approximate that of the (n+1)(n\!+\!1)-step generation, thereby progressively improving few-step generation quality. During inference, we explicitly distinguish between the first frame and subsequent frames in causal video generation, allocating different numbers of denoising steps to enhance overall video quality with low computational overhead. Experiments demonstrate that our distilled model outperforms other baselines under 1- and 2-step generation configurations.
+
+
+
+
+
+6 Reproducibility statement
+
+
+
+A comprehensive description of the implementation is provided in Section 4.1 and Appendix A. The source code and additional comparison videos are included in the supplementary material and will be released in the future.
+
+
+
+
+
+7 Ethics Statement
+
+
+
+This work focuses on improving the efficiency of diffusion-based video generation through distillation. Our contributions are methodological and technical in nature, and do not involve human subjects, personal or sensitive data, or medical applications. The experiments are conducted on publicly available benchmark datasets (e.g., VBench), which are widely used in prior research and do not contain personally identifiable information.
+We confirm that this research adheres to the ICLR Code of Ethics and complies with all relevant institutional and legal standards. No conflicts of interest or external sponsorship influencing the work are present.
+
+
+
+
+
+References
+
+
+      
+
+Bao et al. (2022)
+
+Fan Bao, Chongxuan Li, Yue Cao, and Jun Zhu.
+
+
+All are worth words: a vit backbone for score-based diffusion models.
+
+
+In NeurIPS 2022 Workshop on Score-Based Methods, 2022.
+
+
+      
+
+Berthelot et al. (2023)
+
+David Berthelot, Arnaud Autef, Jierui Lin, Dian Ang Yap, Shuangfei Zhai, Siyuan Hu, Daniel Zheng, Walter Talbott, and Eric Gu.
+
+
+Tract: Denoising diffusion models with transitive closure time-distillation.
+
+
+arXiv preprint arXiv:2303.04248, 2023.
+
+
+      
+
+Blattmann et al. (2023)
+
+Andreas Blattmann, Tim Dockhorn, Sumith Kulal, Daniel Mendelevitch, Maciej Kilian, Dominik Lorenz, Yam Levi, Zion English, Vikram Voleti, Adam Letts, et al.
+
+
+Stable video diffusion: Scaling latent video diffusion models to large datasets.
+
+
+arXiv preprint arXiv:2311.15127, 2023.
+
+
+      
+
+Brooks et al. (2024)
+
+Tim Brooks, Bill Peebles, Connor Holmes, Will DePue, Yufei Guo, Li Jing, David Schnurr, Joe Taylor, Troy Luhman, Eric Luhman, et al.
+
+
+Video generation models as world simulators.
+
+
+OpenAI Blog, 1(8):1, 2024.
+
+
+      
+
+Che et al. (2025)
+
+Haoxuan Che, Xuanhua He, Quande Liu, Cheng Jin, and Hao Chen.
+
+
+Gamegen-x: Interactive open-world game video generation.
+
+
+In ICLR, 2025.
+
+
+      
+
+Chen et al. (2024)
+
+Boyuan Chen, Diego Martí Monsó, Yilun Du, Max Simchowitz, Russ Tedrake, and Vincent Sitzmann.
+
+
+Diffusion forcing: Next-token prediction meets full-sequence diffusion.
+
+
+NeurIPS, 37:24081–24125, 2024.
+
+
+      
+
+Chen et al. (2025)
+
+Guibin Chen, Dixuan Lin, Jiangping Yang, Chunze Lin, Juncheng Zhu, Mingyuan Fan, Hao Zhang, Sheng Chen, Zheng Chen, Chengchen Ma, et al.
+
+
+Skyreels-v2: Infinite-length film generative model.
+
+
+arXiv preprint arXiv:2504.13074, 2025.
+
+
+      
+
+Chen et al. (2023)
+
+Xinyuan Chen, Yaohui Wang, Lingjun Zhang, Shaobin Zhuang, Xin Ma, Jiashuo Yu, Yali Wang, Dahua Lin, Yu Qiao, and Ziwei Liu.
+
+
+Seine: Short-to-long video diffusion model for generative transition and prediction.
+
+
+In ICLR, 2023.
+
+
+      
+
+Cheng et al. (2025)
+
+Jiaxiang Cheng, Bing Ma, Xuhua Ren, Hongyi Jin, Kai Yu, Peng Zhang, Wenyue Li, Yuan Zhou, Tianxiang Zheng, and Qinglin Lu.
+
+
+Pose: Phased one-step adversarial equilibrium for video diffusion models.
+
+
+arXiv preprint arXiv:2508.21019, 2025.
+
+
+      
+
+Deng et al. (2025)
+
+Haoge Deng, Ting Pan, Haiwen Diao, Zhengxiong Luo, Yufeng Cui, Huchuan Lu, Shiguang Shan, Yonggang Qi, and Xinlong Wang.
+
+
+Autoregressive video generation without vector quantization.
+
+
+In ICLR, 2025.
+
+
+      
+
+Dhariwal & Nichol (2021)
+
+Prafulla Dhariwal and Alexander Nichol.
+
+
+Diffusion models beat gans on image synthesis.
+
+
+NeurIPS, 34:8780–8794, 2021.
+
+
+      
+
+Ge et al. (2022)
+
+Songwei Ge, Thomas Hayes, Harry Yang, Xi Yin, Guan Pang, David Jacobs, Jia-Bin Huang, and Devi Parikh.
+
+
+Long video generation with time-agnostic vqgan and time-sensitive transformer.
+
+
+In ECCV, pp.  102–118. Springer, 2022.
+
+
+      
+
+Goodfellow et al. (2020)
+
+Ian Goodfellow, Jean Pouget-Abadie, Mehdi Mirza, Bing Xu, David Warde-Farley, Sherjil Ozair, Aaron Courville, and Yoshua Bengio.
+
+
+Generative adversarial networks.
+
+
+Communications of the ACM, 63(11):139–144, 2020.
+
+
+      
+
+HaCohen et al. (2024)
+
+Yoav HaCohen, Nisan Chiprut, Benny Brazowski, Daniel Shalem, Dudu Moshe, Eitan Richardson, Eran Levin, Guy Shiran, Nir Zabari, Ori Gordon, et al.
+
+
+Ltx-video: Realtime video latent diffusion.
+
+
+arXiv preprint arXiv:2501.00103, 2024.
+
+
+      
+
+Ho et al. (2020)
+
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+
+
+Denoising diffusion probabilistic models.
+
+
+NeurIPS, 33:6840–6851, 2020.
+
+
+      
+
+Ho et al. (2022)
+
+Jonathan Ho, Tim Salimans, Alexey Gritsenko, William Chan, Mohammad Norouzi, and David J Fleet.
+
+
+Video diffusion models.
+
+
+NeurIPS, 35:8633–8646, 2022.
+
+
+      
+
+Hu et al. (2025)
+
+Jinyi Hu, Shengding Hu, Yuxuan Song, Yufei Huang, Mingxuan Wang, Hao Zhou, Zhiyuan Liu, Wei-Ying Ma, and Maosong Sun.
+
+
+Acdit: Interpolating autoregressive conditional modeling and diffusion transformer.
+
+
+In ICLR Workshop on World Models: Understanding, Modelling and Scaling, 2025.
+
+
+      
+
+Huang et al. (2024a)
+
+Nick Huang, Aaron Gokaslan, Volodymyr Kuleshov, and James Tompkin.
+
+
+The gan is dead; long live the gan! a modern gan baseline.
+
+
+NeurIPS, 37:44177–44215, 2024a.
+
+
+      
+
+Huang et al. (2025)
+
+Xun Huang, Zhengqi Li, Guande He, Mingyuan Zhou, and Eli Shechtman.
+
+
+Self forcing: Bridging the train-test gap in autoregressive video diffusion.
+
+
+arXiv preprint arXiv:2506.08009, 2025.
+
+
+      
+
+Huang et al. (2024b)
+
+Ziqi Huang, Yinan He, Jiashuo Yu, Fan Zhang, Chenyang Si, Yuming Jiang, Yuanhan Zhang, Tianxing Wu, Qingyang Jin, Nattapol Chanpaisit, Yaohui Wang, Xinyuan Chen, Limin Wang, Dahua Lin, Yu Qiao, and Ziwei Liu.
+
+
+VBench: Comprehensive benchmark suite for video generative models.
+
+
+In CVPR, 2024b.
+
+
+      
+
+Jin et al. (2025)
+
+Yang Jin, Zhicheng Sun, Ningyuan Li, Kun Xu, Hao Jiang, Nan Zhuang, Quzhe Huang, Yang Song, Yadong Mu, and Zhouchen Lin.
+
+
+Pyramidal flow matching for efficient video generative modeling.
+
+
+In ICLR, 2025.
+
+
+      
+
+Jolicoeur-Martineau (2018)
+
+A Jolicoeur-Martineau.
+
+
+The relativistic discriminator: A key element missing from standard gan.
+
+
+arXiv preprint arXiv:1807.00734, 2018.
+
+
+      
+
+Jolicoeur-Martineau (2019)
+
+Alexia Jolicoeur-Martineau.
+
+
+The relativistic discriminator: a key element missing from standard gan.
+
+
+In ICLR, 2019.
+
+
+      
+
+Karras et al. (2022)
+
+Tero Karras, Miika Aittala, Timo Aila, and Samuli Laine.
+
+
+Elucidating the design space of diffusion-based generative models.
+
+
+NeurIPS, 35:26565–26577, 2022.
+
+
+      
+
+Kondratyuk et al. (2024)
+
+Dan Kondratyuk, Lijun Yu, Xiuye Gu, José Lezama, Jonathan Huang, Grant Schindler, Rachel Hornung, Vighnesh Birodkar, Jimmy Yan, Ming-Chang Chiu, et al.
+
+
+Videopoet: a large language model for zero-shot video generation.
+
+
+In ICML, pp.  25105–25124, 2024.
+
+
+      
+
+Li et al. (2025)
+
+Zongyi Li, Shujie Hu, Shujie Liu, Long Zhou, Jeongsoo Choi, Lingwei Meng, Xun Guo, Jinyu Li, Hefei Ling, and Furu Wei.
+
+
+Arlon: Boosting diffusion transformers with autoregressive models for long video generation.
+
+
+In ICLR, 2025.
+
+
+      
+
+Liang et al. (2022)
+
+Jian Liang, Chenfei Wu, Xiaowei Hu, Zhe Gan, Jianfeng Wang, Lijuan Wang, Zicheng Liu, Yuejian Fang, and Nan Duan.
+
+
+Nuwa-infinity: Autoregressive over autoregressive generation for infinite visual synthesis.
+
+
+NeurIPS, 35:15420–15432, 2022.
+
+
+      
+
+Lin et al. (2024)
+
+Shanchuan Lin, Anran Wang, and Xiao Yang.
+
+
+Sdxl-lightning: Progressive adversarial diffusion distillation.
+
+
+arXiv preprint arXiv:2402.13929, 2024.
+
+
+      
+
+Liu et al. (2022)
+
+Xingchao Liu, Chengyue Gong, et al.
+
+
+Flow straight and fast: Learning to generate and transfer data with rectified flow.
+
+
+In ICLR, 2022.
+
+
+      
+
+Lu et al. (2025)
+
+Yanzuo Lu, Yuxi Ren, Xin Xia, Shanchuan Lin, Xing Wang, Xuefeng Xiao, Andy J Ma, Xiaohua Xie, and Jian-Huang Lai.
+
+
+Adversarial distribution matching for diffusion distillation towards efficient image and video synthesis.
+
+
+arXiv preprint arXiv:2507.18569, 2025.
+
+
+      
+
+Meng et al. (2023)
+
+Chenlin Meng, Robin Rombach, Ruiqi Gao, Diederik Kingma, Stefano Ermon, Jonathan Ho, and Tim Salimans.
+
+
+On distillation of guided diffusion models.
+
+
+In CVPR, pp.  14297–14306, 2023.
+
+
+      
+
+Mescheder et al. (2018)
+
+Lars Mescheder, Andreas Geiger, and Sebastian Nowozin.
+
+
+Which training methods for gans do actually converge?
+
+
+In ICML, 2018.
+
+
+      
+
+Nichol et al. (2022)
+
+Alex Nichol, Prafulla Dhariwal, Aditya Ramesh, Pranav Shyam, Pamela Mishkin, Bob McGrew, Ilya Sutskever, and Mark Chen.
+
+
+Glide: Towards photorealistic image generation and editing with text-guided diffusion models.
+
+
+In ICML, volume 162, pp.  16784–16804. PMLR, 2022.
+
+
+      
+
+Nichol & Dhariwal (2021)
+
+Alexander Quinn Nichol and Prafulla Dhariwal.
+
+
+Improved denoising diffusion probabilistic models.
+
+
+In ICML, pp.  8162–8171. PMLR, 2021.
+
+
+      
+
+Nowozin et al. (2016)
+
+Sebastian Nowozin, Botond Cseke, and Ryota Tomioka.
+
+
+f-gan: Training generative neural samplers using variational divergence minimization.
+
+
+NeurIPS, 29, 2016.
+
+
+      
+
+Peebles & Xie (2023)
+
+William Peebles and Saining Xie.
+
+
+Scalable diffusion models with transformers.
+
+
+In ICCV, pp.  4195–4205, 2023.
+
+
+      
+
+Poole et al. (2023)
+
+Ben Poole, Ajay Jain, Jonathan T Barron, and Ben Mildenhall.
+
+
+Dreamfusion: Text-to-3d using 2d diffusion.
+
+
+In ICLR, 2023.
+
+
+      
+
+Rombach et al. (2022)
+
+Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer.
+
+
+High-resolution image synthesis with latent diffusion models.
+
+
+In CVPR, pp.  10684–10695, 2022.
+
+
+      
+
+Sand-AI (2025)
+
+Sand-AI.
+
+
+Magi-1: Autoregressive video generation at scale, 2025.
+
+
+URL https://static.magi.world/static/files/MAGI_1.pdf.
+
+
+      
+
+Sauer et al. (2024a)
+
+Axel Sauer, Frederic Boesel, Tim Dockhorn, Andreas Blattmann, Patrick Esser, and Robin Rombach.
+
+
+Fast high-resolution image synthesis with latent adversarial diffusion distillation.
+
+
+In SIGGRAPH Asia, pp.  1–11, 2024a.
+
+
+      
+
+Sauer et al. (2024b)
+
+Axel Sauer, Dominik Lorenz, Andreas Blattmann, and Robin Rombach.
+
+
+Adversarial diffusion distillation.
+
+
+In ECCV, pp.  87–103. Springer, 2024b.
+
+
+      
+
+Song et al. (2021a)
+
+Jiaming Song, Chenlin Meng, and Stefano Ermon.
+
+
+Denoising diffusion implicit models.
+
+
+In ICLR. OpenReview.net, 2021a.
+
+
+      
+
+Song & Dhariwal (2024)
+
+Yang Song and Prafulla Dhariwal.
+
+
+Improved techniques for training consistency models.
+
+
+In ICLR, 2024.
+
+
+      
+
+Song et al. (2021b)
+
+Yang Song, Jascha Sohl-Dickstein, Diederik P Kingma, Abhishek Kumar, Stefano Ermon, and Ben Poole.
+
+
+Score-based generative modeling through stochastic differential equations.
+
+
+In ICLR, 2021b.
+
+
+      
+
+Song et al. (2023)
+
+Yang Song, Prafulla Dhariwal, Mark Chen, and Ilya Sutskever.
+
+
+Consistency models.
+
+
+In ICML, pp.  32211–32252. PMLR, 2023.
+
+
+      
+
+Wang et al. (2025)
+
+Ang Wang, Baole Ai, Bin Wen, Chaojie Mao, Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianxiao Yang, Jianyuan Zeng, et al.
+
+
+Wan: Open and advanced large-scale video generative models.
+
+
+arXiv preprint arXiv:2503.20314, 2025.
+
+
+      
+
+Wang et al. (2024)
+
+Yuqing Wang, Tianwei Xiong, Daquan Zhou, Zhijie Lin, Yang Zhao, Bingyi Kang, Jiashi Feng, and Xihui Liu.
+
+
+Loong: Generating minute-level long videos with autoregressive language models.
+
+
+arXiv preprint arXiv:2410.02757, 2024.
+
+
+      
+
+Wang et al. (2023)
+
+Zhengyi Wang, Cheng Lu, Yikai Wang, Fan Bao, Chongxuan Li, Hang Su, and Jun Zhu.
+
+
+Prolificdreamer: High-fidelity and diverse text-to-3d generation with variational score distillation.
+
+
+NeurIPS, 36:8406–8441, 2023.
+
+
+      
+
+Weng et al. (2024)
+
+Wenming Weng, Ruoyu Feng, Yanhui Wang, Qi Dai, Chunyu Wang, Dacheng Yin, Zhiyuan Zhao, Kai Qiu, Jianmin Bao, Yuhui Yuan, et al.
+
+
+Art-v: Auto-regressive text-to-video generation with diffusion models.
+
+
+In CVPR, pp.  7395–7405, 2024.
+
+
+      
+
+Xu et al. (2024)
+
+Yanwu Xu, Yang Zhao, Zhisheng Xiao, and Tingbo Hou.
+
+
+Ufogen: You forward once large scale text-to-image generation via diffusion gans.
+
+
+In CVPR, pp.  8196–8206, 2024.
+
+
+      
+
+Yang et al. (2025)
+
+Zhuoyi Yang, Jiayan Teng, Wendi Zheng, Ming Ding, Shiyu Huang, Jiazheng Xu, Yuanming Yang, Wenyi Hong, Xiaohan Zhang, Guanyu Feng, et al.
+
+
+Cogvideox: Text-to-video diffusion models with an expert transformer.
+
+
+In ICLR, 2025.
+
+
+      
+
+Yin et al. (2024a)
+
+Tianwei Yin, Michaël Gharbi, Taesung Park, Richard Zhang, Eli Shechtman, Fredo Durand, and Bill Freeman.
+
+
+Improved distribution matching distillation for fast image synthesis.
+
+
+NeurIPS, 37:47455–47487, 2024a.
+
+
+      
+
+Yin et al. (2024b)
+
+Tianwei Yin, Michaël Gharbi, Richard Zhang, Eli Shechtman, Fredo Durand, William T Freeman, and Taesung Park.
+
+
+One-step diffusion with distribution matching distillation.
+
+
+In CVPR, pp.  6613–6623, 2024b.
+
+
+      
+
+Yin et al. (2025)
+
+Tianwei Yin, Qiang Zhang, Richard Zhang, William T Freeman, Fredo Durand, Eli Shechtman, and Xun Huang.
+
+
+From slow bidirectional to fast autoregressive video diffusion models.
+
+
+In CVPR, 2025.
+
+
+      
+
+Yu et al. (2024)
+
+Lijun Yu, Jose Lezama, Nitesh Bharadwaj Gundavarapu, Luca Versari, Kihyuk Sohn, David Minnen, Yong Cheng, Agrim Gupta, Xiuye Gu, Alexander G Hauptmann, et al.
+
+
+Language model beats diffusion-tokenizer is key to visual generation.
+
+
+In ICLR, 2024.
+
+
+      
+
+Zhang et al. (2023)
+
+Qinsheng Zhang, Jiaming Song, Xun Huang, Yongxin Chen, and Ming-Yu Liu.
+
+
+Diffcollage: Parallel generation of large content with diffusion models.
+
+
+In CVPR, pp.  10188–10198. IEEE, 2023.
+
+
+      
+
+Zhou et al. (2024)
+
+Mingyuan Zhou, Huangjie Zheng, Zhendong Wang, Mingzhang Yin, and Hai Huang.
+
+
+Score identity distillation: Exponentially fast distillation of pretrained diffusion models for one-step generation.
+
+
+In ICML, 2024.
+
+
+    
+
+
+
+
+
+Appendix A Details of Implementations
+
+
+
+Our implementation is largely based on the code from Self-Forcing(Huang et al., 2025). Specifically, we adopt the chunk-wise DMD (Yin et al., 2024b) training variant of Self-Forcing, with all training conducted in the VAE latent space using a chunk size of 3. Following Self-Forcing, we utilize the Wan 2.1 14B model as the real score estimator. The model is trained with a batch size of 8 for 3,000 steps.
+
+
+
+For Adversarial Self-Distillation, we incorporate the R1 and R2 regularizations (Mescheder et al., 2018) from the R3GAN (Huang et al., 2024a) objective.
+
+
+
+
+
+
+ℒreg=12​𝔼t,xtn+1,xtn,ϵ,ϵ^​[‖fψ​(xtn+1)−fψ​(xtn+1+σ⋅ϵ)‖22+‖fψ​(xtn)−fψ​(xtn+σ⋅ϵ^)‖22]\displaystyle\mathcal{L}_{\text{reg}}=\frac{1}{2}\mathbb{E}_{t,x^{n+1}_{t},x^{n}_{t},\epsilon,\hat{\epsilon}}\left[\|f_{\psi}(x^{n+1}_{t})-f_{\psi}(x^{n+1}_{t}+\sigma\cdot\epsilon)\|_{2}^{2}+\|f_{\psi}(x^{n}_{t})-f_{\psi}(x^{n}_{t}+\sigma\cdot\hat{\epsilon})\|_{2}^{2}\right]
+
+(6)
+
+
+
+
+ℒD​(ψ)=−𝔼t,xtn+1,xtn​[log⁡(sigmoid​(fψ​(xtn+1)−fψ​(xtn)))]+λ​ℒreg\displaystyle\mathcal{L}_{D}(\psi)=-\mathbb{E}_{t,x^{n+1}_{t},x^{n}_{t}}\left[\log\left(\text{sigmoid}\left(f_{\psi}(x^{n+1}_{t})-f_{\psi}(x^{n}_{t})\right)\right)\right]+\lambda\mathcal{L}_{\text{reg}}
+
+(7)
+
+
+
+
+ℒG​(θ)=−𝔼t,xtn+1,xtn​[log⁡(sigmoid​(fψ​(xtn)−fψ​(xtn+1)))]\displaystyle\mathcal{L}_{G}(\theta)=-\mathbb{E}_{t,x^{n+1}_{t},x^{n}_{t}}\left[\log\left(\text{sigmoid}\left(f_{\psi}(x^{n}_{t})-f_{\psi}(x^{n+1}_{t})\right)\right)\right]
+
+(8)
+
+
+
+
+where xtn+1∼pθ,n+1,tx^{n+1}_{t}\sim p_{\theta,\text{n+1},t}, xtn∼pθ,n,tx^{n}_{t}\sim p_{\theta,\text{n},t} are the noisy (n+1)-step generation data and n-step generation data, respectively, ϵ\epsilon and ϵ^\hat{\epsilon} are Gaussian noise sampled from 𝒩⁡(0,1)\mathcal{N}(0,1), and fψf_{\psi} is the critic network (discriminator) of GAN. We use λ=600\lambda=600, σ=0.05\sigma=0.05 for all experiments. The generator, fake score estimator, and discriminator are optimized alternately with a ratio of 1:4:1, following(Yin et al., 2024a; Huang et al., 2025). Note that we discard ASD Loss for the last step denoising. For simplicity, we reserve the index n of the n-th discriminator DnD_{n} that discriminates the nn-step generation distribution from that of (n+1)(n+1)-step here.
+
+
+
+
+
+Appendix B Hyperparameter Analysis
+
+
+Figure 8: Sensitivity analysis. Impact of parameter α\alpha in Equation 5 on the VBench(Huang et al., 2024b) Total Score across three inference scenarios. For simplicity, inference with first-frame enhancement is denoted with ∗.
+
+
+
+To investigate the impact of the ASD loss on model performance, we evaluated different variants of the hyperparameter α\alpha in the Equation 5 and computed the corresponding Total Score on VBench under three inference settings, as illustrated in Figure 8. The results indicate that at 4-step generation, the Total Scores across different model variants are comparable. When using 2∗2^{*}-step generation, the variant without ASD Loss (α=0\alpha=0) exhibits a noticeable performance drop, while other variants maintain performance levels similar to those observed in 4-step generation. Under 1∗1^{*}-step generation, all methods experience a decline in performance, with the most pronounced degradation occurring when α\alpha is set to zero. These findings demonstrate that the proposed ASD training objective enhances video quality under skip generation settings and remains robust across a wide range of hyperparameter values.
+
+
+
+
+
+Appendix C User Study Details
+
+
+
+We randomly selected 20 prompts from the VBench(Huang et al., 2024b) prompts expanded by Self-Forcing. Five baseline methods Sand-AI (2025); Huang et al. (2025); Yin et al. (2025); Chen et al. (2025); Wang et al. (2025) were used to generate corresponding videos, which were then paired with corresponding videos generated by our method, resulting in 5×205\times 20 video pairs. During the user study, each participant evaluated 20 video pairs, including 4 randomly selected pairs from each baseline. The final results were averaged across all participants.
+The user study interface, as shown in Figure 9, displayed a video pair alongside the corresponding prompt and selection buttons. Participants could choose whether the left video was better, the right video was better, or both were of similar quality.
+To ensure a fair comparison with both one-step and two-step configurations, we retrained the one-step and two-step versions of Self-Forcing.
+
+
+Figure 9: User study interface. Participants were asked to select the higher-quality video in each pair or to indicate if the two were of similar quality.
+
+
+
+
+
+Appendix D Usage of LLMs
+
+
+
+In this work, LLMs were primarily used to assist in grammar checking. All outputs from LLMs were manually reviewed.
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

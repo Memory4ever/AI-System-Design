@@ -1,0 +1,666 @@
+CantoASR: Prosody-Aware ASR-LALM Collaboration for Low-Resource Cantonese
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Method
+3.1 Data preprocessing
+3.2 ASR Finetuning
+3.3 Tonal Instruction Tuning Dataset Construction
+3.4 Qwen2-Audio Finetuning for Cantonese Correction
+3.5 Inference strategy
+4 Experiment Setup
+5 Experiments and Results
+5.1 Datasets and Metrics
+5.2 Baseline Comparison
+5.3 Ablation Study
+5.4 Impact of Constrained Decoding
+5.5 Discussion
+6 Conclusion
+References
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.04139v1 [cs.CL] 06 Nov 2025
+CantoASR: Prosody-Aware ASR-LALM Collaboration for Low-Resource Cantonese
+Dazhong Chen⋆†
+Yi-Cheng Lin‡
+Yuchen Huang†
+Ziwei Gong
+Di Jiang§
+Zeying Xie§
+Yi R. (May) Fung†
+[abstract1] Abstract
+Automatic speech recognition (ASR) is critical for language accessibility, yet low-resource Cantonese remains challenging due to limited annotated data, six lexical tones, tone sandhi, and accent variation. Existing ASR models, such as Whisper, often suffer from high word error rates. Large audio-language models (LALMs), in contrast, can leverage broader contextual reasoning but still require explicit tonal and prosodic acoustic cues. We introduce CantoASR, a collaborative ASR–LALM error correction framework that integrates forced alignment for acoustic feature extraction, a LoRA-finetuned Whisper for improved tone discrimination, and an instruction-tuned Qwen-Audio for prosody-aware correction. Evaluations on spontaneous Cantonese data show substantial CER gains over Whisper-Large-V3. These findings suggest that integrating acoustic cues with LALM reasoning provides a scalable strategy for low-resource tonal and dialectal ASR.
+Index Terms:
+Cantonese, Low-resource speech recognition, Tonal language modeling, Error correction
+††address: ⋆ The Chinese University of Hong Kong, Shenzhen † Hong Kong University of Science and Technology
+‡ National Taiwan University, Taiwan ♡Columbia University
+§ WeBank Co., Ltd., Shenzhen, China
+[S1]
+1 Introduction
+[S1.p1]
+Automatic Speech Recognition (ASR) for low-resource tonal languages has long been a core challenge in speech signal processing, driven by the growing demand for inclusive speech technology in multilingual societies [19, 14]. Among these languages, Cantonese is especially important: spoken by over 80 million people worldwide, it features six lexical tones, complex tone sandhi rules, and widespread code-switching with English in daily communication. Accurate ASR for Cantonese is crucial not only for advancing speech technology for Cantonese-speaking communities, but also for building frameworks that generalize to other under-resourced tonal languages such as Hokkien, Vietnamese, and many African languages.
+[S1.p2]
+Despite its importance, robust recognition of tonal languages remains difficult because lexical tone, encoded by pitch height, contour, and duration, is easily distorted by noise or rapid speech. Standard augmentations (e.g., noise injection, speed perturbation) improve robustness to acoustic variability but cannot produce linguistically valid tonal variants [32]. As a result, even strong baselines such as Whisper [20] exhibit systematic tone confusions, especially in conversational Cantonese with checked-tone shortening [28]. Building tone-aware supervision further requires costly manual annotation, leaving a gap between acoustic features and tone-level phonological rules.
+[S1.p3]
+Recent advances in Large Audio-Language Models (LALMs) offer a new pathway to address this gap [2, 30]. Unlike conventional ASR systems, LALMs jointly process speech and text, combining strong acoustic understanding with the reasoning capability of large language models [26, 15, 11]. This dual competence makes them particularly suitable for tonal languages, where resolving ambiguities requires both fine-grained prosodic analysis and phonological reasoning. Leveraging LALMs, therefore, provides a promising strategy for bridging the gap between raw acoustic cues and high-level linguistic correction, opening a scalable solution for Cantonese ASR and related tonal languages.
+[S1.p4]
+Hence, we propose CantoASR, a collaborative ASR–LALM framework that integrates acoustic-prosodic cues with phonological reasoning. Our method proceeds in four stages. First, we preprocess training corpora with noise augmentation and forced alignment, enabling the extraction of tone-relevant acoustic features such as F0, slope, and duration without manual labels. Second, we fine-tune Whisper-Large-V3 [20] with parameter-efficient LoRA [10] adaptation, improving recognition of Cantonese while preserving efficiency. Third, we construct an instruction dataset at the word level, pairing each token with explicit correction prompts derived from its acoustic descriptors. This dataset is used to fine-tune Qwen2-Audio [5] for phonology-aware error correction, targeting common tone confusions and accent-related variations. Finally, during inference, we filter out high-confidence words, apply staged correction (tone and accent), and verify corrections through both acoustic and semantic checks.
+[S1.p5]
+Our contributions are fourfold. First, we introduce a framework that directly links acoustic-prosodic measurements to phonological rules via instruction tuning. Second, we will release the first Cantonese ASR error correction instruction tuning dataset, providing a valuable resource for the community. Third, we demonstrate how confidence filtering and multi-stage reasoning reduce overcorrection while improving tonal accuracy. Finally, experiments on Cantonese corpora show significant improvements over Whisper in both word error rate and tone recognition, highlighting a scalable recipe for other low-resource tonal languages such as Hokkien and Vietnamese.
+[S2]
+2 Related Work
+Figure 1: Overview of CantoASR. The pipeline integrates prosody cues (F0, slope, duration) into LALM ASR error correction to build a tonal instruction-tuning dataset, and leverages ASR error patterns to build a Cantonese correction dataset.
+[S2.p1]
+ASR error correction for tonal languages has attracted increasing attention, as conventional end-to-end systems often fail to capture tonal distinctions essential for meaning. Early neural approaches framed correction as a sequence-to-sequence “spelling correction” problem, using Transformer models to map noisy ASR hypotheses to corrected text [25, 33, 16]. While effective for character-level substitutions, these methods typically ignored tone, producing outputs that were linguistically fluent but phonetically inconsistent with the speech signal [9].
+[S2.p2]
+To mitigate tonal confusions, researchers have integrated phonological features into correction models [7, 6]. For Mandarin, PhVEC [9] appends pinyin tokens to input, enabling flexible edits while preserving pronunciation. Pinyin Regularization [22] adds tone-marked pinyin to hypotheses to reduce homophone errors missed by text-only models. Yet these methods remain Mandarin-focused and often simplify tonal complexity, while Cantonese presents a greater challenge with six tones and accent-driven variation.
+[S2.p3]
+LLMs have shifted ASR post-processing toward instruction-following and reasoning [29]. RLLM-CF[8] proposed a three-stage pipeline that detects low-confidence words, applies iterative correction, and verifies outputs, reducing the overcorrection common in free-form rewriting. Ma et al. [17] explored ASR error correction with LLMs using both 1-best and N-best hypotheses, showing gains over text-only baselines. Tang et al. [23] introduced full-text correction for Chinese speech recognition, highlighting the benefits of long-context finetuning. While effective, these works rely solely on textual inputs and do not incorporate acoustic cues such as F0 contours or duration, limiting their ability to handle tonal ambiguities grounded in the signal.
+[S3]
+3 Method
+[S3.p1]
+Figure 1 presents an overview of the CantoASR workflow, which integrates ASR finetuning, phonology-aware instruction tuning, and inference-time correction. The pipeline begins with preprocessing and feature extraction, proceeds through the construction of the Tonal Instruction Tuning Dataset, and culminates in a collaborative inference stage where Whisper provides candidate transcriptions and Qwen2-Audio-7B-Instruct applies targeted corrections. Each component is designed to explicitly incorporate tonal and prosodic information, ensuring that acoustic cues are preserved and effectively mapped to phonological rules.
+[S3.SS1]
+3.1 Data preprocessing
+[S3.SS1.p1]
+We use the Common Voice Cantonese [1], MCE [27], and MDCC [31] datasets for ASR training, development, and testing. The data is split into 80% for training, 10% for validation, and 10% for testing.
+All datasets are augmented with additive noise at 20 dB SNR to improve robustness.
+Specifically, for 70% of the audio data, we inject background speech from the MUSAN corpus [21], where non-Cantonese conversational speech is selected to simulate the classic “cocktail party” multi-speaker scenario [4].
+For the remaining 30%, we inject noise from the DEMAND dataset [24], which contains recordings from 18 distinct real-world acoustic environments.
+We align the noise environments with utterances according to their dialogue topic labels; for example, weather-related discussions are more likely to occur in public places such as cafes or bus stations, and thus ambient sounds from these environments are injected into the corresponding audio to better simulate Cantonese daily conversational contexts.
+[S3.SS2]
+3.2 ASR Finetuning
+[S3.SS2.p1]
+For acoustic modeling, we adopt Whisper-Large-V3 [20] as the foundation model, motivated by its strong cross-lingual generalization and robustness to diverse acoustic conditions. To improve robustness while preserving tonal cues, we perform finetuning with LoRA adapters on the union of the original clean training set and a lightly noised copy produced by our noise-injection pipeline (Sec. 3.1). The finetuned model outputs (i) raw transcriptions and (ii) word-level confidence by aggregating token posteriors over each word’s subword span, which are used for downstream correction.
+[S3.SS3]
+3.3 Tonal Instruction Tuning Dataset Construction
+[S3.SS3.p1]
+To provide phonology-aware supervision, we construct an instruction finetuning dataset from the processed ASR corpora.
+Audio segments shorter than five seconds or with SNR <10<10 dB are excluded.
+Forced alignments are obtained using the Montreal Forced Aligner (MFA) [18], with a Cantonese acoustic model trained on the zh-HK split of Common Voice [1].
+The pronunciation lexicon is derived from CharsiuG2P [34] and PyCantonese [13], covering 2450 daily-use Cantonese characters.
+[S3.SS3.p2]
+We perform alignment at the character/word level and extract prosodic descriptors using Parselmouth [12], including (i) speaker-normalized F0F_{0}
+, (ii) F0F_{0} slope within each token span, and (iii) token duration and pitch stability.
+These features are paired with base-tone labels (from Jyutping-to-tone mapping) to form supervision.
+[S3.SS3.p3]
+We extract continuous prosodic features (mean F0F_{0}, F0F_{0} slope, and speaking rate) and discretize them into categories by splitting values at the 25%, 25–75%, and 75% quantiles computed from the training set. This yields bins such as low/medium/high (F0F_{0}), rising/flat/falling (F0F_{0} slope), and slow/moderate/fast (rate).
+[S3.SS3.p4]
+Each sample contains both closed-form classification and open-form reasoning prompts.
+Closed-form asks for explicit categories (e.g., “Is the pitch contour of ‘
+係’ rising, level, or falling?” → “Pitch rising”),
+while open-form integrates multiple descriptors (e.g., “Analyze ‘
+係’: Tone 6, Pitch rising, Slope flat, Speed fast. Explain how these reflect Cantonese phonology.”).
+For open-form answers, we construct explanatory text by mapping the discrete bins back to phonological interpretations (e.g., “rising pitch with a flat slope corresponds to Tone 6 in Cantonese”), thereby providing reasoning-style supervision rather than a single categorical label.
+[S3.SS4]
+3.4 Qwen2-Audio Finetuning for Cantonese Correction
+[S3.SS4.p1]
+To support phonology-aware correction, we construct an instruction finetuning dataset for every word in the “Tonal Instruction Tuning Dataset,” ensuring that each lexical item is paired with explicit correction instructions and audio segments with timestamps. This allows the model to learn systematic mappings between acoustic descriptors, phonological rules, and transcription refinements.
+[S3.SS4.p2]
+One major source of error involves tone confusion, which occurs when Whisper mislabels tones due to overlapping ranges of fundamental frequency (F0F_{0}) or similar slope trajectories. For example, an instruction may be phrased as: “Based on the acoustic features (F0F_{0} = 153.6 Hz, slope = 128.7 Hz/s), correct the tone error in the word ‘
+系’.” This explicit linking of acoustic cues to tonal categories teaches the model to resolve ambiguities and enforce the correct rising contour, thereby reducing systematic substitution errors across tonal categories. A second category of error stems from accent adaptation, where regional pronunciation patterns deviate from canonical tone realizations. An example instruction is: “For the Hong Kong Cantonese accent (Tone 2 slope reduced by 13%), correct the recognition result of the word ‘
+系’.” By including accent-aware instructions, the dataset enables the model to reinterpret slope reductions as legitimate accentual variation rather than as transcription error, thereby improving robustness across speaker populations.
+[S3.SS5]
+3.5 Inference strategy
+[S3.SS5.p1]
+The inference stage of CantoASR is designed to improve transcription reliability through three steps: confidence-based filtering, staged correction, and layered consistency verification.
+[S3.SS5.p2]
+First, we analyze character-level confidence scores from Whisper. These scores are derived from the token-level posterior probabilities produced during decoding, aggregated over the subword units of each word. Tokens with confidence ≥0.7\geq 0.7 are preserved, while those below 0.7 are passed to the correction module. For example, in the transcription “
+我系广洲人” with scores [0.92, 0.61, 0.88, 0.65, 0.94], only “
+系” and “
+洲” are targeted for correction, reducing redundant computation.
+[S3.SS5.p3]
+Secondly, the targeted words are sent for LLM correction in a linguistically motivated order: tone correction, then accent adaptation. This stepwise approach minimizes error propagation. In the example above, “
+系” is first corrected to “
+係 ” (tone), followed by accent verification, with no further modifications required.
+[S3.SS5.p4]
+Finally, we apply two layers of validation. Acoustic checks confirm that corrected words match target tonal features (e.g., F0F_{0} range and slope for Tone 6 in “
+係”). Semantic checks, implemented with a lightweight Cantonese language model (CantoneseLLMChat-v1.0-7B [3]), ensure contextual plausibility. This layer is particularly effective for homophone disambiguation and place-name correction, such as mapping “
+广洲” to “
+广州” (the correct spelling for “Guangzhou”, a major city in China).
+Table 1: Cantonese ASR post-correction.
+Text-only: models see only ASR text.
+Audio-conditioned: models take audio+text. Performance is in CER (%), lower is better.
+Boldface indicates the best result in each column.
+[S3.T1.8]
+[S3.T1.8.1]
+Category
+Model
+Common Voice
+MCE
+MDCC
+Overall
+1-best
+5-best
+10-best
+1-best
+5-best
+10-best
+1-best
+5-best
+10-best
+Avg. CER
+Text-only LLMs
+GPT-4o
+31.96
+30.36
+28.76
+32.23
+30.61
+29.00
+25.37
+20.44
+18.24
+27.3
+LLaMA-3-8B
+57.95
+55.05
+52.15
+58.25
+55.34
+52.43
+62.8
+57.39
+52.91
+55.8
+Gemini-2.5-Pro
+63.78
+60.59
+57.40
+63.68
+60.50
+57.32
+61.32
+56.04
+51.26
+59.0
+gpt-oss
+27.95
+26.55
+25.15
+28.14
+26.73
+25.32
+50.7
+45.08
+40.37
+32.8
+LALM
+SALMONN-7B
+40.20
+38.19
+36.18
+40.09
+38.08
+36.08
+38.09
+33.2
+30.11
+36.7
+Qwen2-Audio-7B
+16.64
+15.80
+14.97
+16.54
+15.71
+14.89
+14.53
+11.54
+9.51
+14.5
+DeSTA2.5-Audio
+29.67
+28.18
+26.70
+30.19
+28.68
+27.17
+33.58
+28.4
+25.96
+28.5
+Phi-4-Multimodal
+29.11
+27.65
+26.20
+29.13
+27.68
+26.22
+42.83
+37.52
+32.08
+30.8
+Ours
+CantoASR
+12.13
+10.81
+10.52
+12.16
+10.53
+10.25
+12.12
+11.27
+10.98
+11.19
+[S4]
+4 Experiment Setup
+[S4.p1]
+Details on Whisper finetuning.
+We apply parameter-efficient adaptation to Whisper using AdaLoRA, inserting low-rank adapters into the attention projection matrices (q, k, v, o). The adapters start with rank r=12r=12 and are gradually reduced to a target rank of r=4r=4, with a scaling factor α=32\alpha=32 and dropout rate of 0.1. This setup keeps the number of trainable parameters very small, at only about 0.5–0.8% of the full model. We optimize with AdamW (10−410^{-4} learning rate, cosine schedule, 200 warmup steps, weight decay 0.01, label smoothing 0.1, gradient clipping 1.0), using mixed precision and an effective batch size of 16.
+[S4.p2]
+Details on Qwen2-Audio finetuning. We finetune Qwen2-Audio-7B-Instruct using 4-bit NF4 quantization (BitsAndBytes) together with LoRA adapters placed on both attention and MLP projection layers. The adapters have rank r=16r=16, scaling factor α=32\alpha=32, dropout 0.05, and no bias, which keeps the number of trainable parameters low (≈\approx0.6–0.8%). Training is carried out with 8-bit paged AdamW (10−410^{-4} learning rate, 200 warmup steps, gradient clipping at 1.0), FP16 mixed precision, and an effective batch size of 8 (per-device batch size 2 with gradient accumulation of 4). We train for 3 epochs.
+[S5]
+5 Experiments and Results
+[S5.SS1]
+5.1 Datasets and Metrics
+[S5.SS1.p1]
+We evaluate on three Cantonese benchmarks: (1) Common Voice Cantonese (CV) [1], an open-source read-speech corpus; (2) MCE [27], a low-resource collection (~10k utterances) with conversational and read speech; and (3) Multi-Domain Cantonese Corpus (MDCC) [31], a multi-domain set covering spontaneous speech and accent variation. We report Character Error Rate (CER) in %, and average across test sets.
+[S5.SS2]
+5.2 Baseline Comparison
+[S5.SS2.p1]
+For each test utterance, the Cantonese finetuned Whisper in Sec. 3.2 produces an NN-best list via standard beam search ( N∈{1,5,10}N\!\in\!\{1,5,10\} ). We then treat each baseline text-only LLM and LALM as an ASR error-correction module that is prompted with the candidate transcripts: the model receives the NN hypotheses (and, for LALMs, the original audio) and is instructed to produce a single corrected transcript.
+[S5.SS2.p2]
+Table 1 reports per-dataset CER and an overall macro average across datasets and NN. Among text-only correctors, ChatGPT-4o attains an overall CER of 27.3, whereas LLaMA-3-8B and Gemini-2.5-Pro remain markedly higher (overall 55.8 and 59.0), indicating limited robustness to Cantonese tonal ambiguity. Moving to audio-conditioned models, Qwen2-Audio-7B substantially lowers errors (overall 14.5), outperforming SALMONN-7B (36.7), DeSTA2.5-Audio (28.5), and Phi-4-Multimodal (30.8).
+[S5.SS2.p3]
+Our CantoASR achieves the best overall CER of 11.19, improving over the strongest baseline Qwen2-Audio-7B by ∼\sim3.3 absolute points. Notably, CantoASR exhibits consistent gains as hypothesis diversity increases: CER decreases from 12.13 (1-best) to 10.81/10.52 (5/10-best) on Common Voice, with the same monotonic trend on MCE and MDCC. This pattern suggests that (i) exposing the corrector to richer candidate sets benefits tone-sensitive correction, and (ii) our phonology-aware design exploits complementary acoustic evidence that is not captured by text-only approaches.
+[S5.SS3]
+5.3 Ablation Study
+[S5.SS3.p1]
+To isolate the contribution of each component, we evaluate variants in Table 2:
+Table 2: Ablation study on Cantonese ASR (CER, %). “w/o” indicates removing finetuning at ASR or LLM stage.
+[S5.T2.2]
+[S5.T2.2.1]
+Model Variant
+CV
+MCE
+MDCC
+Avg. CER
+ASR only (w/o finetune)
+21.21
+19.82
+22.53
+21.24
+ASR-Finetune (w/o LLM)
+15.22
+14.73
+16.84
+15.64
+ASR-Finetune + LLM (w/o LLM FT)
+16.83
+15.74
+17.95
+16.86
+ASR-Finetune + LLM-Finetune
+11.22
+10.83
+12.64
+11.55
++ CLLM (semantic correction)
+10.81
+10.52
+12.13
+11.19
+[S5.SS3.p2]
+•
+[S5.I1.i1.p1]
+ASR only (w/o finetune): Whisper-Large baseline.
+•
+[S5.I1.i2.p1]
+ASR-Finetune (w/o LLM): LoRA finetuning on Whisper improves robustness under noisy conditions, reducing Avg. CER to 15.64%15.64\% (−26.4%-26.4\% rel.).
+•
+[S5.I1.i3.p1]
+ASR-Finetune + LLM (w/o LLM FT): Adding a non-finetuned LLM for error correction yields 16.86%16.86\% Avg. CER, showing some phonology-aware benefit but limited without instruction tuning.
+•
+[S5.I1.i4.p1]
+ASR-Finetune + LLM-Finetune: With instruction tuning, Avg. CER drops to 11.55%11.55\%, confirming the role of explicit tonal supervision.
+•
+[S5.I1.i5.p1]
+ASR-Finetune + LLM-Finetune + CLLM (Ours): Adding a lightweight Cantonese LLM for semantic validation achieves the best 11.19%11.19\% Avg. CER, effectively correcting homophones and place-name errors.
+Thus, ASR-Finetune improves robustness, LLM-Finetune strengthens acoustic/tonal correction, and Cantonese LLM enhances semantic correction. Their integration yields the strongest system.
+Table 3: Impact of constrained decoding on Qwen2-Audio-7B-Instruct-Finetune (CER, %).
+[S5.T3.2]
+[S5.T3.2.1]
+Input
+Decoding
+λ\lambda
+CV
+MCE
+MDCC
+Avg.
+1-best
+Unconstrained
+–
+15.01
+14.02
+14.53
+14.52
+N-best
+0.50
+14.02
+13.01
+13.54
+13.52
+Lattice
+0.55
+13.53
+12.52
+13.01
+13.02
+5-best
+Unconstrained
+–
+12.02
+11.01
+11.54
+11.52
+N-best
+0.45
+11.03
+10.02
+10.51
+10.52
+Lattice
+0.50
+10.54
+9.53
+10.02
+10.03
+10-best
+Unconstrained
+–
+10.03
+9.02
+9.51
+9.52
+N-best
+0.40
+9.04
+8.03
+8.52
+8.53
+Lattice
+0.45
+8.55
+7.54
+8.03
+8.04
+[S5.SS4]
+5.4 Impact of Constrained Decoding
+[S5.SS4.p1]
+We evaluate three strategies for the correction model:
+(1) Unconstrained: free-form decoding of the corrected text;
+(2) NN-best constrained: correct each ASR hypothesis in the NN-best list, then select the output by interpolation scoring
+[S5.E1]
+si=log⁡pθ​(y^i∣inputs)+λ​log⁡pASR​(xi),s_{i}\;=\;\log p_{\theta}(\hat{y}_{i}\mid\text{inputs})\;+\;\lambda\,\log p_{\mathrm{ASR}}(x_{i}),
+(1)
+where xix_{i} is the iith ASR hypothesis, y^i\hat{y}_{i} its corrected form, and λ\lambda is tuned on the dev set;
+(3) Lattice constrained: perform prefix-constrained generation on the ASR lattice, using the same interpolation form in Eq. (1) with the lattice path prior.
+Table 3 reports the best dev-tuned λ\lambda per setting, and macro-averages the CER over the three datasets.
+[S5.SS4.p2]
+Compared with unconstrained decoding, NN-best constraints reduce Avg. CER by 6–10% relative, while lattice constraints yield up to 15.5% relative gains (Table 3).
+These gains are complementary to the model-side improvements of CantoASR and are adopted as our default decoding setting for best downstream accuracy.
+[S5.SS5]
+5.5 Discussion
+[S5.SS5.p1]
+The results highlight three points:
+(1) Generic LLMs struggle with Cantonese tonal ambiguities, while audio-aware models adapt better.
+(2) ASR and LLM finetuning provide complementary gains: ASR improves robustness to noisy speech, and LLM tuning reduces tone confusions.
+(3) The Cantonese LLM validator contributes further improvements in semantic plausibility, especially for homophones and place names.
+These gains are complementary to constrained decoding (Sec. 5.4), which further reduces CER by 6–15% relative.
+[S6]
+6 Conclusion
+[S6.p1]
+We presented CantoASR, an ASR and LALM collaboration that grounds error correction in acoustic prosody and phonological reasoning. The system combines LoRA finetuning of Whisper on clean and lightly noised data, a tonal instruction tuning dataset that links token-level descriptors to tone categories, and a Qwen2-Audio corrector with constrained decoding and a lightweight Cantonese validator. On three Cantonese benchmarks, CantoASR attains an overall CER of 11.19%, improving over the strongest baseline Qwen2-Audio-7B at 14.5% by about 23% relative, and constrained decoding provides an additional 6 to 15.5% relative reduction. The method requires no manual tone labels, scales to noisy conversational speech, and offers a practical template for other tonal languages. We will release the Cantonese ASR error correction instruction dataset to facilitate reproducibility and further research. Future work includes joint end-to-end training of ASR and correction, stronger modeling of code switching and accent variation, streaming and low-latency inference, and extending the framework to Hokkien and Vietnamese, given their similar tonal systems and prosodic features to Cantonese. This extension will help apply the framework to a broader range of tonal languages and dialects.
+[Sx1]
+Acknowledgment
+[Sx1.p1]
+This research was supported in part by WeBank (Grant WEB24EG01-L).
+[bib]
+References
+[1]
+R. Ardila et al. (2020)
+Common voice: a massively-multilingual speech corpus.
+In Proceedings of the Twelfth Language Resources and Evaluation Conference,
+Cited by: §3.1,
+§3.3,
+§5.1.
+[2]
+S. Arora et al. (2025)
+On the landscape of spoken language models: a comprehensive survey.
+External Links: 2504.08528,
+Link
+Cited by: §1.
+[3]
+T. C. Cheng et al. (2025)
+HKCanto-eval: a benchmark for evaluating cantonese language understanding and cultural comprehension in llms.
+External Links: 2503.12440,
+Link
+Cited by: §3.5.
+[4]
+E. C. Cherry (1953)
+Some experiments on the recognition of speech, with one and with two ears.
+Journal of the Acoustical Society of America 25 (5).
+Cited by: §3.1.
+[5]
+Y. Chu et al. (2024)
+Qwen2-audio technical report.
+External Links: 2407.10759,
+Link
+Cited by: §1.
+[6]
+L. Dong et al. (2024)
+Pronunciation guided copy and correction model for asr error correction.
+International Journal of Machine Learning and Cybernetics 15 (10).
+Cited by: §2.
+[7]
+J. Fan et al. (2023)
+Boosting chinese asr error correction with dynamic error scaling mechanism.
+In Interspeech 2023,
+Cited by: §2.
+[8]
+Y. Fang et al. (2025)
+Fewer hallucinations, more verification: a three-stage llm-based framework for asr error correction.
+External Links: 2505.24347,
+Link
+Cited by: §2.
+[9]
+Z. Fang et al. (2022)
+Non-autoregressive Chinese ASR error correction with phonological training.
+In Proceedings of the 2022 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies,
+Seattle, United States.
+External Links: Link
+Cited by: §2,
+§2.
+[10]
+E. J. Hu et al. (2022)
+LoRA: low-rank adaptation of large language models.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §1.
+[11]
+C. Huang et al. (2025)
+Dynamic-SUPERB phase-2: a collaboratively expanding benchmark for measuring the capabilities of spoken language models with 180 tasks.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1.
+[12]
+Y. Jadoul, B. Thompson, and B. de Boer (2018)
+Introducing parselmouth: a python interface to praat.
+Journal of Phonetics 71.
+External Links: Link
+Cited by: §3.3.
+[13]
+J. L. Lee et al. (2022)
+PyCantonese: cantonese linguistics and nlp in python.
+In Proceedings of the 13th Language Resources and Evaluation Conference,
+(English).
+Cited by: §3.3.
+[14]
+H. Lin et al. (2025)
+Improving speech emotion recognition in under-resourced languages via speech-to-speech translation with bootstrapping data selection.
+In ICASSP 2025 - 2025 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP),
+Cited by: §1.
+[15]
+K. Lu et al. (2025)
+DeSTA2.5-audio: toward general-purpose large audio language model with self-generated cross-modal alignment.
+arXiv preprint arXiv:2507.02768.
+Cited by: §1.
+[16]
+R. Ma et al. (2023)
+N-best t5: robust asr error correction using multiple input hypotheses and constrained decoding space.
+In Interspeech 2023,
+Cited by: §2.
+[17]
+R. Ma et al. (2025)
+ASR error correction using large language models.
+IEEE Transactions on Audio, Speech and Language Processing 33 ().
+Cited by: §2.
+[18]
+M. McAuliffe, M. Socolof, S. Mihuc, M. Wagner, and M. Sonderegger (2017)
+Montreal forced aligner: trainable text-speech alignment using kaldi.
+In Interspeech 2017,
+Cited by: §3.3.
+[19]
+M. K. Ngueajio and G. Washington (2022)
+Hey asr system! why aren’t you more inclusive? automatic speech recognition systems’ bias and proposed bias mitigation techniques. a literature review.
+In International conference on human-computer interaction,
+Cited by: §1.
+[20]
+A. Radford et al. (2023)
+Robust speech recognition via large-scale weak supervision.
+In Proceedings of the 40th International Conference on Machine Learning,
+Proceedings of Machine Learning Research, Vol. 202.
+Cited by: §1,
+§1,
+§3.2.
+[21]
+D. Snyder, G. Chen, and D. Povey (2015)
+MUSAN: a music, speech, and noise corpus.
+External Links: 1510.08484,
+Link
+Cited by: §3.1.
+[22]
+Z. Tang et al. (2024)
+Pinyin Regularization in Error Correction for Chinese Speech Recognition with Large Language Models.
+In Interspeech 2024,
+Cited by: §2.
+[23]
+Z. Tang et al. (2025)
+Full-text error correction for chinese speech recognition with large language model.
+In ICASSP 2025 - 2025 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP),
+Vol. .
+Cited by: §2.
+[24]
+J. Thiemann et al. (2013)
+The diverse environments multi-channel acoustic noise database (demand): a database of multichannel environmental noise recordings.
+In Proceedings of Meetings on Acoustics (POMA), ASA,
+Vol. 19.
+Cited by: §3.1.
+[25]
+H. Wang et al. (2020)
+ASR error correction with augmented transformer for entity retrieval.
+In Interspeech 2020,
+Cited by: §2.
+[26]
+H. Wu et al. (2024)
+Towards audio language modeling–an overview.
+arXiv preprint arXiv:2402.13236.
+Cited by: §1.
+[27]
+P. Xie and K. Chen (2025)
+Developing a multilingual dataset and evaluation metrics for code-switching: a focus on hong kong’s polylingual dynamics.
+External Links: 2310.17953,
+Link
+Cited by: §3.1,
+§5.1.
+[28]
+X. Xu et al. (2010)
+The duration analysis of the checked tones in cantonese speech.
+In 2010 7th International Symposium on Chinese Spoken Language Processing,
+Vol. .
+Cited by: §1.
+[29]
+C. H. Yang et al. (2023)
+Generative speech recognition error correction with large language models and task-activating prompting.
+In 2023 IEEE Automatic Speech Recognition and Understanding Workshop (ASRU),
+Vol. .
+Cited by: §2.
+[30]
+C. Yang et al. (2024)
+Building a taiwanese mandarin spoken language model: a first attempt.
+External Links: 2411.07111,
+Link
+Cited by: §1.
+[31]
+T. Yu et al. (2022)
+Automatic speech recognition datasets in Cantonese: a survey and new dataset.
+In Proceedings of the Thirteenth Language Resources and Evaluation Conference,
+Cited by: §3.1,
+§5.1.
+[32]
+L. Zhang, S. Wu, and Z. Wang (2025)
+Phoneme-aware hierarchical augmentation and semantic-aware specaugment for low-resource cantonese speech recognition.
+Sensors 25 (14).
+External Links: Document
+Cited by: §1.
+[33]
+Y. Zhao et al. (2021)
+BART based semantic correction for mandarin automatic speech recognition system.
+In Interspeech 2021,
+Cited by: §2.
+[34]
+J. Zhu et al. (2022)
+ByT5 model for massively multilingual grapheme-to-phoneme conversion.
+External Links: 2204.03067,
+Link
+Cited by: §3.3.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

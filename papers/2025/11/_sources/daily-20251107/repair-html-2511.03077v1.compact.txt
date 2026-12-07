@@ -1,0 +1,359 @@
+0001 WorldPlanner: Monte Carlo Tree Search and MPC with Action-Conditioned Visual World Models
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub arXiv is now an independent nonprofit! Learn more × Back to arXiv Why HTML? Report Issue Back to Abstract Download PDF
+
+0006 Abstract
+
+0007 I Introduction
+
+0008 II Related Work
+
+0009 II-A Short Horizon Planning with World Models
+
+0010 II-B Long Horizon Planning
+
+0011 III Method
+
+0012 III-A Notation and Problem Definition
+
+0013 III-B Diffusion World Model
+
+0014 III-C Action Generator Model
+
+0015 III-D Reward Models
+
+0016 III-D1 Fully Geometric
+
+0017 III-D2 Latent Space Image Distance with Pretrained Visual Foundation Models
+
+0018 III-D3 Training Reward Functions from Video
+
+0019 III-E Global MCTS Planner
+
+0020 III-F Local MPC Controller
+
+0021 III-F1 Population Generation
+
+0022 III-F2 Rollout and Evaluation
+
+0023 III-F3 Update
+
+0024 IV Results
+
+0025 IV-A Setup and Training Details
+
+0026 IV-B Environments and Corresponding World Models
+
+0027 IV-C Single-Object/Robot Interaction
+
+0028 IV-D Multi-Object Selective Interaction
+
+0029 IV-E Deformable Objects Interaction
+
+0030 IV-E1 Problem Length vs Performance
+
+0031 IV-F Closed-Loop Plan Execution with MPC
+
+0032 V Conclusion and Future Works
+
+0033 References
+
+0034 License: CC BY 4.0 arXiv:2511.03077v1 [cs.RO] 04 Nov 2025
+
+0035 WorldPlanner: Monte Carlo Tree Search and MPC with Action-Conditioned Visual World Models
+
+0036 R. Khorrambakht Joaquim Ortiz-Haro Joseph Amigo Affiliation: Center for Robotics and Embodied Intelligence, Tandon School of Engineering, New York University, Brooklyn, NY Omar Mostafa Affiliation: Center for Robotics and Embodied Intelligence, Tandon School of Engineering, New York University, Brooklyn, NY Daniel Dugas Affiliation: FAIR at Meta. Franziska Meier and Daniel Dugas contributed in an advisory capacity. Franziska Meier Affiliation: FAIR at Meta. Franziska Meier and Daniel Dugas contributed in an advisory capacity. Ludovic Righetti Affiliation: Center for Robotics and Embodied Intelligence, Tandon School of Engineering, New York University, Brooklyn, NY Abstract
+
+0037 Robots must understand their environment from raw sensory inputs and reason about the consequences of their actions in it to solve complex tasks. Behavior Cloning (BC) leverages task-specific human demonstrations to learn this knowledge as end-to-end policies. However, these policies are difficult to transfer to new tasks, and generating training data is challenging because it requires careful demonstrations and frequent environment resets. In contrast to such policy-based view, in this paper we take a model-based approach where we collect a few hours of unstructured easy-to-collect play data to learn an action-conditioned visual world model, a diffusion-based action sampler, and optionally a reward model. The world model – in combination with the action sampler and a reward model – is then used to optimize long sequences of actions with a Monte Carlo Tree Search (MCTS) planner. The resulting plans are executed on the robot via a zeroth-order Model Predictive Controller (MPC). We show that the action sampler mitigates hallucinations of the world model during planning and validate our approach on 3 real-world robotic tasks with varying levels of planning and modeling complexity. Our experiments support the hypothesis that planning leads to a significant improvement over BC baselines on a standard manipulation test environment.
+
+0038 I Introduction
+
+0039 For a robot to operate in real-world environments, it must reason about physical interactions based on raw sensory observations and the actions it takes. A common approach in the literature, known as Behavior Cloning (BC), implicitly encodes this knowledge into a policy by training on offline human teleoperation data [1, 2]. However, such episodic, task-oriented data must meet certain standards (e.g., low entropy [3] and sufficient coverage) and requires frequent environment resets, making it prohibitively expensive to collect at scale. In this paper, we adopt a different formulation: we first learn a dynamics and reward model from unstructured play data and then use it to adapt state-of-the-art planning and control algorithms to synthesize trajectories for new tasks.
+
+0040 Recently, with the advent of high-fidelity video generative models [4] and diffusion architectures equipped with efficient sampling strategies [5], explicit modeling of environment dynamics directly in raw image space has seen major breakthroughs [4]. In the context of robotic control and planning, action-conditioned variants of these architectures have been proposed [6], demonstrating long-horizon future state prediction with minimal degradation. Building on this progress, we propose a framework that, instead of memorizing optimal actions as in BC, synthesizes them through a search process in the action/observation distribution of an unstructured play dataset. Importantly, since such data imposes no constraints on entropy or environment resetting, it can be collected far more easily, either via direct teleoperation or automated exploration policies.
+
+0041 In this paper, we show that this play distribution contains action primitives useful for solving new goal-specific tasks. Specifically, we formulate a Monte Carlo Tree Search (MCTS) planner and a zeroth-order Model Predictive Controller (MPC) built around a small auto-regressive diffusion-based visual world model [7] and several image-conditioned reward functions. Our model is trained solely on a small play dataset (few hours of play) on a single local GPU within a few days. A compact world model not pretrained on prior data allows us to properly evaluate the feasibility of generating trajectories solely from prior-play data. However, note that our planning formulation is directly applicable to bigger foundation world models as well. We validate our approach on a range of representative real-world manipulation tasks of varying difficulty, involving both rigid and deformable objects. Our contributions are as follows:
+
+0042 •
+
+0043 We propose a control and planning framework based on learned world models from unstructured play data, avoiding the costly requirements of collecting goal-directed optimal demonstrations and enabling the synthesis of behaviors not directly seen in the play data.
+
+0044 •
+
+0045 We propose to discretize the MCTS search space using a stochastic diffusion model capturing the play distribution. This minimizes out-of-distribution rollouts by constraining search in the training distribution of the world model, thus enabling reliable planning.
+
+0046 •
+
+0047 We conduct our study using real hardware/data and demonstrate quantitative/qualitative validations in manipulation tasks with varying levels of complexity.
+
+0048 II Related Work
+
+0049 II-A Short Horizon Planning with World Models
+
+0050 To our knowledge, most contributions focusing on the run-time generation of actions with world models are limited to short-horizon planning, either due to error accumulation in traditional world models with highly compressed latent spaces [8, 9, 10] or due to the prohibitive compute requirements of more recent foundation world models [6]. A recent representative example is [11], which models the dynamics in the latent space of a foundation video encoder and uses it to formulate a one-step MPC planner. The authors of [11] also report one-step MPC with Cosmos foundation world model [6], in which case each control update takes up to several minutes, demonstrating the need for more efficient models in planning. In this paper, we show that a relatively small diffusion-based world model originally proposed for simple Atari games [12] can instead be used to learn high-fidelity world models for real-world robotic tasks, avoiding the prohibitive computation cost due to its size and ensuring long-horizon simulation due to the diffusion retraction to the image manifold at each prediction step. Additionally, we train our world model from scratch from a small-scale (few hours) dataset, showing the possibility of adoption as a local visual dynamical model for planning and control.
+
+0051 II-B Long Horizon Planning
+
+0052 The prior research on real-world robotic long-horizon planning with visual world models is highly sparse, with only very recent examples such as [13] that adopt a simulator as the world model and a pretrained vision-language-action model as an action proposal module for the MCTS. Alternative examples include the AlphaGo line of work [14] that proposes the adoption of learning in MCTS in achieving remarkable play performance in game environments. To our knowledge, this paper is the first showing long-horizon multi-step planning in real-world robotic settings using learned world models. It demonstrates that with suitable world and action proposal models, such run-time reasoning and planning solutions may also be adopted to solve robotic tasks. Furthermore, we demonstrate that planning in low-level action space may be rendered feasible by discretizing the action space using a diffusion action model trained on unstructured play datasets.
+
+0053 III Method
+
+0054 Our method consists of two stages. In the first stage, we train a world model, a reward model, and an action prior model from a dataset of unstructured play trajectories. In the second stage, we use these models to implement an MCTS planner and an MPC controller to generate new motions. We present the notation and formal problem definition in Sec. III-A, describe the learned models in Secs. III-B, III-C, and III-D, and then introduce the MCTS planner in Sec. III-E and the MPC controller in Sec. III-F.
+
+0055 III-A Notation and Problem Definition
+
+0056 We adopt the standard notation of Markov Decision Processes (MDPs), $\mathcal{\mathchar 29005}\mathchar 12349\delimiter 67273472\mathcal{\mathchar 29011}\mathchar 24891\mathcal{\mathchar 28993}\mathchar 24891\mathcal{\mathchar 29008}\mathchar 24891\mathchar 29042\mathchar 24891\mathchar 28954\mathchar 24891\mathchar 28941\delimiter 84054785$ , where $\mathchar 29043\mathchar 12850\mathcal{\mathchar 29011}$ denotes the state and $\mathchar 29025\mathchar 12850\mathcal{\mathchar 28993}$ the action. The probability density $\mathcal{\mathchar 29008}\delimiter 67273472\mathchar 29043^{\mathchar 560}\mathchar 12906\mathchar 29043\mathchar 24891\mathchar 29025\delimiter 84054785$ models the environment dynamics, while $\mathchar 28954\delimiter 67273472\mathchar 29043\delimiter 84054785$ is the distribution over initial states. For each state–action pair, $\mathchar 29042\delimiter 67273472\mathchar 29043\mathchar 24891\mathchar 29025\delimiter 84054785$ denotes the reward, and the goal is to find a policy $\mathchar 28953$ —in our case, the combination of a global planner and a local controller—that maximizes the discounted return:
+
+0057 $\mathchar 29014^{\mathchar 28953}\delimiter 67273472\mathchar 29043\delimiter 84054785\mathchar 12349\mathbb{\mathchar 28997}_{\mathchar 28953}\left\delimiter 67482370\mathchar 4944\displaylimits_{\mathchar 29044\mathchar 12349\mathchar 28720}^{\mathchar 29000}\mathchar 28941^{\mathchar 29044}\mathchar 29042\delimiter 67273472\mathchar 29043_{\mathchar 29044}\mathchar 24891\mathchar 29025_{\mathchar 29044}\delimiter 84054785\right\delimiter 84267779\mathchar 24891$
+
+0058 where $\mathchar 29043_{\mathchar 28720}\mathchar 12349\mathchar 29043$ , $\mathchar 29025_{\mathchar 29044}\mathchar 12824\mathchar 28953\delimiter 67273472\mathchar 29043_{\mathchar 29044}\delimiter 84054785$ , and $\mathchar 29043_{\mathchar 29044\mathchar 8235\mathchar 28721}\mathchar 12824\mathcal{\mathchar 29008}\delimiter 67273472\mathchar 8705\mathchar 12906\mathchar 29043_{\mathchar 29044}\mathchar 24891\mathchar 29025_{\mathchar 29044}\delimiter 84054785$ .
+
+0059 In this paper, we explicitly learn the environment dynamics $\mathcal{\mathchar 29008}\delimiter 67273472\mathchar 29043^{\mathchar 560}\mathchar 12906\mathchar 29043\mathchar 24891\mathchar 29025\delimiter 84054785$ from offline data. Specifically, we assume access to a dataset of random-play trajectories:
+
+0060 $\mathcal{\mathchar 28996}\mathchar 12349\{\mathchar 28956_{\mathchar 28721}\mathchar 24891\dots\mathchar 24891\mathchar 28956_{\mathchar 29005}\}\mathchar 24891\quad\mathchar 28956_{\mathchar 29033}\mathchar 12349\{\delimiter 67273472\mathchar 29043_{\mathchar 28720}\mathchar 24891\mathchar 29025_{\mathchar 28720}\delimiter 84054785\mathchar 24891\dots\mathchar 24891\delimiter 67273472\mathchar 29043_{\mathchar 29006}\mathchar 24891\mathchar 29025_{\mathchar 29006}\delimiter 84054785\}\mathchar 24891$
+
+0061 where states $\mathchar 29043$ correspond to scene observations (e.g., one or multiple camera views), and actions $\mathchar 29025$ correspond to commands sent to the robot (desired end-effector velocities in Cartesian space). Importantly, the trajectories in $\mathcal{\mathchar 28996}$ are not goal-conditioned; rather, they represent a collection of interactions that the robot can perform with the environment. Our objective is to generate and execute new plans that transition from an initial state $\mathchar 29043_{\mathchar 29043}$ to a target state $\mathchar 29043_{\mathchar 29031}$ .
+
+0062 III-B Diffusion World Model
+
+0063 We adopt the formulation proposed by the task-specific DIAMOND Atari world model [7] due to its high visual fidelity and its fast training and inference on a local GPU. Furthermore, because DIAMOND is a diffusion generative model, it can capture the multi-modality of play behavior.
+
+0064 The goal of this world model is to capture the distribution of future states $\mathchar 29043_{\mathchar 29044\mathchar 8235\mathchar 28721}$ conditioned on a history of past actions and states $\delimiter 67273472\mathchar 29043_{\mathchar 29044\mathchar 12346\mathchar 29044\mathchar 8704\mathchar 29032}\mathchar 24891\mathchar 29025_{\mathchar 29044\mathchar 12346\mathchar 29044\mathchar 8704\mathchar 29032}\delimiter 84054785$ . Specifically, we train a denoiser $\mathchar 28996_{\mathchar 28946}$ parametrized by $\mathchar 28946$ and trained by optimizing the following score-matching loss [7]:
+
+0065 $\mathcal{\mathchar 29004}\delimiter 67273472\mathchar 28946\delimiter 84054785\mathchar 12349\left\delimiter 0\mathchar 28996_{\mathchar 28946}\delimiter 67273472\mathchar 29043_{\mathchar 29044\mathchar 8235\mathchar 28721}^{\mathchar 28956}\delimiter 69640972\mathchar 29043_{\mathchar 29044\mathchar 12346\mathchar 29044\mathchar 8704\mathchar 29032}\mathchar 24891\ \mathchar 29025_{\mathchar 29044\mathchar 12346\mathchar 29044\mathchar 8704\mathchar 29032}\delimiter 84054785\mathchar 8704\mathchar 29043_{\mathchar 29044\mathchar 8235\mathchar 28721}\right\delimiter 0$ (1)
+
+0066 where $\mathchar 29043^{\mathchar 28956}_{\mathchar 29044\mathchar 8235\mathchar 28721}$ is the noisy version of the clean $\mathchar 29043_{\mathchar 29044\mathchar 8235\mathchar 28721}$ at diffusion step $\mathchar 28956$ . During inference, we sample the next state by iteratively solving the reverse diffusion process. It is important to note that planning and control require the quick generation of many parallel rollouts; thus, denoiser evaluation in sampling the next states has to be kept as small as possible. The noise scheduling, network preconditioning, and integration paradigm adopted by DIAMOND is based on EDM [5] and enables high-quality sampling only with a few (3) denoising steps.
+
+0067 The denoiser is realized using a U-Net [15] conditioned on the image history stacked channel-wise and concatenated with the noisy image input, while action and diffusion step conditioning is realized through adaptive group normalization [16]. If the setup is comprised of more than one camera views, the RGB images are stacked channel-wise and treated as a single image with $\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29029\mathchar 29047}\mathchar 8706\mathchar 28723$ channels.
+
+0068 Note that our formulation is aligned with recent works on learning foundation world models in robotics, e.g., [6, 17]. In this paper, we opt to use a small task-specific world model to properly investigate our dataset-driven hypothesis: that tasks can be solved using the knowledge embedded in unstructured and goal-independent play datasets, while also reducing computational constraints (training and inference on a desktop GPU). Furthermore, a small world model could serve as a local world model distilled from a larger model to accelerate online planning.
+
+0069 III-C Action Generator Model
+
+0070 The distribution of robot actions in the unstructured play dataset $\mathcal{\mathchar 28996}$ contains meaningful interactions and motion primitives that can later be combined through planning to solve new tasks. Thus, in this project, we also learn a play action policy, denoted as $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}\delimiter 67273472\mathchar 29025_{\mathchar 29044}\mathchar 12906\mathchar 29043_{\mathchar 29044}\delimiter 84054785$ , using the same play dataset $\mathcal{\mathchar 28996}$ . Specifically, we use a diffusion policy [1] to achieve diversity and multimodality. Together with the world model, the stochastic action policy enables sampling of short trajectories of action/state pairs $\mathchar 29025_{\mathchar 29044\mathchar 12346{\mathchar 29044\mathchar 8235\mathchar 29000}}\mathchar 24891\mathchar 29043_{\mathchar 29044\mathchar 12346{\mathchar 29044\mathchar 8235\mathchar 29000}}$ , which will be used in Sec. III-E to expand the search tree. An additional benefit of learning the action distribution is that the sampled actions remain within the training distribution of the world model, thereby minimizing the probability of hallucination.
+
+0071 III-D Reward Models
+
+0072 Evaluating the rollouts generated during planning and control in the world model will require an image-conditioned reward function. In this paper, we consider three approaches to formulate image-space reward functions:
+
+0073 III-D1 Fully Geometric
+
+0074 For tasks where the objective is explicitly representable geometrically, an off-the-shelf object pose tracker (position and orientation) can be adopted as part of the reward function. Specifically, the tracker $\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29044}\delimiter 84054785$ is incorporated as input to an explicit reward function $\mathchar 29042\delimiter 67273472\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29044}\delimiter 84054785\mathchar 24891\mathchar 29025_{\mathchar 29044}\delimiter 84054785$ that formulates a geometric objective of the task (e.g. position difference).
+
+0075 III-D2 Latent Space Image Distance with Pretrained Visual Foundation Models
+
+0076 A more general approach represents the goal as an image $\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}$ and encodes both the current and goal images into a high-dimensional embedding space, where the geometric distance (e.g., cosine similarity or Euclidean) reflects the semantic or geometric difference between the two images, defined as:
+
+0077 $\mathchar 29042\delimiter 67273472\mathchar 29043_{\mathchar 29044}\mathchar 24891\mathchar 29025_{\mathchar 29044}\delimiter 69640972\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}\delimiter 84054785\mathchar 12349\mathchar 29042_{\mathchar 29025}\delimiter 67273472\mathchar 29025_{\mathchar 29044}\delimiter 84054785\mathchar 8704\mathchar 28939\left\delimiter 0\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29044}\delimiter 84054785\mathchar 8704\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}\delimiter 84054785\right\delimiter 0$ (2)
+
+0078 where $\mathchar 29042_{\mathchar 29025}\delimiter 67273472\mathchar 8705\delimiter 84054785$ is an action-dependent reward term (e.g., the squared norm of the action), and $\mathchar 28939$ is a tunable hyperparameter. In our experiments, $\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29044}\delimiter 84054785\mathchar 12346\mathbb{\mathchar 29010}^{\mathchar 29015\mathchar 8706\mathchar 29000\mathchar 8706\mathchar 28995}\mathchar 12833\mathbb{\mathchar 29010}^{\mathchar 29028}$ is a pretrained foundation image encoder (DINOv2 [18]). We additionally propose adopting an optional object-centric attention mechanism that retains only the object(s) of interest in the image before computing the $\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 8705\delimiter 84054785$ embedding. In this case, the DINOv2 distance is ensured to encode only the dissimilarity of the objects of interest between the query and goal images. We empirically observed that this filtering improves planning performance and convergence rate.
+
+0079 III-D3 Training Reward Functions from Video
+
+0080 A reward model encoding temporal progress can be trained on a passive dataset of observations of the robot interacting with the environment during play or while performing specific tasks. Specifically, given a start and goal state $\mathchar 29043_{\mathchar 29043\mathchar 29044\mathchar 29025\mathchar 29042\mathchar 29044}\mathchar 24891\ \mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}$ sampled from temporal sequences of states, the objective is to learn an energy function $\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29044}\mathchar 12906\mathchar 29043_{\mathchar 29043\mathchar 29044\mathchar 29025\mathchar 29042\mathchar 29044}\mathchar 24891\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}\delimiter 84054785$ that assigns higher values to states $\mathchar 29043_{\mathchar 29044}$ that are temporally closer to $\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}$ . We adopt the Bradley–Terry $\mathcal{\mathchar 29004}\delimiter 67273472\mathchar 28960\delimiter 84054785$ objective from [19] to train this reward model:
+
+0081 $\begin{split}\mathcal{\mathchar 29004}\delimiter 67273472\mathchar 28960\delimiter 84054785&\mathchar 12349{{\mathchar 29029^{\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29033}\delimiter 84054785}\over\mathchar 29029^{\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29033}\delimiter 84054785}\mathchar 8235\mathchar 29029^{\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29034}\delimiter 84054785}}}\,\mathbf{\mathchar 28721}\{\mathchar 29033\mathchar 12606\mathchar 29034\}\\ &\quad\mathchar 8235{{\mathchar 29029^{\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29034}\delimiter 84054785}\over\mathchar 29029^{\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29033}\delimiter 84054785}\mathchar 8235\mathchar 29029^{\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 29043_{\mathchar 29034}\delimiter 84054785}}}\,\mathbf{\mathchar 28721}\{\mathchar 29033\mathchar 12820\mathchar 29034\}\mathchar 24891\end{split}$ (3)
+
+0082 where $\mathchar 29043_{\mathchar 29033}$ and $\mathchar 29043_{\mathchar 29034}$ are states randomly sampled from a video chunk whose first and last frames are $\mathchar 29043_{\mathchar 29043\mathchar 29044\mathchar 29025\mathchar 29042\mathchar 29044}$ and $\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}$ . The learned energy function $\mathchar 29030_{\mathchar 28960}$ takes DINOv2 features as input instead of raw images. For clarity, $\mathchar 29043_{\mathchar 29043\mathchar 29044\mathchar 29025\mathchar 29042\mathchar 29044}$ and $\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}$ are omitted from the notation of the energy function $\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 8705\mathchar 12906\mathchar 29043_{\mathchar 29043\mathchar 29044\mathchar 29025\mathchar 29042\mathchar 29044}\mathchar 24891\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}\delimiter 84054785$ in Eq. (3).
+
+0083 Algorithm 1 Global Planner: (MCTS) Input: Initial state $\mathchar 29043_{\mathchar 28720}$ , prior policy $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}$ , world model $\mathcal{\mathchar 29008}$ , reward model $\mathchar 29042$ , horizon $\mathchar 29000_{\mathchar 29043\mathchar 29033\mathchar 29037}$ , rollout number $\mathchar 29005_{\mathchar 29043\mathchar 29033\mathchar 29037}$ , exploration constant $\mathchar 29027$ , minimum visit count for solution node $\mathchar 29038_{\mathchar 29037\mathchar 29033\mathchar 29038}$ Output: Plan from root to node with maximum average value Initialize root node $\delimiter 69640972_{\mathchar 28720}\mathchar 12832\mathchar 29043_{\mathchar 28720}$ with $\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}\delimiter 67273472\delimiter 69640972_{\mathchar 28720}\delimiter 84054785\mathchar 12349\mathchar 28720$ , $\mathchar 29014_{\mathchar 29044\mathchar 29039\mathchar 29044\mathchar 29025\mathchar 29036}\delimiter 67273472\delimiter 69640972_{\mathchar 28720}\delimiter 84054785\mathchar 12349\mathchar 28720$ Expand $\delimiter 69640972_{\mathchar 28720}$ using $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}$ and $\mathcal{\mathchar 29008}$ while termination criterion not reached do // Selection Traverse from $\delimiter 69640972_{\mathchar 28720}$ to a leaf by choosing child with maximum UCB1 (Eq. (4)) // Expansion if $\delimiter 69640972$ visited then Expand via $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}\mathchar 24891\mathcal{\mathchar 29008}$ ; set $\delimiter 69640972$ to first new child // Simulation From $\delimiter 69640972$ , run $\mathchar 29005_{\mathchar 29043\mathchar 29033\mathchar 29037}$ rollouts to horizon $\mathchar 29000_{\mathchar 29043\mathchar 29033\mathchar 29037}$ using $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}$ and $\mathcal{\mathchar 29008}$ ; compute $\mathchar 29010$ via Eq. (5) // Backpropagation For each node $\mathchar 29045$ on path $\delimiter 69640972\mathchar 12833\delimiter 69640972_{\mathchar 28720}$ : update $\mathchar 29014_{\mathchar 29044\mathchar 29039\mathchar 29044\mathchar 29025\mathchar 29036}\delimiter 67273472\mathchar 29045\delimiter 84054785\!\mathchar 12832\!\mathchar 29014_{\mathchar 29044\mathchar 29039\mathchar 29044\mathchar 29025\mathchar 29036}\delimiter 67273472\mathchar 29045\delimiter 84054785\mathchar 8235\mathchar 29010$ , $\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}\delimiter 67273472\mathchar 29045\delimiter 84054785\!\mathchar 12832\!\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}\delimiter 67273472\mathchar 29045\delimiter 84054785\mathchar 8235\mathchar 28721$ return Plan from root to node with maximum average value and $\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}\mathchar 12606\mathchar 29038_{\mathchar 29037\mathchar 29033\mathchar 29038}$ .
+
+0084 III-E Global MCTS Planner
+
+0085 In this section, we formulate the MCTS algorithm using the learned world model as a simulator. The goal of the planner is to take the robot from its initial state $\mathchar 29043_{\mathchar 29043}$ to a goal state $\mathchar 29043_{\mathchar 29031}$ . Starting from the initial state, MCTS builds a search tree where the nodes of the tree are states, and the edges are short trajectories generated by rolling out the prior policy $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}$ .
+
+0086 The tree is built using the classical MCTS steps: traversal, expansion, simulation, and backpropagation.
+
+0087 1) In the traversal step, the search begins at the root and identifies the most promising node to evaluate or expand. The notion of “best” is quantified through the Upper Confidence Bound (UCB1), calculated as follows for each node:
+
+0088 $\mathchar 29013\mathchar 28995\mathchar 28994\mathchar 28721\delimiter 67273472\mathchar 29038\mathchar 29039\mathchar 29028\mathchar 29029\delimiter 84054785\mathchar 12349{{\mathchar 29014_{\mathchar 29044\mathchar 29039\mathchar 29044\mathchar 29025\mathchar 29036}\over\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}}}\mathchar 8235\mathchar 29027\sqrt{{{\log\delimiter 67273472\mathchar 29006\delimiter 84054785\over\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}}}}$ (4)
+
+0089 where $\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}$ is the number of visits to the node, $\mathchar 29006$ is the total number of visits to the parent node, $\mathchar 29027$ is a constant determining the exploration–exploitation balance, and $\mathchar 29014_{\mathchar 29044\mathchar 29039\mathchar 29044\mathchar 29025\mathchar 29036}$ is the estimate of the value function.
+
+0090 2) For the expansion step, we evaluate the prior action policy starting from a leaf node. The policy generates a set of short sequences of actions, which are rolled out in the simulator in parallel. The number of parallel rollouts defines the branching factor of the tree and is an important user-defined parameter. The last state of each rollout is added to the tree.
+
+0091 3) The simulation step starts from one of the newly added nodes. We generate $\mathchar 29005_{\mathchar 29043\mathchar 29033\mathchar 29037}$ rollouts of the prior policy in parallel for a longer, fixed number of steps $\mathchar 29000_{\mathchar 29043\mathchar 29033\mathchar 29037}$ The simulation score is then:
+
+0092 $\max_{\begin{\mathchar29043\mathchar29045\mathchar29026\mathchar29025\mathchar29042\mathchar29042\mathchar29025\mathchar29049}{\mathchar29027}\mathchar 29012\mathchar 12850\{\mathchar 28720\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\mathchar 29000_{\mathchar 29043\mathchar 29033\mathchar 29037}\}\\ \mathchar 29035\mathchar 12850\{\mathchar 28720\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\mathchar 29005_{\mathchar 29043\mathchar 29033\mathchar 29037}\}\end{\mathchar29043\mathchar29045\mathchar29026\mathchar29025\mathchar29042\mathchar29042\mathchar29025\mathchar29049}}\mathchar 4944\displaylimits_{\mathchar 29044}^{\mathchar 29012}\mathchar 29042\delimiter 67273472\mathchar 29043_{\mathchar 29044}^{\mathchar 29035}\mathchar 24891\mathchar 29025_{\mathchar 29044}^{\mathchar 29035}\delimiter 84054785\mathchar 314$ (5)
+
+0093 Each rollout leverages the stochasticity of both the world model and the diffusion policy to explore the various plausible action modalities for the given state.
+
+0094 4) Finally, in the backpropagation step, the attained score is used to update the total reward for the nodes on the path leading to the chosen leaf node, by accumulating the total reward for each of those nodes and incrementing their visit counters.
+
+0095 The four MCTS steps are repeated until a maximum number of iterations is reached or a node state with a desired average value and $\mathchar 29038_{\delimiter 69640972\mathchar 29033\mathchar 29043\mathchar 29033\mathchar 29044}$ larger than a user-defined threshold $\mathchar 29038_{\mathchar 29037\mathchar 29033\mathchar 29038}$ is found. This procedure is summarized in Alg. 1.
+
+0096 Algorithm 2 Local Zeroth-Order MPC Controller Input: MCTS plan $\mathchar 28956^{\mathchar 29005\mathchar 28995\mathchar 29012\mathchar 29011}$ , window $\mathchar 29000_{\mathchar 29005\mathchar 29008\mathchar 28995}$ , execution chunk $\mathchar 29032_{\text{exec}}$ , populations $\mathchar 29003\mathchar 24891\mathchar 29003^{\mathchar 560}$ , elites $\mathchar 29003_{\mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029}$ , iterations $\mathchar 29006_{\mathchar 29005\mathchar 29008\mathchar 28995}$ , distance metric $\mathchar 29028$ , max deviation $\mathchar 29028_{\mathchar 29037\mathchar 29025\mathchar 29048}$ Output: Executed action sequence with visual feedback corrections Initialize time index $\mathchar 29044\mathchar 12832\mathchar 28720$ while $\mathchar 29044\mathchar 12604\mathchar 29000_{\mathchar 29008}$ do // Population Generation Around planned actions in window $\{\mathchar 29044\mathchar 24891\dots\mathchar 24891\mathchar 29044\mathchar 8235\mathchar 29000_{\mathchar 29005\mathchar 29008\mathchar 28995}\}$ , define Gaussians $\mathcal{\mathchar 29006}\delimiter 67273472\mathchar 28950_{\mathchar 29044}\mathchar 24891\mathchar 28678_{\mathchar 29044}\delimiter 84054785$ with $\mathchar 28950_{\mathchar 29044}\mathchar 12349\mathchar 29025_{\mathchar 29044}^{\mathchar 29008}$ Sample $\mathchar 29003$ trajectories $\mathchar 28993^{\mathchar 28721}\mathchar 24891\dots\mathchar 24891\mathchar 28993^{\mathchar 29003}$ and add $\mathchar 29003^{\mathchar 560}$ zero-mean trajectories // Iterations for $\mathchar 29033\mathchar 12832\mathchar 28721$ to $\mathchar 29006_{\mathchar 29005\mathchar 29008\mathchar 28995}$ do // Rollout and Evaluation For each $\mathchar 28993^{\mathchar 29035}$ , rollout with $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}$ and $\mathcal{\mathchar 29008}$ from $\mathchar 29043_{\text{cam}}$ ; compute reward $\mathchar 29010^{\mathchar 29035}$ // Update Select top- $\mathchar 29003_{\mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029}$ samples by $\mathchar 29010^{\mathchar 29035}$ Update $\mathchar 28950_{\mathchar 29044}\mathchar 24891\mathchar 28678_{\mathchar 29044}$ via weighted mean/variance (Eq. (6)), enforce diagonal $\mathchar 28678_{\mathchar 29044}$ and minimum variance // Resample Sample $\mathchar 29003\mathchar 8235\mathchar 29003^{\mathchar 560}$ action trajectories using the updated distribution parameters. // Execution Execute first $\mathchar 29032_{\text{exec}}$ actions on robot; capture new $\mathchar 29043_{\text{cam}}$ ; Update $\mathchar 29044$ . // Termination Check if $\mathchar 29028\delimiter 67273472\mathchar 29043_{\text{cam}}\mathchar 24891\mathchar 29043_{\mathchar 29044}^{\mathchar 29008}\delimiter 84054785\mathchar 12606\mathchar 29028_{\mathchar 29037\mathchar 29025\mathchar 29048}$ then Trigger MCTS re-planning; break
+
+0097 III-F Local MPC Controller
+
+0098 Open-loop execution of the plan from the previous section may deviate from the desired motion due to cumulative noise and model errors. Addressing this problem requires closing the visual feedback loop, either by distilling the planner into a neural policy or by taking the plan as input to an image-based MPC formulated using the same world and value models. In this paper, we focus on the latter solution as it enables direct online movement generation.
+
+0099 We use a zeroth-order optimizer [20] to leverage cost smoothing, improved performance in avoiding local minima compared to gradient-based counterparts (especially for neural components with noisy gradients), and to avoid the need for computing gradients from the world and reward models. Further, this approach can easily be parallelized on GPUs.
+
+0100 Starting at $\mathchar 29044\mathchar 12349\mathchar 28720$ , and a plan from MCTS (i.e., a sequence of actions and states) $\mathchar 28956^{\mathchar 29005\mathchar 28995\mathchar 29012\mathchar 29011}\mathchar 12349\{\delimiter 67273472\mathchar 29025_{\mathchar 28720}^{\mathchar 29008}\mathchar 24891\mathchar 29043_{\mathchar 28720}^{\mathchar 29008}\delimiter 84054785\mathchar 24891\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\delimiter 67273472\mathchar 29025_{\mathchar 29032_{\mathchar 29008}}^{\mathchar 29008}\mathchar 24891\mathchar 29043_{\mathchar 29032_{\mathchar 29008}}^{\mathchar 29008}\delimiter 84054785\}$ with length $\mathchar 29000_{\mathchar 29008}$ we define the procedure as follows:
+
+0101 III-F1 Population Generation
+
+0102 Around each planned action in the optimization window $\{\mathchar 29044\mathchar 24891\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\mathchar 24891\mathchar 29044\mathchar 8235\mathchar 29000_{\mathchar 29005\mathchar 29008\mathchar 28995}\}$ , we define a Gaussian distribution $\mathchar 29025^{\mathchar 29035}_{\mathchar 29044}\mathchar 12824\mathcal{\mathchar 29006}\delimiter 67273472\mathchar 28950_{\mathchar 29044}\mathchar 24891\mathchar 28678_{\mathchar 29044}\delimiter 84054785$ with mean $\mathchar 28950_{\mathchar 29044}\mathchar 12349\mathchar 29025_{\mathchar 29044}\mathchar 12850\mathbb{\mathchar 29010}^{\mathchar 29038_{\mathchar 29045}}$ and $\mathchar 28678_{\mathchar 29044}\mathchar 12349\mathchar 29028\mathchar 29033\mathchar 29025\mathchar 29031\delimiter 67273472\{\mathchar 28955_{\mathchar 28721}\mathchar 24891\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\mathchar 24891\mathchar 28955_{\mathchar 29038_{\mathchar 29045}}\}\delimiter 84054785\mathchar 12850\mathbb{\mathchar 29010}^{\mathchar 29038_{\mathchar 29045}\mathchar 8706\mathchar 29038_{\mathchar 29045}}$ where $\mathchar 29038_{\mathchar 29045}$ is the number of control inputs. We then draw $\mathchar 29003$ action samples from each distribution to construct $\mathchar 29003$ action trajectories $\mathcal{\mathchar 28993}^{\mathchar 29040\mathchar 29036\mathchar 29025\mathchar 29038}\mathchar 12349\{\mathchar 28993^{\mathchar 28721}\mathchar 24891\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\mathchar 24891\mathchar 28993^{\mathchar 29003}\}$ where $\mathchar 28993^{\mathchar 29035}\mathchar 12349\{\mathchar 29025_{\mathchar 29044}^{\mathchar 29035}\mathchar 24891\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\mathchar 29025_{\mathchar 29044\mathchar 8235\mathchar 29000_{\mathchar 29005\mathchar 29008\mathchar 28995}}^{\mathchar 29035}\}$ and $\mathchar 29025_{\mathchar 29044}^{\mathchar 29035}\mathchar 12824\mathcal{\mathchar 29006}\delimiter 67273472\mathchar 28950_{\mathchar 29044}\mathchar 24891\mathchar 28678_{\mathchar 29044}\delimiter 84054785$ . Additionally, we augment $\mathcal{\mathchar 28993}^{\mathchar 29040\mathchar 29036\mathchar 29025\mathchar 29038}$ with $\mathcal{\mathchar 28993}^{\mathchar 28720}$ comprised of $\mathchar 29003^{\mathchar 560}$ extra action trajectories with $\mathchar 28950\mathchar 12349\mathchar 28720$ (zero mean) and $\mathchar 28678_{\mathchar 28720}$ set to a fixed predefined value to further enrich the initial action population.
+
+0103 III-F2 Rollout and Evaluation
+
+0104 Using the world and value models, along with $\mathchar 29043_{\text{cam}}$ captured from the robot cameras, we propagate each action sample from $\mathcal{\mathchar 28993}^{\mathchar 29040\mathchar 29036\mathchar 29025\mathchar 29038}\mathchar 8795\mathcal{\mathchar 28993}^{\mathchar 28720}$ and evaluate the cost/value for each rollout to yield $\mathcal{\mathchar 29010}\mathchar 12349\{\mathchar 29010^{\mathchar 28721}\mathchar 24891\mathinner{\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}\mathpunct{\mathchar 513}}\mathchar 24891\mathchar 29010^{\mathchar 29003\mathchar 8235\mathchar 29003^{\mathchar 560}}\}$ , where $\mathchar 29010^{\mathchar 29035}$ is the reward/cost associated with sample $\mathchar 29035$ from the action population and combines an action cost with a plan-following cost.
+
+0105 III-F3 Update
+
+0106 Given each $\mathchar 28993^{\mathchar 29035}$ from the population and the corresponding reward $\mathchar 29010^{\mathchar 29035}$ , we can now update the plan along the MPC horizon. While there are various ways of updating the nominal action [20], here we adopt the CEM update rule as used in [21] where we update the distribution parameters based on a subset of $\mathchar 29003_{\mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029}$ action samples corresponding to the top- $\mathchar 29003_{\mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029}$ best rewards. Specifically, we update the $\mathchar 28950_{\mathchar 29044}$ and $\mathchar 28678_{\mathchar 29044}$ by computing the sample mean and variance for each individual timesteps as follows:
+
+0107 $\begin{split}&\mathchar 28950_{\mathchar 29044}\mathchar 12832{{\mathchar 4944\displaylimits_{\mathchar 29037\mathchar 12850\ \mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029\mathchar 29043}\mathchar 29010^{\mathchar 29037}\mathchar 29025^{\mathchar 29037}_{\mathchar 29044}\over\mathchar 4944\displaylimits_{\mathchar 29037\mathchar 12850\ \mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029\mathchar 29043}\mathchar 29010^{\mathchar 29037}}}\mathchar 24891\\ &\mathchar 28678_{\mathchar 29044}\mathchar 12832{{\mathchar 4944\displaylimits_{\mathchar 29037\mathchar 12850\ \mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029\mathchar 29043}\mathchar 29010^{\mathchar 29037}\delimiter 67273472\mathchar 29025^{\mathchar 29037}_{\mathchar 29044}\mathchar 8704\mathchar 28950_{\mathchar 29044}\delimiter 84054785\delimiter 67273472\mathchar 29025^{\mathchar 29037}_{\mathchar 29044}\mathchar 8704\mathchar 28950_{\mathchar 29044}\delimiter 84054785^{\mathchar 574}\over\mathchar 4944\displaylimits_{\mathchar 29037\mathchar 12850\ \mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029\mathchar 29043}\mathchar 29010^{\mathchar 29037}}}\end{split}$ (6)
+
+0108 For simplicity, we force the off-diagonal elements of the covariance matrix to zero, and to avoid exploration collapsing to zero, we enforce a minimum diagonal covariance at each step. Note that if we set $\mathchar 29003_{\mathchar 29029\mathchar 29036\mathchar 29033\mathchar 29044\mathchar 29029}\mathchar 12349\mathchar 28721$ and $\mathchar 28678_{\mathchar 29044}$ to a fixed baseline $\mathchar 28678_{\mathchar 28720}$ , we recover the predictive sampling method [22]. Also note that optimizing directly over actions may produce non-smooth results, so in practice we optimize over the knot points of a smooth curve [22].
+
+0109 We repeat the sampling and evaluation steps for a fixed $\mathchar 29006_{\mathchar 29005\mathchar 29008\mathchar 28995}$ iterations and execute an action sequence of length $\mathchar 29032_{\text{exec}}$ on the robot. We then take the new observation $\mathchar 29043_{\text{cam}}$ , compute the best actions to follow the next part of the plan, run them on the robot, and continue the process until the goal is reached. If the execution deviates too much from the plan, we stop the control and call the MCTS planner again.
+
+0110 Fig. 1: World model rollouts vs ground truth for all the tasks studied.
+
+0111 IV Results
+
+0112 IV-A Setup and Training Details
+
+0113 All our models are trained on real-world data collected with a 7-DoF robotic arm (Flexiv Rizon-10S). Specifically, the robot is teleoperated by a user to perform unstructured and randomized interactions with the scene for roughly four hours. Note that this dataset is allowed to have high entropy (which is not desirable in BC datasets [3]) and does not require environment resets, making it much easier to collect compared to task-specific behavior cloning datasets. Using this data, we train the world model, the prior play policy $\mathchar 28953_{\mathchar 29040\mathchar 29042\mathchar 29033\mathchar 29039\mathchar 29042}$ , and the reward model described in Sec. III.
+
+0114 The world model is trained on a single NVIDIA RTX 4090 GPU with 24 GB of RAM and requires roughly three days to achieve acceptable long-horizon rollouts. For the action prior, we use the LeRobot [23] implementation of the diffusion policy and observe stable random exploration behavior after less than one hour of training. Finally, the reward function $\mathchar 29030_{\mathchar 28960}\delimiter 67273472\mathchar 314\delimiter 69640972\mathchar 29043_{\mathchar 29043\mathchar 29044\mathchar 29025\mathchar 29042\mathchar 29044}\mathchar 24891\mathchar 29043_{\mathchar 29031\mathchar 29039\mathchar 29025\mathchar 29036}\delimiter 84054785$ described in Sec. III-D3 is implemented as a ViT [24] with learned positional embeddings. It takes as input the batch embeddings of the start, goal, and query images, and predicts the corresponding value as output. This encoder is trained by maximizing Eq. (3) on random states drawn from interaction video sequences of length $\mathchar 28721\mathchar 28722\mathchar 314\mathchar 28728$ s, with convergence observed after roughly $\mathchar 28721\mathchar 28722$ hours. Additionally, the geometric object tracker used in Sec. III-D1 is a CNN trained on a small independent robot-object interaction dataset with labels provided from an AprilTag-based pose tracker.
+
+0115 Fig. 2: Examples of the MCTS plans for the push-T task aiming to push the object to the center of the board.
+
+0116 IV-B Environments and Corresponding World Models
+
+0117 We evaluate our method for three categories of tasks with evolving degrees of modeling and planning complexity. The push-T task, being the simplest, requires capturing the interaction between the robot and a single rigid-body object sliding on a surface. The next level is the push-cubes tasks that additionally includes inter-object collisions. Finally, the push-chain task considers manipulating deformable objects. Together, these tasks demonstrate that with the same world model formulation, a wide variety of complex real-world dynamic effects can be modeled. Fig. 1 shows the trained world model rollouts for each of these environments. The comparison between the Ground Truth (GT) and World Model (WM) rollouts in Fig. 1 demonstrates that the predictions remain highly consistent with the state of the world even after $\mathchar 28721\mathchar 28721\mathchar 314\mathchar 28722\mathchar 28728$ seconds ( $\mathchar 28726\mathchar 28724$ steps) of auto-regressive forward integration.
+
+0118 IV-C Single-Object/Robot Interaction
+
+0119 We consider the task of pushing a T-shaped tool from a random initial pose to the center of the board as a simple controlled environment. This task represents the complexities of contact modeling and sequential decision making while being structured and simple enough to evaluate quantitatively using geometrical metrics (Sec.III-D1). Qualitative examples of the generated plans are demonstrated in Fig. 2 and show the planner’s ability in determining sequences of contact points and motions that solve the task.
+
+0120 Next, we conduct a quantitative study to compare the MCTS planner against BC baselines on 100 random initializations of the T-tool pose. To ensure identical initialization for all baselines, we use the world model as a simulator and sample 100 random states of the board from the play dataset as start states. We also compare our MCTS planner with two types of rewards against two BC policies based on transformers (ACT [2]) and diffusion modeling (diffusion policy [1]). The BC baselines are trained on fewer than 100 high-quality human demonstrations independent from the play dataset used to train the world model. Each of the two MCTS baselines respectively employs the geometrical reward in Sec. III-D1, and the video reward model in Sec. III-D3. Notably, the latter is trained on the same demonstration dataset used to train the BC baselines (only passive video observations used to train the value model) to maintain fairness in comparisons against the BC baselines.
+
+0121 For each random starting configuration, we evaluate the BC policies five times for a duration equal to the longest plan generated by MCTS. For both the planner and the BC baselines, a trial is considered successful if, at any point during the plan, there exists a state with a yaw rotation error smaller than $\mathchar 28720\mathchar 314\mathchar 28723$ radians and translation errors smaller than $\mathchar 29029_{\mathchar 29028}\mathchar 12850\{\mathchar 28722\mathchar 314\mathchar 28725\mathchar 24891\mathchar 28725\mathchar 24891\mathchar 28727\mathchar 314\mathchar 28725\mathchar 24891\mathchar 28721\mathchar 28720\}$ centimeters. The results are shown in Table I, where MCTS achieves a higher success rate across all threshold levels. We hypothesize that this improvement is due to the planner’s ability to generate new behaviors online, even if they were not demonstrated in the training data. In contrast, a BC policy simply memorizes demonstrations and, when encountering mistakes, cannot inherently recover if corrective behaviors were absent during training
+
+0122 Running the MCTS using the video to reward model in Sec. III-D3 leads to the highest performance. Fig. 3 shows the value distribution predicted by the learned reward model on sequences of different temporal lengths (10 random runs per sequence length). As can be seen, the learned reward model exhibits clear, low-variance monotonic progress as the query state approaches the goal, while the geometric metric only considers the geodesic distance to the goal and does not assign value to the intermediate transition states required to reach the goal state. Note that, as expected, when the trial sequence lengths exceed the video lengths ( $\mathchar 28721\mathchar 28722\mathchar 314\mathchar 28728$ s) used to train the model, the predictions deviate from a monotonic linear trend but still remain approximately monotonic.
+
+0123 TABLE I: Success rates (%) of MCTS compared to BC baselines on 100 random settings of the push-T task.
+
+0124 Method $\mathchar 12820\mathchar 28722\mathchar 314\mathchar 28725$ cm $\mathchar 12820\mathchar 28725$ cm $\mathchar 12820\mathchar 28727\mathchar 314\mathchar 28725$ cm $\mathchar 12820\mathchar 28721\mathchar 28720$ cm
+
+0125 MCTS+Video Reward 69% 92% 95% 97%
+
+0126 MCTS+Geometric Reward 52% 81% 86% 91%
+
+0127 Diffusion Policy ${}^{\textup{*}}$ [1] 49% 70% 83% 88%
+
+0128 ACT ${}^{\textup{*}}$ [2] 32% 54% 57% 60%
+
+0129 ${}^{\textup{*}}$ Diffusion Policy and ACT are trained on goal-directed data, while the world model used with MCTS is trained on play data.
+
+0130 Fig. 3: The evolution of the normalized reward predicted by the geometrical reward model (Sec. III-D1) and the reward learned from passive videos (Sec. III-D3) on 10 random selections of 6 temporal lengths.
+
+0131 IV-D Multi-Object Selective Interaction
+
+0132 One advantage of training a world model and using planning is the ability to optimize for diverse objectives. Here, we show that by changing the reward, we can generate plans to solve different tasks: either moving three cubes to the target position or moving a single cube. To modulate this objective, we use the masked DINOv2-based reward model presented in Sec. III-D2, where the object of interest is selected in the image using the SAM2 model [25], and the reward is computed from the embedding distances between the masked states. With this reward, the planner is capable of manipulating the object of interest until it matches its corresponding configuration in the goal image. Importantly, in the generated plans, other objects may also be used if they help indirectly push the object of interest. Fig. 4 shows a qualitative visualization of plans for this task.
+
+0133 Fig. 4: The plans generated with the world model and MCTS. The inter-object contacts are leveraged to move the cubes, while the masked DINOv2 reward model enables generating plans for selective manipulation of objects of interest in the scene.
+
+0134 Fig. 5: MCTS plans executed on the real robot using the closed-loop image-space MPC. Each row shows the snapshots of a plan with a different initial object pose.
+
+0135 Fig. 6: Two successful trajectories generated by the MCTS planner with identical start and goal states. Due to the stochasticity of the sampler and multi-modality of the diffusion world model, multiple runs can lead to multiple valid solutions ( $\mathchar 28994_{\mathchar 28721}\mathchar 24891\mathchar 28994_{\mathchar 28722}$ ). Red arrows are added manually to make the end effector movement easier to interpret.
+
+0136 IV-E Deformable Objects Interaction
+
+0137 We now use our planner to manipulate a flexible chain by pushing it until it adopts a desired form, as shown in a goal image (Fig. 1, push-chain environment). We employ the same masked DINOv2-based reward as in the previous section, masking out everything except the chain before feeding the DINOv2 encoder for distance computation. As shown in Fig. 6, two independent executions of MCTS may yield different strategies for solving the task. Specifically, the first run produces behavior $\mathchar 28994_{\mathchar 28721}$ , in which the robot pushes the chain all the way to the right and then nudges it from the opposite side to fix the form. The second run produces behavior $\mathchar 28994_{\mathchar 28722}$ , in which the chain is again pushed to the right but corrected at the end through vertical motions of the robot. The planner’s stochasticity arises both from the random action primitives sampled from a policy modeling high-entropy play behavior and from the diffusion world model, which captures the multi-modality of the observations (small perturbations during rollout can trigger a different mode).
+
+0138 Fig. 7: The similarity between the rope in the terminal states of the plan and the goal image for different problem lengths. The IoU is more sensitive to object deformation during planning.
+
+0139 IV-E1 Problem Length vs Performance
+
+0140 In this section, videos from the play dataset are used to define random problems with various levels of difficulty. Specifically, random chunks of fixed temporal length from the dataset are considered as optimal plans, and the first and last frames are used to define the start and goal states of the planner. For the plans found for each problem, we compute two metrics: The Intersection over Union (IoU) measures how well the chain in the terminal state overlaps the chain in the goal image. This measure is sensitive to both planning performance and preservation of the object characteristics (e.g., chain length/width). Additionally, we report a coverage metric defined as the portion of the chain in the terminal state overlapping the chain in the goal state, which is less sensitive to the pattern of chain deformation in our case. Fig. 7 shows an expected negative correlation between problem difficulty and performance. Nevertheless, as shown in Fig. 8, even for the worst case examples in each problem category (each row of Fig. 8), the terminal states of the planner are qualitatively close to the goal.
+
+0141 Fig. 8: The world model can predict complex deformations of the chain when pushed by the robot.
+
+0142 IV-F Closed-Loop Plan Execution with MPC
+
+0143 The plans generated by MCTS can be directly tracked by an MPC controller formulated with the same world and value models (Sec. III-F). With this controller, planning does not need to be repeated at every step, as MPC can tolerate small disturbances as well as modeling and execution errors. In this section, we demonstrate this integration on the push-T task. At the beginning of each trial, the planner is triggered to find a trajectory from the current state observed by the camera to a configuration where the “T” is placed at the center of the board. Although our code is not optimized to leverage quantization or tensor cores on the GPU, plans are generated in under five minutes on average, with MCTS rollouts ranging from 80 to 300 steps. This fast convergence is due to the lightweight world model adopted in this paper and, more importantly, to the guided search strategy enabled by the action-prior policy.
+
+0144 After the plan is returned from MCTS, the MPC uses an unmasked version of DINOv2 distance to measure the distance to the states in the plan. Note that since the difference between observation and target is expected to be low during the MPC execution, an unmasked DINOv2 is enough and requires the least compute time among the non-geometric reward formulations presented in this paper. Each MPC iteration optimizes two knot points of a spline of length $\mathchar 28724$ corresponding to a horizon equal to $\mathchar 28720\mathchar 314\mathchar 28728$ seconds. In our tests, we adopt a sample size of $\mathchar 28721\mathchar 28726$ and optimize for $\mathchar 28721\mathchar 28720$ iterations per control step (taking a couple of seconds). At the end of each MPC optimization step, we execute an action chunk of length $\mathchar 28720\mathchar 314\mathchar 28724$ seconds (2 steps) on the robot and repeat the process, see Alg. 2. Fig. 5 shows a snapshot of the real robot tracking the plan generated for three random initializations of the T-tool pose.
+
+0145 V Conclusion and Future Works
+
+0146 In this paper, we propose a framework that, instead of relying on a policy to memorize dataset actions as in behavior cloning, generates robot motion through planning and control in learned visual world models. Our robotic experiments demonstrate that visual world models, trained exclusively on a few hours of goal-independent play data, enable long-horizon forward simulation and serve as the foundation for MCTS and MPC planners to synthesize new trajectories. The framework presents a promising direction for transferring knowledge across diverse tasks and supporting lifelong interaction experience. In future work, we aim to incorporate foundation joint action and world models to enable hierarchical planning and zero-shot task execution in novel settings.
+
+0147 References
+
+0148 [1] C. Chi, Z. Xu, S. Feng, E. Cousineau, Y. Du, B. Burchfiel, R. Tedrake, and S. Song (2023) Diffusion policy: visuomotor policy learning via action diffusion. The International Journal of Robotics Research, pp. 02783649241273668. Cited by: §I, §III-C, §IV-C, TABLE I.
+
+0149 [2] T. Z. Zhao, V. Kumar, S. Levine, and C. Finn (2023) Learning fine-grained bimanual manipulation with low-cost hardware. arXiv preprint arXiv:2304.13705. Cited by: §I, §IV-C, TABLE I.
+
+0150 [3] H. Zhu, T. Zhao, X. Ni, J. Wang, K. Fang, L. Righetti, and T. Pang (2025) Should we learn contact-rich manipulation policies from sampling-based planners?. IEEE Robotics and Automation Letters. Cited by: §I, §IV-A.
+
+0151 [4] Z. Zhu, X. Wang, W. Zhao, C. Min, N. Deng, M. Dou, Y. Wang, B. Shi, K. Wang, C. Zhang, et al. (2024) Is sora a world simulator? a comprehensive survey on general world models and beyond. arXiv preprint arXiv:2405.03520. Cited by: §I.
+
+0152 [5] T. Karras, M. Aittala, T. Aila, and S. Laine (2022) Elucidating the design space of diffusion-based generative models. Advances in neural information processing systems 35, pp. 26565–26577. Cited by: §I, §III-B.
+
+0153 [6] N. Agarwal, A. Ali, M. Bala, Y. Balaji, E. Barker, T. Cai, P. Chattopadhyay, Y. Chen, Y. Cui, Y. Ding, et al. (2025) Cosmos world foundation model platform for physical ai. arXiv preprint arXiv:2501.03575. Cited by: §I, §II-A, §III-B.
+
+0154 [7] E. Alonso, A. Jelley, V. Micheli, A. Kanervisto, A. J. Storkey, T. Pearce, and F. Fleuret (2024) Diffusion for world modeling: visual details matter in atari. Advances in Neural Information Processing Systems 37, pp. 58757–58791. Cited by: §I, §III-B, §III-B.
+
+0155 [8] N. Hansen, X. Wang, and H. Su (2022) Temporal difference learning for model predictive control. In ICML, Cited by: §II-A.
+
+0156 [9] I. Georgiev, V. Giridhar, N. Hansen, and A. Garg (2024) PWM: policy learning with large world models. arXiv preprint arXiv:2407.02466. Cited by: §II-A.
+
+0157 [10] D. Hafner, J. Pasukonis, J. Ba, and T. Lillicrap (2023) Mastering diverse domains through world models. arXiv preprint arXiv:2301.04104. Cited by: §II-A.
+
+0158 [11] M. Assran, A. Bardes, D. Fan, Q. Garrido, R. Howes, M. Muckley, A. Rizvi, C. Roberts, K. Sinha, A. Zholus, et al. (2025) V-jepa 2: self-supervised video models enable understanding, prediction and planning. arXiv preprint arXiv:2506.09985. Cited by: §II-A.
+
+0159 [12] J. Schrittwieser, I. Antonoglou, T. Hubert, K. Simonyan, L. Sifre, S. Schmitt, A. Guez, E. Lockhart, D. Hassabis, T. Graepel, et al. (2020) Mastering atari, go, chess and shogi by planning with a learned model. Nature 588 (7839), pp. 604–609. Cited by: §II-A.
+
+0160 [13] C. Neary, O. G. Younis, A. Kuramshin, O. Aslan, and G. Berseth (2025) Improving pre-trained vision-language-action policies with model-based search. External Links: 2508.12211, Link Cited by: §II-B.
+
+0161 [14] D. Silver, A. Huang, C. J. Maddison, A. Guez, L. Sifre, G. Van Den Driessche, J. Schrittwieser, I. Antonoglou, V. Panneershelvam, M. Lanctot, et al. (2016) Mastering the game of go with deep neural networks and tree search. nature 529 (7587), pp. 484–489. Cited by: §II-B.
+
+0162 [15] O. Ronneberger, P. Fischer, and T. Brox (2015) U-net: convolutional networks for biomedical image segmentation. In International Conference on Medical image computing and computer-assisted intervention, pp. 234–241. Cited by: §III-B.
+
+0163 [16] H. Zheng, J. Fu, Y. Zeng, J. Luo, and Z. Zha (2020) Learning semantic-aware normalization for generative adversarial networks. Advances in Neural Information Processing Systems 33, pp. 21853–21864. Cited by: §III-B.
+
+0164 [17] J. Bruce, M. D. Dennis, A. Edwards, J. Parker-Holder, Y. Shi, E. Hughes, M. Lai, A. Mavalankar, R. Steigerwald, C. Apps, et al. (2024) Genie: generative interactive environments. In Forty-first International Conference on Machine Learning, Cited by: §III-B.
+
+0165 [18] M. Oquab, T. Darcet, T. Moutakanni, H. Vo, M. Szafraniec, V. Khalidov, P. Fernandez, D. Haziza, F. Massa, A. El-Nouby, et al. (2023) Dinov2: learning robust visual features without supervision. arXiv preprint arXiv:2304.07193. Cited by: §III-D2.
+
+0166 [19] D. Yang, D. Tjia, J. Berg, D. Damen, P. Agrawal, and A. Gupta (2024) Rank2reward: learning shaped reward functions from passive video. In 2024 IEEE International Conference on Robotics and Automation (ICRA), pp. 2806–2813. Cited by: §III-D3.
+
+0167 [20] A. Jordana, J. Zhang, J. Amigo, and L. Righetti (2025) An introduction to zero-order optimization techniques for robotics. arXiv preprint arXiv:2506.22087. Cited by: §III-F3, §III-F.
+
+0168 [21] N. Hansen, X. Wang, and H. Su (2022) Temporal difference learning for model predictive control. arXiv preprint arXiv:2203.04955. Cited by: §III-F3.
+
+0169 [22] T. Howell, N. Gileadi, S. Tunyasuvunakool, K. Zakka, T. Erez, and Y. Tassa (2022) Predictive sampling: real-time behaviour synthesis with mujoco. arXiv preprint arXiv:2212.00541. Cited by: §III-F3.
+
+0170 [23] R. Cadene, S. Alibert, A. Soare, Q. Gallouedec, A. Zouitine, S. Palma, P. Kooijmans, M. Aractingi, M. Shukor, D. Aubakirova, M. Russi, F. Capuano, C. Pascal, J. Choghari, J. Moss, and T. Wolf (2024) LeRobot: state-of-the-art machine learning for real-world robotics in pytorch. Note: https://github.com/huggingface/lerobot Cited by: §IV-A.
+
+0171 [24] A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, et al. (2020) An image is worth 16x16 words: transformers for image recognition at scale. arXiv preprint arXiv:2010.11929. Cited by: §IV-A.
+
+0172 [25] N. Ravi, V. Gabeur, Y. Hu, R. Hu, C. Ryali, T. Ma, H. Khedr, R. Rädle, C. Rolland, L. Gustafson, et al. (2024) Sam 2: segment anything in images and videos. arXiv preprint arXiv:2408.00714. Cited by: §IV-D.
+
+0173 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0174 Instructions for reporting errors
+
+0175 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0176 Click the "Report Issue" ( ) button, located in the page header.
+
+0177 Tip: You can select the relevant text first, to include it in your report.
+
+0178 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0179 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0180 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab) Major funding support from

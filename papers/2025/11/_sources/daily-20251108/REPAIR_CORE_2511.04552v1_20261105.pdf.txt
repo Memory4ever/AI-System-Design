@@ -1,0 +1,1972 @@
+[PDF page 1]
+Generative Bayesian Filtering and Parameter Learning
+Edoardo Marcelli∗, Sean O’Hagan †, Veronika Roˇ ckov´ a∗
+November 7, 2025
+Abstract
+Generative Bayesian Filtering (GBF) provides a powerful and flexible framework for
+performing posterior inference in complex nonlinear and non-Gaussian state-space
+models. Our approach extends Generative Bayesian Computation (GBC) to dynamic
+settings, enabling recursive posterior inference using simulation-based methods pow-
+ered by deep neural networks. GBF does not require explicit density evaluations,
+making it particularly effective when observation or transition distributions are an-
+alytically intractable. To address parameter learning, we introduce the Generative-
+Gibbs sampler, which bypasses explicit density evaluation by iteratively sampling
+each variable from itsimplicitfull conditional distribution. Such technique is broadly
+applicable and enables inference in hierarchical Bayesian models with intractable
+densities, including state-space models. We assess the performance of the proposed
+methodologies through both simulated and empirical studies, including the estima-
+tion ofα-stable stochastic volatility models. Our findings indicate that GBF signif-
+icantly outperforms existing likelihood-free approaches in accuracy and robustness
+when dealing with intractable state-space models.
+1 Introduction
+State-space models are a cornerstone of time series analysis in macroeconomics and fi-
+nance, and are widely used across the physical and social sciences wherever latent dynamic
+processes must be inferred from noisy or incomplete data.
+Formally, fort∈N, let (Y t)t≥1,Y t ∈ Y, denote a sequence of observable outputs and
+(Xt)t≥0,X t ∈ X, a sequence of latent (unobservable) states, whereYandXare measurable
+spaces. These hidden states may represent, for example, the volatility underlying asset
+∗Booth School of Business, University of Chicago
+†Department of Statistics, University of Chicago
+1
+arXiv:2511.04552v1  [stat.ME]  6 Nov 2025
+
+[PDF page 2]
+returns, the economy’s potential output or natural rate of unemployment, the true position
+and velocity of a satellite inferred from radar data, or the migration path of an animal
+reconstructed from noisy GPS signals. The dynamics of such systems are typically described
+by the following equations:
+Yt =f θt (Xt, εt) (1)
+Xt =g θt (Xt−1, ηt) (2)
+Here,g θt :X × V → Xdenotes the state transition function andfθt :X × E → Ydenotes
+the observation function, both parametrized byθ∈Θ. The noise sequences (η t)t≥1 and
+(εt)≥1 follow probability distributionsp η andp ε, respectively, and are usually assumed to
+be independent, although dependence is also possible. As for the initial stateX 0, it is
+drawn from a prior distributionp θ(x0). This general formulation encompasses both linear
+and nonlinear models, and allows for non-Gaussian stochastic dynamics.
+The primary goal of inference in state-space models is to recursively infer the latent
+signal (X t)t≥0 from the observable data (Y t)t≥1, typically by characterizing the posterior
+distribution of the current state given the data, a task known asfiltering. Related problems
+includesmoothing, which seeks to estimate past states using both past and future obser-
+vations, andprediction, which involves forecasting future states or observations based on
+current and historical data. Another fundamental aspect of state-space modeling is then
+parameter learning, which involves estimating the unknown parameters that govern the
+system’s dynamics.
+Except for a very limited number of cases where closed-form solutions are available,
+state-space inference and learning – whether pursued jointly or separately – have tradition-
+ally relied on Markov Chain Monte Carlo (MCMC) methods (see, e.g., Carter and Kohn,
+1994; Fr¨ uhwirth-Schnatter, 1994; Kim et al., 1998) or Sequential Monte Carlo (SMC) algo-
+rithms (Doucet et al., 2001), including the Bootstrap Particle Filter (Gordon et al., 1993)
+and its variants. However, these standard techniques are no longer applicable when the
+state-space model isintractable. This occurs when the nature of the stochastic shocksε t
+andη t, or the functional forms off θt andg θt in equations (1) and (2), give rise to transition
+or emission distributions – i.e. the distributions ofX t |X t−1 andY t |X t – that do not
+admit a density with respect to a fixed dominating measure.
+Intractable models are encountered across various domains. For instance, in finance,
+α-stable distributions are frequently used to capture asymmetric heavy tails exhibited by
+asset returns (Mandelbrot, 1963; Mittnik and Rachev, 1993), yet these distributions lack
+closed-form density expressions. In macroeconomics, nonlinear DSGE models (Fern´ andez-
+Villaverde et al., 2016) rely on numerically solved equilibrium conditions, resulting in
+transition dynamics that are only implicitly defined and therefore analytically intractable.
+Similar challenges appear in biology, where mechanistic models such as the Lotka-Volterra
+2
+
+[PDF page 3]
+predator-prey system (Lotka, 1925; Volterra, 1926) lead to state-space models with in-
+tractable transition kernels. More generally, intractability arises whenever the observation
+or transition components of a state-space model are defined through a numerical black-box
+model.
+While the absence of tractable densities precludes standard likelihood-based inference,
+many intractable state-space models still allow efficient simulation from the generative
+process. This important feature has motivated the adoption of Approximate Bayesian
+Computation (ABC) methods in such contexts. In particular, Jasra et al. (2012) introduce
+the ABC Particle Filter (ABC-PF) for state inference in state-space models with intractable
+likelihood, while Jasra et al. (2013) propose a Particle MCMC method that employs the
+ABC-PF to construct an estimator of the likelihood for conducting joint inference on the
+states and the model’s parameters.
+Although these methods enjoy desirable asymptotic convergence properties – as we
+discuss in detail later – their performance in finite samples remains less well understood.
+In particular, the accuracy and reliability of the ABC-PF are highly sensitive to several
+implementation choices. These include the definition of the distance metric used to com-
+pare simulated and observed data, the selection of the tolerance threshold that governs
+acceptance, and the number of particles employed. Increasing the number of particles and
+decreasing the tolerance improves the posterior approximation. However, this combination
+is often computationally infeasible in practice, and suboptimal tuning can result in biased
+estimates and highly variable posterior approximations, raising concerns about robustness
+in empirical applications. Furthermore, these issues are exacerbated by well-documented
+problems affecting PFs, notably weight degeneracy and sample impoverishment (see, for
+example, Li et al., 2014).
+To address these concerns, several variants of the base ABC-PF have been proposed (as
+reviewed in Section 2.2), each aiming to improve either theoretical guarantees or practical
+performance. Nonetheless, these tools remain fundamentally constrained by the structural
+limitations of both the ABC and SMC approaches.
+Recently, Generative Bayesian Computation (GBC) has emerged as a powerful tool for
+performing posterior inference in settings where traditional likelihood-based techniques are
+not applicable. In contrast to classical Bayesian methods, GBC employs deep generative
+models to approximate posterior distributions through simulation rather than explicit like-
+lihood evaluation. By training a deep neural network on a large grid of simulated data
+generated, GBC learns a mapping from the observed datayto a parameter of interestθ
+via a functionF −1θ|y that approximates the inverse cumulative distribution function (CDF).
+Once trained, posterior samples can be efficiently generated by evaluating this learned in-
+verse Bayes map at the observed data and a random draw from the uniform distribution
+on the unit intervalu∼ U(0,1). Analogous to classical inverse transform sampling, this
+procedure yields samples viaθ
+d
+=F −1θ|y (u). Important contributions in this direction in-
+3
+
+[PDF page 4]
+clude the work of Wang and Roˇ ckov´ a (2023), who learn posterior samplers via generative
+adversarial networks (GANs); Polson and Sokolov (2023), employing conditional quantile
+learning methods; and Kim et al. (2025), extending the analysis to multivariate settings.
+When transitioning to the state-space context, however, GBC presents two structural
+limitations. First, it is inherently static, being designed for fixed datasets rather than
+sequentially evolving observations. Second, it assumes a direct link between data and pa-
+rameters. Both assumptions are incompatible with state-space modeling, where inferential
+tasks such as filtering require recursive updating over latent statesX t, and where unknown
+parameters typically influence the observations only indirectly through these latent pro-
+cesses. Therefore, in this paper, we address both limitations by extending GBC to support
+recursive inference and to accommodate hierarchical Bayesian dependencies.
+1.1 Contribution and Structure
+We introduce a novel framework for state-space inference and learning that applies to all
+models expressible in the form presented in equations (1) and (2), regardless of the noise
+distributions or the functional forms of the transition and observation functions, provided
+that simulation from the model is feasible. As such, it also encompasses models with
+intractable densities.
+Our approach is grounded in GBC and extends the methodology to a dynamic context,
+where the structure of the problem requires recursive updates of the posterior distribution
+over the latent state sequence (X t). The ultimate goal is to reconstruct key distributions
+such as the filtering, predictive, and smoothing distributions. We consider both the case
+where the parameter vector is known and the case whereθis unknown and has to be
+inferred from the data, starting from a prior distributionp(θ).
+Our Generative Filter, or more compactly Gen-Filter, is intended as a promising alter-
+native to the existing ABC-PF methods. Both approaches require only the capability to
+simulate from the data generating process. Yet, in contrast to ABC-PFs, which provide
+samples from an approximate and inherently biased filtering distribution due to the use
+of an acceptance threshold, the Gen-Filter allows to sample from the true filtering distri-
+bution. This holds under the condition that the training dataset is sufficiently large and
+the neural network used to approximate the inverse CDF mapping has enough expressive
+capacity. Designing an effective neural network architecture remains a central challenge in
+our approach. Consistent with the work of Polson and Sokolov (2023), we adopt Quantile
+Neural Networks (QNNs) (Dabney et al., 2018) as our baseline method. We also explore
+other potential approaches, including the Bayesian alternative proposed by O’Hagan and
+Roˇ ckov´ a (2025).
+Our results indicate that standard deep learning architectures are capable of delivering
+accurate and reliable performance, provided that the training dataset is sufficiently large.
+4
+
+[PDF page 5]
+This is typically not a limitation, as generating data from the model is computationally
+efficient and inexpensive in most cases.
+While our Gen-Filter can be naturally employed to construct an estimator of the likeli-
+hood, thereby allowing joint inference of the latent trajectory and the unknown parameters
+in a similar manner of PMCMC algorithms, we also develop an innovative sampling strat-
+egy that delivers substantially greater computational efficiency together with remarkable
+flexibility, which we denote asGenerative Gibbssampler.
+With the Generative Gibbs (Gen-Gibbs) sampler, we extend the GBC approach to
+hierarchical Bayesian modeling, i.e. to settings characterized by multiple levels of latent
+structure and intricate parameter dependencies.
+As in traditional Gibbs sampling, the Gen-Gibbs methodology generates posterior sam-
+ples by iteratively drawing from the full conditional distributions of the model’s parameters.
+Crucially, and in contrast to the classical approach, all full conditionals are approximated
+using implicit generative models, thus enabling Gibbs sampling in scenarios where the full
+conditionals would otherwise be analytically intractable. This renders the Gen-Gibbs sam-
+pler broadly applicable and particularly advantageous for intractable state-space models.
+We show that the Gen-Gibbs attains posterior approximations that are consistent with
+those obtained from traditional MCMC methods.
+The structure of the paper is the following: Section 2 review recent advances in state-
+space modeling using ABC methods, and GBC. In Section 3, we introduce the idea of
+Generative Bayesian Filtering (GBF) and we present two algorithms: the Gen-Filter and
+the Pre-Trained Gen-Filter. Their performance is evaluated through simulation studies in
+Section 3.4, where we also compare them to established filtering techniques. In Section 4,
+we address the setting in which model parameters are unknown and must be inferred jointly
+with the latent trajectory. To this end, we present the Gen-Gibbs sampler and shows how
+it can be effectively applied to general state-space models in the form of a Forward Filtering
+Backward Sampling (FFBS) strategy. Simulation results for the Gen-Gibbs sampler are
+reported in Section 5.1. Finally, in Section 6, we present an empirical application using
+financial data. A concluding section follows, where we summarize the main findings and
+discuss potential avenues for future research.
+2 Background
+2.1 Sequential Inference in State-Space Models
+Let us consider again the setting introduced in the first section, where the latent process
+(Xt) evolves as a Markov chain and, conditionally on (X t), the observations (Y t) are in-
+dependent. For illustrative purposes, we henceforth consider the setting in whichX t and
+Yt are continuous real-valued random variables, and denote their realizations byx t and
+5
+
+[PDF page 6]
+yt. The methods discussed, however, extend naturally to more general settings, including
+multivariate and non-Euclidean spaces.
+Moreover, let us assume for the moment that the parameter vectorθis known and, to
+simplify the exposition, omit it from the notation. A detailed discussion of the case where
+θis unknown is deferred to Section 4.
+The system of equations (1) and (2) induces a probabilistic model where the state
+equation defines the transition distributionp(x t |x t−1), and the observation equation
+specifies the emission distributionp(y t |x t), which we will also refer to as the likelihood.
+These two components are central to computing the posterior distribution over the latent
+states via a sequential updating procedure known as filtering. At each time stept∈N,
+filtering proceeds in three steps. Firstly, the one-step-ahead predictive distribution of the
+latent state is computed by propagating the previous filtering distribution through the
+transition model:
+p(xt |y 1:t−1) =
+Z
+p(xt |x t−1)p(x t−1 |y 1:t−1)dx t−1.(3)
+Subsequently, thepredictive distributionof the next observation, also known as the one-
+step-aheadforecast density, is computed as
+p(yt |y 1:t−1) =
+Z
+p(yt |x t)p(x t |y 1:t−1)dx t,(4)
+and, upon receiving the new observationy t, the latent state distribution is then updated
+using Bayes’ rule, yielding thefiltering distributionat timet:
+p(xt |y 1:t) = p(yt |x t)p(x t |y 1:t−1)p(yt |y 1:t−1) .(5)
+The key idea in this recursive procedure is that, at each timet, the predictive distribution
+serves as a prior over future states and observations, which is then refined as new data
+becomes available through the filtering update.
+Exact and efficient inference in state-space models is feasible only in a limited number
+of cases such as linear Gaussian models, for which the optimal filtering solution is given by
+the celebrated Kalman Filter (Kalman, 1960). However, in practice, many systems exhibit
+nonlinear dynamics and/or non-Gaussian noise, making exact inference impossible. As a
+result, various approximate inference methods have been developed. Among deterministic
+approaches are the Extended Kalman Filter (Maybeck, 1979) and the Unscented Kalman
+Filter (Julier and Uhlmann, 1997), which attempt to adapt the state-space model to the
+assumptions of the Kalman Filter by linearizing the dynamics or approximating distribu-
+tions. While these methods can be effective in some settings, their accuracy deteriorates in
+6
+
+[PDF page 7]
+the presence of strong nonlinearities or non-Gaussian noise. On the other hand, SMC algo-
+rithms have gained prominence in the field, where they are known as PFs. These methods
+offer a flexible, simulation-based framework for approximating complex posterior distri-
+butions that allows to handle general classes of nonlinear and non-Gaussian state-space
+models.
+2.2 Particle Filters and ABC
+PFs refer to a class of SMC algorithms that approximate the filtering distributionp(x t |
+y1:t) using a finite collection of particles{x (i)t }Ni=1 drawn from a proposal distributionq(·).
+Such algorithms exist in many variants and have been extensively reviewed by Chopin
+and Papaspiliopoulos (2020). Since the particles are not sampled directly from the target
+distrution, importance weights must be assigned and updated sequentially over time to
+correct for the discrepancy betweenq(·) and the true posterior.
+Formally, the weight update for particleiat timetis given by the Radon-Nikodym
+derivative of the target measurep(x 0:t |y 1:t) with respect to the proposalq t(x0:t |y 1:t), i.e.
+w(i)t ∝ p(x(i)0:t |y 1:t)qt(x(i)0:t |y 1:t) .
+In practice, most particle filters assume that the proposal distribution factorizes as
+qt(x0:t |y 1:t) =q t|t−1(x0:t−1 |y 1:t−1)q t(xt |x 0:t−1, y1:t),
+which allows for a recursive formulation of the weights:
+w(i)t ∝w (i)t−1 · p(yt |x (i)t )p(x (i)t |x (i)t−1)qt(x(i)t |x (i)0:t−1, y1:t) .
+In the special case where the proposal is chosen as the state transition kernel, i.e.q t(xt |
+xt−1, y1:t) =p(x t |x t−1), the algorithm reduces to the Bootstrap PF (Gordon et al., 1993),
+and the weight update simplifies to
+w(i)t ∝w (i)t−1p(yt |x (i)t ).
+A common requirement of PFs is thus that the likelihoodp(y t |x t) must be available
+analytically, at least up to a normalizing constant – a condition that may be violated in
+practice. Nevertheless, despite direct evaluation of the likelihood may be mathematically
+intractable or computationally prohibitive, simulating from the model is often easy to
+implement and requires relatively little computational effort. Building on this insights,
+7
+
+[PDF page 8]
+alternative filtering strategies have been developed, which exploit the generative structure
+of the model rather than relying on explicit likelihood calculations.
+One such approach is the Convolution PF (Rossi and Vila, 2006; Rossi and Vila, 2009),
+which replaces the intractable likelihood with a kernel-based approximation constructed
+from pseudo-observations generated conditionally on the latent states. However, this so-
+lution can be particularly inefficient, especially in high dimensions, and is sensitive to
+the choice of the kernel bandwidth, often performing poorly when the bandwidth is not
+appropriately tuned.
+In this context, ABC-PFs (Jasra et al., 2012) emerges as a more efficient alternative.
+These methods, also known as Likelihood-Free PFs (Sigges et al., 2017), update particle
+weights by evaluating the similarity between simulated and observed data through a dis-
+tance metricd(˜y (i)t , yt), whereydenotes the observed data and ˜y (i) is a draw from the
+emission distribution conditional on the propagated particlex (i)t . The computed distance
+is then used as the argument of a kernel functionK ϵ(·), whereϵrepresents the tolerance
+parameter, and the weights are updated according to
+w(i)t ∝w (i)t−1Kϵ
+
+d(˜y(i)t , yt) .
+As a specific choice, Jasra et al. (2012) propose to use a uniform kernelK ϵ(d) =I{d < ϵ}
+together with either theL 1 orL 2 norm for the distance metric. They further demonstrate
+that, for fixedϵ, the ABC-PF converges to a biased posterior distribution as the number
+ofN→ ∞. Moreover, the magnitude of the bias becomes negligible asϵ→0. In practice,
+however, the choice ofϵand the number of particlesNis constrained by computational
+considerations: decreasingϵreduces the bias but leads to a significantly lower acceptance
+rate, which in turn requires a larger number of particles to maintain particle diversity and
+reduce variance. However, increasingNraises computational cost. In extreme scenarios
+where none of the simulated pseudo-observations fall sufficiently close to the observed data,
+all particle weights are set to zero. When this occurs, the algorithm fails to proceed and,
+ultimately, the filtering recursion collapses.
+In general, a poor choice of the kernel, distance metric, or tolerance parameter tends to
+amplify some well-documented challenges inherent to particle filtering methods, in partic-
+ular weight degeneracy and sample impoverishment. To mitigate this issue, practitioners
+often rely on adaptive thresholding, smoother kernels, or informative low-dimensional sum-
+mary statistics to maintain a nonzero acceptance rate and preserve the continuity of the
+inference procedure. Some relevant examples include the Alive ABC-PF (Jasra et al.,
+2013), which mitigates particle degeneracy by ensuring a fixed number of accepted parti-
+cles at each time step; the plug-in bandwidth ABC-PF (Calvet and Czellar, 2014), which
+is demonstrated to achieve convergence at the optimal decay rate; and the ABC-Auxiliary
+PF (Vankov et al., 2019), which improves efficiency by refining the proposal distribution
+8
+
+[PDF page 9]
+used in the particle filtering step.
+Similarly to the ABC-PF, our Generative Filter avoids direct density evaluations by
+leveraging the model’s underlying data-generating process. However, rather than relying on
+the acceptance-rejection mechanism typical of ABC methods, it harnesses recent advances
+in generative modeling to efficiently sample from the filtering distributionp(x t |y 1:t). We
+detail the methodology behind our approach in the following section.
+2.3 Generative Bayesian Computation
+Generative approaches to Bayesian computation typically rely onimplicit distributions.
+These are distributions whose density functions cannot be evaluated directly, yet from
+which we can readily draw samples through a stochastic generator – also known astrans-
+port map– that converts samples from a reference measure (e.g. a multivariate Gaussian
+or uniform) into samples from the target probability measure. In modern implementa-
+tions, the transport map is usually parametrized by a deep neural network (Mohamed and
+Lakshminarayanan, 2016).
+This sampling technique proves especially valuable for addressing key limitations of
+traditional Bayesian computational methods, particularly the reliance on explicit density
+evaluations and the substantial computational burden associated with iterative simula-
+tion algorithms such as Markov Chain Monte Carlo (MCMC). For example, Titsias and
+Ruiz (2019) employ implicit variational distributions to expand the family of admissible
+variational approximations, thereby enabling more flexible and expressive posterior repre-
+sentations that go beyond standard parametric forms.
+In this article, with GBC we refer more precisely to those approaches that model the pos-
+terior itself as an implicit distribution, using a transport map to directly generate samples
+from the corresponding posterior probability measure. A growing number of studies have
+recently appeared in the literature, exploring diverse neural architecture for parameterizing
+the transport map. Wang and Roˇ ckov´ a (2023) use a conditional Bayesian Generative Ad-
+versarial Network (B-GAN) to learn a generative model for the posterior distribution given
+any observed data vector. Polson and Sokolov (2023) leverage Implicit Quantile Networks
+(Dabney et al., 2018) to model the conditional quantile function of a univariate parameter
+given data, enabling direct posterior sampling, while Kim et al. (2025) generalize this idea
+to multivariate settings, allowing direct sampling from Bayesian credible sets. In a parallel
+line of research, Sharrock et al. (2024) adopt conditional score based diffusion models for
+posterior sampling.
+In developing our GBF framework, we mainly rely on the approach introduced by Polson
+and Sokolov (2023), which we briefly describe. Letθdenote the parameter of interest and
+ya generic vector of data. Based on inverse transform sampling, posterior draws{θ (i)}Ni=1
+are obtained by samplingu (i) ∼ U[0,1] and settingθ(i) =F −1θ|y (u(i)), so thatθ (i) ∼p(θ|y).
+9
+
+[PDF page 10]
+In practice, the exact form of this inverse mapping is generally unknown. Nevertheless, we
+can approximateF −1θ|y with a learnable functionH:Y ×[0,1]→Θ, parameterized by a
+deep neural network.
+The training procedure relies on a large synthetic training dataset composed of param-
+eter–data–base triplets{θ (i),˜y(i), u(i)}Ni=1, where ˜ydenotes synthetic observations, distin-
+guishing them from the true observationsy. This dataset is generated by simulating from
+the model’s DGP. Specifically,θis drawn from the priorp(θ) and ˜yfrom the probabilistic
+modelp(y|θ), while{u (i)}Ni=1 are iid samples from a uniform distribution. The conditional
+modelp(y|θ) represents a forward mapping from parameters to data; therefore, even when
+an explicit likelihood function is intractable, Bayesian inference via GBC remains feasible.
+Thus, GBC can be regarded as a likelihood-free inference method.
+The functionHcan be estimated via quantile regression on the simulated data, satis-
+fying the relation
+θ(i) =H(˜y(i), u(i)), i= 1, . . . , N.
+This task can be handled by QNNs. In contrast to fixed-quantile estimation methods,
+QNNs learn a continuous mapping from the quantile levelu∈[0,1] and the conditioning
+variable ˜yto the corresponding quantile value ofθ.
+Letρ u(z) :=uzI{z >0} −(1−u)zI{z≤0}denote the pinball (quantile) loss function
+andµa reference measure, the training objective of QNNs is
+H ∗ ∈arg min
+H:Y×[0,1]→R
+Eu∼µ
+h
+Eθ|y
+
+ρu(θ−H(y, u))
+ i
+whereH ∗ corresponds to the true conditional quantile function. In practice, this expec-
+tation is approximated empirically using the simulated dataset, yielding the optimization
+problem
+ˆH∈arg min
+H∈H
+1
+N
+NX
+i=1
+ρu(i)
+ 
+θ(i) −H(˜y(i), u(i)) ,
+withHbeing the hypothesis class defined by the neural network architecture. The param-
+eters ofHare optimized using stochastic gradient descent.
+To enhance the model’s ability to capture smooth and nonlinear dependencies across
+quantile levels, the scalar inputuis first projected into a higher-dimensional embedding
+ϕ(u) using a cosine transformation. Similarly,yis encoded into a latent representation
+ψ(y) of the same dimension ofϕ(u). ThusHis expressed asH(y, u) =h(ψ(y)◦ϕ(u))
+wherehandψare feed-forward neural networks, and◦denotes the elementwise product.
+Given the trained model, posterior samples are obtained by evaluating the learned
+inverse map at the observed data and a uniform random draw asθ
+d
+≈ ˆH(y, u).
+In caseyis high dimensional, it is possible to compress it into a low-dimensional vector
+10
+
+[PDF page 11]
+of summary statisticss= (s 1, . . . , sk), analogous to the approach used in ABC. When the
+summary statistics are sufficient in Bayesian sense, i.e.p(θ|y) =p(θ|s), then inference
+based onsis equivalent to using the entire data vector. Otherwise,p(θ|s) represents a
+partialposterior that may not capture all the information iny, but still retains important
+information aboutθ.
+As noted by Polson and Sokolov (2023), the performance of this approach depends
+critically on the explicit specification of the neural network architecture, including the
+choice of layers, activation functions, and optimization routines. QNNs represent only
+one possible choice among several architectures that can be employed to learn implicit
+distributions. Other implicit quantile methods, such as distributional regression networks,
+normalizing flows, or diffusion-based models can likewise be employed for this purpose.
+3 Generative Bayesian Filtering
+In the context of state-space models, even when the transition or emission distributions
+are analytically intractable, simulating trajectories of the latent process (X t) and the ob-
+servation sequence (Y t) of a state space model is generally straightforward. By sampling
+the initial state fromp(x 0) and the noise terms fromp ε andp η, one can recursively obtain
+a sequence of state-observation pairs (x t, yt) via the system of equations (1) and (2).
+Repeating this procedureNtimes for sequences of lengthTproduces a collection of
+time series samples{x (i)0:T ,˜y(i)1:T }Ni=1, where again we use the notation ˜yto denote synthetic
+observations, distinguishing them from the actual datay. Consistent with the GBC ap-
+proach, the dataset obtained in this way is then augmented by incorporating{u (i)}Ni=1,
+consisting of i.i.d. draws from a base distribution, typically the uniform distribution on
+the unit interval. This results in an augmented synthetic dataset{x (i)0:T ,˜y(i)1:T , u(i)}Ni=1 which
+can be used to train deep learning models and approximate key distributions, such as fil-
+tering, smoothing and predictive distributions. For example, by focusing on the subset
+{x(i)t ,˜y(i)1:t, u(i)}Ni=1 for a givent≤T, a neural network can be trained to learn the mapping
+Ht :Y t ×[0,1]→ Xapproximating the inverse CDFF −1xt|y1:t. Therefore, by plugging a new
+base drawu∼ U(0,1) intoH t(y1:t, u), we obtain a sample fromp(xt |y 1:t), the filtering dis-
+tribution. Similarly, we can generate samples from the predictive distributionp(x t+1 |y 1:t)
+and the smoothing distributionsp(x j |y 1:t),0≤j≤t−1.
+While the idea illustrated so far appears conceptually simple, two main challenges arise.
+Firstly, the series we aim to filter may be very long, withTpotentially large or even
+infinite, requiring us to train a huge collection of models, each tailored to a specific mapping
+Ht(y1:t,·) fort= 1, . . . , T. One might argue that, although the upfront computational cost
+of learning many inverse Bayes maps could be substantial, it is in fact amortized over time:
+once all the maps are estimated, filtering proceeds efficiently by simply evaluating the
+11
+
+[PDF page 12]
+models ˆHt(·) fort= 1, . . . , Tusing the observed data matrix and a newly generated base
+draw. However, the second and most serious challenge is that, asTincreases, the number
+of predictorsy 1:T grows too, making the learning task increasingly prone to overfitting and
+ultimately degrading the performance of the methodology.
+We propose two valid strategies addressing this problem, namely the Generative Filter
+(Gen-Filter) and the Pre-Trained Gen-Filter. The first approach sequentially updates the
+inverse Bayes map used to sample from the filtering distribution by training a new model
+at each time step. This model incorporates both the information propagated from the
+filtering distributionp(x t−1 |y 1:t−1) fitted at the previous step and the newly observed
+data pointy t. In contrast, the second strategy uses a summary function to compress the
+information contained in the full observation vectory 1:t into a low-dimensional summary
+statistic. The choice of this summary function will be discussed later; for now, consider
+a generalS:Y t → SK. A modelH:S K ×[0,1]→ Xis then trained only one time
+ex-ante on a large number of simulated scenarios. Once trained, this model can generate
+samples from thepartialposteriorp(x t |S(y 1:t)), which serves as a surrogate for the
+filtering distributionp(x t |y 1:t). Since in this second strategy the deep learning model is
+trained ex-ante and not sequentially, we refer to this method as the Pre-Trained Gen-Filter.
+Importantly, this approach is only applicable under the assumptions that the underlying
+process is stationary and the observation model is time-homogeneous. We provide further
+details on both methodologies in the sections that follow.
+3.1 Generative Filter
+We previously discussed a possible approach for inferring the distribution ofX t given the
+entire sequencey 1:t which involves learning the inverse CDFF −1xt|y1:t using the samples
+drawn from a priorp(x t) =
+R
+p(x0) Qtj=1 p(xj |x j−1)dx 0:t−1 and a joint probabilistic model
+p(y1:t |x 0:t) = Qtj=1 p(yj |x j). However, we also highlighted that this method suffers from
+an evident drawback: the curse of dimensionality, which becomes especially severe ast
+grows.
+A more natural and efficient alternative exploits the recursive structure inherent to
+the filtering problem, as outlined in Section 2.1. Specifically, the Gen-Filter reformulates
+the original learning task into a sequence of local updates, wherein at each time step the
+inverse CDFF −1xt|y1:t is learned using the samples drawn from the predictive distribution
+p(xt |y 1:t−1) and the emission distributionp(y t |x t). This approach capitalizes on the
+fact that the predictive distribution propagated fromt−1 naturally serves as the prior
+for the Bayesian update once the new observationy t becomes available. In other words,
+the Gen-Filter operates like a traditional filtering method by encapsulating all the relevant
+information from the process history into the prior distributionp(x t |y 1:t−1).
+In practice, at timet−1, a deep learning modelH t−1|t is trained on a synthetic dataset
+12
+
+[PDF page 13]
+{x(i)t ,˜y(i)t , u(i)}Ni=1, where eachx (i)t is generated fromp(x t |y 1:t−1), ˜y(i)t ∼p(y t |x (i)t ) and
+u(i) ∼ U(0,1). The notationHt−1|t emphasizes that this map is learned at timet−1 and is
+intended to receivey t as input once observed. Hence, by evaluating ˆHt−1|t aty t and a fresh
+draw from the base distribution, we obtain samples fromp(x t |y 1:t), sincex t
+d
+=H t−1|t(yt, u)
+andH t−1|t approximates the inverse CDF of the filtering distribution.
+Therefore, the Gen-Filter breaks down the sequential inference problem into a sequence
+oftstatic updates, each of which can be carried out using GBC as described in Section
+2.3. The only requirement for this method is the ability to sample from the transition
+distributionp(x t |x t−1) and the emission distributionp(y t |x t) via equations (2) and (1);
+there is no need to evaluate these densities explicitly. Therefore, a key strength of the
+Gen-Filter lies in its minimal assumptions about the DGP, an aspect that we examine
+further in the following section. However, its computational efficiency heavily depends on
+the neural network architecture used to approximate the quantile function. This creates a
+trade-off between accuracy and speed, which may limit the filter’s suitability in scenarios
+requiring fast response times. To address this problem, we develop an alternative version,
+namely the Pre-Trained Gen-Filter, which offers significant computational advantages. A
+full description of the Gen-Filter is presented in Algorithm 1.
+Algorithm 1Generative Filter
+1:Input:Initial distributionp(x 0), transition modelp(x t |x t−1), observation model
+p(yt |x t), observed datay 1:T
+2:Output:Samples fromp(x t |y 1:t) fort= 1, . . . , T
+3:Sample{x (i)0 }Ni=1 iid∼p(x 0)
+4:fort= 1 toTdo
+5:Samplex t ∼p(x t |x t−1)
+6:Sample ˜y t ∼p(y t |x t)
+7:Sampleu t ∼ U(0,1)
+8:Learn the inverse CDF mappingx t
+d
+=H t−1|t(yt, ut) using the dataset{x (i)t ,˜y(i)t , u(i)t }Ni=1
+9:Sample new{u (i)}Ni=1 iid∼ U(0,1)
+10:Getx t = ˆHt−1|t(yt, u)
+11:end for
+12:Return{x (i)t }Ni=1 as samples fromp(x t |y 1:t) fort= 1, . . . , T
+3.2 Pre-Trained Generative Filter
+The major strength of the Gen-Filter lies in its versatility, i.e. its ability to handle a wide
+range of state-space models without requiring strict assumptions about the underlying
+stochastic processes, particularly stationarity. Nonetheless, when stationarityispresent,
+we can take advantage of this property.
+13
+
+[PDF page 14]
+The Pre-Trained Gen-Filter exploits the fact that when the latent process in (2) is sta-
+tionary and the observation model in (1) is time-homogeneous, the processes{x(i)1:T ,˜y(i)1:T , u(i)1:T }Ni=1
+generated in the training phase are representative of those observed, as both stem from the
+same joint stationary distribution. These properties also ensure that the predictive and
+filtering distribution remain well-behaved over time, neither drifting nor collapsing, and
+they eventually stabilize. As a result, a general updating rule can be trained once, prior to
+observing any data, and then reused at each step of the filtering recursion.
+Therefore, under the aforementioned assumptions, it is, in principle, possible to learn
+ex-anteTmappings{H 0|t}Tt=1,H 0|t :Y t ×[0,1]→ X, each approximating the quantile
+functionF −1xt|y1:t(u),u∈(0,1), which allows the generation of samples from the filtering
+distributionsp(x t |y 1:t) for anyt∈ {1, . . . , T}by simply feeding the datay 1:t in the
+estimated function ˆH0|t as soon as they arrive. However, such strategy is computationally
+infeasible whenTbecomes large and potentially enormous.
+A better approach, inspired by ABC, is to replace the full observation vectory 1:t ∈ Yt
+with a lower-dimensional set of summary statisticss 1:K = (s 1, . . . , sK)∈ SK, whereS K
+denotes theK-dimensional summary space. These summaries are designed to retain the
+key information needed for inferring the latent states and can be derived directly from the
+data or, as discussed in the next section, from the previous filtering distribution or other
+relevant sources. Operating in this summary space allows one to learn a single mapping
+HS :S K ×[0,1]→ Xcapable of generating samples from the conditional distribution
+p(xt |s 1:K). Thispartialfiltering distribution coincides with the full filtering distribution
+p(xt |y 1:t) only when the summary statistics are sufficient. This occurs for example when
+the state-space model is linear and Gaussian. As shown in the Appendix, in this setting
+the full filtering distribution can be recovered exactly by using the first two moments of
+the predictive distribution as summaries. In most cases, the Pre-Trained Gen-Filter allows
+only partial inference. Nevertheless, with an appropriate choice of summaries, it can attain
+accuracy comparable to full inference while offering significant computational advantages
+since it no longer requires learning a new inverse CDF mapping at each time step, as in
+the Gen-Filter algorithm. Once trained, the modelH s, indeed, can be efficiently reused
+upon the arrival of new data to generate samples from the pseudo-filtering distribution,
+achieving a speed comparable to PFs. This filtering strategy is illustrated in its entirety in
+Algorithm 2.
+3.3 Data Compression for State-Space Inference
+While the use of summary statistics is well established in Bayesian likelihood-free inference,
+particularly within the ABC framework, extending this paradigm to inference of time-
+varying quantities – such as the latent process in a state-space model – remains largely
+unexplored. In what follows, we discuss some possible approaches.
+14
+
+[PDF page 15]
+Algorithm 2Pre-Trained Gen-Filter
+1:Input:Initial distributionp(x 0), transition modelp(x t |x t−1), observation model
+p(yt |x t), a summary functionS:Y t → SK, observed datay 1:T , a training horizon ¯t
+2:Output:Samples fromp(x t |S(y 1:t)) fort= 1, . . . , T
+3:Samplex (i)0 ∼p(x 0),x (i)t ∼p(x t |x (i)t−1), ˜y(i)t ∼p(y t |x (i)t ),u (i) ∼ U(0,1) fort= 1, . . . ,¯t
+andi= 1, . . . , N.
+4:Compute summariesS(˜y (i)1:¯t) fori= 1, . . . , N
+5:Learn the inverse CDF mappingx ¯t
+d
+=H(S(y 1:¯t), u) using the synthetic dataset
+{x(i)¯t , S(˜y(i)1:¯t), u(i)}Ni=1
+6:fort= 1 toTdo
+7:Setx t ← ˆH(S(y 1:t), u)
+8:end for
+9:Return{x (i)t }Ni=1 as samples from the partial filtering distributionp(x t |S(y 1:t))
+The first approach is actually rooted in the work of Kalman (1960), extending the
+original idea to encompass general classes of state space models. In the linear Gaussian
+setting, the filtering and the one-step ahead predictive distribution are Gaussian, thus they
+can be expressed entirely in in terms of their mean and variance which constitute sufficient
+statistics. It can be formally demonstrated that, starting from an initial distributionX 0 ∼
+N(m 0, v0), the Kalman Filter recursively maps (m t−1, vt−1) to (m t, vt) upon observing
+new datay t, wherem t andv t denote respectively the mean and variance of the filtering
+distribution.
+In a similar spirit, a more general update mechanism can be defined by learning a
+mapping from a set of prior distribution moments and a new data point to the corresponding
+hidden state. More rigorously, we treat the set of momentss 1:K,0 associated with an initial
+distributionp(x 0) as random variables, and generate a large simulated training dataset
+{x(i)1 , s(i)1:K,0,˜y(i)1 , u(i)}Ni=1 by drawings 1:K,0 from a priorp(s 1:K), followed by simulatingx 1 ∼R
+p(x1 |x 0)p(x0 |s 1:K)dx0, and ˜y1 ∼p(y 1 |x 1). The resulting dataset is used to learn a
+mapH S :Y × SK ×[0,1]→ Xwhich produces samples fromp(x 1 |y 1, s1:K,0). If the set
+of plausible prior configurations explored during the training ofH s(·) is sufficiently rich,
+this mapping can be applied recursively. This is particularly the case when the posterior
+distribution belongs to the same family as the prior, ensuring that the learned update
+remains consistent across time. Specifically, at each timet, one can extract a new set of
+momentss 1:K,t−1 from the previous filtering distribution and then feed (s 1:K,t−1, yt, u) into
+the learned map to obtain samples fromp(x t |y t, s1:K,t−1) approximatingp(x t |y 1:t). We
+show in Appendix that, in the linear Gaussian case, the filtering trajectory obtained using
+this approach is nearly indistinguishable from that of the Kalman filter.
+In practice, the extent to which the posterior distribution deviates from the prior is
+generally unknown, and constructing summaries in this manner can therefore yield highly
+15
+
+[PDF page 16]
+variable performance across different classes of state-space models. For this reason, we also
+propose simpler alternatives, which in our experiments provide comparable or even more
+stable performance.
+One such alternative is to construct summary statistics directly from the observed
+data. In this case, we define a summary functionS:Y t → Sk mapping the history of
+observations to a lower-dimensional summary space. A straightforward choice forS(·)
+is using a truncated window of recent observations, i.e.S(y 1:t) =y t−l:t for some lagl.
+More sophisticated summaries can also be designed to account for the structure of the
+underlying state-space model, such as moving averages or exponentially weighted averages.
+Importantly, the summary statistics should be selected so as to adequately capture the
+underlying dynamic structure of the latent process.
+In the simulation study that follows, we mainly employ the approach based on using
+lags of the observed process. Therefore, we approximate the filtering distributionp(x t |
+y1:t) byp(x t |y t−l:t). While such approach may initially appear overly simplistic, the
+approximation often performs remarkably well compared with traditional filtering methods.
+Nonetheless, selecting the lag lengthlpresents a nontrivial trade-off: a smalllmay fail
+to capture sufficient temporal information, whereas a largelintroduces many predictors
+into the regression model, thereby increasing the computational cost of training the deep
+neural network and raising the risk of overfitting ifN, the number of training samples, is
+not sufficiently large. As a consequence, including many lags can potentially degrade the
+performance of the filtering strategy.
+3.4 Simulation Study
+3.4.1 Linear Gaussian Model
+We begin by evaluating our newly developed methodology on a Linear Gaussian (LG) state-
+space model, which serves as a well-understood and analytically tractable benchmark. As
+mentioned in Section 2.1, in this setting the filtering problem can be solved exactly using
+the Kalman filter. The model is specified as
+yt =x t +σ yϵt (6)
+xt =ϕx t−1 +σ xηt (7)
+whereϵ t, ηt
+iid
+∼ N(0,1), and we setϕ= 0.9,σ x = 0.2, andσ y = 1.
+To ensure that our findings are not artifacts of simulation randomness, we simulate 100
+independent trajectories (x t, yt)Tt=1, each of lengthT= 300. This setup enables a robust
+comparison between the posterior approximations produced by our novel filtering method,
+the ground-truth Kalman filter solution, and the existing likelihood–free alternative, namely
+16
+
+[PDF page 17]
+the ABC-PF. In particular, we consider two versions of the latter: the original ABC-PF of
+Jasra et al. (2012), which uses a uniform kernel, and a variant employing a Gaussian kernel.
+The latter provides a smoother weighting scheme that may improve particle diversity and is
+especially well suited to settings, such as the present one, where the model’s true emission
+distribution is Gaussian.
+For all particle filtering methodologies, we fix the number of particles toN= 1000 and
+the tolerance level toϵ= 0.1. Moreover, to mitigate particle degeneracy, resampling is
+performed whenever the effective sample size falls below 500, and a small regularization
+term of 10−10 is added to prevent division by zero in cases where no particles are accepted.
+Regarding our baseline Gen-Filter approach (outlined in Algorithm 1), for each time
+period 1≤t≤300, we generate a training dataset of sizeN= 1000,{x (i)t ,˜y(i)t , u(i)t }Ni=1,
+which is used to learn the inverse CDF mapping corresponding to the filtering distribution.
+To approximate this mapping, we employ a QNN architecture consisting of three main
+components: (i) a cosine embedding network that maps sampled quantile levels into a 64-
+dimensional representation, (ii) a three-layer feedforward network that projects the input
+variable into the same embedding space, and (iii) a four-layer fusion network with ReLU
+activations and dropout that processes the element-wise product of these two embeddings
+to output a quantile estimate.
+To evaluate the accuracy of the learned mapping, we compare samples from the pos-
+terior distributionp(x t |y 1:t) generated by all the likelihood-free filtering strategies dis-
+cussed in the paper, including our Gen-Filter, against those obtained from the exact
+filtering distribution computed using the Kalman Filter. As a measure of discrepancy,
+we use the first-orderWasserstein distance,W 1(P, Q) :=
+R 1
+0 |F −1P (u)−F −1Q (u)|du, which
+captures the overall geometry of the distributions by measuring the cost of transport-
+ing mass from one to the other. TheMaximum Mean Discrepancy, MMD 2k(P, Q) :=
+EX,X ′∼P [k(X, X′)] +E Y,Y ′∼Q[k(Y, Y′)]−2E X∼P, Y∼Q[k(X, Y)], which is usually used
+to detects fine-grained differences in shape (e.g. multimodality and skewness). We con-
+sider the MMD with Gaussian kernelk(x, y) = exp
+
+− (x−y)22σ2  andσ= 1, and the special
+case withk(x, y) =−|x−y|, which is also known asEnergy distance. Finally we measure
+the difference in absolute values of the expected values and the standard deviations of the
+two distributions.
+We report the results as averages over the 100 simulated scenarios. In particular, Table
+2 shows that our method provides the closest approximation, across all distance metrics, to
+the exact filtering distribution. Furthermore, as illustrated in Table 1, the signal estimated
+with the Gen-Filter is the closest to that obtained with the Kalman Filter, and the reported
+coverages at the 75, 90, and 95 levels are also close to the true coverages, a result that ABC-
+PF methods fail to achieve. This fact is further confirmed in the box plots of Figure 13,
+which display the variability of RMSE and coverage across the simulated scenarios and, in
+17
+
+[PDF page 18]
+particular, highlight that ABC-PF methods seldom attain the theoretical coverage levels.
+Finally, Figure 1 presents a visual comparison between the Kalman filter, ABC–PF, and
+our proposed approach for one simulated process. Although all approaches perform well
+for this class of state–space models, the latent trajectory estimated using the Gen-Filter
+appears visibly closer to the one obtained with the Kalman Filter.
+Figure 1:LG model. True latent states (black) with comparison of the Kalman filter (green), our
+Gen-Filter (blue), and the ABC–PF with a uniform kernel (red). For each method, posterior means are
+shown together with their corresponding 95% credible intervals.
+The Pre-Trained Gen-Filter (Algorithm 2) approach also yields promising results. In
+this case, we train ex-ante a single mapHS over 1 million synthetic scenarios using the QNN
+architecture discussed before, and then, at each time step 1≤t≤300, drawN= 1000
+samples from the approximate filtering distributionp(x t |S(y 1:t)). For simplicity we use
+10 lags of the observed data as summary statistics, i.e.S(y 1:t) =y t−l:t withl= 10. We
+also report results forl= 20 andl= 30 in the Appendix. As shown in Tables 1 and 2,
+and in Figure 13, the Pre-Trained Gen-Filter outperforms the ABC-based filters in terms
+of RMSE, coverage, and proximity to the exact filtering distribution. Interestingly, in
+this linear Gaussian setting, even using only 10 lags as summary statistics yields a good
+approximation of the filtering distribution.
+The strong performance observed in the linear Gaussian case provides compelling ev-
+idence for the effectiveness of the filtering strategies introduced in this paper. To further
+demonstrate their general applicability, we extend the analysis to a simulated example based
+on a class of nonlinear, non-Gaussian state-space models commonly known as stochastic
+volatility models.
+18
+
+[PDF page 19]
+Method RMSE Coverage (0.75) Coverage (0.90) Coverage (0.95)
+Kalman Filter 0.347 0.750 0.898 0.949
+Gen-Filter 0.354 0.761 0.898 0.940
+Pre-Trained Gen-Filter 0.348 0.737 0.893 0.945
+ABC-PF (Gaussian) 0.360 0.709 0.859 0.911
+ABC-PF (Uniform) 0.370 0.691 0.831 0.883
+Table 1:LG model.RMSE and Coverage at levels 0.75, 0.90, and 0.95 are reported as averages across
+100 simulated scenarios. The box plot in Figure 13 in the Appendix shows the variability of the results
+across simulations.
+Distance from Ground Truth Wasserstein MMD Energy Mean Diff Std Diff
+Gen-Filter 0.060 0.003 0.007 0.051 0.023
+Pre-Trained Gen-Filter 0.036 0.001 0.003 0.030 0.013
+ABC-PF (Gaussian) 0.085 0.017 0.039 0.068 0.035
+ABC-PF (Uniform) 0.112 0.021 0.048 0.090 0.047
+Table 2:LG model.Average distance metrics between filtering distributions of each method and the
+Kalman Filter (ground truth), computed over 100 simulations.
+3.4.2 Stochastic Volatility Models
+We consider a stochastic volatility model withα-stable innovations, which is characterized
+by the following trajectories for the returns processy t and log-volatility processx t:
+yt = exp
+ xt
+2
+
+εt,
+xt =µ+ϕ(x t−1 −µ) +σ ηηt,
+whereε t ∼ S(αy, βy, γy, δy) andη t ∼ N(0,1) are iidα-stable random variables, and we
+assumex 0 ∼ N(µ, σ2η/(1−ϕ 2)). The notationS(α, β, γ, δ) denotes a stable distribution
+with tail indexα∈(0,2], skewness parameterβ∈[−1,1], scaleγ >0, and locationδ∈R.
+The parameter vector is given by
+θ={µ, ϕ, ση, αy, βy, γy, δy}.
+For the latent process we fixµ= 0,ϕ= 0.98, andσ η = 0.2.
+Despite the Gaussian specification for the return innovations is by far the most common
+choice, largely because it leads to analytical tractability, well-behaved likelihoods, and
+straightforward simulation, empirical evidence in finance has consistently shown (e.g. Cont,
+2001, Chakraborti et al., 2011, and Ratliff-Crain et al., 2023) that asset returns exhibit
+19
+
+[PDF page 20]
+excess kurtosis, heavy tails, and skewness, features that the Gaussian law cannot reproduce.
+Therefore, beginning with the pioneering works of Mandelbrot (1963), Fama (1965), and
+Mittnik and Rachev (1993), theα-stable distribution gained popularity in the field for its
+interesting properties. Specifically, stable distributions withα <2 naturally accommodate
+power-law tails, while the skewness parameterβallows to model asymmetries. These
+features makeα-stable models well-suited for capturing extreme events and asymmetric
+risk patterns observed in high-frequency and crisis-period financial data, providing a more
+realistic foundation for risk measurement, option pricing, and portfolio stress testing.
+On the other hand, a notable drawback of usingα-stable distributions is that theα-
+stable measureS(α, β, γ, δ) only admits a density with respect to Lebesgue measure that
+can be expressed in terms of elementary functions for three manifolds in the parameter
+space (Nolan, 2020). The innovations are distributed as Gaussian whenα= 2, as Cauchy
+whenα= 1 andβ= 0, and as L´ evy whenα= 1 andβ= 1/2. This characteristic makes
+theα-stable SV model lends itself to likelihood-free inference wheneverαis unknown or
+fixed at some valueα̸∈ {1,2}.
+In order to perform a principled evaluation of the efficacy of the Gen-Filter in learning
+the posterior distribution over the log-volatility processp(x t |y 1:t) for eacht= 1. . . , T,
+we first consider three sub-cases of theα-stable SV model:
+1. Gaussian SV model:ε t ∼ S(αy = 2, βy = 0, γy = 1, δy = 0)
+2. Cauchy SV model:ε t ∼ S(αy = 1, βy = 0, γy = 1, δy = 0)
+3. Heavy-tailed asymmetricα-stable SV model:ε t ∼ S(αy = 1.75, βy = 0.5, γy = 1, δy =
+0)
+A visual comparison of the three innovation distributions is presented in Figure 2. The
+first two cases enable usage of the standard PF to act as areference posteriorwhich we
+can use to evaluate the Gen-Filter. By contrast, in the third case the likelihood cannot
+be evaluated in closed form, and thus the standard PF is not applicable. Therefore, we
+employ an ABC-PF withN= 100,000 particles as a benchmark for comparing the filtering
+strategies.
+As in the previous section, we simulate 100 scenarios under each innovation distribution
+specification. For the Cauchy case, we discard draws corresponding to events with proba-
+bility less than 1 in 10,000. In this distribution, such rare events translate into values that
+are extremely large in absolute magnitude; besides being unrealistic in practical settings,
+these extreme outliers can also cause all likelihood-free filtering methods to break down.
+Similarly, for the heavy-tailed asymmetricα-stable case, we remove draws corresponding
+to events with probability below 1 in 100,000.
+Again, we compare: (i) the baseline Gen-Filter, where at each time 1≤t≤300
+an inverse CDF map corresponding to the filtering distribution is trained onN= 1000
+20
+
+[PDF page 21]
+Figure 2:Comparison of Gaussian, Cauchy, and asymmetricα-stable (α= 1.75,β= 0.5) densities; the
+α-stable PDF is computed by numerically inverting its characteristic function. Panels also display sample
+observation processes generated under each distributional specification.
+synthetic samples generated from the predictive distributionp(x t |y 1:t−1); (ii) the Pre-
+Trained Gen-Filter, where a single mapH S approximatingF −1xt|yt−l:t (we selectl= 30) is
+fitted ex-ante using 1 million simulated scenarios; and (iii) the ABC-PF, implemented with
+both uniform and Gaussian kernels, each usingN= 1000 particles andϵ= 0.1 tolerance
+level. As shown in Tables 12 and 13, both the Gen-Filter and the Pre-Trained Gen-Filter
+shows superior performance compared to existing likelihood-free filtering methods, both
+in capturing the true latent trajectory, as reflected by lower RMSE, and in quantifying
+the associated uncertainty, as indicated by improved coverage. Moreover, the filtering
+distributions obtained with our methods are consistently closer to the reference filtering
+distributions across all considered distance metrics.
+Additional results are provided in the Appendix, including comparisons across different
+numbers of simulated data pointsNand lag valuesl, as well as box plots illustrating the
+variability across scenarios.
+Figure 3 depicts the estimated latent trajectory for each method for for one simulated
+scenario under Cauchy innovations. It shows that our strategy remains consistent with the
+ground-truth estimates provided by the PF, even in this heavy-tailed setting where the
+ABC-PF struggles.
+21
+
+[PDF page 22]
+Model Method RMSE Coverage (0.75) Coverage (0.90) Coverage (0.95)
+GaussianSV
+PF 0.494 0.753 0.902 0.951
+Gen-Filter 0.515 0.762 0.900 0.938
+Pre-Trained Gen-Filter 0.495 0.758 0.908 0.954
+ABC-PF (Gaussian) 0.537 0.680 0.826 0.879
+ABC-PF (Uniform) 0.576 0.631 0.773 0.826
+CauchySV
+PF 0.653 0.745 0.896 0.944
+Gen-Filter 0.687 0.589 0.783 0.854
+Pre-Trained Gen-Filter 0.779 0.728 0.881 0.930
+ABC-PF (Gaussian) 0.871 0.438 0.559 0.611
+ABC-PF (Uniform) 0.929 0.410 0.516 0.560
+α-StableSV
+Ground Truth 0.539 0.741 0.892 0.939
+Gen-Filter 0.576 0.650 0.845 0.917
+Pre-Trained Gen-Filter 0.564 0.715 0.878 0.934
+ABC-PF (Gaussian) 0.610 0.616 0.758 0.815
+ABC-PF (Uniform) 0.660 0.556 0.689 0.743
+Table 3:SV model. RMSE and Coverage at levels 0.75, 0.90, and 0.95 are reported as averages across
+100 simulations.
+4 Parameter Learning
+Thus far, we have assumedθ∈Θ to be known; however, this is rarely the case in practical
+applications. Therefore, we now propose strategies for conducting joint inference on both
+the latent trajectory and the unknown parameters within the Gen-Filter framework.
+In the likelihood-free setting, most work has focused on parameter inference indepen-
+dently of trajectory estimation. For example, Dean et al. (2014), Martin et al. (2014),
+Yıldırım et al. (2015), and Martin et al. (2019) develop ABC-based methodologies that
+primarily target inference on the static parametersθ, while treating the latent trajectory
+as secondary or implicitly marginalized. More focused attempts to address both parameter
+and trajectory inference include Jasra et al. (2013) and, subsequently, Vankov et al. (2019),
+who propose the use of PMCMC algorithms to approximate the joint posterior distribution
+p(θ, x0:T |y 1:T ), with the ABC particle filter employed as an estimator of the likelihood.
+In principle, a PMCMC-type algorithm could also be formulated within the GBF frame-
+work, where the Gen-Filter serves as an estimator of the likelihood in place of the PF. Nev-
+ertheless, we pursue more favorable computational approaches. Specifically, we propose
+two efficient, fully density-free methodologies that remains applicable across a broad class
+of state-space models.
+The first approach factorizes the joint posterior distribution of the parameters and the
+latent trajectory as
+p(θ, x0:T |y 1:T ) =p(x 0:t |y 1:T , θ)p(θ|y 1:T ),
+22
+
+[PDF page 23]
+Model Method Wasserstein MMD Energy Mean Diff Std Diff
+GaussianSV
+Gen-Filter 0.143 0.068 0.144 0.125 0.043
+Pre-Trained Gen-Filter 0.076 0.047 0.098 0.067 0.025
+ABC-PF (Gaussian) 0.173 0.047 0.100 0.147 0.069
+ABC-PF (Uniform) 0.242 0.068 0.146 0.211 0.090
+CauchySV
+Gen-Filter 0.224 0.064 0.132 0.168 0.142
+Pre-Trained Gen-Filter 0.330 0.063 0.152 0.316 0.100
+ABC-PF (Gaussian) 0.526 0.161 0.355 0.467 0.240
+ABC-PF (Uniform) 0.581 0.183 0.409 0.522 0.252
+α-StableSV
+Gen-Filter 0.203 0.032 0.070 0.177 0.076
+Pre-Trained Gen-Filter 0.177 0.026 0.055 0.170 0.035
+ABC-PF (Gaussian) 0.265 0.069 0.148 0.230 0.107
+ABC-PF (Uniform) 0.333 0.096 0.206 0.294 0.134
+Table 4:SV model. Average distance metrics between filtering distributions of each method and the
+PF (ground truth), computed over 100 simulations. For theα-stable SV model, the ground truth is given
+by the ABC-PF with 10 5 particles.
+thus decomposing the inference task into two steps: parameter inference and conditional
+state estimation. In the first step, we learn an approximation to the inverse posterior
+transform ˆF −1θ|y1:T (·) using an appropriate deep learning methodology. This map provides a
+generator for obtaining samples from the posterior distribution of the state-space parame-
+ters. In the second step, we use the generated samples from the parameters’ posterior to
+recover the latent trajectoryp(θ|y 1:t):
+p(x0:T |y 1:T ) =
+Z
+p(x0:T |y 1:T , θ)p(θ|y 1:T )dθ.
+In practice,y 1:T may be high-dimensional, making direct use of the raw data impracti-
+cal. It is therefore recommended to employ summary statistics that compress the relevant
+information into a lower-dimensional representation. The resulting posterior approxima-
+tionp(θ|S(y 1:T )) coincides with the full Bayesian posterior whenS(·) is sufficient in the
+Bayesian sense; otherwise, it constitutes a partial posterior, which may nonetheless yield
+important inferential results.
+Identifying suitable summary statistics from the observed process can be challenging.
+For example Martin et al. (2019) explores auxiliary likelihood-based approaches, in which
+summary statistics are obtained from an auxiliary model that is easier to estimate than the
+true model, while Maneesoonthorn et al. (2024) exploits summaries derived from multiple
+data sources.
+A more robust and intuitive strategy would be to employ summary statistics that also
+incorporate information from the latent trajectory. However, implementing this approach in
+23
+
+[PDF page 24]
+Figure 3:Cauchy SV modelTrue latent states (black) with comparison of the PF (green), our Gen-
+Filter (blue), and the ABC–PF with a uniform kernel (red). For each method, posterior means are shown
+together with their corresponding 95% credible intervals.
+practice is challenging because the state sequence is unobserved, and hence such summaries
+cannot be computed directly in the same way as those based on the observed datay 1:T . To
+address this issue, we develop a novel Bayesian computational method, denotedGen-Gibbs
+sampler. Such approach is broadly applicable to Bayesian inference and is particularly
+well-suited to hierarchical models, where the presence of multiple levels makes it difficult
+to construct informative summaries for each latent variable from the observations alone.
+In such cases, the hierarchical structure itself can be exploited to design more effective
+summaries and improve the computational efficiency. We discuss the methodology in details
+in the next section.
+5 Generative Gibbs Sampling
+With Gen-Gibbs, we refer to a broadly applicable sampling strategy that integrates the
+rigorous properties of MCMC algorithms with recent advances in generative modeling,
+thereby harnessing advanced machine learning techniques within a principled computa-
+tional Bayesian approach.
+Analogous to Gibbs sampling, the Gen-Gibbs algorithm approximates the posterior dis-
+tribution by iteratively sampling from the full conditional distributions of the parameters.
+In contrast to the classical approach, which requires analytical derivation of the condition-
+als, Gen-Gibbs leverages a deep learning model to approximate their quantile functions.
+24
+
+[PDF page 25]
+This representation permits direct sampling from the full conditionals via independent
+draws fromU(0,1) distributions.
+Formally, letθ 1, . . . , θB denoteBparameters, each associated with a priorp(θ b),b=
+1, . . . , B. Given a probabilistic modelp(y|θ1, . . . , θB) from which sampling is possible,
+one can (in parallel) learn the inverse CDF mapsF −1θb|θ−b,y : Θ −b × Yt ×[0,1]→Θ b for
+b= 1, . . . , B, whereθ−b denotes the vector of all parameter block excludingθ b, Θ b is
+the domain of blockθ b and Θ −b is the domain of the remaining blocks. In other words,
+following the same procedure described in the previous sections, one can generate a large
+synthetic dataset{θ (i)b , θ(i)−b,˜y(i), u(i)b }Ni=1 by simulating from the prior, the model, and i.i.d.
+uniform distributions. This dataset can then be used to train a deep learning model of the
+formθ (i)b =H b|−b(θ(i)−b,˜y(i), u(i)b ) which can be used as a generator from the full conditional
+distribution. Once learned, posterior samples fromp(θ 1, . . . , θB |y 1:t) are obtained by
+sequentially drawing from the base distributionU(0,1) and providing these draws, together
+with the observationsy 1:T and the most recently updated parameter values, as inputs to the
+trained models. The entire structure of the Gen-Gibbs sampler is reported in Algorithm 5
+in Appendix.
+The sampling strategy described is particularly useful in hierarchical Bayes models,
+including state-space models, where some of the parameters are not directly tied to the
+data. To illustrate, suppose thatθgoverns the latent dynamics and therefore depends
+directly only on the unobserved states rather than the observations themselves. In this
+case, a state-space model can be written as a two-level hierarchical model
+yt |x t ∼p(y t |x t),
+xt |x t−1, θ∼p(x t |x t−1, θ),
+θ∼p(θ).
+Here, the conditional distribution ofθinvolves only the latent states, while the influence of
+y1:t is transmitted indirectly through the updates ofx 0:t. Therefore, since the latent states
+are the true carriers of information about the transition parameters, it becomes natural to
+extract summaries from the trajectory viaS x :X t+1 → SK, and use them to updateθ. This
+approach isolates the signal contained in the dynamics from the noise in the measurements,
+leading to more consistent and computationally efficient inferential procedure.
+As a result, the application of the Gen-Gibbs sampler in the context of state-space
+models reduces to a sort of FFBS strategy for the latent states, combined with Gibbs
+25
+
+[PDF page 26]
+updates for the unknown parameters. At each iteration we draw
+xT ∼p(x T |S y(y1:T ), θ)
+xt ∼p(x t |x t+1, Sy(y1:t), θ)
+θ∼p(θ|S x(x0:T ))
+whereS y denotes the statistics extracted from the observations, andS x denotes the sum-
+maries from the latent trajectory.
+We provide more details about the Gen-Gibbs sampler for state-space models in Algo-
+rithm 3. In practice, different components ofθmay depend exclusively on the observations,
+exclusively on the latent states, or on both. To account for this, we introduce a general
+summary functionS θ :Y T × XT+1 → SK with arguments that can involve either the
+observed data, the latent trajectory, or a combination of the two.
+We will show in the simulation study that, as long as the summaries statistics are
+enough informative – and, in the best cases, sufficient – and the deep learning architecture
+is adequately expressive, the estimated maps yield accurate approximations of the true full
+conditional distributions. Consequently, the Gen-Gibbs sampler produces a chain of draws
+for the parameters and the latent states,{θ (i), x(i)0:t}Mi=1, withMbeing the number of the
+iterations, which results to be a reliable approximation of the joint posterior distribution,
+a conclusion also supported by comparisons with traditional MCMC methods.
+Algorithm 3Pre-Training for Gen-Gibbs Sampler
+1:Input:Priorp(θ), transition modelp(x t |x t−1), observation modelp(y t |x t), summary
+functionsS y :Y t → SKy andS θ :Y T × XT+1 → SKθ
+2:Output:Bparameters’ maps{ ˆHb|−b(·)}Bb=1, a filtering map ˆHt|t−1(·), a smoothing map
+ˆHt|t+1(·)
+3:Sampleθ (i) ∼p(θ),x (i)0 ∼p(x 0 |θ (i)),x (i)t ∼p(x t |x (i)t−1, θ(i)), ˜y(i)t ∼p(y t |x (i)t , θ(i)),
+u(i) ∼ U(0,1) fort= 1, . . . , Tandi= 1, . . . , N
+4:Use the synthetic dataset{θ (i)b , θ(i)−b, Sθ(x(i)0:t,˜y(i)1:t), Sy(˜y(i)1:t), u(i)}N1=1 to learn:
+θb
+d
+=H b|−b(θ−b, Sθ(x0:T , y1:T ), u) forb= 1, . . . , B
+xt
+d
+=H t|t−1(Sy(y1:t), θ, u)
+xt
+d
+=H t|t+1(xt+1, Sy(y1:t), θ, u)
+5:return{ ˆHb|−b(·)}Bb=1, ˆHt−1|t(·), and ˆHt|t+1(·)
+26
+
+[PDF page 27]
+Algorithm 4Gen-Gibbs Sampler for State-space Models
+1:Input:Datay 1:T ,Bparameters maps{ ˆHb|−b(·)}Bb=1, a filtering ˆHt−1|t(·), a smoothing
+ˆHt|t+1(·), summary functionsS y :Y t → SKy andS θ :Y T × XT+1 → SKθ
+2:Output:Chain of draws{θ (i), x(i)0:t}Mi=1 from the joint posterior distribution
+3:Initializeθ (0)
+4:fori= 1 toMdo
+5:Sampleu (i) ∼ U(0,1)
+6:Setx (i)T ← ˆHt−1|t(Sy(y1:T ), u(i))
+7:fort=T−1 to 0do
+8:Sampleu (i) ∼ U(0,1)
+9:Setx (i)t ← ˆHt|t+1(x(i)t+1, Sy(y1:t), u(i))
+10:end for
+11:Setθ (i) ←θ (i−1)
+12:forb= 1 toBdo
+13:Sampleu (b) ∼ U(0,1)
+14:Setθ (i)b ← ˆHb|−b(θ(i)−b, Sθ(x(i)0:T , y1:T ), u(b))
+15:end for
+16:end for
+17:return{θ (i), x(i)0:T }Mi=1
+5.1 Simulation Study
+5.1.1 Linear Gaussian Model
+Consider again the LG state-space model introduced in equations 6 and 7. Here, we are
+still assuming thatϕis known and fixed to 0.9 to ensure stationariety, and, in addition
+to the latent trajectory, the primary unknown quantities of interest are the state noise
+varianceσ 2x and the observation noise varianceσ 2y. We reparameterize them in terms of
+their precisions,ψ y = 1/σ 2y andψ x = 1/σ 2x and assign them independent Gamma priors,
+G(a0, b0), with hyperparametersa 0 =b 0 = 2, chosen to provide weakly informative priors.
+Eliciting Inverse Gamma priors for the variances in a LG model preserves conjugacy, which
+implies that all full conditional distribution are available in closed form. Therefore, Gibbs
+sampling can be directly employed to jointly infer the latent trajectory and the state-space
+parameters. This setup enables a direct comparison between posterior samples produced
+by our approach and those obtained using the classical FFBS method of Carter and Kohn
+(1994) and Fr¨ uhwirth-Schnatter (1994), as reported in the Appendix.
+For training the Gen-Gibbs sampling, we use again a QNN architecture to approximate
+the inverse CDF maps of all the full conditionals distributions. As summary statistics for
+the filtering and smoothing distributions, we use the last 50 observations, i.e.S y(y1:t) =
+27
+
+[PDF page 28]
+Parameter Method Coverage (0.75) Coverage (0.90) Coverage (0.95)
+ψy MCMC 0.74 0.89 0.91
+Gen-Gibbs 0.77 0.89 0.92
+ψx MCMC 0.77 0.87 0.93
+Gen-Gibbs 0.76 0.91 0.96
+Table 5:LG model. Coverages forψ y andψ x using traditional Gibbs (MCMC) and Gen-Gibbs sampling.
+yt−50:t. For the full conditionals of the parameters, the following sufficient statistics are
+available:
+Sψx(x0:T ) =
+TX
+t=1
+(xt −ϕx t−1)2, S ψy (y1:t, x0:t) =
+TX
+t=1
+(yt −x t)2.
+We train the deep learners on a synthetic dataset generated from the model of sizeN= 10 7,
+and then test the procedure on 100 simulated processes from the LG model with true
+parametersψ y = 1 andψ x = 5, which correspond toσ 2y = 1 andσ 2x = 0.2. For both the
+Gibbs and Gen-Gibbs sampling, we produce a total of 1000 draws, discarding the first 500
+as burn-in.
+For a single simulated process, Figures 4b and 4c illustrates that the Gen-Gibbs posteri-
+ors closely match those obtained with the traditional Gibbs sampling. Of particular interest
+is the mixing and convergence behavior displayed in Figure 4a, which demonstrates that
+the Gen-Gibbs chains achieve rapid mixing and stable convergence, comparable to the
+classical approach. Notably, Figures 4b and 4c also show that, when initialized with the
+same parameter values, both methods converge within approximately the same number of
+steps. This indicates that the proposed method not only reproduces the posterior distribu-
+tions with high accuracy but also retains desirable sampling properties, making it a viable
+alternative to traditional Gibbs sampling, when the latter is not directly available.
+Repeating the analysis across all 100 simulated processes, we find that the posterior
+means and quantiles of the unknown parameters are highly consistent between the two
+methods, as shown in Figure 5, as well as the coverage values reported in Table 5. Moreover,
+the latent trajectories estimated by both methods exhibit comparable RMSE and coverage
+values, as displayed in Figure 6.
+Overall, these results are highly promising and motivate extending the analysis to more
+challenging settings, in particular a non-linear, non-Gaussian example as we have done for
+the case with known parameters.
+28
+
+[PDF page 29]
+(a)Trace plots of traditional Gibbs (MCMC) and Gen-Gibbs samples forψ y andψ x.
+(b)Kernel density estimates of the posterior distributions ofψ y andψ x.
+(c)Posterior mean estimate of the latent trajectory (x t)t with shaded areas indicating the 95% credible
+intervals
+Figure 4:LG modelwith unknown parametersψ y andψ x.
+29
+
+[PDF page 30]
+Figure 5:LG model. Estimated posterior means and 95% credible intervals (0.025 and 0.975 quantiles)
+forψ y (left panel) andψ x (right panel), based on 100 simulated process. Results from traditional Gibbs
+(MCMC) are displayed in blue, and those from Gen-Gibbs in orange.
+Figure 6:LG model. Performance across 100 simulated scenarios summarized by boxplots: RMSE of
+the latent trajectory estimates with traditional Gibbs (MCMC) and Gen-Gibbs (left panel), and empirical
+coverage of the true trajectory at the 75%, 90% and 95% credible interval levels (right panel). Mean
+coverages are also indicated in green.
+5.1.2 Stochastic Volatility Model
+We now reconsider theα-stable SV model introduced in Section 3.4.2. As a first step, we
+focus on the Gaussian SV model specification with unknown parameters (µ, ϕ, σ 2η). This
+setting has been extensively studied in the literature (Jacquier et al., 2002) and a wide range
+of inference and computational strategies have been developed to enable joint estimation of
+both the latent volatility trajectory and the model’s structural parameters. The non-linear
+nature of the problem, indeed, does not allow one to employ a traditional Gibbs sampling
+strategy, since the conditional distributions are not available in closed form. To address
+this challenge, Kim et al. (1998) proposed an elegant data augmentation scheme based
+on a finite normal mixture approximation to the distribution of log(y 2t ). This approach
+effectively linearizes the observation equation, enabling conditional Gaussian structures
+that make Gibbs steps feasible for the latent volatilities. Because of its popularity in the
+30
+
+[PDF page 31]
+field, we adopt it as the benchmark against which we compare our approach. We refer to
+this method in tables and figures as MCMC.
+We compare the traditional MCMC strategy with our Gen-Gibbs approach. Both
+models are specified with weakly informative priors:µ∼ N(0,1),ϕ∼ B(20,1.5), and
+σ2η ∼ IG(2.5,0.025). These priors are standard choices in the Bayesian SV literature and
+are discussed in Kim et al. (1998). As an additional step to improve numerical stability,
+we reparametrize the model using ˜xt =x/σ 2 andγ=µ/σ. This transformation reduces
+posterior dependence among parameters and improves mixing in the MCMC sampler, a
+strategy that has been shown to be particularly effective in stochastic volatility settings
+(Roberts et al., 2004, Kastner and Fr¨ uhwirth-Schnatter, 2014). As summary statistics
+for the filtering and smoothing distributions, we use the most recent 50 observations, i.e.
+Sy(y1:t) =y t−50:t. For the full conditional distributions of the parameters, we construct a
+set of summaries based on both the observed data and the latent trajectories. A detailed
+description of these summaries is provided in the Appendix.
+The QNNs for Gen-Gibbs sampling approach are trained on a large synthetic dataset
+consisting of 20 million draws from the Gaussian-SV model. During the construction of the
+training dataset, we excluded samples withϕ >0.99 to avoid issues arising from near-unit-
+root behavior. To demonstrate the robustness of the proposed procedure, the Gen-Gibbs
+sampler is subsequently evaluated on 100 independently simulated Gaussian-SV processes
+with true parametersµ= 0,ϕ= 0.98, andσ η = 0.1. This particular parameterization
+is widely adopted in the empirical stochastic volatility literature, as it captures a realistic
+degree of persistence and moderate volatility dynamics characteristic of financial time se-
+ries. For a single simulated process, the approximated posterior distributions of the model
+parameters are presented in Figure 7. The kernel density estimates based on the generated
+samples indicate that the Gen-Gibbs sampler yields parameter estimates closely aligned
+with those obtained using the MCMC algorithm of Kim et al. (1998). Such findings are
+further corroborated by Table 6, reporting the coverages, and Figure 8, which displays box
+plots summarizing the distribution of parameter estimates across the simulated processes.
+Furthermore, the estimates of the latent volatility trajectories are highly consistent be-
+tween the two methods, both in terms of their proximity to the true trajectories and their
+empirical coverage, as shown in Figure 9.
+In addition, we conduct a simulation study based on a heavy-tailed and asymmetricα-
+stable SV model with unknown parameters{µ, ϕ, αy, βy}. The new parameters controlling
+tail thickness and skewness are assigned uniform priors,α y ∼ U(1,2) andβy ∼ U(−1,1).
+This setting is particularly relevant as it illustrates how the proposed Gen-Gibbs algorithm
+can be easily embedded within a traditional MCMC framework to yield an amortized
+inference procedure. Because the latent process remains Gaussian, samples forµandϕcan
+be obtained by leveraging their full conditional distributions and a Metropolis–Hastings
+step, following the approach used by Vankov et al. (2019). In contrast, the parametersα y
+31
+
+[PDF page 32]
+Figure 7:Gaussian-SV model. Kernel density estimates of the posterior distributions ofµ,ϕ, andσ η
+for one simulated scenario.
+Parameter Method Coverage (0.75) Coverage (0.90) Coverage (0.95)
+µMCMC 0.67 0.81 0.86
+Gen-Gibbs 0.60 0.70 0.78
+ϕMCMC 0.68 0.83 0.88
+Gen-Gibbs 0.73 0.90 0.94
+σMCMC 0.67 0.81 0.84
+Gen-Gibbs 0.73 0.90 0.94
+Table 6:Gaussian SV model. Coverages forµ,ϕ, andσ η using the MCMC strategy developed by Kim
+et al. (1998) and Gen-Gibbs.
+andβ y cannot be updated via standard Gibbs steps, since their full conditionals involve an
+intractable likelihood; hence, we employ a Gen-Gibbs update instead. The volatility of the
+latent process is fixed atσ η = 0.3, capturing a more pronounced level of volatility typical
+of highly fluctuating markets. This simplification avoids the considerable computational
+burden of estimating this additional parameter, which offers little practical benefit in this
+context. Details on the MCMC steps and the choice of summaries forαy andβ y are reported
+in Appendix.
+Table 7 reports the estimation results for the model parameters and the state sequence,
+averaged over 100 simulated stochastic volatility processes under several parameter config-
+urations. The results reported in the table indicate that the proposed approach delivers
+very accurate estimates, and this robust performance is consistently maintained across all
+configurations. In particular, the method performs well even in challenging scenarios char-
+acterized by heavy-tailed and strongly asymmetric, as well as in cases whereαis close to
+2 andβbecomes difficult to identify.
+A particularly appealing feature of the Gen-Gibbs approach, which we want to em-
+phasize, is its flexibility. Once the pre-training phase described in Algorithm 3 has been
+completed, the learned mapping functions can be reused within the Gen-Gibbs sampler
+(Algorithm 4) to estimate models belonging to the same class of state-space systems at
+32
+
+[PDF page 33]
+Figure 8:Gaussian SV model. Estimated posterior means and 95% credible intervals (0.025 and 0.975
+quantiles) forµ(left panel),ϕ(central panel), andσ η (right panel) based on 100 simulated process. Results
+from the MCMC algorithm of Kim et al. (1998) are displayed in blue, and those from Gen-Gibbs in orange.
+Figure 9:Gaussian-SV model. Performance across 100 simulated scenarios summarized by box plots:
+RMSE of the latent trajectory estimates with Gen-Gibbs and traditional MCMC (left panel), and empirical
+coverage of the true trajectory at the 75%, 90% and 95% credible interval levels (right panel). Mean
+coverages are also indicated in green.
+virtually no additional computational cost. In other words, both state and parameter
+estimation can be carried out rapidly by simply providing a new sequence of observed
+data. This property offers a substantial computational advantage over conventional ABC
+methods, which require a full re-estimation procedure for each new dataset.
+6 Empirical Study
+Empirical studies of financial time series have consistently identified a set of recurring
+patterns, commonly referred to asstylized facts, which any realistic asset pricing model
+should strive to replicate. These empirical regularities have been documented across a wide
+range of assets, asset classes, and markets, posing significant challenges to the classical as-
+sumptions of homoskedasticity and normally distributed returns that underpin traditional
+financial models, such as the Black-Scholes framework for option pricing (Black and Sc-
+holes, 1973). In a seminal contribution, Cont (2001) systematically cataloged eleven such
+features. Anα-stable SV model is capable of reproducing several of these stylized facts,
+33
+
+[PDF page 34]
+T rue Parameters Posterior Estimates Accuracy and Coverages
+µ ϕ α βˆµ ˆϕˆα ˆβRMSE 0.75 0.90 0.95
+0 0.95 1.10 0 −0.182(-0.421, 0.153) 0.940(0.922, 0.961) 1.122(1.052, 1.234) 0.002(-0.018, 0.027) 0.722 0.709 0.868 0.926
+0 0.95 1.30 0.90 0.150(-0.109, 0.448) 0.942(0.919, 0.962) 1.302(1.220, 1.410) 0.716(0.552, 0.863) 0.505 0.735 0.890 0.944
+0 0.95 1.50 -0.50 0.036(-0.195, 0.334) 0.936(0.911, 0.958) 1.525(1.433, 1.644) −0.479(-0.624, -0.315) 0.553 0.726 0.881 0.936
+0 0.95 1.75 0.50 0.010(-0.254, 0.289) 0.934(0.906, 0.957) 1.746(1.665, 1.835) 0.398(0.181, 0.593) 0.530 0.730 0.885 0.939
+0 0.95 1.95 0 −0.025(-0.269, 0.260) 0.932(0.903, 0.955) 1.905(1.860, 1.951) 0.035(-0.340, 0.429) 0.510 0.730 0.885 0.940
+Table 7:Estimated parameters (ˆµ, ˆϕ, ˆα, ˆβ) with 95% credible intervals below each estimate. The first
+block shows true parameter values, followed by estimates, and finally the RMSE and coverage metrics for
+the latent states sequence (Xt) at levels 0.75, 0.90, and 0.95. All values are averages across 100 simulations.
+including: the absence of linear autocorrelation, conditional and unconditional heavy tails,
+gain/loss asymmetry, volatility clustering, and slow decay of autocorrelation in absolute
+returns. Moreover, the GBF framework introduced in this paper provides a foundation for
+developing and estimating more sophisticated models capable of capturing the remaining
+stylized facts identified by Cont (2001).
+As an example of a financial time series exhibiting these features, we consider the Short
+VIX Short-Term Futures ETF, issued by ProShares 1 and commonly referred to as SVXY.
+This product is designed to provide inverse exposure to the S&P 500 VIX Short-Term
+Futures Index, a benchmark tracking a continuously rolled position in short-term VIX
+futures. As a result, SVXY delivers positive returns when market volatility declines and
+the VIX futures curve remains in contango.
+In reality, market volatility is prone to abrupt fluctuations, which translate into sharp
+jumps in VIX futures prices and correspondingly large losses for inverse-volatility products
+such as SVXY. While periods of sustained calm in equity markets may result in smooth,
+positive returns, episodes of market stress can lead to rapid increases in volatility and
+significant losses. An episode of this type occurred in February 2018 during the so-called
+Volmageddon, when a sudden spike in equity market volatility precipitated an unprece-
+dented surge in VIX futures. In a single trading session, several short-volatility products
+experienced severe drawdowns, with some of them ultimately being liquidated (see, e.g., the
+closure of Credit Suisse’s XIV ETN). In the aftermath of this event, numerous volatility-
+linked exchange-traded products, including SVXY, underwent substantial restructuring.
+In particular, ProShares reduced the fund’s exposure, such it passed from−1×to−0.5×
+leverage, with the objective of mitigating tail-risk. As a consequence of this adjustment,
+1https://www.proshares.com/our-etfs/strategic/svxy
+34
+
+[PDF page 35]
+which we expect to have modified the return-generating process, we focus our analysis
+to the period from March 2014 through April 2018 (1,000 trading days), a window that
+includes the February 2018 shock while excluding the post-restructuring regime.
+We transform the original price series into demeaned daily log returns as follows:
+yt = 100
+ 
+log
+ Pt
+Pt−1
+
+− 1T
+TX
+t=1
+log
+ Pt
+Pt−1
+!
+,
+whereP t denotes the price of the asset at timet. Visual inspection of the resulting series re-
+veals clear evidence of volatility clustering (Figure 11). In addition, the return distribution
+appears negatively skewed and exhibits pronounced heavy tails, as illustrated in Figure 10.
+These features are corroborated by standard diagnostic tests. To avoid distortions arising
+Figure 10:SVXY. Distribution of daily returns. The left panel shows the empirical histogram and
+kernel density estimate; the middle and right panels report boxplots for the full sample and for the sample
+excluding the observation associated with the 2018 “Volmageddon” shock.
+from the extreme 2018 volatility episode, we exclude that observation when computing
+test statistics. The Ljung-Box test (Ljung and Box, 1978) provides no evidence of linear
+dependence in returns (20 lags, p-value = 0.89). In contrast, when applied to absolute
+returns, the test yields p-value≪0.001, consistent with persistent volatility. Normality
+is strongly rejected by the Jarque-Bera test (Jarque and Bera, 1980) (p-value≪0.001),
+indicating substantial departure from Gaussian behavior. Additionally, the full sample ex-
+hibits extreme excess kurtosis (410) and pronounced negative skewness (−16), and these
+values remain elevated at 13 and−2, respectively, even after excluding the 2018 shock.
+We fit anα-stable SV model to the return data, adopting the same priors, summaries,
+and simulation scheme as in the previous simulation study, and benchmark the results
+against a Gaussian-SV model. As reported in Table 8, the posterior estimates ofµand
+ϕare similar under both models. On the other hand, the estimated parameters of the
+α-stable distribution,αandβ, reveal pronounced tail heaviness and negative skewness,
+capturing distributional characteristics that the Gaussian-SV model is structurally unable
+to accommodate. To assess the quality of these estimates, we use the smoothed latent-state
+35
+
+[PDF page 36]
+distribution together with the joint posterior of the model parameters to generate artificial
+return sequences. Specifically, we draw 500 predictive samples from the posterior predictive
+distribution
+˜yt ∼
+Z
+p(˜yt |h t, α, β)p(ht |y 1:T , µ, ϕ)p(µ, ϕ, α, β|y1:T )dh t dµ dϕ dα dβ.
+In practice, under the Gen-Gibbs sampler,y 1:T is replaced by summary statisticsS(y 1:T )
+in the conditioning distributions, as discussed in Section 5. Using these simulated predic-
+tive draws, we begin evaluating model performance by computing the predictive coverage
+values reported in Table 8. This check is important because it ensures that the superior
+tail performance of theα-stable specification is not achieved merely by producing overly
+diffuse predictive distributions. If theα-stable model were simply inflating uncertainty,
+its empirical coverage rates would significantly exceed their nominal levels. Instead, the
+predictive coverage results confirm that both models are, on average, well calibrated.
+Model Posterior Estimates Predictive Coverage
+ˆµ ˆϕˆα ˆβ0.75 0.90 0.95
+Gaussian-SV 0.265(-0.359, 0.889) 0.975(0.961, 0.988) 2.000(2.000, 2.000) 0.000(0.000, 0.000) 0.704 0.888 0.950
+α-Stable-SV 0.331(-0.285, 0.937) 0.970(0.953, 0.985) 1.746(1.647, 1.840) −0.735(-0.974, -0.507) 0.696 0.894 0.962
+Table 8:Posterior parameters’ estimates and empirical predictive coverage for the return series. Credible
+intervals reported in parentheses.
+Coverage alone cannot reveal tail behavior. To properly assess models’ tail performance,
+we focus on the Monte Carlo estimates of the Value at Risk (VaR) and Expected Shortfall
+(ES) at levelq:
+dVaRt(q) = bF −1t (q), cESt(q) =E bFt[˜yt |˜yt ≤ dVaRt(q)]
+where bFt(x) =M −1 PMj=1 I{˜y(j)t ≤x}. For each confidence levelq∈ {0.05,0.01,0.005,0.001},
+we evaluate the adequacy of the VaR estimates using standard backtesting metrics (see
+Kupiec, 1995, and Christoffersen, 1998). In particular, we compute the hit rate, given by
+hit rate =T −1 PTt=1 I{yt ≤ dVaRt(q)}, measuring the empirical frequency of VaR violations
+(also known as breaches). To evaluate whether the observed frequency of violations is
+consistent with the expected frequency, we employ the Unconditional Coverage Likelihood
+Ratio (LR uc) test. We also verify that exceedances occur independently over time via a
+Independence Likelihood Ratio (LR ind) test, which detects serial dependence in violations.
+Lastly, we consider the Conditional Coverage test,LR cc =LR un +LR ind, for a joint assess-
+36
+
+[PDF page 37]
+qModel Hit RateLR uc LRind LRcc ES
+0.050 GaussianSV 0.049 0.023 0.999 1.022−6.764α-StableSV 0.048 0.090 1.152 1.241−11.392
+0.010 GaussianSV 0.017 4.077 4.682 8.759−9.303α-StableSV 0.009 0.107 3.386 3.492−25.974
+0.005 GaussianSV 0.013 8.892 2.004 10.896−10.049α-StableSV 0.005 0.000 5.839 5.839−33.758
+0.001 GaussianSV 0.008 19.306 3.857 23.163−11.406α-StableSV 0.002 0.772 10.271 11.043−58.034
+Table 9:VaR Backtesting Results Across Confidence Levels. For each model, the table reports empirical
+hit rates, Unconditional Coverage LR test, Independence LR test, Conditional Coverage test, and average
+Expected Shortfall over time. More negative ES values indicates larger tail losses.
+ment of both correct violation frequency and temporal independence. Backtesting results
+are reported in Table 9.
+At moderate quantiles (q= 0.05), the models perform similarly; however, as the quantile
+become more extreme, the Gaussian SV model increasingly underestimates downside risk.
+This is evident from systematically higher hit rates relative toqand the rapid inflation
+in theLR uc andLR ind statistics, which indicate both miscalibrated tail probabilities and
+clustering of violations. In contrast, theα-stable specification maintains hit rates that
+remain close to the nominal levels across all quantiles, and its corresponding test statistics
+remain comparatively small, suggesting superior calibration of extreme events 2. Moreover,
+when extreme losses occur, theα-stable SV model anticipates more pronounced drawdowns
+than the Gaussian benchmark, as evidenced by its substantially more negative ES values.
+This reflects a more realistic assessment of the severity of tail losses. Such enhanced
+sensitivity to extreme downside risk is particularly relevant in light of recent market stress
+episodes, including the volatility shock of February 2018.
+The backtesting results are illustrated in Figure 11, where observed returns are shown
+together with the model-implied VaR values atq= 0.01 (equivalently, the 99% VaR). The
+highlighted points indicate instances where realized returns breached the VaR threshold.
+Theα-stable SV model records 9 breaches overT= 1000 observations (hit rate 0.009),
+with violations appearing relatively isolated over time. On the other hand, the Gaussian
+SV model exhibits 17 breaches (hit rate 0.017), with violations that tend to occur in cluster,
+reflecting its poorer ability in modelling downside risk.
+2We note that the elevatedLR ind statistic atq= 0.001 is mainly driven by the very small number of
+breaches (only two) that happen to occur close together. This artificial clustering mechanically inflates the
+test statistic and does not reflect true dependence in violations.
+37
+
+[PDF page 38]
+Figure 11:SVXY. VaR backtesting results at the 1% tail probability. The figure compares theα-stable
+and Gaussian specifications, showing observed returns, estimated VaR levels, and breach events. The
+α-stable specification provides tighter alignment with observed tail losses and fewer violations than the
+Gaussian benchmark.
+Since the returns generated from the posterior predictive distribution successfully cap-
+ture the dynamics of actual returns, the results provide strong evidence that the proposed
+estimation framework delivers reliable inference for latent states and parameters even in
+environments where the likelihood is analytically intractable and standard computational
+Bayesian techniques cannot be applied. By overcoming these limitations, our approach sig-
+nificantly expands the class of state-space models that can be estimated within the Bayesian
+paradigm. This, in turn, enables the use of richer and more realistic specifications that in-
+corporate features often neglected for computational convenience, such as abrupt negative
+market movements and other forms of extreme behavior in financial returns.
+7 Discussion
+In this article, we have presented a novel framework for filtering and parameter learning
+in state-space models. Our methodology proves particularly valuable in situations where
+the model specification induces complex systems of priors and likelihoods that make con-
+ventional MCMC and SMC methods difficult or even impossible to apply, such as in the
+case of intractable state-space models. We demonstrate that as long as simulation from the
+model is feasible, estimation of the latent states remains possible regardless of the noise dis-
+tributions or the functional forms of the transition and observation equations, through our
+Gen-Filter procedure. A Pre-Trained variant is also provided, offering an efficient alterna-
+tive that we recommend for applications requiring rapid updates of the filtering distribution
+– such as in real-time object tracking and high-frequency volatility monitoring – when the
+latent process can be reasonably assumed to be stationary and the emission distribution
+38
+
+[PDF page 39]
+time-homogeneous. Both approaches demonstrated superior performance compared to the
+benchmark ABC-PF, achieving higher accuracy, better coverage, and closer proximity to
+the true posterior.
+For scenarios in which model parameters are unknown and must be inferred jointly with
+the latent states, we develop the Gen-Gibbs sampler. This method provides a fully density-
+free sampling scheme that enables Bayesian inference in models with complex hierarchical
+architectures and intractable densities, among which some classes of state-space models are
+a particular instance. When standard MCMC techniques can be applied, the Gen-Gibbs
+sampler achieves comparable results, demonstrating its validity and robustness as a general
+inference tool.
+Our GBF framework is broadly applicable across scientific domains, as it can be uti-
+lized for any model that admits a state-space representation. In this work, we focused
+on financial applications, specifically on volatility estimation, an enduring challenge in the
+filtering literature. The complex dynamics observed in financial returns, as documented by
+Cont et al. (2023), are difficult to capture using simple models with restrictive assumptions,
+though such models remain useful benchmarks. Our framework opens the door to more
+flexible and realistic modeling. In particular, we showed that adoptingα-stable distribu-
+tions can capture some well-known stylized facts of financial returns and enhance volatility
+estimation. We invite economists and quant researchers to further explore our framework
+and extend our analysis to account for richer dynamics such as jumps, leverage effects, and
+other nonlinearities. All the materials required to replicate our results are available in the
+first author’s GitHub repository 3.
+Researchers adopting our framework should be aware that the methodology may involve
+a considerable computational cost during the training of the deep learning models. However,
+this burden can be greatly alleviated by employing high-performance computing resources
+– such as GPUs – and by exploiting parallel processing. Nonetheless, our results show that
+strong performance can still be achieved using standard computational setups. Moreover,
+in the context of the Pre-Trained Gen Filter and Gen-Gibbs sampling, this computational
+cost is incurred only once; after training, both filtering and parameter learning proceed
+at speeds comparable to those of classical PF and PMCMC methods. In particular, the
+maps learned during the training phase can be easily reused to estimate an entire class of
+state-space models simply by supplying new data. This represents a particularly appealing
+advantage over conventional ABC approaches, in which the estimation procedure must be
+reinitialized whenever the dataset changes.
+Another relevant point is that our implementation of the GBF framework mainly relies
+on QNNs for learning the inverse CDF maps used to generate samples from target distribu-
+tions. As such, it is subject to the intrinsic limitations of this technique. Although the use
+3The repository will be published once the Arxiv is submitted
+39
+
+[PDF page 40]
+of QNNs is not strictly necessary and other implicit quantile methods could be adopted,
+the training of neural networks in general requires careful tuning and validation.
+In this paper, we have focused on the univariate case. As part of future research, we
+aim to extend the proposed framework to multidimensional state-space models, where both
+Yt andX t are vector-valued. This direction is motivated by the recent work of Kim et al.
+(2025), which generalizes the GBC approach to multivariate settings.
+References
+Black, F. and M. Scholes (1973). “The Pricing of Options and Corporate Liabilities”. In:
+Journal of Political Economy81.3, pp. 637–654.
+Calvet, L. E. and V. Czellar (2014). “Accurate Methods for Approximate Bayesian Com-
+putation Filtering”. In:Journal of Financial Econometrics13.4, pp. 798–838.issn:
+1479-8409.doi:10.1093/jjfinec/nbu019.
+Carter, C. K. and R. Kohn (1994). “On Gibbs Sampling for State Space Models”. In:
+Biometrika81.3, pp. 541–553.issn: 00063444.
+Chakraborti, A., I. Muni Toke, M. Patriarca, and F. Abergel (2011). “Econophysics re-
+view: I. Empirical facts”. In:Quantitative Finance11.7, pp. 991–1012.doi:10.1080/
+14697688.2010.539248.
+Chopin, N. and O. Papaspiliopoulos (2020).An Introduction to Sequential Monte Carlo.
+Springer Series in Statistics. Cham: Springer.isbn: 978-3-030-47844-5.doi:10.1007/
+978-3-030-47845-2.
+Christoffersen, P. F. (1998). “Evaluating interval forecasts”. In:International Economic
+Review39.4, pp. 841–862.
+Cont, R. (2001). “Empirical properties of asset returns: stylized facts and statistical issues”.
+In:Quantitative Finance1.2, pp. 223–236.doi:10.1080/713665670.
+Cont, R., M. Cucuringu, R. Xu, and C. Zhang (2023).Tail-GAN: Learning to Simulate
+Tail Risk Scenarios.
+Dabney, W., G. Ostrovski, D. Silver, and R. Munos (2018).Implicit Quantile Networks for
+Distributional Reinforcement Learning.
+Dean, T., S. S. Singh, A. Jasra, and G. W. Peters (2014). “Parameter estimation for
+hidden Markov models with intractable likelihoods”. In:Statistics and Computing24.6,
+pp. 919–932.doi:10.1007/s11222-013-9393-4.
+Doucet, A., N. De Freitas, and N. Gordon, eds. (2001).Sequential Monte Carlo Methods in
+Practice. New York: Springer.
+Fama, E. F. (1965). “The Behavior of Stock-Market Prices”. In:The Journal of Business
+38.1, pp. 34–105.doi:10.1086/294743.
+40
+
+[PDF page 41]
+Fern´ andez-Villaverde, J., J. F. Rubio-Ram ´ ırez, and F. Schorfheide (2016). “Solution and es-
+timation methods for DSGE models”. In:Handbook of Macroeconomics. Vol. 2. Elsevier,
+pp. 527–724.
+Fr¨ uhwirth-Schnatter, S. (1994). “DATA AUGMENTATION AND DYNAMIC LINEAR
+MODELS”. In:Journal of Time Series Analysis15.2, pp. 183–202.doi:https://doi.
+org/10.1111/j.1467-9892.1994.tb00184.x.
+Gordon, N. J., D. J. Salmond, and A. F. M. Smith (1993). “Novel approach to nonlinear/non-
+Gaussian Bayesian state estimation”. In:IEE Proceedings F - Radar and Signal Pro-
+cessing140.2, pp. 107–113.doi:10.1049/ip-f-2.1993.0015.
+Jacquier, E., N. G. Polson, and P. E. Rossi (2002). “Bayesian Analysis of Stochastic Volatil-
+ity Models”. In:Journal of Business & Economic Statistics20.1, pp. 69–87.issn:
+07350015.
+Jarque, C. M. and A. K. Bera (1980). “Efficient tests for normality, homoscedasticity and
+serial independence of regression residuals”. In:Economics Letters6.3, pp. 255–259.
+issn: 0165-1765.doi:https://doi.org/10.1016/0165-1765(80)90024-5.
+Jasra, A., A. Lee, C. Yau, and X. Zhang (2013).The Alive Particle Filter.
+Jasra, A., S. S. Singh, J. S. Martin, and E. McCoy (2012). “Filtering via approximate
+Bayesian computation”. In:Statistics and Computing22.6, pp. 1223–1237.issn: 1573-
+1375.doi:10.1007/s11222-010-9185-0.
+Julier, S. J. and J. K. Uhlmann (1997). “A New Extension of the Kalman Filter to Non-
+linear Systems”. In:Proceedings of AeroSense: The 11th International Symposium on
+Aerospace/Defense Sensing, Simulation and Controls. SPIE, pp. 182–193.doi:10 .
+1117/12.280797.
+Kalman, R. E. (1960). “A New Approach to Linear Filtering and Prediction Problems”.
+In:Journal of Basic Engineering82.1, pp. 35–45.doi:10.1115/1.3662552.
+Kastner, G. and S. Fr¨ uhwirth-Schnatter (2014). “Ancillarity-sufficiency interweaving strat-
+egy (ASIS) for boosting MCMC estimation of stochastic volatility models”. In:Com-
+putational Statistics & Data Analysis76. CFEnetwork: The Annals of Computational
+and Financial Econometrics, pp. 408–423.issn: 0167-9473.doi:https://doi.org/10.
+1016/j.csda.2013.01.002.
+Kim, J., P. S. Zhai, and V. Roˇ ckov´ a (2025).Deep Generative Quantile Bayes.
+Kim, S., N. Shephard, and S. Chib (1998). “Stochastic volatility: Likelihood inference and
+comparison with ARCH models”. In:Review of Economic Studies65.3, pp. 361–393.
+doi:10.1111/1467-937X.00050.
+Kupiec, P. (1995). “Techniques for verifying the accuracy of risk measurement models”. In:
+Journal of Derivatives3.2, pp. 73–84.
+Li, T., S. Sun, T. P. Sattar, and J. M. Corchado (2014). “Fight sample degeneracy and im-
+poverishment in particle filters: A review of intelligent approaches”. In:Expert Systems
+41
+
+[PDF page 42]
+with Applications41.8, pp. 3944–3954.issn: 0957-4174.doi:https://doi.org/10.
+1016/j.eswa.2013.12.031.
+Ljung, G. M. and G. E. P. Box (1978). “On a Measure of Lack of Fit in Time Series
+Models”. In:Biometrika65.2, pp. 297–303.issn: 00063444, 14643510.
+Lotka, A. J. (1925).Elements of Physical Biology. Baltimore: Williams and Wilkins.
+Mandelbrot, B. (1963). “The Variation of Certain Speculative Prices”. In:The Journal of
+Business36.
+Maneesoonthorn, W., D. T. Frazier, and G. M. Martin (2024).Probabilistic Predictions of
+Option Prices Using Multiple Sources of Data.
+Martin, G. M., B. P. M. McCabe, D. T. Frazier, W. Maneesoonthorn, and C. P. R.
+and (2019). “Auxiliary Likelihood-Based Approximate Bayesian Computation in State
+Space Models”. In:Journal of Computational and Graphical Statistics28.3, pp. 508–
+522.doi:10.1080/10618600.2018.1552154.
+Martin, G. M., B. P. M. McCabe, W. Maneesoonthorn, and C. P. Robert (2014).Approxi-
+mate Bayesian Computation in State Space Models.
+Maybeck, P. S. (1979).Stochastic Models, Estimation, and Control. Vol. 1. Mathematics in
+Science and Engineering 141. New York: Academic Press.isbn: 0124807011.
+Mittnik, S. and S. T. Rachev (1993). “Modeling asset returns with alternative stable distri-
+butions”. In:Econometric Reviews12.3, pp. 261–330.doi:10.1080/07474939308800281.
+Mohamed, S. and B. Lakshminarayanan (2016). “Learning in Implicit Generative Models”.
+In:arXiv preprint arXiv:1610.03483.
+Nolan, J. P. (2020).Univariate Stable Distributions: Models for Heavy Tailed Data. Springer
+Series in Operations Research and Financial Engineering. Cham, Switzerland: Springer.
+isbn: 978-3-030-52915-4.doi:10.1007/978-3-030-52915-4.
+O’Hagan, S. and V. Roˇ ckov´ a (2025).Generative Regression with IQ-BART.
+Polson, N. G. and V. Sokolov (2023). “Generative ai for bayesian computation”. In:arXiv
+preprint arXiv:2305.14972.
+Ratliff-Crain, E., C. M. V. Oort, J. Bagrow, M. T. K. Koehler, and B. F. Tivnan (2023).
+“Revisiting Stylized Facts for Modern Stock Markets”. In:2023 IEEE International
+Conference on Big Data (BigData), pp. 1814–1823.doi:10 . 1109 / BigData59044 .
+2023.10386957.
+Roberts, G. O., O. Papaspiliopoulos, and P. Dellaportas (2004). “Bayesian Inference for
+Non-Gaussian Ornstein-Uhlenbeck Stochastic Volatility Processes”. In:Journal of the
+Royal Statistical Society. Series B (Statistical Methodology)66.2, pp. 369–393.issn:
+13697412, 14679868.
+Rossi, V. and J.-P. Vila (2006). “Nonlinear filtering in discrete time: A particle convolution
+approach”. In:Annales de l’Institut de Statistique de l’Universit´ e de Paris50, pp. 71–
+102.
+42
+
+[PDF page 43]
+Rossi, V. and J.-P. Vila (2009). “Convolution particle filter for parameter estimation in gen-
+eral state-space models”. In:IEEE Transactions on Aerospace and Electronic Systems
+45.3, pp. 1063–1072.
+Sharrock, L., J. Simons, S. Liu, and M. Beaumont (2024). “Sequential neural score estima-
+tion: likelihood-free inference with conditional score based diffusion models”. In:Pro-
+ceedings of the 41st International Conference on Machine Learning, pp. 44565–44602.
+Sigges, F., M. Baum, and U. D. Hanebeck (2017). “A likelihood-free particle filter for
+multi-obiect tracking”. In:2017 20th International Conference on Information Fusion
+(Fusion), pp. 1–5.doi:10.23919/ICIF.2017.8009796.
+Titsias, M. K. and F. J. R. Ruiz (2019). “Unbiased Implicit Variational Inference”. In:
+Proceedings of the 22nd International Conference on Artificial Intelligence and Statistics
+(AISTATS). Ed. by K. Chaudhuri and M. Sugiyama. Vol. 89. Proceedings of Machine
+Learning Research. Naha, Okinawa, Japan: PMLR, pp. 167–176.
+Vankov, E. R., M. Guindani, and K. B. Ensor (2019). “Filtering and Estimation for a Class
+of Stochastic Volatility Models with Intractable Likelihoods”. In:Bayesian Analysis
+14.1, pp. 29–52.doi:10.1214/18-BA1099.
+Volterra, V. (1926). “Variazioni e fluttuazioni del numero d’individui in specie animali
+conviventi”. In:Memorie della Regia Accademia dei Lincei, Serie VI2, pp. 31–113.
+Wang, Y. and V. Roˇ ckov´ a (2023).Adversarial Bayesian Simulation.
+Yıldırım, S., S. S. Singh, T. Dean, and A. Jasra (2015). “Parameter Estimation in Hid-
+den Markov Models With Intractable Likelihoods Using Sequential Monte Carlo”. In:
+Journal of Computational and Graphical Statistics24.3, pp. 846–865.doi:10.1080/
+10618600.2014.938811.
+43
+
+[PDF page 44]
+A Non-stationary data
+We now present the version of the Pre-Trained Gen-Filter which constructs summaries using
+information from the previous filtering step. At each time step, we compute the filtering
+distribution and extract its mean and variance, denoted bym t−1 andv t−1, respectively.
+These statistics are then used as inputs to a learned mapping that generates samples from
+the posterior distributionp(x t |y t, mt−1, vt−1), providing an approximation of the current
+filtering distribution. We visually illustrate the performance of the proposed method in
+comparison with the Kalman filter, considering both stationary and non-stationary latent
+processes.
+(a)Pre-Trained Gen-Filter applied to astationarylatent process.
+(b)Pre-Trained Gen-Filter applied to anon stationarylatent process.
+Figure 12:LG model. Comparison between the Pre-trained Gen-Filter and the Kalman Filter. True
+latent states are shown in black. The upper and lower panels illustrate that while the Gen-Filter performs
+comparably to the Kalman Filter within the training range, it fails to generalize to non-stationary latent
+dynamics, highlighting its limited ability to generalize outside the support of the training set.
+44
+
+[PDF page 45]
+B Simulation Study – Additional Results
+B.1 Linear Gaussian Model
+Figure 13:Linear Gaussian model.RMSE and 95% coverage over 100 simulations for the Gen-Filter.
+Averages are reported in Table 1.
+Method RMSE Coverage (0.75) Coverage (0.90) Coverage (0.95)
+Kalman Filter 0.347 0.750 0.898 0.949
+Gen-Filter (30 lags) 0.347 0.741 0.903 0.948
+Gen-Filter (20 lags) 0.347 0.750 0.902 0.951
+Gen-Filter (10 lags) 0.348 0.737 0.893 0.945
+ABC-PF (Gaussian) 0.360 0.709 0.859 0.911
+ABC-PF (Uniform) 0.370 0.691 0.831 0.883
+Table 10:Linear Gaussian model. RMSE and Coverage at levels 0.75, 0.90, and 0.95 are reported as
+averages across 100 simulations. The table highlights the performance of the Pre-Trained Gen-Filter for
+different lag specifications.
+Distance from Ground Truth Wasserstein MMD Energy Mean Diff Std Diff
+Gen-Filter (30 lags) 0.040 0.001 0.004 0.033 0.015
+Gen-Filter (20 lags) 0.034 0.001 0.003 0.028 0.012
+Gen-Filter (10 lags) 0.036 0.001 0.003 0.030 0.013
+ABC-PF (Gaussian) 0.085 0.017 0.039 0.068 0.035
+ABC-PF (Uniform) 0.112 0.021 0.048 0.090 0.047
+Table 11:Linear Gaussian model. Average distance metrics between filtering distributions of each
+method and the Kalman Filter (ground truth), computed over 100 simulations. The table highlights the
+performance of the Pre-Trained Gen-Filter for different lag specifications.
+45
+
+[PDF page 46]
+46
+
+[PDF page 47]
+B.2 Stochastic Volatility Model
+(a) Gen-Filter
+Model Method RMSE Coverage (0.75) Coverage (0.90) Coverage (0.95)
+GaussianSV
+PF 0.488 0.757 0.904 0.952
+Gen-Filter 0.508 0.766 0.903 0.941
+ABC-PF (Gaussian) 0.524 0.684 0.831 0.886
+ABC-PF (Uniform) 0.572 0.633 0.773 0.825
+CauchySV
+PF 0.654 0.746 0.896 0.945
+Gen-Filter 0.687 0.585 0.783 0.854
+ABC-PF (Gaussian) 0.912 0.426 0.541 0.595
+ABC-PF (Uniform) 0.923 0.418 0.525 0.567
+α-StableSV
+Ground Truth 0.540 0.740 0.889 0.937
+Gen-Filter (N= 10 5) 0.578 0.705 0.853 0.900
+Gen-Filter 0.576 0.648 0.844 0.911
+ABC-PF(Gaussian) 0.617 0.615 0.758 0.816
+ABC-PF (Uniform) 0.657 0.567 0.698 0.749
+(b) Pre-Trained Gen-Filter
+Model Method RMSE Coverage (0.75) Coverage (0.90) Coverage (0.95)
+GaussianSV
+PF 0.488 0.752 0.903 0.952
+Gen-Filter (30 lags) 0.494 0.746 0.890 0.941
+Gen-Filter (20 lags) 0.493 0.742 0.891 0.945
+Gen-Filter (10 lags) 0.510 0.750 0.889 0.940
+ABC-PF (Gaussian) 0.532 0.680 0.828 0.880
+ABC-PF (Uniform) 0.574 0.628 0.770 0.823
+CauchySV
+PF 0.641 0.751 0.899 0.951
+Gen-Filter (30 lags) 0.729 0.745 0.898 0.942
+Gen-Filter (20 lags) 0.743 0.753 0.896 0.943
+Gen-Filter (10 lags) 0.753 0.738 0.893 0.946
+ABC-PF (Gaussian) 0.882 0.433 0.554 0.607
+ABC-PF (Uniform) 0.959 0.393 0.497 0.542
+α-StableSV
+Ground Truth 0.536 0.742 0.890 0.938
+Gen-Filter (30 lags) 0.540 0.754 0.897 0.947
+Gen-Filter (20 lags) 0.540 0.745 0.899 0.954
+Gen-Filter (10 lags) 0.562 0.750 0.898 0.951
+ABC-PF (Gaussian) 0.627 0.606 0.749 0.804
+ABC-PF (Uniform) 0.657 0.563 0.697 0.748
+Table 12:RMSE and Coverage at levels 0.75, 0.90, and 0.95 are reported as averages across 100 simula-
+tions. The number of samplesNis equal to 1000 when not specified.
+47
+
+[PDF page 48]
+(a) Gen-Filter
+Model Method Wasserstein MMD Energy Mean Diff Std Diff
+GaussianSV Gen-Filter 0.140 0.067 0.142 0.122 0.042ABC-PF (Gaussian) 0.167 0.045 0.094 0.140 0.069
+ABC-PF (Uniform) 0.240 0.069 0.145 0.210 0.090
+CauchySV
+Gen-Filter 0.225 0.065 0.133 0.169 0.144
+ABC-PF (Gaussian) 0.543 0.168 0.371 0.486 0.244
+ABC-PF (Uniform) 0.580 0.183 0.408 0.521 0.256
+α-StableSV
+Gen-Filter (N= 10 5) 0.213 0.034 0.074 0.207 0.040
+Gen-Filter 0.203 0.031 0.070 0.176 0.078
+ABC-PF (Gaussian) 0.264 0.069 0.148 0.230 0.107
+ABC-PF (Uniform) 0.334 0.096 0.207 0.295 0.130
+(b) Pre-Trained Gen-Filter
+Model Method Wasserstein MMD Energy Mean Diff Std Diff
+GaussianSV
+Gen-Filter (10 lags) 0.120 0.056 0.118 0.115 0.023
+Gen-Filter (20 lags) 0.069 0.045 0.093 0.060 0.023
+Gen-Filter (30 lags) 0.069 0.045 0.093 0.060 0.024
+ABC-PF (Gaussian) 0.172 0.045 0.096 0.147 0.068
+ABC-PF (Uniform) 0.244 0.070 0.149 0.214 0.089
+CauchySV
+Gen-Filter (10 lags) 0.324 0.078 0.191 0.309 0.102
+Gen-Filter (20 lags) 0.302 0.068 0.165 0.288 0.093
+Gen-Filter (30 lags) 0.284 0.067 0.160 0.272 0.079
+ABC-PF (Gaussian) 0.535 0.165 0.364 0.480 0.239
+ABC-PF (Uniform) 0.607 0.198 0.445 0.550 0.257
+α-StableSV
+Gen-Filter (10 lags) 0.169 0.026 0.056 0.161 0.040
+Gen-Filter (20 lags) 0.113 0.015 0.033 0.102 0.035
+Gen-Filter (30 lags) 0.113 0.015 0.032 0.103 0.033
+ABC-PF (Gaussian) 0.269 0.065 0.139 0.235 0.109
+ABC-PF (Uniform) 0.334 0.088 0.189 0.295 0.132
+Table 13:Average distance metrics between filtering distributions of each method and the PF (ground
+truth), computed over 100 simulations. For theα-stable SV model, the ground truth is given by the ABC-
+PF with 10 5 particles. The number of samplesNis equal to 1000 when not specified.
+48
+
+[PDF page 49]
+(a) Gaussian SV
+(b) Cauchy SV
+(c)α-Stable SV
+Figure 14:SV model. RMSE and 95% coverage over 100 simulations. Averages are reported in Table
+12a.
+49
+
+[PDF page 50]
+(a) Gaussian SV
+(b) Cauchy SV
+(c)α-Stable SV
+Figure 15:Pre-T rained Gen-Filter. RMSE and 95% coverage over 100 simulations. Averages are
+reported in Table 12b.
+50
+
+[PDF page 51]
+C Generative Gibbs Sampling
+Algorithm 5Generative Gibbs Sampling
+1:Training Phase
+2:Input:Parameter blocksθ= (θ 1, . . . , θB), priorp(θ), probabilistic modelp(y|θ)
+3:Output:Btrained maps{H b|−b(·)}Bb=1 approximating the inverse CDFsF −1θb|θ−b,y(·) for
+eachb= 1, . . . , B
+4:fori= 1 toNdo
+5:Sampleθ (i) ∼p(θ)
+6:Sample ˜y (i) ∼p(y|θ)
+7:Sampleu (i) ∼ U(0,1)
+8:end for
+9:Use the synthetic dataset{θ (i)b , θ(i)−b,˜y(i), u(i)}N1= to learn the mapθ b d=H b|−b(θ−b, y, u)
+10:Gibbs Sampling
+11:Input:Datay, trained maps{ ˆHb|−b(·)}Bb=1 for eachb= 1, . . . , B, initial valueθ(0)
+12:Output:Chain of draws{θ (i)}Ni=1 approximatingp(θ|y)
+13:Initializeθ (0)
+14:fori= 1 toNdo
+15:θ (i) ←θ (i−1)
+16:forb= 1 toBdo
+17:Sampleu (b) ∼ U(0,1)
+18:Setθ (i)b ← ˆH(θ (i)−b, y, u(b))
+19:end for
+20:end for
+21:return{θ (i)}Ni=1
+51
+
+[PDF page 52]
+D MCMC for Linear Gaussian State-Space Models
+Algorithm 6FFBS for the LG-SSM with Gamma precision priors
+1:Input:Observations{y t}Tt=1, hyperparameters (ϕ, a0, b0, m0, C0).
+2:Output:Draws{x (s)1:T , ψ(s)x , ψ(s)y }Ss=1 from the posterior
+3:
+4:Initialization
+5: Set initial precisionsψ (0)x , ψ(0)y (e.g., method-of-moments or rough guesses)
+6: For each iterations= 1, . . . , S:
+7: Letσ 2x ←1/ψ (s−1)x ,σ 2y ←1/ψ (s−1)y
+8: setm 0 ←0,C 0 ←σ 2x/(1−ϕ 2)
+9:
+10:F orward Filtering
+11: Setm 0, C0
+12:fort= 1 toTdo
+13: Prediction:a t ←ϕ mt−1,R t ←ϕ 2Ct−1 +σ 2x
+14: One-step forecast:f t ←a t,S t ←R t +σ 2y
+15: Kalman gain:K t ←R t/St
+16: Update:m t ←a t +K t(yt −f t),C t ←(1−K t)Rt
+17:Storea t, Rt, mt, Ct
+18:end for
+19:
+20:Backward Sampling (FFBS)
+21: Samplex (s)T ∼ N(mT , CT )
+22:fort=T−1 down to 1do
+23: Smoother gain:J t ←C tϕ/Rt+1
+24: Conditional mean: ˜m t ←m t +J t
+ 
+x(s)t+1 −a t+1
+25: Conditional var.: ˜Ct ←C t −J 2t Rt+1
+26: Samplex (s)t ∼ N( ˜mt, ˜Ct)
+27:end for
+28:
+29:Gibbs updates for precisions
+30: Compute residual sums:
+31: Observation residuals:SS y ← PTt=1(yt −x (s)t )2
+32: State residuals:SS x ← PTt=1  x(s)t −ϕx (s)t−12
+33: Sample
+34:τ (s)y ∼Gamma  a0 + T2 , b0 + 12 SSy
+35:τ (s)x ∼Gamma  a0 + T2 , b0 + 12 SSx
+36:
+37:Return{x (s)1:T , τ(s)x , τ(s)y }Ss=1
+52
+
+[PDF page 53]
+E Summary Statistics for the SV Model
+1. Observation-based summaries
+Given observations{y t}Tt=1:
+- Sample mean
+¯y= 1T
+TX
+t=1
+yt
+- Sample variance
+s2y = 1T−1
+TX
+t=1
+(yt −¯y)2
+- Sample autocovariance at lagk(k= 1,3,5)
+γk = 1T−k
+TX
+t=k+1
+(yt −¯y)(yt−k −¯y)
+- Sample quantile at levelτ
+Qτ (y) = inf{q∈R:F T (q)≥τ}, F T (q) = 1T
+TX
+t=1
+I{yt ≤q}
+2. States-based summaries (˜xt)
+Given latent states{˜xt}Tt=1:
+- Sample mean of latent states
+¯˜x= 1T
+TX
+t=1
+˜xt
+- Autoregressive coefficient estimate
+ˆϕ=
+PT
+t=2(˜xt − ¯˜x)(˜xt−1 − ¯˜x)PT
+t=2(˜xt−1 − ¯˜x)2
+- Innovation variance estimate
+ˆσ2η = 1T−1
+TX
+t=2
+
+˜xt − ¯˜x−ˆϕ(˜xt−1 − ¯˜x)
+2
+53
+
+[PDF page 54]
+F Gen-Gibbs forα-Stable SV Model
+In this appendix, we provide a detailed discussion of the Gen-Gibbs sampling strategy
+employed to generate samples from the posterior distribution of the parameters in the SV
+model with anα-stable distribution.
+The parametersγ=µ/σandϕare samples using a their full conditionals and MH step
+as discussed in Vankov et al. (2019). It can easily shown that
+p(γ|x 0:T , ϕ)∝exp
+(
+− 12 h γ2(1−ϕ 2) +T(1−ϕ) 2 + 1τ 20 
+−2γ
+
+x0(1−ϕ 2) + (1−ϕ)
+TX
+t=1
+(xt −ϕx t−1)
+i)
+.
+which is the kernel of a Normal distribution. On the other hand, forϕwe can assume an
+alternative prior ˜p(ϕ) which is analytically convenient i.e.N(0, σ2ϕ). Thus we have
+p(ϕ|x 0:T , γ)∝p(x0 |γ, ϕ) exp
+(
+− 12
+ 
+ϕ2
+ TX
+t=1
+(xt−1 −γ) 2 + 1σ2ϕ
+!
+−2ϕ
+ TX
+t=1
+(xt −γ)(x t−1 −γ)
+!!)
+.
+which is again a kernel of a a Normal distribution. Given that we are using a simpler,
+auxiliary prior to construct the proposal distribution, a MH step is applied to ensure
+convergence to the correct posterior:
+α(ϕ, ϕ∗) = min
+
+1, p(x0:T |ϕ ∗, γ)p(ϕ∗)p(x0:T |ϕ, γ)p(ϕ) × q(ϕ|x 0:T , γ)q(ϕ∗ |x 0:T , γ)
+= min
+
+1, p(x0:T |ϕ ∗, γ)p(ϕ∗)p(x0:T |ϕ, γ)p(ϕ) × p(x1:T |ϕ, γ)˜p(ϕ)p(x1:T |ϕ ∗, γ)˜p(ϕ∗) 
+= min
+
+1, p(x0 |ϕ ∗, γ)p(ϕ∗)p(x0 |ϕ, γ)p(ϕ) × ˜p(ϕ)˜p(ϕ∗)  ,
+The proposed valueϕ ∗ is then accepted with probabilityα(ϕ, ϕ ∗); otherwise, the current
+valueϕis retained.
+Theα y andβ y parameters of the observation noise distribution are sampled using a Gen-
+Gibbs step. In particular, for each draw of the latent volatility sequencex (i)1:T ,i= 1, . . . , N,
+54
+
+[PDF page 55]
+we obtain the standardized residuals
+ˆεt =y t exp (−0.5xt)
+and compute summaries statistics. Then we sample from the corresponding conditional
+posteriors
+p(αy |S αy (ˆε1:T ), βy) andp(β y |S βy (ˆε1:T ), αy),
+whereS αy (ˆε1:T ) andS βy (ˆε1:T ) denote the summary statistics for the respective parameters.
+The list of summaries is given in the following Table 14.
+Summary αy–focused βy–focused
+S1 ECF Slope
+log(−log|ϕ(t)|) =a 0 +α ECF logt
+Quantile Asymmetry
+q0.95 +q 0.05 −2q 0.50
+q0.95 −q 0.05
+S2 Phase Slope
+θ(t)
+t =b 0 +β phase t
+Sign Imbalance
+1
+T
+TX
+t=1
+I{ˆεt >0}
+S3 Hill Tail Index
+αHill =
+"
+1
+k
+kX
+i=1
+ 
+ln|ˆε(i)| −ln|ˆε(k+1)|
+
+#−1
+Tail Ratio
+|q0.95 −q 0.50|
+|q0.05 −q 0.50|
+S4 Outer/Inner Spread Ratio
+q0.975 −q 0.025
+q0.75 −q 0.25
+Extreme Quantile Skew
+q0.99 +q 0.01 −2q 0.50
+q0.99 −q 0.01
+Table 14: Summary statistics forα y– andβ y–focused measures in theα–stable SV model.
+Here, ˆεt denotes the standardized residuals, and ˆε(i) theith largest in absolute value.
+These summaries were chosen to provide complementary diagnostics of theα-stable
+stochastic volatility process, capturing both tail thickness and skewness in a compact form.
+TheECF SlopeandHill Tail Indexarise from classical tail index estimation: the ECF slope
+exploits the power-law decay of the empirical characteristic function, while the Hill esti-
+mator uses upper-order statistics of the absolute innovations to quantify heavy-tailedness.
+ThePhase Slopeextends the ECF approach by examining the phase of the characteristic
+function, whose approximately linear dependence ont α reflects the skewness parameter
+βin the L´ evy–Khintchine representation; estimating its slope thus provides aβ-sensitive
+measure consistent with stable-law theory. TheOuter/Inner Spread Ratio, in contrast,
+55
+
+[PDF page 56]
+compares dispersion across extreme and central quantiles of the noise distribution; it is
+motivated by the fact that heavy tails inflate outer quantile ranges faster than inner ones,
+making this ratio monotonic inαeven when moments are undefined.
+Regarding theβ-focused summaries, these are moment-free statistics that directly mea-
+sure asymmetry in the empirical distribution. Together, theseα- andβ-sensitive summaries
+balance theoretical grounding (via characteristic-function and tail-behavior properties) with
+practical robustness, providing an interpretable framework for inference and comparison in
+α-stable stochastic volatility models.
+We assess the adequacy of the selected summary statistics through visual inspection.
+Figure 16 shows that the chosen summaries respond sensitively to changes in the parameter
+values, indicating that they provide informative signals for parameter inference.
+56
+
+[PDF page 57]
+(a)Summary statistics forαparameter
+(b)Summary statistics forβparameter
+Figure 16:α-Stable SV Model. Evaluation of the informativeness of the summary statistics employed
+in the Gen–Gibbs sampling scheme. High correlation among summaries and parameter values suggests
+that the chosen summaries effectively capture information relevant for parameter inference.
+57

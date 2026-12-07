@@ -1,0 +1,1233 @@
+Mesh RAG: Retrieval Augmentation for Autoregressive Mesh Generation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+2.1 3D Mesh Generation
+2.2 Autoregressive Models and RAG
+3 Method
+3.1 Point Cloud Segmentation
+3.2 Transformation Retrieval
+3.3 Parallel Generation
+3.4 Incremental Editing
+4 Experiments
+4.1 Implementation Details
+4.2 Parallel Generation
+4.3 Ablation Study
+4.4 Incremental Editing
+5 Discussion
+References
+6 Automatic Segmentation Algorithm
+7 Comprehensive Quantitative Results
+8 Additional Qualitative Results
+9 Evaluation Metrics
+10 Evaluation Datasets
+11 Generation with Other Input Modalities
+License: arXiv.org perpetual non-exclusive license
+arXiv:2511.16807v1 [cs.CV] 20 Nov 2025
+Mesh RAG: Retrieval Augmentation for Autoregressive Mesh Generation
+Xiatao Sun
+Affiliation: Yale University, New Haven, CT, USA
+Affiliation: {xiatao.sun, dylan.liang, peter.wang.qw262, daniel.rakita}@yale.edu
+Chen Liang
+Affiliation: Yale University, New Haven, CT, USA
+Affiliation: {xiatao.sun, dylan.liang, peter.wang.qw262, daniel.rakita}@yale.edu
+Qian Wang
+Affiliation: Yale University, New Haven, CT, USA
+Affiliation: {xiatao.sun, dylan.liang, peter.wang.qw262, daniel.rakita}@yale.edu
+Daniel Rakita
+Affiliation: Yale University, New Haven, CT, USA
+Affiliation: {xiatao.sun, dylan.liang, peter.wang.qw262, daniel.rakita}@yale.edu
+Abstract
+3D meshes are a critical building block for applications ranging from industrial design and gaming to simulation and robotics. Traditionally, meshes are crafted manually by artists, a process that is time-intensive and difficult to scale. To automate and accelerate this asset creation, autoregressive models have emerged as a powerful paradigm for artistic mesh generation. However, current methods to enhance quality typically rely on larger models or longer sequences that result in longer generation time, and their inherent sequential nature imposes a severe quality-speed trade-off. This sequential dependency also significantly complicates incremental editing. To overcome these limitations, we propose Mesh RAG, a novel, training-free, plug-and-play framework for autoregressive mesh generation models. Inspired by RAG for language models, our approach augments the generation process by leveraging point cloud segmentation, spatial transformation, and point cloud registration to retrieve, generate, and integrate mesh components. This retrieval-based approach decouples generation from its strict sequential dependency, facilitating efficient and parallelizable inference. We demonstrate the wide applicability of Mesh RAG across various foundational autoregressive mesh generation models, showing it significantly enhances mesh quality, accelerates generation speed compared to sequential part prediction, and enables incremental editing, all without model retraining.
+1 Introduction
+Triangular meshes serve as the fundamental geometric representation for a vast array of digital applications, ranging from gaming and visual effects to industrial simulation and robotics. However, producing high-quality, artist-friendly meshes remains a significant bottleneck in production pipelines, as it traditionally relies heavily on time-intensive manual labor by skilled 3D artists. To overcome this scalability challenge, automated mesh generation has become a critical research area. Traditional approaches typically first generate an intermediate representation based on the input prompt and then reconstruct the final mesh [37, 25]. While capable of producing visually high-fidelity results, these reconstruction-based methods frequently generate dense, irregular topologies that are ill-suited for downstream applications demanding real-time rendering [2, 54, 55].
+To address these topological shortcomings, autoregressive models have emerged as a powerful paradigm, drawing inspiration from recent successes in large language models [52]. By sequentially generating mesh components as a stream of tokens, these models can produce clean, regular topologies with compact triangular faces reminiscent of those crafted by human artists [9]. However, this sequential dependency introduces a critical bottleneck. Autoregressive mesh generation faces a severe quality-efficiency trade-off, where generating complex meshes requires long inference times or larger models [59, 75, 18]. Furthermore, their sequential nature makes parallelization and incremental editing fundamentally challenging.
+To overcome these limitations, we introduce Mesh RAG, a novel, training-free, and plug-and-play framework for autoregressive mesh generation. Diverging from most prior efforts that focus on improving tokenization strategies [10, 67, 34], our approach is inspired by Retrieval-Augmented Generation (RAG) in language models. Our method decomposes a target shape, provided as a point cloud prompt, into distinct segments. It then generates mesh components for each segment and seamlessly integrates them by transformations and point cloud registration to retrieve their desired positions, orientations and scales. This compositional approach decouples the generation process from its strict sequential dependency, unlocking parallelizable inference and intuitive, localized editing.
+We demonstrate the efficacy of Mesh RAG through a set of experiments on several foundational autoregressive models. Our results show that Mesh RAG not only significantly enhances final mesh quality across multiple metrics but also accelerates generation speed compared to predicting each segment sequentially, all without any model retraining. Furthermore, we showcase its unique capability for incremental editing under autoregressive mesh generation.
+Figure 2: Workflows for core components of Mesh RAG, parallel generation, and editing. Mesh RAG includes a point cloud segmentation module that leverages Sonata [68] and P3-SAM [38] for part segmentation on point clouds. It also includes a transformation retrieval module that first performs an initial coarse alignment by leveraging the known transformation for the point cloud prompt, and then using iterative closest point to refine the alignments.
+2 Related Works
+2.1 3D Mesh Generation
+Research in 3D generation aims to automate mesh production for downstream applications like game development, simulation, and robotics [19, 48, 56]. The generation of 3D content has seen rapid progress, though much initial work focused on representations like Neural Radiance Fields (NeRF) [46, 40, 43] and Gaussian Splatting [32, 22]. While powerful for novel view synthesis, these representations are often not compatible with established graphics pipelines [11, 28]. Triangular meshes remain the industry standard [24], but their irregular topology presents significant challenges for neural tokenization and embedding [62, 9].
+Recent research in direct mesh generation has bifurcated into two main categories: reconstruction-based and autoregressive methods [36].
+Reconstruction-based methods first generate an intermediate 3D representation and then apply a reconstruction algorithm to extract the final mesh. For instance, MeshLRM predicts a triplane-based NeRF and extracts the mesh via Differentiable Marching Cubes [66, 65]. SuGaR applies Poisson reconstruction to a generated Gaussian Splatting field [17, 21], and TRELLIS decodes a mesh from a sparse 3D voxel grid [70]. A common limitation of these approaches is topology quality. The extracted mesh topology is often dense, dictated by the reconstruction algorithm’s parameters (e.g., voxel resolution) rather than the object’s geometric features [9, 42]. This issue results in dense meshes that are inefficient for real-time applications and difficult for artists to edit or animate [31].
+2.2 Autoregressive Models and RAG
+Leveraging the transformer architecture [63] and scaling laws [20], autoregressive models have achieved great success in language modeling [6, 1] and 2D image generation [61, 72]. Inspired by this paradigm, researchers began leveraging transformers for mesh generation to produce artistic topologies [9]. PolyGen was a pioneering work in this direction, directly outputting shape tokens [41]. Subsequent research has largely focused on improving tokenization and compression, or adapting LLM techniques. For example, MeshAnything enables point cloud conditioned generation [9], and its successor MeshAnything V2 improves tokenization efficiency [10]. BPT and TreeMeshGPT further improve compression by exploiting geometric structure [67, 34]. Others have adapted techniques like RLHF, with DeepMesh applying DPO after pre-training [75, 45, 50]. Despite these advances, autoregressive mesh models face critical bottlenecks from their sequential paradigm. Their token-heavy nature creates a severe quality-efficiency trade-off, leading to slow inference, strong sequential dependency, and significant challenges for parallelization and incremental editing.
+To address similar problems in language modeling, Retrieval-Augmented Generation (RAG) retrieves relevant information and incorporates it into generation [27]. This approach can improve speed, decouple sequential dependency, and enable longer effective context [3, 30, 44]. Its core idea has also been extended to other domains; for example, AR-RAG adapts it for image generation, using K-Nearest Neighbor (KNN) for retrieving relevant patches instead of standard similarity metrics, which achieves notable improvements in accuracy and fidelity [47].
+However, this paradigm has not been applied to autoregressive mesh generation. Prior work focuses on optimizing the model (e.g., tokenization, training) rather than the inference process. We bridge this gap with Mesh RAG, a novel, training-free framework that re-conceptualizes generation as a compositional task. By leveraging retrieval of 3D transformation, we generate and integrate independent mesh components in parallel, directly addressing the core limitations of sequential dependency, speed, and editability without model retraining.
+3 Method
+In this work, we propose the Mesh RAG framework, which is designed to boost the capabilities of existing autoregressive mesh generation models. As Figure 2 illustrates, by leveraging the core components of Mesh RAG (point cloud segmentation and transformation retrieval), we enable these models to perform two novel abilities: parallel generation, which improves generation quality, and incremental editing, which makes the autoregressive paradigm more flexible.
+We focus on autoregressive mesh generation models that take a point cloud 𝐏⊂ℝ3\mathbf{P}\subset\mathbb{R}^{3} as input and output a token sequence, which is then detokenized into a triangular mesh 𝐌\mathbf{M}. This formulation aligns with the predominant input modality for state-of-the-art autoregressive mesh generators [9, 10, 34, 75, 67, 59, 18].
+Similar to RAG for other modalities [27, 49, 47], Mesh RAG enhances a generator with an external, non-parametric knowledge base. To apply this concept, we reframe the entire generation process. We first employ a point cloud segmentation module that serves an indexing purpose, decomposing the input 𝐏\mathbf{P} into a set of distinct parts, {𝐏i}\{\mathbf{P}_{i}\}. The autoregressive model then generates a normalized mesh part 𝐌i\mathbf{M}_{i} for each 𝐏i\mathbf{P}_{i}. This stage is where the retrieval-augmentation occurs: our transformation retrieval module then retrieves the original spatial context (the scale and pose) for each generated 𝐌i\mathbf{M}_{i} by using its corresponding 𝐏i\mathbf{P}_{i} as the key. This retrieved transformation augments the normalized mesh part, placing it correctly in the final, assembled object. While Mesh RAG operates on this point cloud representation, it remains compatible with other input modalities (e.g., text or image), as we elaborate in the supplementary material §11.
+3.1 Point Cloud Segmentation
+To address the bottlenecks of sequential generation (i.e., slow inference, long-range dependency, and limited context), we adopt a divide-and-conquer strategy. This strategy serves as the indexing step for our RAG pipeline, which is based on the insight that complex objects are compositional, and their constituent parts can be treated as individual meshes [71]. This part-based approach has been successfully leveraged by recent reconstruction-based models [35, 33]. However, existing part-based methods are designed for reconstruction-based models and typically require full training or fine-tuning. This makes them incompatible with pre-trained autoregressive models and unsuitable for a universal, plug-and-play framework. We, therefore, build upon the divide-and-conquer insight but apply it in a novel, training-free manner.
+To perform this indexing via segmentation, we employ P3-SAM, a state-of-the-art 3D segmentation model [38]. P3-SAM uses a Sonata feature extractor [68] and multi-scale segmentation heads. This architecture allows for interactive segmentation, such as isolating a specific region by clicking on a point, similar to Segment Anything (SAM) [23]. For our automated framework, we instead repurpose the original automatic segmentation pipeline from P3-SAM, which was designed for meshes, adapting it to work with point clouds. As illustrated in the upper left section of Figure 2, this adapted pipeline first extracts features with Sonata, then uses Farthest Point Sampling (FPS) to generate prompts [29]. It clusters the resulting masks using Non-Maximum Suppression (NMS) [16, 58], recovers unmasked regions with high spatial overlap, and finally assigns a unique label to each cluster.
+This process takes the full point cloud 𝐏\mathbf{P} (with Np​o​i​n​tN_{point} points) and produces a mask 𝐊p​o​i​n​t∈{0,1,…,Np​a​r​t}Np​o​i​n​t\mathbf{K}_{point}\in\{0,1,\ldots,N_{part}\}^{N_{point}}, assigning each point to one of Np​a​r​tN_{part} segments. Full implementation details are in the supplementary material §6. Using 𝐊p​o​i​n​t\mathbf{K}_{point}, we decompose 𝐏\mathbf{P} into Np​a​r​tN_{part} point cloud segments {𝐏i}i=1Np​a​r​t\{\mathbf{P}_{i}\}_{i=1}^{N_{part}}. These segments are the keys our framework will use for both generation and retrieval.
+A critical challenge arises here. Due to the normalization (e.g., centering and scaling) used in the training pipelines of most autoregressive models, if we feed each segment 𝐏i\mathbf{P}_{i} directly into the model, the resulting mesh segments 𝐌i\mathbf{M}_{i} will lose its transformation information relative to the original, complete mesh 𝐌\mathbf{M}. Therefore, our RAG framework is designed to let the generator produce the normalized shape 𝐌i\mathbf{M}_{i}, while the spatial transformation is retrieved as the non-parametric context, as detailed next.
+3.2 Transformation Retrieval
+The core idea of RAG is to enhance generation with contextual, non-parametric information retrieved at runtime. These retrieval methods are modality-specific: RAG for LLMs uses similarity metrics to find relevant text [27, 49], while RAG for image generation uses patch-level KNN to find visual references [47].
+For 3D mesh generation, the crucial non-parametric information is the spatial context (position, rotation, and scale) of each segment. Our retrieval method is therefore a two-stage process to recover the correct affine transformation for each generated mesh segment 𝐌i\mathbf{M}_{i}, as depicted in the bottom left section of Figure 2.
+The first stage is a coarse alignment that computes an initial transformation 𝐓restore,i∈S​E​(3)\mathbf{T}_{\text{restore},i}\in SE(3) by aligning the normalized, generated mesh 𝐌i\mathbf{M}_{i} to its corresponding original point cloud segment 𝐏i\mathbf{P}_{i}. This is achieved by matching the Axis-Aligned Bounding Boxes (AABB) of the two geometries. First, we compute the AABB for 𝐌i\mathbf{M}_{i}, yielding its center 𝐜Mi∈ℝ3\mathbf{c}_{M_{i}}\in\mathbb{R}^{3} and its extents (dimensions) 𝐞Mi=(wM,hM,dM)\mathbf{e}_{M_{i}}=(w_{M},h_{M},d_{M}). Second, we compute the AABB for 𝐏i\mathbf{P}_{i}, which gives its center 𝐜Pi∈ℝ3\mathbf{c}_{P_{i}}\in\mathbb{R}^{3} and its dimensional extents 𝐞Pi=(wP,hP,dP)\mathbf{e}_{P_{i}}=(w_{P},h_{P},d_{P}).
+We then derive a non-uniform scaling vector 𝐬i=(wP/wM,hP/hM,dP/dM)\mathbf{s}_{i}=(w_{P}/w_{M},h_{P}/h_{M},d_{P}/d_{M}). Using homogeneous coordinates, we define our 4×44\times 4 affine transformation as the product of three matrices. Let 𝐓⁡(𝐯)∈S​E​(3)\mathbf{T}(\mathbf{v})\in SE(3) be the 4×44\times 4 translation matrix corresponding to a vector 𝐯∈ℝ3\mathbf{v}\in\mathbb{R}^{3}, 𝐒⁡(𝐬)∈S​E​(3)\mathbf{S}(\mathbf{s})\in SE(3) be the 4×44\times 4 scaling matrix defined by the scaling vector 𝐬∈ℝ3\mathbf{s}\in\mathbb{R}^{3}, and let 𝐓⁡(−𝐜Mi)∈S​E​(3)\mathbf{T}(-\mathbf{c}_{M_{i}})\in SE(3) be the 4×44\times 4 translation matrix corresponding to a vector −𝐜Mi∈ℝ3-\mathbf{c}_{M_{i}}\in\mathbb{R}^{3}. The complete coarse transformation matrix 𝐓restore,i\mathbf{T}_{\text{restore},i} is the product of these matrices, which first translates the mesh to the origin, scales it, and then translates it to the target position:
+𝐓restore,i=𝐓⁡(𝐜Pi)⋅𝐒⁡(𝐬i)⋅𝐓⁡(−𝐜Mi)\mathbf{T}_{\text{restore},i}=\mathbf{T}(\mathbf{c}_{P_{i}})\cdot\mathbf{S}(\mathbf{s}_{i})\cdot\mathbf{T}(-\mathbf{c}_{M_{i}})
+(1)
+We intentionally do not account for rotation in this initial alignment step. We observe that for these autoregressive mesh generation models, the orientation of the generated mesh 𝐌i\mathbf{M}_{i} is usually already very close to that of its point cloud prompt 𝐏i\mathbf{P}_{i}. While small orientation deviations do exist—as the point cloud is only a prompt—we find these deviations are typically small enough to be reliably corrected by the subsequent ICP refinement stage.
+In the second stage, we refine the alignment using Iterative Closest Point (ICP), a foundational point cloud registration method that has been widely applied to robotic localization [73, 57, 69]. We first sample a new, dense point cloud 𝐏i′\mathbf{P}^{\prime}_{i}, including normal vectors, from the surface of 𝐌i\mathbf{M}_{i}. We apply the coarse transformation 𝐓restore,i\mathbf{T}_{\text{restore},i} to this new cloud, yielding a pre-aligned source cloud 𝐏i′′\mathbf{P}^{\prime\prime}_{i}. This cloud is then registered against the original point cloud segment 𝐏i\mathbf{P}_{i}, which serves as the target. Given that both our source and target clouds contain rich normal information, we employ a Point-to-Plane ICP variant for its robustness and accuracy [8]. This variant minimizes the sum of squared distances from each source point to the tangent plane of its corresponding target point. Formally, the algorithm finds the residual rotation 𝐑ICP∈S​O​(3)\mathbf{R}_{\text{ICP}}\in SO(3) and translation 𝐭ICP∈ℝ3\mathbf{t}_{\text{ICP}}\in\mathbb{R}^{3} that minimize the objective function EE:
+E⁡(𝐑ICP,𝐭ICP)=∑(𝐬,𝐭)∈𝒬((𝐑ICP​𝐬+𝐭ICP−𝐭)⋅𝐧t)2E(\mathbf{R}_{\text{ICP}},\mathbf{t}_{\text{ICP}})=\sum_{(\mathbf{s},\mathbf{t})\in\mathcal{Q}}((\mathbf{R}_{\text{ICP}}\mathbf{s}+\mathbf{t}_{\text{ICP}}-\mathbf{t})\cdot\mathbf{n}_{t})^{2}
+where 𝒬\mathcal{Q} is the set of corresponding point pairs, 𝐬∈𝐏i′′\mathbf{s}\in\mathbf{P}^{\prime\prime}_{i} is a source point, 𝐭∈𝐏i\mathbf{t}\in\mathbf{P}_{i} is its corresponding target point, and 𝐧t\mathbf{n}_{t} is the normal vector at 𝐭\mathbf{t}. Given the strong initialization, we initialize the ICP with an identity transformation and apply a standard refinement process.
+This ICP step yields a small, residual transformation 𝐓ICP,i∈S​E​(3)\mathbf{T}_{\text{ICP},i}\in SE(3). The final, optimized transformation 𝐓final,i∈S​E​(3)\mathbf{T}_{\text{final},i}\in SE(3) applied to the original mesh segment 𝐌i\mathbf{M}_{i} is the concatenation of both transforms:
+𝐓final,i=𝐓ICP,i⋅𝐓restore,i\mathbf{T}_{\text{final},i}=\mathbf{T}_{\text{ICP},i}\cdot\mathbf{T}_{\text{restore},i}
+Applying this final transformation matrix to all vertices ensures that a generated mesh segments 𝐌i\mathbf{M}_{i} can be precisely localized and transformed within a coherent final mesh 𝐌\mathbf{M}.
+3.3 Parallel Generation
+By decomposing the input, Mesh RAG unlocks parallel inference for autoregressive mesh generation models. This is possible because modern generative transformers, while autoregressive in their sequence dimension, are trained with a batch dimension. We exploit this by feeding multiple, independent segments as a single batch, allowing the model to process them concurrently. In this way, we can improve the generation quality for meshes since each part can consume longer and independent context, while also reducing the inference time compared to generating each part sequentially.
+As illustrated in the top right section of Figure 2, the parallel generation pipeline first segments the input point cloud 𝐏\mathbf{P} into its constituent parts, {𝐏i}i=1Npart\{\mathbf{P}_{i}\}_{i=1}^{N_{\text{part}}}. These segments are then processed in batches by the off-the-shelf autoregressive model to generate the corresponding mesh parts, {𝐌i}i=1Npart\{\mathbf{M}_{i}\}_{i=1}^{N_{\text{part}}}. Once all segments are generated, our transformation retrieval module is applied to each 𝐌i\mathbf{M}_{i} to find its final transformation 𝐓final,i\mathbf{T}_{\text{final},i}. Applying these transformations restores each part to its correct pose and scale, assembling them into the final, unified mesh 𝐌\mathbf{M}.
+3.4 Incremental Editing
+A key advantage of our framework is the ability to perform incremental editing, a capability not supported by previous autoregressive mesh generation methods. The bottom right section of Figure 2 shows an example workflow for this process. We assume the user starts with an initial mesh 𝐌init\mathbf{M}_{\text{init}}, which we can sample a corresponding point cloud 𝐏init\mathbf{P}_{\text{init}}, and provides one or more images {𝐈k}k=1Ni​m​a​g​e\{\mathbf{I}_{k}\}_{k=1}^{N_{image}} guiding the desired edit. We then leverage TRELLIS [70] to convert the images {𝐈k}\{\mathbf{I}_{k}\} into a Structured Latent (SLAT) representation, which is fundamentally a voxel-based representation that we can sample the edited point cloud, 𝐏edited\mathbf{P}_{\text{edited}}.
+To perform the edit and isolate the new geometry, we first align the initial mesh 𝐌init\mathbf{M}_{\text{init}} to the new edited point cloud 𝐏edited\mathbf{P}_{\text{edited}}. We accomplish this by sampling a point cloud from 𝐌init\mathbf{M}_{\text{init}} and using our transformation retrieval module to register it against 𝐏edited\mathbf{P}_{\text{edited}}, finding the optimal alignment. Once 𝐌init\mathbf{M}_{\text{init}} is aligned, we use it as a 3D mask to subtract the existing geometry. The remaining points form the residual point cloud 𝐏res\mathbf{P}_{\text{res}}, which represents only the newly added or modified segments. These new segments 𝐏res\mathbf{P}_{\text{res}} are then passed to the autoregressive model to generate the new mesh parts 𝐌res\mathbf{M}_{\text{res}}. We retrieve their final transformations 𝐓final,res\mathbf{T}_{\text{final},\text{res}} and apply them to 𝐌res\mathbf{M}_{\text{res}}. The final edited mesh, 𝐌edited\mathbf{M}_{\text{edited}}, is the combination of the remaining parts of 𝐌init\mathbf{M}_{\text{init}} and the newly generated, transformed segments.
+Figure 3: Qualitative comparison of autoregressive mesh generation models with and without Mesh RAG. Our plug-and-play framework significantly boosts the generation quality of baseline models (MeshAnything, MeshAnything V2, and BPT). By processing each segment with a dedicated context, Mesh RAG produces more complete geometries and preserves finer details. Additional qualtitative results for TreeMeshGPT and DeepMesh are in the supplementary material §8.
+4 Experiments
+4.1 Implementation Details
+We conduct all experiments on a workstation equipped with an AMD PRO 5975WX CPU, 128GB of RAM, and two NVIDIA RTX 4090 GPUs. To ensure fair evaluations, all pretrained models are used with their original, published parameters. This includes the segmentation models (Sonata, P3-SAM) [68, 38], the autoregressive generation models [9, 10, 67, 75, 34], and the model used for the editing workflow [70]. We refer readers to the original papers for specific hyperparameters, such as context length and point sampling configurations.
+4.2 Parallel Generation
+Procedure.
+We quantitatively evaluate Mesh RAG on five baseline autoregressive models: MeshAnything [9], MeshAnything V2 [10], Blocked and Patchified Tokenization (BPT) [67], TreeMeshGPT [34], and DeepMesh [75]. For all Mesh RAG experiments, we use a consistent batch size of 8 for parallel generation. The evaluation is performed on 100 objects sampled from each of four datasets: ShapeNet [7], Objaverse [14], Toys4k [53], and Thingi10k [76]. Table 1 summarizes the averaged results, with full per-dataset breakdowns in §7.
+Results.
+As shown in Table 1, applying Mesh RAG yields consistent and significant improvements across almost all fidelity metrics for every model tested. The performance lift is particularly striking for earlier models; for instance, MeshAnything and MeshAnything V2, when augmented with our framework, achieve geometric fidelity (e.g., CDL​1\text{CD}_{L1}, HD, NC) that is competitive with, or even superior to, much larger, more recent models like BPT and DeepMesh in their baseline form.
+Furthermore, our parallel processing approach accelerates inference for most of the larger models (MeshAnything V2, BPT, and DeepMesh). This demonstrates that the gains from batching segment generation outweigh the overhead of our framework’s segmentation and retrieval stages. We note a minor increase in generation time for MeshAnything and TreeMeshGPT. This overhead can potentially be further alleviated by leveraging more powerful compute to enable higher batch sizes, as analyzed in our ablation study (§4.3). But in all cases, this slight time trade-off is met with a dramatic improvement in all geometric fidelity and completeness metrics.
+Figure 3 provides a qualitative comparison of several foundational autoregressive models, both with and without our Mesh RAG framework. Corroborating our quantitative findings, the effectiveness of Mesh RAG is particularly noticeable when applied to models with limited context lengths. Additional qualitative results with TreeMeshGPT and DeepMesh are provided in §8.
+Table 1: Quantitative comparison of parallel generation performance. We evaluate five autoregressive baselines—MeshAnything (MA), MeshAnything V2 (MA2), Blocked and Patchified Tokenization (BPT), TreeMeshGPT (TM-GPT), and DeepMesh (DM)—with and without our Mesh RAG (M-RAG) framework. Reported metrics include model parameters (P), generation time in minutes (T), L1 and L2 Chamfer Distance (CDL​1\text{CD}_{L1}, CDL​2\text{CD}_{L2}), Hausdorff Distance (HD), Normal Consistency (NC), F-Score (F1), Edged Chamfer Distance (ECD), and Edged F-Score (EF1). ↓\downarrow indicates lower is better, while ↑\uparrow indicates higher is better. The best and second best score are highlighted in bold with underline and bold only. Per-dataset results and explanation for metrics are in the supplementary material (§7 and §9).
+Method
+P
+T (min.) ↓\downarrow
+CDL​1↓\text{CD}_{L1}\downarrow
+CDL​2↓\text{CD}_{L2}\downarrow
+HD ↓\downarrow
+NC ↑\uparrow
+F1 ↑\uparrow
+ECD ↓\downarrow
+EF1 ↑\uparrow
+MA
+595.84
+0.572
+0.094
+0.094
+0.145
+0.735
+0.963
+0.249
+0.544
+MA w/ M-RAG
+1.642
+0.066
+0.061
+0.110
+0.787
+0.992
+0.195
+0.652
+MA2
+500.66
+0.967
+0.072
+0.067
+0.107
+0.777
+0.978
+0.184
+0.671
+MA2 w/ M-RAG
+0.618
+0.054
+0.049
+0.089
+0.804
+0.996
+0.154
+0.745
+BPT
+711.45
+2.652
+0.057
+0.055
+0.100
+0.811
+0.988
+0.131
+0.800
+BPT w/ M-RAG
+1.592
+0.045
+0.039
+0.076
+0.839
+0.995
+0.108
+0.858
+TM-GPT
+420.50
+0.930
+0.053
+0.053
+0.095
+0.824
+0.987
+0.164
+0.743
+TM-GPT w/ M-RAG
+0.959
+0.047
+0.042
+0.068
+0.867
+0.990
+0.162
+0.767
+DM
+908.15
+4.561
+0.065
+0.061
+0.100
+0.801
+0.988
+0.143
+0.768
+DM w/ M-RAG
+4.077
+0.050
+0.046
+0.088
+0.831
+0.993
+0.119
+0.824
+4.3 Ablation Study
+Procedure.
+To further analyze Mesh RAG, we perform ablation on various aspects of Mesh RAG using the 100 sampled objects from Toys4k. We explain our choice of using Toys4k for ablation and following experiments in the supplementary material §10.
+Batch Size.
+We first analyze the effect of batch size on the generation time of our parallel framework, with results shown in Figure 4. For all five baseline models, increasing the batch size progressively reduces the total generation time compared to sequential part generation, demonstrating the throughput benefits of our parallel processing. This speedup is most pronounced for larger models; for instance, DeepMesh, the largest model in our comparison, sees the sharpest reduction in generation time when increasing the batch size from 1 to 4.
+However, the performance gains show diminishing returns, and the speedup begins to saturate for all models at batch sizes larger than 4, which we hypothesize as a result of our specific hardware limitations. While larger batches still fit into VRAM, inference throughput becomes bounded by the available CUDA core compute [51, 26]. This suggests that scaling to more powerful compute hardware could further decrease generation times.
+Figure 4: Generation time (minutes) as a function of batch size. Each line corresponds to a different model augmented with our Mesh RAG framework.
+Effectiveness of Each Stage.
+We also ablate each stage of the Mesh RAG framework to quantify its individual impact on generation time and mesh fidelity. For this test, we use MeshAnything V2, as it provides a strong balance between quality and speed based on our previous experiments.
+The results in Table 2 break down the process. As expected, the generation step is the primary computational cost. Of our framework’s components, segmentation is the most significant overhead, while the entire two-stage retrieval process is extremely fast at a combined 0.042s.
+Crucially, the table highlights the value of our retrieval process. The raw, unaligned output from generation is geometrically poor. The coarse alignment step provides a massive fidelity boost, and the subsequent ICP refinement further polishes the result. This progressive alignment validates our divide-and-conquer approach, showing that the retrieval stages are both highly effective and efficient.
+Stage
+T (sec.) ↓\downarrow
+CDL​2↓\text{CD}_{L2}\downarrow
+NC ↑\uparrow
+F1 ↑\uparrow
+1 - PC Seg.
+5.147
+–
+–
+–
+2 - Mesh Gen.
+42.280
+0.260
+0.575
+0.772
+3 - Coarse Align.
+0.001
+0.071
+0.774
+0.969
+4 - ICP Refine.
+0.041
+0.069
+0.790
+0.989
+Table 2: Ablation of Mesh RAG pipeline stages using MeshAnything V2. The stages include Point Cloud Segmentation (PC Seg.), Mesh Generation (Mesh Gen.), Coarse Alignment (Coarse Align.), and ICP Refinement (ICP Refine.). We report the computation time in seconds (T) for each stage and the resulting mesh quality metrics after each stage. Metrics are chosen to evaluate geometry (CDL​2\text{CD}_{L2}), local detail (NC), and completeness (F1).
+4.4 Incremental Editing
+Procedure.
+We evaluate our incremental editing pipeline, which uses Mesh RAG with MeshAnything V2. To simulate a common editing task on the sampled Toys4k set, we randomly remove half of the segments from each object to create an initial mesh. We then use multi-view renderings (top, front, left) of the complete object as the guiding images, following the workflow in §3.4. As our framework is the first to enable incremental editing for autoregressive models, we compare against leading reconstruction-based editing methods: TRELLIS [70] and Instant3dit [4]. Following previous work on reconstruction-based editing, we use Peak Signal-to-Noise Ratio (PSNR), Structural Similarity Index Measure (SSIM), and Learned Perceptual Image Patch Similarity (LPIPS) as metrics for visual fidelity [70, 5, 64, 74].
+Results.
+As shown in Table 3, Mesh RAG achieves better fidelity across all rendering metrics. We attribute this to the autoregressive model’s ability to generate high-frequency details, which are often lost during the Marching Cubes reconstruction in the other methods. Furthermore, our approach produces meshes with a substantially lower face count, demonstrating that it generates far more compact and artist-friendly topologies. Visual results in Figure 5 corroborate the quantitative findings, showing that Mesh RAG can leverage autoregressive model to generate crisp local details than prior reconstruction methods.
+Method
+FC ↓\downarrow
+PSNR ↑\uparrow
+SSIM ↑\uparrow
+LPIPS ↓\downarrow
+T (sec.) ↓\downarrow
+TRELLIS
+11174
+23.418
+0.906
+0.109
+3.64
+Instant3dit
+59284
+20.305
+0.893
+0.182
+10.03
+Mesh RAG
+5384
+26.674
+0.927
+0.067
+18.75
+Table 3: Quantitative comparison for incremental mesh editing.
+Our method outperforms baselines in reconstruction quality (PSNR, SSIM, LPIPS)
+and yields more compact topology (Face Count, FC), though it takes more computation time (T).
+Figure 5: Qualitative comparison of incremental editing. The Ground Truth visualizes the task: adding the red segments to the initial grey mesh. All generated outputs are rendered in a uniform cyan for fair comparison.
+5 Discussion
+In this work, we introduced Mesh RAG, a training-free, plug-and-play framework that unlocks parallel generation and incremental editing for autoregressive mesh models. By employing a divide-and-conquer strategy, our method decouples the generation task from its inherent sequential dependency. Instead of generating one long, error-prone sequence, Mesh RAG segments the input and allows the baseline model to generate each part with a focused, standalone context. This approach mitigates error accumulation, significantly boosting fidelity, and enables parallel, batched inference to accelerate generation speed.
+Despite its strong performance, Mesh RAG has clear limitations that open avenues for future work. First, the framework generates all segments independently, including semantically identical parts like chair legs or vehicle wheels. A future direction is to incorporate a component instancing mechanism to enforce geometric consistency and further reduce generation time. Second, our compatibility with text or image inputs currently relies on an intermediate SLAT representation. Developing a native, end-to-end multi-modal framework is another promising direction.
+References
+[1]
+J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, et al. (2023)
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774.
+Cited by: §2.2.
+[2]
+A. Aktaş and E. Orçun (2016)
+A survey of computer game development.
+The Journal of Defense Modeling and Simulation 13 (2), pp. 239–251.
+Cited by: §1.
+[3]
+A. Asai, Z. Wu, Y. Wang, A. Sil, and H. Hajishirzi (2024)
+Self-rag: learning to retrieve, generate, and critique through self-reflection.
+Cited by: §2.2.
+[4]
+A. Barda, M. Gadelha, V. G. Kim, N. Aigerman, A. H. Bermano, and T. Groueix (2025)
+Instant3dit: multiview inpainting for fast editing of 3d objects.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 16273–16282.
+Cited by: §4.4.
+[5]
+A. C. Bovik (2009)
+The essential guide to image processing.
+Academic Press.
+Cited by: §4.4.
+[6]
+T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al. (2020)
+Language models are few-shot learners.
+Advances in neural information processing systems 33, pp. 1877–1901.
+Cited by: §2.2.
+[7]
+A. X. Chang, T. Funkhouser, L. Guibas, P. Hanrahan, Q. Huang, Z. Li, S. Savarese, M. Savva, S. Song, H. Su, et al. (2015)
+Shapenet: an information-rich 3d model repository.
+arXiv preprint arXiv:1512.03012.
+Cited by: §4.2.
+[8]
+Y. Chen and G. Medioni (1992)
+Object modelling by registration of multiple range images.
+Image and vision computing 10 (3), pp. 145–155.
+Cited by: §3.2.
+[9]
+Y. Chen, T. He, D. Huang, W. Ye, S. Chen, J. Tang, Z. Cai, L. Yang, G. Yu, G. Lin, et al.
+MeshAnything: artist-created mesh generation with autoregressive transformers.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1,
+§2.1,
+§2.1,
+§2.2,
+§3,
+§4.1,
+§4.2.
+[10]
+Y. Chen, Y. Wang, Y. Luo, Z. Wang, Z. Chen, J. Zhu, C. Zhang, and G. Lin (2025)
+Meshanything v2: artist-created mesh generation with adjacent mesh tokenization.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 13922–13931.
+Cited by: §1,
+§2.2,
+§3,
+§4.1,
+§4.2.
+[11]
+Z. Chen, T. Funkhouser, P. Hedman, and A. Tagliasacchi (2023)
+Mobilenerf: exploiting the polygon rasterization pipeline for efficient neural field rendering on mobile architectures.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 16569–16578.
+Cited by: §2.1.
+[12]
+Z. Chen and H. Zhang (2021)
+Neural marching cubes.
+ACM Transactions on Graphics (TOG) 40 (6), pp. 1–15.
+Cited by: §9.
+[13]
+P. Cignoni, C. Rocchini, and R. Scopigno (1998)
+Metro: measuring error on simplified surfaces.
+In Computer graphics forum,
+Vol. 17, pp. 167–174.
+Cited by: §9.
+[14]
+M. Deitke, D. Schwenk, J. Salvador, L. Weihs, O. Michel, E. VanderBilt, L. Schmidt, K. Ehsani, A. Kembhavi, and A. Farhadi (2023)
+Objaverse: a universe of annotated 3d objects.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 13142–13153.
+Cited by: §4.2.
+[15]
+H. Fan, H. Su, and L. J. Guibas (2017)
+A point set generation network for 3d object reconstruction from a single image.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 605–613.
+Cited by: §9.
+[16]
+R. Girshick, J. Donahue, T. Darrell, and J. Malik (2014)
+Rich feature hierarchies for accurate object detection and semantic segmentation.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 580–587.
+Cited by: §3.1,
+§6.
+[17]
+A. Guédon and V. Lepetit (2024)
+Sugar: surface-aligned gaussian splatting for efficient 3d mesh reconstruction and high-quality mesh rendering.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 5354–5363.
+Cited by: §2.1.
+[18]
+Z. Hao, D. W. Romero, T. Lin, and M. Liu (2024)
+Meshtron: high-fidelity, artist-like 3d mesh generation at scale.
+arXiv preprint arXiv:2412.09548.
+Cited by: §1,
+§3.
+[19]
+R. C. Hedden, J. L. Plawsky, X. Sun, A. J. Rishty, C. Gee, and J. A. Luchsinger (2025)
+Virtual reality in chemical engineering laboratory education.
+In 2025 ASEE Annual Conference & Exposition,
+Cited by: §2.1.
+[20]
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei (2020)
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361.
+Cited by: §2.2.
+[21]
+M. Kazhdan, M. Bolitho, and H. Hoppe (2006)
+Poisson surface reconstruction.
+In Proceedings of the fourth Eurographics symposium on Geometry processing,
+Vol. 7.
+Cited by: §2.1.
+[22]
+B. Kerbl, G. Kopanas, T. Leimkühler, and G. Drettakis (2023)
+3D gaussian splatting for real-time radiance field rendering..
+ACM Trans. Graph. 42 (4), pp. 139–1.
+Cited by: §2.1.
+[23]
+A. Kirillov, E. Mintun, N. Ravi, H. Mao, C. Rolland, L. Gustafson, T. Xiao, S. Whitehead, A. C. Berg, W. Lo, et al. (2023)
+Segment anything.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 4015–4026.
+Cited by: §3.1.
+[24]
+L. Kobbelt and M. Botsch (2004)
+A survey of point-based techniques in computer graphics.
+Computers & Graphics 28 (6), pp. 801–814.
+Cited by: §2.1.
+[25]
+Z. Lai, Y. Zhao, H. Liu, Z. Zhao, Q. Lin, H. Shi, X. Yang, M. Yang, S. Yang, Y. Feng, et al. (2025)
+Hunyuan3D 2.5: towards high-fidelity 3d assets generation with ultimate details.
+arXiv preprint arXiv:2506.16504.
+Cited by: §1.
+[26]
+D. Lee, I. Dinov, B. Dong, B. Gutman, I. Yanovsky, and A. W. Toga (2012)
+CUDA optimization strategies for compute-and memory-bound neuroimaging algorithms.
+Computer methods and programs in biomedicine 106 (3), pp. 175–187.
+Cited by: §4.3.
+[27]
+P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, et al. (2020)
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+Advances in neural information processing systems 33, pp. 9459–9474.
+Cited by: §2.2,
+§3.2,
+§3.
+[28]
+C. Li, B. Wu, P. Vajda, and Y. Lin (2024)
+Mixrt: mixed neural representations for real-time nerf rendering.
+In 2024 International Conference on 3D Vision (3DV),
+pp. 1115–1124.
+Cited by: §2.1.
+[29]
+X. Li, X. Yang, and H. Su (2024)
+Deep learning for 3d vision: algorithms and applications.
+World Scientific.
+Cited by: §3.1,
+§6.
+[30]
+X. Li, Y. Cao, Y. Ma, and A. Sun (2024)
+Long context vs. rag for llms: an evaluation and revisits.
+arXiv preprint arXiv:2501.01880.
+Cited by: §2.2.
+[31]
+Y. Liao, S. Donne, and A. Geiger (2018)
+Deep marching cubes: learning explicit surface representations.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 2916–2925.
+Cited by: §2.1.
+[32]
+C. Lin, J. Gao, L. Tang, T. Takikawa, X. Zeng, X. Huang, K. Kreis, S. Fidler, M. Liu, and T. Lin (2023)
+Magic3d: high-resolution text-to-3d content creation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 300–309.
+Cited by: §2.1.
+[33]
+Y. Lin, C. Lin, P. Pan, H. Yan, Y. Feng, Y. Mu, and K. Fragkiadaki (2025)
+PartCrafter: structured 3d mesh generation via compositional latent diffusion transformers.
+arXiv preprint arXiv:2506.05573.
+Cited by: §3.1.
+[34]
+S. Lionar, J. Liang, and G. H. Lee (2025)
+Treemeshgpt: artistic mesh generation with autoregressive tree sequencing.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 26608–26617.
+Cited by: §1,
+§2.2,
+§3,
+§4.1,
+§4.2.
+[35]
+A. Liu, C. Lin, Y. Liu, X. Long, Z. Dou, H. Guo, P. Luo, and W. Wang (2024)
+Part123: part-aware 3d reconstruction from a single-view image.
+In ACM SIGGRAPH 2024 Conference Papers,
+pp. 1–12.
+Cited by: §3.1.
+[36]
+J. Liu, X. Huang, T. Huang, L. Chen, Y. Hou, S. Tang, Z. Liu, W. Ouyang, W. Zuo, J. Jiang, et al. (2024)
+A comprehensive survey on 3d content generation.
+arXiv preprint arXiv:2402.01166.
+Cited by: §2.1.
+[37]
+W. E. Lorensen and H. E. Cline (1998)
+Marching cubes: a high resolution 3d surface construction algorithm.
+In Seminal graphics: pioneering efforts that shaped the field,
+pp. 347–353.
+Cited by: §1.
+[38]
+C. Ma, Y. Li, X. Yan, J. Xu, Y. Yang, C. Wang, Z. Zhao, Y. Guo, Z. Chen, and C. Guo (2025)
+P3-sam: native 3d part segmentation.
+arXiv preprint arXiv:2509.06784.
+Cited by: Figure 2,
+Figure 2,
+§3.1,
+§4.1,
+§6.
+[39]
+L. Mescheder, M. Oechsle, M. Niemeyer, S. Nowozin, and A. Geiger (2019)
+Occupancy networks: learning 3d reconstruction in function space.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 4460–4470.
+Cited by: §9.
+[40]
+B. Mildenhall, P. P. Srinivasan, M. Tancik, J. T. Barron, R. Ramamoorthi, and R. Ng (2021)
+Nerf: representing scenes as neural radiance fields for view synthesis.
+Communications of the ACM 65 (1), pp. 99–106.
+Cited by: §2.1.
+[41]
+C. Nash, Y. Ganin, S. A. Eslami, and P. Battaglia (2020)
+Polygen: an autoregressive generative model of 3d meshes.
+In International conference on machine learning,
+pp. 7220–7229.
+Cited by: §2.2.
+[42]
+T. S. Newman and H. Yi (2006)
+A survey of the marching cubes algorithm.
+Computers & Graphics 30 (5), pp. 854–879.
+Cited by: §2.1.
+[43]
+J. Ni, W. Zhao, D. Wang, Z. Zeng, C. You, A. Wong, and K. Huang (2025)
+HOMER: homography-based efficient multi-view 3d object removal.
+arXiv preprint arXiv:2501.17636.
+Cited by: §2.1.
+[44]
+J. Ou, J. Guo, S. Jiang, Z. Wang, L. Qin, S. Yao, and W. Tian (2025)
+Accelerating adaptive retrieval augmented generation via instruction-driven representation reduction of retrieval overlaps.
+arXiv preprint arXiv:2505.12731.
+Cited by: §2.2.
+[45]
+L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray, et al. (2022)
+Training language models to follow instructions with human feedback.
+Advances in neural information processing systems 35, pp. 27730–27744.
+Cited by: §2.2.
+[46]
+B. Poole, A. Jain, J. T. Barron, and B. Mildenhall (2022)
+Dreamfusion: text-to-3d using 2d diffusion.
+arXiv preprint arXiv:2209.14988.
+Cited by: §2.1.
+[47]
+J. Qi, Z. Xu, Q. Wang, and L. Huang (2025)
+AR-rag: autoregressive retrieval augmentation for image generation.
+arXiv preprint arXiv:2506.06962.
+Cited by: §2.2,
+§3.2,
+§3.
+[48]
+Z. Qiao, X. Sun, H. Loeb, and R. Mangharam (2023)
+Drive right: shaping public’s trust, understanding, and preference towards autonomous vehicles using a virtual reality driving simulator.
+In 2023 IEEE Intelligent Vehicles Symposium (IV),
+pp. 1–8.
+Cited by: §2.1.
+[49]
+I. Radeva, I. Popchev, and M. Dimitrova (2024)
+Similarity thresholds in retrieval-augmented generation.
+In 2024 IEEE 12th International Conference on Intelligent Systems (IS),
+pp. 1–7.
+Cited by: §3.2,
+§3.
+[50]
+R. Rafailov, A. Sharma, E. Mitchell, C. D. Manning, S. Ermon, and C. Finn (2023)
+Direct preference optimization: your language model is secretly a reward model.
+Advances in neural information processing systems 36, pp. 53728–53741.
+Cited by: §2.2.
+[51]
+P. G. Recasens, F. Agullo, Y. Zhu, C. Wang, E. K. Lee, O. Tardieu, J. Torres, and J. L. Berral (2025)
+Mind the memory gap: unveiling gpu bottlenecks in large-batch llm inference.
+arXiv preprint arXiv:2503.08311.
+Cited by: §4.3.
+[52]
+Y. Siddiqui, A. Alliegro, A. Artemov, T. Tommasi, D. Sirigatti, V. Rosov, A. Dai, and M. Nießner (2024)
+Meshgpt: generating triangle meshes with decoder-only transformers.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 19615–19625.
+Cited by: §1.
+[53]
+S. Stojanov, A. Thai, and J. M. Rehg (2021)
+Using shape to categorize: low-shot learning with an explicit shape bias.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 1798–1808.
+Cited by: §4.2.
+[54]
+X. Sun, Y. Chen, and D. Rakita (2025)
+PRISM-dp: spatial pose-based observations for diffusion-policies via segmentation, mesh generation, and pose tracking.
+arXiv preprint arXiv:2504.20359.
+Cited by: §1.
+[55]
+X. Sun, Y. Wang, S. Yang, Y. Chen, and D. Rakita (2025)
+Hybrid diffusion policies with projective geometric algebra for efficient robot manipulation learning.
+arXiv preprint arXiv:2507.05695.
+Cited by: §1.
+[56]
+X. Sun, Y. Wu, S. Bhattacharya, and V. Kumar (2022)
+Multi-agent exploration of an unknown sparse landmark complex via deep reinforcement learning.
+arXiv preprint arXiv:2209.11794.
+Cited by: §2.1.
+[57]
+X. Sun, M. Zhou, Z. Zhuang, S. Yang, J. Betz, and R. Mangharam (2023)
+A benchmark comparison of imitation learning-based control policies for autonomous racing.
+In 2023 IEEE Intelligent Vehicles Symposium (IV),
+pp. 1–5.
+Cited by: §3.2.
+[58]
+R. Szeliski (2022)
+Computer vision: algorithms and applications.
+Springer Nature.
+Cited by: §3.1,
+§6.
+[59]
+J. Tang, Z. Li, Z. Hao, X. Liu, G. Zeng, M. Liu, and Q. Zhang
+EdgeRunner: auto-regressive auto-encoder for artistic mesh generation.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1,
+§3.
+[60]
+M. Tatarchenko, S. R. Richter, R. Ranftl, Z. Li, V. Koltun, and T. Brox (2019)
+What do single-view 3d reconstruction networks learn?.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 3405–3414.
+Cited by: §9.
+[61]
+K. Tian, Y. Jiang, Z. Yuan, B. Peng, and L. Wang (2024)
+Visual autoregressive modeling: scalable image generation via next-scale prediction.
+Advances in neural information processing systems 37, pp. 84839–84865.
+Cited by: §2.2.
+[62]
+N. Vaska, J. Goodwin, R. Walters, and R. S. Caceres (2025)
+Reducing the sensitivity of neural physics simulators to mesh topology via pretraining.
+In ICASSP 2025-2025 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP),
+pp. 1–5.
+Cited by: §2.1.
+[63]
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin (2017)
+Attention is all you need.
+Advances in neural information processing systems 30.
+Cited by: §2.2.
+[64]
+Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli (2004)
+Image quality assessment: from error visibility to structural similarity.
+IEEE transactions on image processing 13 (4), pp. 600–612.
+Cited by: §4.4.
+[65]
+X. Wei, F. Xiang, S. Bi, A. Chen, K. Sunkavalli, Z. Xu, and H. Su (2025)
+Neumanifold: neural watertight manifold reconstruction with efficient and high-quality rendering support.
+In 2025 IEEE/CVF Winter Conference on Applications of Computer Vision (WACV),
+pp. 731–741.
+Cited by: §2.1.
+[66]
+X. Wei, K. Zhang, S. Bi, H. Tan, F. Luan, V. Deschaintre, K. Sunkavalli, H. Su, and Z. Xu (2024)
+Meshlrm: large reconstruction model for high-quality meshes.
+arXiv preprint arXiv:2404.12385.
+Cited by: §2.1.
+[67]
+H. Weng, Z. Zhao, B. Lei, X. Yang, J. Liu, Z. Lai, Z. Chen, Y. Liu, J. Jiang, C. Guo, et al. (2025)
+Scaling mesh generation via compressive tokenization.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 11093–11103.
+Cited by: §1,
+§2.2,
+§3,
+§4.1,
+§4.2.
+[68]
+X. Wu, D. DeTone, D. Frost, T. Shen, C. Xie, N. Yang, J. Engel, R. Newcombe, H. Zhao, and J. Straub (2025)
+Sonata: self-supervised learning of reliable point representations.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 22193–22204.
+Cited by: Figure 2,
+Figure 2,
+§3.1,
+§4.1,
+§6.
+[69]
+Y. Wu, X. Sun, I. Spasojevic, and V. Kumar (2024)
+Deep learning for optimization of trajectories for quadrotors.
+IEEE Robotics and Automation Letters 9 (3), pp. 2479–2486.
+Cited by: §3.2.
+[70]
+J. Xiang, Z. Lv, S. Xu, Y. Deng, R. Wang, B. Zhang, D. Chen, X. Tong, and J. Yang (2025)
+Structured 3d latents for scalable and versatile 3d generation.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 21469–21480.
+Cited by: §11,
+§2.1,
+§3.4,
+§4.1,
+§4.4.
+[71]
+Y. Yang, Y. Guo, Y. Huang, Z. Zou, Z. Yu, Y. Li, Y. Cao, and X. Liu (2025)
+Holopart: generative 3d part amodal segmentation.
+arXiv preprint arXiv:2504.07943.
+Cited by: §3.1.
+[72]
+Q. Yu, J. He, X. Deng, X. Shen, and L. Chen (2025)
+Randomized autoregressive visual generation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 18431–18441.
+Cited by: §2.2.
+[73]
+R. Zhang, Z. Zeng, Z. Guo, X. Gao, K. Fu, and J. Shi (2021)
+Dspoint: dual-scale point cloud recognition with high-frequency fusion.
+arXiv preprint arXiv:2111.10332.
+Cited by: §3.2.
+[74]
+R. Zhang, P. Isola, A. A. Efros, E. Shechtman, and O. Wang (2018)
+The unreasonable effectiveness of deep features as a perceptual metric.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 586–595.
+Cited by: §4.4.
+[75]
+R. Zhao, J. Ye, Z. Wang, G. Liu, Y. Chen, Y. Wang, and J. Zhu (2025)
+Deepmesh: auto-regressive artist-mesh creation with reinforcement learning.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 10612–10623.
+Cited by: §1,
+§2.2,
+§3,
+§4.1,
+§4.2.
+[76]
+Q. Zhou and A. Jacobson (2016)
+Thingi10k: a dataset of 10,000 3d-printing models.
+arXiv preprint arXiv:1605.04797.
+Cited by: §4.2.
+Supplementary Material
+6 Automatic Segmentation Algorithm
+Algorithm 1 details our automatic segmentation process. Given an input point cloud 𝐏∈ℝNp×3\mathbf{P}\in\mathbb{R}^{N_{p}\times 3} and normals 𝐍\mathbf{N}, we first normalize the coordinates and extract geometric features 𝐟p\mathbf{f}_{p} using the Sonata backbone [68]. To discover potential parts without manual intervention, we sample Np​r​o​m​p​tN_{prompt} point prompts {𝐩j}j=1Np​r​o​m​p​t\{\mathbf{p}_{j}\}_{j=1}^{N_{prompt}} via Farthest Point Sampling (FPS) [29]. For each prompt 𝐩j\mathbf{p}_{j}, the P3-SAM decoder predicts three candidate masks 𝐤j(1),𝐤j(2),𝐤j(3)\mathbf{k}_{j}^{(1)},\mathbf{k}_{j}^{(2)},\mathbf{k}_{j}^{(3)} with associated IoU scores 𝐳j\mathbf{z}_{j}; we retain the mask 𝐤j\mathbf{k}_{j} corresponding to the maximum score zjz_{j} [38]. The resulting set of candidate masks is sorted by score and filtered using Non-Maximum Suppression (NMS) with threshold τN​M​S\tau_{NMS} to produce an initial set of clusters 𝒞\mathcal{C} [16, 58]. We filter out negligible clusters and further merge spatially adjacent clusters based on IoU of oriented bounding boxes to form the refined set 𝒞′\mathcal{C}^{\prime}. To ensure comprehensive coverage, we initialize a binary mask 𝐮←𝟏Np\mathbf{u}\leftarrow\mathbf{1}_{N_{p}} to track unassigned points. We then iteratively revisit the discarded masks to recover those that are predominantly composed of unassigned points. Specifically, a mask is reinstated if its intersection with 𝐮\mathbf{u} exceeds a recovery threshold τr​e​c​o​v​e​r\tau_{recover}. Finally, we assign a unique label to each point in the output 𝐤p​o​i​n​t\mathbf{k}_{point} by projecting the clusters in 𝒞′\mathcal{C}^{\prime} onto the point cloud, prioritizing those with larger surface areas.
+Algorithm 1 Point Cloud Automatic Segmentation
+0:
+Point cloud 𝐏∈ℝNp×3\mathbf{P}\in\mathbb{R}^{N_{p}\times 3}, normals 𝐍\mathbf{N}, number of point prompts Np​r​o​m​p​tN_{prompt}
+0:
+Point labels 𝐤p​o​i​n​t∈{0,1,…,Np​o​i​n​t}Np\mathbf{k}_{point}\in\{0,1,\ldots,N_{point}\}^{N_{p}}
+1:
+𝐏←Normalize​(𝐏)\mathbf{P}\leftarrow\text{Normalize}(\mathbf{P})
+2:
+𝐟p←Sonata​(𝐏,𝐍)\mathbf{f}_{p}\leftarrow\text{Sonata}(\mathbf{P},\mathbf{N})
+3:
+{𝐩j}j=1Np​r​o​m​p​t←FPS​(𝐏,Np​r​o​m​p​t)\{\mathbf{p}_{j}\}_{j=1}^{N_{prompt}}\leftarrow\text{FPS}(\mathbf{P},N_{prompt})
+4:
+for j=1j=1 to Np​r​o​m​p​tN_{prompt} do
+5:
+𝐤j(1),𝐤j(2),𝐤j(3),𝐳j←P3​-SAM​(𝐟p,𝐏,𝐩j)\mathbf{k}_{j}^{(1)},\mathbf{k}_{j}^{(2)},\mathbf{k}_{j}^{(3)},\mathbf{z}_{j}\leftarrow\text{P}^{3}\text{-SAM}(\mathbf{f}_{p},\mathbf{P},\mathbf{p}_{j})
+6:
+𝐤j←𝐤j(arg⁡max⁡𝐳j)\mathbf{k}_{j}\leftarrow\mathbf{k}_{j}^{(\arg\max\mathbf{z}_{j})}, zj←max⁡(𝐳j)z_{j}\leftarrow\max(\mathbf{z}_{j})
+7:
+end for
+8:
+Sort {𝐤j,zj}\{\mathbf{k}_{j},z_{j}\} by zjz_{j} in descending order
+9:
+𝒞←NMS​({𝐤j},τN​M​S)\mathcal{C}\leftarrow\text{NMS}(\{\mathbf{k}_{j}\},\tau_{NMS})
+10:
+𝒞←{c∈𝒞:|𝒞⁡[c]|>2}\mathcal{C}\leftarrow\{c\in\mathcal{C}:|\mathcal{C}[c]|>2\}
+11:
+Merge clusters via OBB IoU to produce 𝒞′\mathcal{C}^{\prime}
+12:
+𝐮←𝟏Np\mathbf{u}\leftarrow\mathbf{1}_{N_{p}}
+13:
+for all c∈𝒞′c\in\mathcal{C}^{\prime} do
+14:
+𝐮⁡[𝐤c]←0\mathbf{u}[\mathbf{k}_{c}]\leftarrow 0
+15:
+end for
+16:
+for i∉𝒞′i\notin\mathcal{C}^{\prime} do
+17:
+if |𝐤i∩𝐮|/|𝐤i|>τr​e​c​o​v​e​r|\mathbf{k}_{i}\cap\mathbf{u}|/|\mathbf{k}_{i}|>\tau_{recover} then
+18:
+𝒞′​[i]←[i]\mathcal{C}^{\prime}[i]\leftarrow[i]
+19:
+𝐮⁡[𝐤i]←0\mathbf{u}[\mathbf{k}_{i}]\leftarrow 0
+20:
+end if
+21:
+end for
+22:
+𝐤p​o​i​n​t←𝟎Np\mathbf{k}_{point}\leftarrow\mathbf{0}_{N_{p}}
+23:
+for all c∈𝒞′c\in\mathcal{C}^{\prime} sorted by area (descending) do
+24:
+𝐤p​o​i​n​t​[𝐤c]←c\mathbf{k}_{point}[\mathbf{k}_{c}]\leftarrow c
+25:
+end for
+26:
+return 𝐤p​o​i​n​t\mathbf{k}_{point}
+7 Comprehensive Quantitative Results
+Table 4: Detailed quantitative evaluation per dataset. This table expands upon the summary results in the main text (Table 1) by breaking down the performance of five autoregressive baselines with and without our M-RAG framework across four distinct datasets: ShapeNet, Objaverse, Toys4k, and Thingi10k. Notation and metrics follow the main text.
+Dataset
+Method
+T ↓\downarrow
+CDL​1↓\text{CD}_{L1}\downarrow
+CDL​2↓\text{CD}_{L2}\downarrow
+HD ↓\downarrow
+NC ↑\uparrow
+F1 ↑\uparrow
+ECD ↓\downarrow
+EF1 ↑\uparrow
+ShapeNet
+MA
+0.456
+0.070
+0.072
+0.128
+0.825
+0.981
+0.309
+0.514
+MA w/ M-RAG
+0.450
+0.055
+0.049
+0.086
+0.863
+0.997
+0.216
+0.653
+MA2
+0.459
+0.045
+0.040
+0.070
+0.853
+0.993
+0.183
+0.675
+MA2 w/ M-RAG
+0.288
+0.036
+0.032
+0.057
+0.891
+0.998
+0.181
+0.693
+BPT
+2.295
+0.049
+0.048
+0.093
+0.859
+0.992
+0.175
+0.695
+BPT w/ M-RAG
+1.739
+0.042
+0.036
+0.064
+0.872
+0.999
+0.148
+0.759
+TM-GPT
+0.744
+0.046
+0.047
+0.089
+0.873
+0.985
+0.221
+0.618
+TM-GPT w/ M-RAG
+0.692
+0.039
+0.033
+0.056
+0.887
+0.999
+0.204
+0.640
+DM
+4.807
+0.064
+0.060
+0.102
+0.848
+0.985
+0.213
+0.652
+DM w/ M-RAG
+4.489
+0.060
+0.055
+0.104
+0.848
+0.989
+0.164
+0.729
+Objaverse
+MA
+0.599
+0.112
+0.116
+0.177
+0.649
+0.941
+0.208
+0.640
+MA w/ M-RAG
+2.158
+0.066
+0.062
+0.131
+0.733
+0.996
+0.158
+0.674
+MA2
+1.104
+0.068
+0.066
+0.119
+0.693
+0.989
+0.125
+0.810
+MA2 w/ M-RAG
+0.573
+0.049
+0.047
+0.109
+0.748
+0.998
+0.097
+0.890
+BPT
+3.676
+0.073
+0.071
+0.130
+0.708
+0.985
+0.102
+0.867
+BPT w/ M-RAG
+1.558
+0.048
+0.044
+0.102
+0.756
+0.999
+0.083
+0.929
+TM-GPT
+0.751
+0.060
+0.062
+0.117
+0.750
+0.987
+0.122
+0.814
+TM-GPT w/ M-RAG
+0.834
+0.057
+0.051
+0.089
+0.821
+0.990
+0.124
+0.854
+DM
+5.693
+0.047
+0.043
+0.091
+0.763
+0.998
+0.073
+0.918
+DM w/ M-RAG
+5.254
+0.039
+0.035
+0.074
+0.782
+0.999
+0.057
+0.950
+Toys4k
+MA
+0.663
+0.128
+0.121
+0.163
+0.710
+0.940
+0.283
+0.431
+MA w/ M-RAG
+2.453
+0.085
+0.076
+0.116
+0.802
+0.978
+0.234
+0.604
+MA2
+1.237
+0.113
+0.102
+0.137
+0.769
+0.943
+0.260
+0.522
+MA2 w/ M-RAG
+0.791
+0.078
+0.069
+0.106
+0.790
+0.989
+0.195
+0.672
+BPT
+2.803
+0.068
+0.063
+0.104
+0.818
+0.978
+0.120
+0.817
+BPT w/ M-RAG
+1.640
+0.057
+0.049
+0.079
+0.857
+0.983
+0.097
+0.877
+TM-GPT
+0.863
+0.063
+0.059
+0.090
+0.830
+0.983
+0.162
+0.766
+TM-GPT w/ M-RAG
+0.797
+0.050
+0.046
+0.065
+0.887
+0.986
+0.169
+0.805
+DM
+4.876
+0.101
+0.098
+0.134
+0.756
+0.974
+0.157
+0.714
+DM w/ M-RAG
+3.826
+0.065
+0.059
+0.107
+0.828
+0.990
+0.121
+0.827
+Thingi10k
+MA
+0.570
+0.066
+0.067
+0.113
+0.756
+0.988
+0.195
+0.589
+MA w/ M-RAG
+1.505
+0.056
+0.055
+0.105
+0.750
+0.996
+0.170
+0.675
+MA2
+1.067
+0.060
+0.060
+0.101
+0.794
+0.988
+0.169
+0.677
+MA2 w/ M-RAG
+0.818
+0.052
+0.049
+0.085
+0.788
+0.997
+0.144
+0.726
+BPT
+1.832
+0.039
+0.038
+0.074
+0.858
+0.995
+0.126
+0.819
+BPT w/ M-RAG
+1.431
+0.032
+0.028
+0.058
+0.872
+0.999
+0.103
+0.866
+TM-GPT
+1.362
+0.043
+0.043
+0.084
+0.843
+0.994
+0.151
+0.774
+TM-GPT w/ M-RAG
+1.514
+0.041
+0.038
+0.061
+0.873
+0.985
+0.152
+0.770
+DM
+2.867
+0.047
+0.044
+0.074
+0.838
+0.993
+0.129
+0.787
+DM w/ M-RAG
+2.739
+0.037
+0.036
+0.066
+0.865
+0.993
+0.132
+0.789
+Table 4 provides a comprehensive breakdown of quantitative performance across the ShapeNet, Objaverse, Toys4k, and Thingi10k datasets. Consistent with the aggregated results in the main text, applying Mesh RAG yields robust improvements in geometric fidelity across all domains. The per-dataset analysis reveals that our framework is particularly effective at improving the geometric fidelity; for instance, BPT augmented with Mesh RAG achieves the best generation results in terms of all quantitative metrics on the Thingi10k dataset, significantly outperforming the baseline BPT.
+Regarding computational efficiency, the detailed breakdown validates that our parallel generation strategy offers substantial speedups for some foundation models. Notably, on all datasets, MeshAnything V2 with Mesh RAG not only improves the generation quality but also reduces inference time by approximately 23%​–​48%23\%\text{--}48\% compared to its serial baseline. While DeepMesh remains the most computationally intensive model, our framework consistently improves its fidelity without imposing additional time overheads in most cases. These results confirm that the benefits of Mesh RAG are not limited to specific object categories but generalize effectively across varied topological complexities and data distributions.
+8 Additional Qualitative Results
+Figure 8 shows our qualitative results of using Mesh RAG with TreeMeshGPT and DeepMesh. These results reinforce that baseline autoregressive models, particularly those with smaller capacities like TreeMeshGPT, often fail to generate complete geometry for complex objects. This is visibly manifested as wireframe-like sparsity (e.g., the dragon in the third row) or missing geometric connections or components (e.g., the tricycle wheel in the second row).
+By explicitly conditioning the generation process on each segments, Mesh RAG ensures that each geometric component is attended to individually. Consequently, using Mesh RAG with TreeMeshGPT or DeepMesh recover thin structures and maintain global coherence that the baselines miss. This visual evidence aligns with our quantitative results, demonstrating that Mesh RAG allows baselines to produce dense, high-fidelity meshes.
+9 Evaluation Metrics
+Figure 6: Segmentation statistics across evaluation datasets. We plot the mean number of segments per object (log scale); error bars indicate standard deviation.
+To provide a comprehensive assessment of mesh quality, we employ a diverse set of geometric metrics. For all geometric metrics, we normalize both the generated mesh and the ground truth mesh.
+Chamfer Distance (CD). We report both CDL​1\text{CD}_{L1} and CDL​2\text{CD}_{L2} to capture different aspects of geometric error [15]. CDL​1\text{CD}_{L1} represents the mean of the minimum Euclidean distances between the sampled point sets, providing a robust measure of overall convergence. CDL​2\text{CD}_{L2}, reported as the root-mean-square distance, penalizes large outliers more heavily, making it sensitive to severe local geometric distortions.
+Hausdorff Distance (HD). To measure the worst-case geometric deviation, we compute the bidirectional Hausdorff Distance [13]. Unlike the averaging approach of Chamfer Distance, this metric identifies the single largest distance between any point in the predicted mesh and its nearest neighbor in the ground truth, effectively capturing the maximum local error.
+Normal Consistency (NC). To evaluate the quality of surface details and high-frequency geometry, we compute Normal Consistency [39]. For each point in 𝒫\mathcal{P}, we find the nearest neighbor in 𝒢\mathcal{G} and compute the absolute dot product of their normals, averaging this value bidirectionally. A higher score indicates better alignment of local surface orientation.
+F-Score (F1). Following [60], we report the F-Score as the harmonic mean of precision and recall. Precision is the percentage of points in 𝒫\mathcal{P} within distance τ\tau of any point in 𝒢\mathcal{G}, and recall is the percentage of points in 𝒢\mathcal{G} within distance τ\tau of any point in 𝒫\mathcal{P}.
+Edge Chamfer Distance (ECD) and Edge F-Score (EF1). Standard metrics often average out errors in sharp regions. To explicitly evaluate the preservation of sharp features, we employ edge-specific variants of CD and F1 [12]. We extract edge points from the sampled point clouds based on local normal variation.
+Figure 7: Generative results using image and text prompts. We leverage TRELLIS to lift single-view images, multi-view inputs, or text descriptions into a point cloud representation via SLAT. Mesh RAG then performs parallel autoregressive generation on the segmented parts to produce the final mesh.
+10 Evaluation Datasets
+Figure 8: Additional qualitative comparison for TreeMeshGPT and DeepMesh. We present visual comparisons of generated meshes with the ground truth and the intermediate point cloud segmentation produced by our framework.
+We conduct our ablation study and subsequent evaluations on the Toys4K dataset. We selected this dataset to ensure a representative evaluation of part-level generation without introducing bias. As detailed in Figure 6, datasets like Thingi10K and ShapeNet are structurally simpler, averaging only 7.167.16 and 7.917.91 segments per object, respectively. This limited variance reduces the difficulty of the generation task. In contrast, Objaverse is an outlier with a high average segment count (25.09±17.7425.09\pm 17.74). Since our method’s efficiency scales with the number of parts, using Objaverse would disproportionately favor our parallel architecture, potentially masking the specific contributions of the ablated components. Toys4K (9.72±7.739.72\pm 7.73) offers a balanced complexity distribution, making it the most rigorous testbed.
+11 Generation with Other Input Modalities
+We demonstrate the versatility of Mesh RAG by extending it to image-to-mesh and text-to-mesh generation tasks. To bridge these modalities, we employ an intermediate 3D representation. Similar to the point cloud extraction process for editing described in §3.4, we utilize TRELLIS [70] to generate a Structured Latent (SLAT) voxel representation from the input prompts. We then sample a point cloud from this voxel representation. By effectively treating the SLAT output of TRELLIS as a proxy, this pipeline allows Mesh RAG to inherit the multi-modal capabilities while enforcing autoregressive generation. Figure 7 illustrates successful generation examples across single-view images, multi-view images, and text prompts.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

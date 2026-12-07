@@ -1,0 +1,1301 @@
+FusionDP: Foundation Model-Assisted Differentially Private Learning for Partially Sensitive Features
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Problem Setting
+4 FusionDP
+4.1 Imputation with Foundation Models
+4.2 Model Training
+4.3 Privacy Analysis
+Remark.
+5 Experiments
+5.1 Baseline Methods
+5.2 Tabular Sepsis Prediction
+Dataset.
+Data Imputation.
+Backbone model.
+Evaluation Metrics.
+Results.
+5.3 Clinical Notes Classification
+Dataset.
+Data Pre-processing and Imputation.
+Backbone model.
+Evaluation Metrics.
+Results.
+6 Conclusion
+References
+A Experimental Setting Details
+A.1 Baseline Method Details
+A.2 All Hyperparameters
+Hyperparameters Analysis.
+A.3 Computing Infrastructure
+B Tabular Classification Additional Details
+C Clinical Text Classification Additional Details
+C.1 Measures of Variation
+C.2 Wilcoxon Signed-rank Test
+D Additional Experiment for Sepsis Prediction
+[infobox]
+License: CC BY-NC-ND 4.0
+[watermark-tr]
+arXiv:2511.03806v1 [cs.LG] 05 Nov 2025
+FusionDP: Foundation Model-Assisted Differentially Private Learning for Partially Sensitive Features
+Linghui Zeng
+Ruixuan Liu
+Atiquer Rahman Sarkar
+Xiaoqian Jiang
+Joyce C. Ho
+Li Xiong
+[abstract1] Abstract
+Ensuring the privacy of sensitive training data is crucial in privacy-preserving machine learning.
+However, in practical scenarios, privacy protection may be required for only a subset of features. For instance, in ICU data, demographic attributes like age and gender pose higher privacy risks due to their re-identification potential, whereas raw lab results are generally less sensitive. Traditional DP-SGD enforces privacy protection on all features in one sample, leading to excessive noise injection and significant utility degradation.
+We propose FusionDP, a two-step framework that enhances model utility under feature-level differential privacy. First, FusionDP leverages large foundation models to impute sensitive features given non-sensitive features, treating them as external priors that provide high-quality estimates of sensitive attributes without accessing the true values during model training. Second, we introduce a modified DP-SGD algorithm that trains models on both original and imputed features while formally preserving the privacy of the original sensitive features.
+We evaluate FusionDP on two modalities: a sepsis prediction task on tabular data from PhysioNet and a clinical note classification task from MIMIC-III.
+By comparing against privacy-preserving baselines,
+our results show that FusionDP significantly improves model performance while maintaining rigorous feature-level privacy, demonstrating the potential of foundation model-driven imputation to enhance the privacy-utility trade-off for various modalities.
+[id1]
+[p1]
+1Emory University
+2University of Manitoba
+3 University of Texas Health Science Center
+linghui.zeng@emory.edu, ruixuan.liu2@emory.edu, sarkarar@myumanitoba.ca, Xiaoqian.Jiang@uth.tmc.edu, joyce.c.ho@emory.edu, lxiong@emory.edu
+[S1]
+1 Introduction
+[S1.p1]
+Differential privacy (DP) (Dwork 2006) is the gold standard for protecting individual data in machine learning. Differentially Private Stochastic Gradient Descent (DP-SGD) is the most widely adopted mechanism, providing sample-level privacy by clipping gradients and injecting noise during training (Abadi et al. 2016). However, DP-SGD applies protection across all features in each training sample, which can lead to excessive noise injection and significant utility degradation, especially for high-dimensional data.
+In many real-world applications, not all features of training data are considered sensitive, either due to regulations or individual preferences. For instance, in clinical domains, under HIPAA ( 1996), only 18 specific identifiers (e.g., geographic info, dates, facial images, unique characteristics) are classified as protected health information (PHI), while other clinical features may not require the same level of protection. Moreover, studies have shown that providing patients with fine-grained
+control over their data - including customizing privacy preferences across different data categories - is instrumental in
+maintaining engagement and participation (Kim et al. 2017).
+Selective feature protection is needed across data modalities beyond tabular data. In natural language processing, privacy concerns focus on specific elements such as names or locations; in imaging, facial features or identifying markers may need to be obscured. Applying DP-SGD across all features introduces unnecessary noise, resulting in degraded utility, especially when only a portion of the features are identified as sensitive.
+[S1.p2]
+A recent work defines Feature Differential Privacy (Feature-DP) (Mahloujifar et al. 2025) for the above partially sensitive scenarios and proposes mechanisms that aim to only protect the sensitive (or private) subset of features. This relaxation of the DP guarantee offers the potential for improved utility by avoiding unnecessary noise on public (or non-private) features. However, they leverage the non-sensitive features by directly masking or omitting private features during training, which can lead to significant information loss.
+In domains such as healthcare, sensitive attributes (e.g., age, intensive care unit (ICU) length of stay, or specific tokens in clinical notes) are often highly informative for prediction. As demonstrated in our experiments, removing or masking these features can significantly degrade model utility.
+[S1.p3]
+Given the strong prior knowledge embedded in large foundation models, it has become feasible to improve the utility by imputing sensitive features with an external foundation model.
+These models, trained on large public corpora, have the potential to generate (impute) synthetic approximations of private attributes in a reasonable range, which provides a better prior than masking dummy values.
+It should be noted that the prior is “free” to access since foundation models are already open-sourced.
+Such imputed data can serve as a “free” proxy to the sensitive features, improving model accuracy while maintaining formal privacy guarantees on the sensitive attributes.
+[S1.p4]
+We propose FusionDP, a two-step framework designed to improve the privacy-utility trade-off under feature-DP. First, we leverage foundation models to impute the sensitive features, forming a hybrid dataset that combines privacy-free estimates of sensitive attributes with the original public features. Second, we introduce a modified DP-SGD algorithm that formally protects only the original private features during training, while leveraging the hybrid data to guide the optimization. In particular, we incorporate a private embedding alignment objective that encourages consistency between the representations of original and hybrid inputs. This combination provides a more informative training signal that better preserves the utility of the original data, even under strong privacy constraints.
+[S1.p5]
+We evaluate FusionDP on two modalities: a sepsis prediction task on tabular data and a clinical note classification task, demonstrating the first application of featureDP to textual data. Our results show that FusionDP significantly improves performance across a range of privacy budgets and generalizes across modalities. By bridging feature-DP with foundation model priors, FusionDP demonstrates the potential of hybrid learning to unlock better utility while maintaining formal privacy protections on sensitive features.
+[S2]
+2 Related Work
+[S2.p1]
+DP-SGD is a widely used technique to enforce sample-level differential privacy during model training (Abadi et al. 2016). It operates by clipping the per-sample gradients to a fixed norm bound and injecting Gaussian noise before averaging the gradients to update the model. Formally, this mechanism ensures that the model’s output does not significantly change when any single data point is modified or removed, providing strong privacy guarantees quantified by
+(ϵ,δ)(\epsilon,\delta)-differential privacy.
+[S2.p2]
+However, DP-SGD treats all features of each sample uniformly as private, resulting in excessive noise injection and substantial utility loss when only a subset of features require protection. This over-protection makes it suboptimal for practical use cases like clinical prediction, where many raw features (such as lab results) are not individually sensitive but still suffer from global noise added during training.
+[S2.p3]
+There are previous works that leverage publicly available dataset in DP-SGD to improve the model performance, such as via linear combination of public and private gradients (Amid et al. 2022; Liu et al. 2023).
+Different from ours, they are originally proposed for satisfying the conventional sample-level DP, and assume an available public dataset, while the domain-shift between public and private training data may ruin the performance.
+[S2.p4]
+Feature-DP protects only a subset of features (e.g., sensitive attributes like race or education level) during training (Mahloujifar et al. 2025). This approach formalizes feature-level privacy as a relaxation of traditional DP, ensuring that an adversary cannot infer the presence of a data point with respect to the protected features, even when the public features are known.
+To achieve this, Mahloujifar et al. (2025) propose a variant of DP-SGD tailored to feature-DP, which separates the loss into a public loss (on public features) and a private loss (involving private features). Privacy amplification is achieved by sampling two separate batches for each loss in each training iteration. FusionDP also aims to achieve feature-DP and targets to further improve the utility.
+[S3]
+3 Problem Setting
+[S3.p1]
+We consider a scenario where only a subset of features requires privacy protection, while the rest can be used without restrictions.
+Formally, let 𝒳\mathcal{X} denote the data space, where each data point x∈𝒳x\in\mathcal{X} can be decomposed into sensitive (private) components xprivx_{\text{priv}} and non-sensitive (public) components xpubx_{\text{pub}}, such that x=(xpriv,xpub)x=(x_{\text{priv}},x_{\text{pub}}).
+This setting commonly arises in real-world applications such as healthcare, finance, and social platforms, where xprivx_{\text{priv}} includes features like demographic attributes, rare diagnoses, education history, or identifiable spans in text that pose greater re-identification risks, or sensitive features specified by users. Meanwhile, xpubx_{\text{pub}} encompasses features like lab results, transactions, or non-identifying text tokens that do not require the same level of protection.
+[S3.p2]
+The goal is to train a model f:𝒳→𝒴f:\mathcal{X}\to\mathcal{Y} that achieves high utility while satisfying DP constraints only with respect to the sensitive features.
+To perform this selective protection, we adopt the notion of Feature-DP (Mahloujifar et al. 2025), which generalizes traditional sample-level DP to protect only designated features while allowing unrestricted use of public features during training.
+[Thmdefinition1]
+Definition 1 (Feature Differential Privacy (Mahloujifar et al. 2025)).
+[Thmdefinition1.p1]
+Let Ψ:𝒳→ℱ\Psi:\mathcal{X}\to\mathcal{F} be a projection that maps an input x∈𝒳x\in\mathcal{X} to its public features Ψ⁡(x)\Psi(x), and let f:[0,1]→[0,1]f:[0,1]\to[0,1] be a trade-off function. A randomized mechanism ℳ\mathcal{M} is ff-feature differentially private with replacement, relative to Ψ\Psi, denoted ff-DPrΨ{}^{\Psi}_{r}, if for all neighboring datasets S​△​S′={x,x′}S\triangle S^{\prime}=\{x,x^{\prime}\} such that Ψ⁡(x)=Ψ⁡(x′)\Psi(x)=\Psi(x^{\prime}), and for all measurable subsets 𝒯\mathcal{T} of the output space:
+[S3.Ex1]
+Pr[ℳ(S)∈𝒯]≤1−f(Pr[ℳ(S′)∈𝒯]).\Pr[\mathcal{M}(S)\in\mathcal{T}]\leq 1-f\big(\Pr[\mathcal{M}(S^{\prime})\in\mathcal{T}]\big).
+[Thmdefinition1.p2]
+Moreover, we say a mechanism is (ϵ,δ)(\epsilon,\delta)-DPrΨ\mathrm{DP}^{\Psi}_{r} iff it is ff-DPrΨ\mathrm{DP}^{\Psi}_{r} for f⁡(x)=1−δ−eϵ⋅xf(x)=1-\delta-e^{\epsilon}\cdot x.
+[S3.p3]
+Our goal is to design a training algorithm that satisfies the feature-DP definition while achieving high utility on downstream tasks. In particular, we address the challenge of information loss caused by either removing sensitive features or injecting excessive noise into gradients. To overcome this, we leverage foundation models with publicly available priors to obtain high-quality estimates of sensitive features while breaking their direct link to individual identity, thereby improving model utility under feature-DP constraints. It’s important to note that, the foundation models are pre-trained on public data only and has no access to the true sensitive features xp​r​i​vx_{priv} from our dataset during training or inference.
+[S4]
+4 FusionDP
+Figure 1: Overview of FusionDP. Sensitive (purple) features in the original data are masked and then imputed (space gray) using foundation models. The hybrid data is used for public gradient updates. Gradients involving private data (red arrows) are protected by clipping and noises.
+[S4.p1]
+FusionDP is a two-step framework to achieve feature-DP with improved utility. Figure 1 illustrates this training pipeline. We first impute sensitive features using a foundation model, producing a hybrid sample in which private attributes are replaced by high-quality estimates based on the non-sensitive features. We then train the model with a combined loss objective of public (in green) and private (in red) components.
+We clip and add noise only to the gradient of the private loss, which isolates and bounds the contribution of private features.
+Under this framework, we improve the private gradient component by
+leveraging the gradient calibration and proposing a representation-consistency regularizer to align hidden states of original and hybrid inputs.
+[S4.SS1]
+4.1 Imputation with Foundation Models
+[S4.SS1.p1]
+To preserve privacy while improving utility, we leverage foundation models to create the hybrid training data.
+We use a pretrained foundation model ℱ\mathcal{F} (e.g., TabPFN (Hollmann et al. 2025) for tabular data, and GPT-4o mini for text) to predict the masked sensitive features conditioned on the public features:
+[S4.Ex2]
+x^priv=ℱ⁡(xpub).\hat{x}_{\text{priv}}=\mathcal{F}(x_{\text{pub}}).
+[S4.SS1.p2]
+Crucially, ℱ\mathcal{F} is a fixed, pre-trained and publicly available model that was trained without access to any sensitive features from our private dataset.
+And x^priv\hat{x}_{\text{priv}} is generated without observing xprivx_{\text{priv}}.
+Thus, the imputation process itself does not leak information about the true xp​r​i​vx_{priv} values, and we treat the imputed data as public.
+The resulting hybrid sample is
+[S4.Ex3]
+x~=(xpub,x^priv).\tilde{x}=(x_{\text{pub}},\hat{x}_{\text{priv}}).
+[S4.SS1.p3]
+Previous public-assisted works (Amid et al. 2022; Liu et al. 2023) typically assume access to an external public dataset.
+However, when the public data has shifted distribution from the private dataset, the divergent gradients result in low utility. In contrast, our approach leverages foundation models to impute sensitive features, synthesizing hybrid data that better preserves the distributional characteristics of the original dataset. FusionDP then benefits from cleaner, task-relevant public gradient, instead of relying on the availability of an external public dataset with potential distribution shift.
+[S4.SS1.p4]
+This approach further enables us to split training into two branches: DP-SGD is applied to gradients involving original data with formal privacy guarantees, while standard SGD is used on hybrid data. DP-SGD clips and perturbs gradients but the sample-level protection can obscure useful signals, especially when the public features are helpful for the task
+In contrast, SGD on hybrid data provides a cleaner training signal without perturbation, true public values and high-quality priors of sensitive features, though at the risk of imputation bias. The imputation details can be found in Section 5.
+[S4.SS2]
+4.2 Model Training
+[S4.SS2.p1]
+We formulate a general hybrid training framework for feature DP. Inspired by public-assisted DP-SGD (Amid et al. 2022; Liu et al. 2023), the idea is to linearly combine private and public gradient :
+[S4.Ex4]
+gt←gtpub+α​g~tprivg_{t}\leftarrow g^{\text{pub}}_{t}+\alpha\,\tilde{g}^{\text{priv}}_{t}
+Here, gpubg^{\text{pub}} denotes the public gradient computed on hybrid data, which includes imputed sensitive features and does not access their true values: gp​u​b=∇θℓp​u​b=∇θ(ℓ⁡(fθ​(x~),y))g_{pub}=\nabla_{\theta}\ell_{pub}=\nabla_{\theta}(\ell(f_{\theta}(\tilde{x}),y)).
+[S4.SS2.p2]
+In contrast, gprivg^{\text{priv}} is the private gradient derived from a loss term (as we will define next) on a batch of original data that includes sensitive features.
+The per-sample gradients in the batch are processed via gradient clipping and perturbation in DP-SGD to ensure feature-DP protection:
+[S4.Ex5]
+g~tpriv=DP-SGD​(∇θℓpriv),\tilde{g}^{\text{priv}}_{t}=\text{DP-SGD}(\nabla_{\theta}\ell_{\text{priv}}),
+[S4.SS2.p3]
+Under this framework, we instantiate multiple variants of the private loss ℓpriv\ell_{\text{priv}} which progressively improve privacy-utility trade-offs.
+[S4.SS2.p4]
+•
+[S4.I1.i1.p1]
+Naïve Fusion: ℓpriv=ℓ⁡(fθ​(x),y)\ell_{\text{priv}}=\ell(f_{\theta}(x),y)
+The private gradient is directly computed on the standard loss of the original data with sensitive features.
+Compared to public-assisted DP-SGD methods (Amid et al. 2022; Liu et al. 2023) that rely on separate public datasets and may suffer from utility drop if the public data distribution shifts from the original sensitive data, our hybrid data—where sensitive features are imputed by foundation models—better matches the original distribution, especially when the number of sensitive features is small, providing a better prior and leading to improved performance.
+•
+[S4.I1.i2.p1]
+Calibrated Fusion: ℓpriv=ℓ⁡(fθ​(x),y)−ℓ⁡(fθ​(x~),y)\ell_{\text{priv}}=\ell(f_{\theta}(x),y)-\ell(f_{\theta}(\tilde{x}),y)
+This variant isolates the influence of sensitive features by calibrating or subtracting the loss on original data with the loss on hybrid data, which follows the similar form as previous works (Nasr et al. 2023; Mahloujifar et al. 2025), but has the key difference that our public component is obtained on hybrid data where sensitive features are imputed.
+Because the gradient on the calibrated loss has a lower norm compared to ∇θ(ℓ⁡(fθ​(x),y))\nabla_{\theta}(\ell(f_{\theta}(x),y)) (Nasr et al. 2023), the noise magnitude can be reduced due to a lower sensitivity.
+•
+[S4.I1.i3.p1]
+FusionDP (Ours):
+[S4.EGx1]
+ℓpriv\displaystyle\ell_{\text{priv}}
+=ℓ⁡(fθ​(x),y)−ℓ⁡(fθ​(x~),y)+\displaystyle=\ell(f_{\theta}(x),y)-\ell(f_{\theta}(\tilde{x}),y)+
+(1)
+β​‖hθ​(x)−hθ​(x~)‖22\displaystyle\beta\|h_{\theta}(x)-h_{\theta}(\tilde{x})\|_{2}^{2}
+(2)
+where hθ​(⋅)h_{\theta}(\cdot) denotes the hidden representation of the input (e.g., the output of an intermediate layer before classification), β\beta denotes the regularization coefficient that controls the strength of the representation consistency term. In addition to the calibrated loss, we are inspired by previous representation learning works (Sajjadi et al. 2016; Chen et al. 2020) and introduce the Representation Consistency regularizer that aligns hidden representations of xx and x~\tilde{x} by minimizing the distance between them.
+This encourages the model to treat original and hybrid inputs similarly, mitigating bias from imperfect imputation, helping the gpubg_{\text{pub}} benefit indirectly from g~priv\tilde{g}_{\text{priv}} and further stabilizing training.
+[S4.SS2.p5]
+We use two independent mini-batches in each iteration to enable privacy amplification by sub-sampling, as proved by (Mahloujifar et al. 2025):
+(i) a Poisson-sampled batch BprivB_{\text{priv}} for the private term, and
+(ii) a uniformly sampled batch BpubB_{\text{pub}} (typically larger) for the public term.
+Only the per-sample gradients computed with original data (giprivg^{\text{priv}}_{i}) are clipped and perturbed; gradients from public batch using only the hybrid data (gtpubg^{\text{pub}}_{t}) are added without noise.
+The complete training procedures of FusionDP is in Algorithm 1.
+Algorithm 1 FusionDP Training Procedure
+[alg1.3]
+[alg1.l0]
+0:
+Dataset 𝒟={(xi,yi)}i=1N\mathcal{D}=\{(x_{i},y_{i})\}_{i=1}^{N}, where xi=(xpub,xpriv)x_{i}=(x_{\text{pub}},x_{\text{priv}}); foundation model ℱ\mathcal{F}; clipping norm CC; noise multiplier σ\sigma; learning rate schedule ηt\eta_{t}; consistency weight β\beta; mixing weight α\alpha
+[alg1.l0a]
+0:
+Trained parameters θT\theta_{T} of model fθf_{\theta}
+[alg1.l1]
+1:
+Initialize θ0\theta_{0} randomly.
+[alg1.l2]
+2:
+for t=0t=0 to T−1T-1 do
+[alg1.l3]
+3:
+Sample batches:
+[alg1.l4]
+4:
+Private batch BtprivB^{\text{priv}}_{t} via Poisson sampling with prob. pp.
+[alg1.l5]
+5:
+Public batch BtpubB^{\text{pub}}_{t} uniformly at random (size m′m^{\prime}).
+[alg1.l6]
+6:
+Public branch (clean SGD):
+[alg1.l7]
+7:
+for all (x,y)∈Btpub(x,y)\in B^{\text{pub}}_{t} do
+[alg1.l8]
+8:
+x^priv←ℱ⁡(xpub)\hat{x}_{\text{priv}}\leftarrow\mathcal{F}(x_{\text{pub}}); x~←(xpub,x^priv)\tilde{x}\leftarrow(x_{\text{pub}},\hat{x}_{\text{priv}})
+[alg1.l9]
+9:
+ℓpub​(x,y)←ℓ⁡(fθ​(x~),y)\ell_{\text{pub}}(x,y)\leftarrow\ell\!\big(f_{\theta}(\tilde{x}),y\big)
+[alg1.l10]
+10:
+gipub←∇θℓpub​(x,y)g^{\text{pub}}_{i}\leftarrow\nabla_{\theta}\ell_{\text{pub}}(x,y)
+[alg1.l11]
+11:
+end for
+[alg1.l12]
+12:
+gtpub←1|Btpub|​∑i∈Btpubgipubg^{\text{pub}}_{t}\leftarrow\frac{1}{|B^{\text{pub}}_{t}|}\sum_{i\in B^{\text{pub}}_{t}}g^{\text{pub}}_{i}
+[alg1.l13]
+13:
+Private branch (DP-SGD):
+[alg1.l14]
+14:
+for all (x,y)∈Btpriv(x,y)\in B^{\text{priv}}_{t} do
+[alg1.l15]
+15:
+x^priv←ℱ⁡(xpub)\hat{x}_{\text{priv}}\leftarrow\mathcal{F}(x_{\text{pub}}); x~←(xpub,x^priv)\tilde{x}\leftarrow(x_{\text{pub}},\hat{x}_{\text{priv}})
+[alg1.l16]
+16:
+ℓpriv​(x,y)←ℓ⁡(fθ​(x),y)−ℓ⁡(fθ​(x~),y)+β​‖hθ​(x)−hθ​(x~)‖22\ell_{\text{priv}}(x,y)\leftarrow\ell\!\big(f_{\theta}(x),y\big)-\ell\!\big(f_{\theta}(\tilde{x}),y\big)+\beta\,\|h_{\theta}(x)-h_{\theta}(\tilde{x})\|_{2}^{2}
+[alg1.l17]
+17:
+gipriv←∇θℓpriv​(x,y)g^{\text{priv}}_{i}\leftarrow\nabla_{\theta}\ell_{\text{priv}}(x,y)
+[alg1.l18]
+18:
+Clip: g¯i←gipriv/max⁡(1,‖gipriv‖2/C)\bar{g}_{i}\leftarrow g^{\text{priv}}_{i}/\max\!\big(1,\|g^{\text{priv}}_{i}\|_{2}/C\big)
+[alg1.l19]
+19:
+end for
+[alg1.l20]
+20:
+g~tpriv←1|Btpriv|​(∑i∈Btprivg¯i+𝒩⁡(0,σ2​C2​𝐈))\tilde{g}^{\text{priv}}_{t}\leftarrow\frac{1}{|B^{\text{priv}}_{t}|}\left(\sum_{i\in B^{\text{priv}}_{t}}\bar{g}_{i}\;+\;\mathcal{N}(0,\sigma^{2}C^{2}\mathbf{I})\right)
+[alg1.l21]
+21:
+Combine and update:
+[alg1.l22]
+22:
+gt←gtpub+α​g~tprivg_{t}\leftarrow g^{\text{pub}}_{t}+\alpha\,\tilde{g}^{\text{priv}}_{t}
+[alg1.l23]
+23:
+θt+1←θt−ηt​gt\theta_{t+1}\leftarrow\theta_{t}-\eta_{t}\,g_{t}
+[alg1.l24]
+24:
+end for
+[alg1.l25]
+25:
+return θT\theta_{T}
+[S4.SS3]
+4.3 Privacy Analysis
+[S4.SS3.p1]
+We follow the feature-DP accounting of Mahloujifar et al. (2025).
+Only the gradient of private loss is clipped and perturbed; the public branch (on hybrid data) does not touch any sensitive values and does not affect privacy.
+[Thmtheorem1]
+Theorem 1 (FusionDP Privacy, (ε,δ)(\varepsilon,\delta)-DPiψ{}^{\psi}_{i}).
+[Thmtheorem1.p1]
+Let the per-example gradient of the private loss be clipped to norm CC, and let pp be the Poisson sampling rate for the private batch. Suppose the private loss is computed using the original input x=(xpub,xpriv)x=(x_{\text{pub}},x_{\text{priv}}) and the imputed hybrid input x~=(xpub,x^priv)\tilde{x}=(x_{\text{pub}},\hat{x}_{\text{priv}}), where its public features xpub=Ψ⁡(x)x_{\text{pub}}=\Psi(x) are extracted via a public feature extractor Ψ\Psi, and x^priv=ℱ⁡(xpub)\hat{x}_{\text{priv}}=\mathcal{F}(x_{\text{pub}}) is generated by a fixed foundation model ℱ\mathcal{F} that has been pre-trained on public data without access to the private dataset 𝒟\mathcal{D}. Then after TT steps, FusionDP satisfies
+[S4.Ex6]
+f​-DPiΨ,f=T⁡(𝒩​(0,σ)T,((1−p)​𝒩​(0,σ)+p​𝒩​(τ,σ))T),f\textnormal{-DP}^{\Psi}_{i},\quad f=T\!\left(\mathcal{N}(0,\sigma)^{T},\;\left((1-p)\mathcal{N}(0,\sigma)+p\,\mathcal{N}(\tau,\sigma)\right)^{T}\right),
+where τ\tau is the (post-clipping) Lipschitz bound of the private loss, and σ\sigma is the Gaussian noise scale.
+[Thmtheorem1.p2]
+In particular, choosing
+[Thmtheorem1.p3]
+[S4.EGx2]
+σ=c​τ​mε​n​T​log⁡1δ​log​Tδ,\displaystyle\sigma=\frac{c\,\tau\,m}{\varepsilon\,n}\sqrt{T\log\frac{1}{\delta}\log\frac{T}{\delta}},
+(3)
+[Thmtheorem1.p4]
+for absolute constant cc, private batch size mm, and dataset size nn, yields an (ε,δ)(\varepsilon,\delta)-DPiΨ{}^{\Psi}_{i} guarantee with respect to the private features xprivx_{\text{priv}}.
+[S4.SS3.p2]
+Why the theorem holds. The statement is a direct corollary of Theorem 5 in Mahloujifar et al. (2025):
+(i) the public gradient uses only imputed x^priv\hat{x}_{\text{priv}} and therefore does not increase privacy cost;
+(ii) the representation consistency loss operates on the original and hybrid inputs but is encapsulated within the private loss and bounded by clipping and noise;
+(iii) most importantly, the use of two independently sampled mini-batches—one Poisson-sampled for the private gradient and one uniform for the public gradient—enables valid privacy amplification by sub-sampling, a critical assumption in the feature-DP framework.
+[S4.SS3.SSS0.Px1]
+Remark.
+[S4.SS3.SSS0.Px1.p1]
+All variants of private loss within our hybrid training framework maintain the f​-DPiΨf\textnormal{-DP}^{\Psi}_{i}, as long as the influence of sensitive features in each sample remains bounded when gradients are appropriately privatized.
+Following feature-DP (Mahloujifar et al. 2025), the theorem is based on the Lipschitz constant, while the privacy guarantee holds when we bound the sensitivity via gradient clipping instead of the Lipschitz constant.
+[S5]
+5 Experiments
+[S5.p1]
+In this section, we demonstrate the effectiveness of the proposed approach through comprehensive evaluations on two distinct modalities: a prediction task on tabular data from the PhysioNet Sepsis Prediction Challenge and a clinical text classification task using MIMIC-III. We compare FusionDP against a suite of baseline methods and ablation variants to validate its performance and robustness.
+[S5.SS1]
+5.1 Baseline Methods
+[S5.SS1.p1]
+We compare FusionDP with the three non-DP baselines, three DP approaches, and 2 feature-DP variants.
+1.
+[S5.I1.i1.p1]
+SGD-ORG: A non-DP model trained using SGD on the original data xx, serving as the utility upper bound.
+2.
+[S5.I1.i2.p1]
+SGD-Hybrid: A non-DP model trained on the hybrid dataset, xhybridx_{\text{hybrid}} where sensitive features have been imputed using foundation models.
+3.
+[S5.I1.i3.p1]
+SGD-Pub: A non-DP model trained on a public dataset with sensitive features masked using Gaussian noise.
+4.
+[S5.I1.i4.p1]
+DP-SGD (Abadi et al. 2016): A standard DP-SGD model that enforces sample-level differential privacy, protecting all features through clipping and noise addition during training.
+5.
+[S5.I1.i5.p1]
+Naïve Fusion: A naïve DP baseline combining gradients from DP-SGD and SGD-Hybrid using a weighted average.
+6.
+[S5.I1.i6.p1]
+Naïve Fusion-Pub: A naïve DP baseline combining gradients from DP-SGD and SGD-Pub using a weighted average.
+7.
+[S5.I1.i7.p1]
+Feature-DP: The original feature-DP algorithm used in Mahloujifar et al. (2025).
+8.
+[S5.I1.i8.p1]
+Calibrated Fusion: An ablation of FusionDP without representation consistency regularization, isolating its contribution to performance. While both
+Calibrated Fusion and Feature-DP use a calibrated loss formulation,
+Feature-DP masks sensitive features whereas Calibrated Fusion
+uses imputed sensitive features in the hybrid data.
+Additional baseline details are available in the Appendix.
+[S5.SS2]
+5.2 Tabular Sepsis Prediction
+[S5.SS2.p1]
+We begin by evaluating FusionDP on a tabular classification task involving early prediction of sepsis.
+[S5.SS2.SSSx1]
+Dataset.
+[S5.SS2.SSSx1.p1]
+We use the PhysioNet 2019 Challenge dataset (Goldberger et al. 2000; Reyna et al. 2019b; Reyna et al. 2019a), a large-scale tabular ICU dataset comprising over 40,000 patient records. Each record includes time-series and static features such as vital signs, laboratory test results, and demographics, along with binary labels indicating the onset of sepsis.
+[S5.SS2.SSSx1.p2]
+In our experimental setting, we designate all the demographic attributes (i.e., age, gender, ICU unit type, the hours between hospital and ICU admission, and ICU length of stay) as private features, due to their heightened risk of re-identification. The remaining features, including clinical and physiological measurements, are considered public. This setup allows us to evaluate models under a realistic and practical partial-feature privacy setting.
+[S5.SS2.SSSx2]
+Data Imputation.
+[S5.SS2.SSSx2.p1]
+We use TabPFN (Hollmann et al. 2025), a transformer-based tabular foundation model pretrained on millions of synthetic tabular datasets, to impute sensitive features. TabPFN operates via meta-learning, using a support set to make Bayesian posterior predictions on a query set in a single forward pass. Although LLMs can potentially be used for imputation, they are less suited to structured tabular data and require extensive post-processing to convert free-text responses into usable feature formats. TabPFN natively supports structured data with reliable outputs, making it more practical for tabular feature imputation. We treat non-sensitive features as input features and the sensitive features as TabPFN target labels for the support set and impute sensitive demographic attributes for query samples, substituting private values with high-quality estimates.
+[S5.SS2.SSSx2.p2]
+The dataset is partitioned as 10% public samples (TabPFN support set), 70% query set (training data for FusionDP), and 20% split equally for validation and test sets. Note that, the 10% support set is reasonably small and practical, and can represent data from consented patients who agreed to broader data sharing, a common scenario in clinical settings where some patients opt into research studies with less restrictive privacy requirements.
+For imputation, we condition TabPFN on the public support set and generate predictions for the sensitive features in the query set. Each sensitive attribute is treated as the target label in a TabPFN classifier or regressor, depending on its type, and the non-sensitive features serve as input. We then combine the imputed sensitive features with the original non-sensitive features to construct the hybrid dataset.
+[S5.SS2.SSSx3]
+Backbone model.
+[S5.SS2.SSSx3.p1]
+For these experiments, we use a lightweight multi-layer perceptron (MLP) as the backbone model. Additional data preprocessing and backbone information are in the Appendix.
+[S5.SS2.SSSx4]
+Evaluation Metrics.
+[S5.SS2.SSSx4.p1]
+The Sepsis dataset presents a binary classification task with substantial class imbalance, with only 15% of samples labeled positive. For this imbalanced setting, we use Area Under the Precision-Recall Curve (AUPRC) rather than Area Under the ROC Curve (AUROC) as our primary metric, since AUPRC better emphasizes the model’s ability to correctly identify the minority class by capturing the precision-recall trade-off. AUPRC is particularly challenging to improve in imbalanced regimes, as gains require reducing false positives while capturing true positives in a sparse positive space. A random classifier achieves AUPRC equal to the positive class prevalence (∼\sim0.15), making even modest improvements meaningful.
+[S5.SS2.SSSx5]
+Results.
+Figure 2: Best AUPRC (average of 3 runs) on the Sepsis prediction task across privacy budgets (ϵ\epsilon).
+[S5.SS2.SSSx5.p1]
+Figure 2 reports the best AUPRC for each method across a range of privacy budgets (ϵ\epsilon) on the Sepsis prediction task, on average of 3 runs. For each ϵ\epsilon, we perform a grid search over hyperparameters using the validation set, and report the model performance on the test set. Detailed hyperparameter analysis can be found in Appendix.
+[S5.SS2.SSSx5.p2]
+Non-private baselines and standard DP establish the expected performance bounds. The substantial gap between SGD-Hybrid (trained on hybrid data) and SGD-Pub (trained on public data with masked sensitive features) demonstrates that TabPFN imputation preserves critical predictive information compared to simple masking. DP-SGD exhibits steep performance degradation under strong privacy constraints (ϵ=0.1\epsilon=0.1) and consistently underperforms FusionDP due to noise injection across all features, including non-sensitive ones, confirming that indiscriminate privacy protection significantly hurts utility in high-privacy regimes.
+[S5.SS2.SSSx5.p3]
+Naïve Fusion yields modest improvements under strong privacy constraints (low ϵ\epsilon) but diminishing returns as ϵ\epsilon increases.
+Feature-DP decomposes the loss into public and private components, reducing sensitivity of private gradients and enabling smaller noise injection. However, masking sensitive features hurts its utility, as evidenced by poor SGD-Pub and Naïve Fusion-Pub performance, with effectiveness depending critically on the distribution shift between public and private dataset.
+[S5.SS2.SSSx5.p4]
+FusionDP achieves superior performance through two key innovations. Calibrated Fusion improves over Feature-DP by using TabPFN-imputed hybrid data instead of masked features, benefiting from both reduced private gradient sensitivity and higher-quality feature approximation. FusionDP further introduces the representation consistency loss that aligns original and hybrid data representations, achieving the best performance across all ϵ\epsilon values with consistent advantages over all baselines.
+[S5.SS3]
+5.3 Clinical Notes Classification
+Figure 3: Snippet illustrating the flow from raw (original) clinical text to masked (public) text to imputed (hybrid) text.
+[S5.SS3.p1]
+We then evaluate FusionDP on the text modality using a clinical notes classification task, to demonstrate generalizability across different modalities.
+[S5.SS3.SSSx1]
+Dataset.
+[S5.SS3.SSSx1.p1]
+We use clinical notes from the MIMIC-III Clinical Database (Johnson et al. 2016b; Johnson et al. 2016a), a publicly available dataset comprising deidentified electronic health records of over 40,000 ICU patients from the Beth Israel Deaconess Medical Center between 2001 and 2012. The dataset includes a wide range of information such as demographics, vital signs, laboratory test results, imaging reports, and free-text clinical notes.
+[S5.SS3.SSSx1.p2]
+For our experiments, we focus on the discharge summaries, which are known to be comprehensive and consistently labeled. Each note is annotated with one or more ICD-9 diagnosis codes assigned at discharge, forming a multi-label classification task.
+Following prior MIMIC-III clinical notes classification work (Mullenbach et al. 2018; Vu et al. 2020), we restrict the label space to the 50 most frequent ICD-9 diagnosis codes to ensure sufficient label coverage and reliable training signal. We also adopt the same preprocessing and dataset splits.
+[S5.SS3.SSSx2]
+Data Pre-processing and Imputation.
+[S5.SS3.SSSx2.p1]
+To ensure the removal of sensitive content from clinical notes, we adopt the aggressive masking strategy described as Variation 3 in the hybrid note generation framework proposed by Sarkar et al. (2025). This strategy integrates both de-identification and the selective retention of non-sensitive terms. Specifically, entities such as persons, dates, times, geopolitical locations, and organizations identified using the Flair Named Entity Recognition (NER) tagger (Weber et al. 2021) are systematically masked. In contrast, common stop-words, biomedical terms and phrases, numerical quantities, and items from a curated safe-word list are preserved. Additionally, biomedical acronyms as well as tokens containing alphanumeric combinations (e.g., those resembling medical record or device identifiers) are masked to further mitigate re-identification risks. This layered redaction process aims to enhance privacy protection by masking elements that could directly or indirectly reveal patient identity, which we treat as private features xp​r​i​vx_{priv}, while the preserved content constitutes public features xp​u​bx_{pub}.
+[S5.T1.1]
+F1
+Precision
+Recall
+AUC
+Model
+Micro
+Macro
+Micro
+Macro
+Micro
+Macro
+Micro
+Macro
+SGD-ORG (Non-Private)
+0.4625
+0.3427
+0.5602
+0.4188
+0.3950
+0.3129
+0.8208
+0.7674
+DP-SGD (Sample-level DP)
+0.2192
+0.1547
+0.2139
+0.1593
+0.2273
+0.1736
+0.6324
+0.5513
+SGD-Pub
+0.2393
+0.1913
+0.1522
+0.1361
+0.5866
+0.5218
+0.5952
+0.5603
+SGD-Hybrid
+0.3023
+0.2114
+0.2367
+0.1802
+0.4236
+0.3254
+0.6783
+0.6285
+Naïve Fusion-Pub
+0.2592
+0.1532
+0.3874
+0.2130
+0.1950
+0.1326
+0.7032
+0.6296
+Feature-DP
+0.2699
+0.1661
+0.3931
+0.2347
+0.2056
+0.1455
+0.7091
+0.6574
+Naïve Fusion
+0.3064
+0.1985
+0.4095
+0.2589
+0.2461
+0.1760
+0.7456
+0.6864
+Calibrated Fusion
+0.3220
+0.2114
+0.4109
+0.2650
+0.2666
+0.1911
+0.7440
+0.6839
+FusionDP
+0.3468
+0.2244
+0.4854
+0.3081
+0.2702
+0.1958
+0.7666
+0.7072
+Table 1: Performance comparison on the MIMIC-III clinical notes classification under ϵ=5.0,δ=N−1.1\epsilon=5.0,\delta=N^{-1.1}, over an average of 5 independent runs; corresponding standard deviations are listed in Appendix.
+[S5.SS3.SSSx2.p2]
+The masked segments of clinical notes are imputed using GPT-4o-mini. The GPT-4o-mini model is accessed through the HIPAA-compliant Azure OpenAI service, in accordance with the MIMIC-III data use agreement. We adopt the imputation prompt proposed by Sarkar et al. (2025), which instructs the LLM to complete the masked segments in the clinical note. Figure 3 presents a snippet illustrating an example. The complete prompt is provided in the Appendix. The full imputation process, conducted on the training and validation corpus comprising approximately nine thousand clinical notes, required nearly 19 hours to complete.
+[S5.SS3.SSSx3]
+Backbone model.
+[S5.SS3.SSSx3.p1]
+We adopt a convolutional label-attention architecture based on MIMIC-CAML (Convolutional Attention for Multi-Label classification) (Mullenbach et al. 2018) as our backbone model for clinical note classification. Specifically, we implement a variant of MIMIC-CAML designed to be compatible with DP-SGD training.
+[S5.SS3.SSSx3.p2]
+Unlike prior works (Mullenbach et al. 2018; Vu et al. 2020), which pre-trained word2vec embeddings directly on the MIMIC-III discharge summaries, we avoid any use of the training notes to preserve privacy. Instead, we initialize the word embedding layer with publicly available word2vec vectors trained on the PMC Open Access Subset (Mikolov et al. 2013; Flamholz et al. 2022; U.S. National Library of Medicine 2025), ensuring that the model does not directly access any private clinical text during pretraining.
+[S5.SS3.SSSx4]
+Evaluation Metrics.
+[S5.SS3.SSSx4.p1]
+We evaluate model performance on the MIMIC-III clinical notes classification task using four standard multilabel metrics: F1-score, Precision, Recall, and AUC (Area Under the ROC Curve). Each metric is computed with both micro and macro averaging, where micro-averaged metrics aggregate contributions of all labels across all samples to emphasize performance on frequent labels and overall classification quality, while macro-averaged metrics compute the metric independently for each label and then average them to assess the model’s ability to handle rare diagnoses. We report test set performance using the model checkpoint that achieves the best micro-F1 score on the validation set, averaged over 5 independent runs.
+[S5.SS3.SSSx5]
+Results.
+[S5.SS3.SSSx5.p1]
+Table 1 compares FusionDP and baselines on predicting ICD-9 codes from MIMIC-III discharge summaries under ϵ=5\epsilon=5. Following the range of previous works (Yu et al. 2021; De et al. 2022), we use a moderate budget of ϵ=5\epsilon=5, which provides a balance between meaningful privacy guarantees and model utility for clinical text classification.
+[S5.SS3.SSSx5.p2]
+FusionDP achieves the best or second-best performance across all metrics, outperforming all private baselines in F1 (micro: 3468, macro: 0.2244), Precision (micro: 0.4854, macro: 0.3081), Recall (micro: 0.2702, macro: 0.1958) and AUC (micro: 0.7666, macro: 0.7072). This demonstrates strong classification performance across both frequent and rare labels. Calibrated Fusion shows noticeable drops across all metrics when representation consistency loss is removed, confirming this component’s effectiveness. Feature DP, operating on redacted notes with masked sensitive spans, shows significant performance degradation compared to Calibrated Fusion, highlighting that simple masking removes clinically critical information.
+[S5.SS3.SSSx5.p3]
+These results confirm that tailoring privacy protection to sensitive features, rather than indiscriminate noise injection, significantly improves utility under DP. High-quality imputation of sensitive spans proves crucial for preserving predictive performance by mitigating information loss from masking, with FusionDP providing an effective framework for clinical text applications.
+[S6]
+6 Conclusion
+[S6.p1]
+We proposed FusionDP, a novel framework that leverages foundation models to impute sensitive features and introduces a new training algorithm with alignment between private and imputed data that improves the privacy-utility trade-off under feature-DP.
+FusionDP is evaluated on two modalities, tabular and free-text clinical data, demonstrating strong performance and extending feature-DP to natural language, which has not been previously explored.
+[S6.p2]
+Our current work assumes labels are public and focuses solely on sensitive feature protection. Additionally, identifying which features are sensitive is outside the scope of this paper. In practice, this determination must be made carefully by domain experts or data providers.
+Future work includes extending our framework to protect labels, as well as adapting FusionDP to multi-modal settings such as medical imaging paired with text reports (e.g., MRI scans with radiology captions), where selective privacy is equally important.
+[bib]
+References
+Abadi et al. (2016)
+M. Abadi, A. Chu, I. Goodfellow, H. B. McMahan, I. Mironov, K. Talwar, and L. Zhang
+Deep learning with differential privacy.
+In Proceedings of the 2016 ACM SIGSAC Conference on Computer and Communications Security,
+pp. 308–318.
+External Links: Link,
+Document
+Cited by: item 4,
+§1,
+§2,
+item 4.
+Amid et al. (2022)
+E. Amid, A. Ganesh, R. Mathews, S. Ramaswamy, S. Song, T. Steinke, V. M. Suriyakumar, O. Thakkar, and A. Thakurta
+Public data-assisted mirror descent for private model training.
+In International Conference on Machine Learning,
+pp. 517–535.
+Cited by: §2,
+1st item,
+§4.1,
+§4.2.
+Chen et al. (2020)
+T. Chen, S. Kornblith, M. Norouzi, and G. Hinton
+A simple framework for contrastive learning of visual representations.
+External Links: 2002.05709,
+Link
+Cited by: 3rd item.
+De et al. (2022)
+S. De, L. Berrada, J. Hayes, S. L. Smith, and B. Balle
+Unlocking high-accuracy differentially private image classification through scale.
+arXiv preprint arXiv:2204.13650.
+Cited by: §5.3.
+Dwork (2006)
+C. Dwork
+Differential privacy.
+In Automata, Languages and Programming, M. Bugliesi, B. Preneel, V. Sassone, and I. Wegener (Eds.),
+Berlin, Heidelberg, pp. 1–12.
+External Links: ISBN 978-3-540-35908-1
+Cited by: §1.
+Flamholz et al. (2022)
+Z. N. Flamholz, A. Crane-Droesch, L. H. Ungar, and G. E. Weissman
+Word embeddings trained on published case reports are lightweight, effective for clinical tasks, and free of protected health information.
+Journal of Biomedical Informatics 125, pp. 103971.
+Cited by: §5.3.
+Goldberger et al. (2000)
+A. L. Goldberger, L. A. N. Amaral, L. Glass, J. M. Hausdorff, P. Ch. Ivanov, R. G. Mark, J. E. Mietus, G. B. Moody, C. Peng, and H. E. Stanley
+PhysioBank, physiotoolkit, and physionet: components of a new research resource for complex physiologic signals.
+Circulation [Online] 101 (23), pp. e215–e220.
+Note: RRID:SCR_007345
+External Links: Document
+Cited by: §5.2.
+[8]
+(1996)
+Health insurance portability and accountability act of 1996 (hipaa).
+Note: https://www.hhs.gov/hipaa/for-professionals/privacy/index.htmlPublic Law 104-191. U.S. Statutes at Large, 110 Stat. 1936
+Cited by: §1.
+Hollmann et al. (2025)
+N. Hollmann, S. Müller, L. Purucker, et al.
+Accurate predictions on small data with a tabular foundation model.
+Nature 637, pp. 319–326.
+External Links: Document
+Cited by: §4.1,
+§5.2.
+Johnson et al. (2016a)
+A. E. W. Johnson, T. J. Pollard, L. Shen, L. H. Lehman, M. Feng, M. Ghassemi, B. Moody, P. Szolovits, L. A. Celi, and R. G. Mark
+MIMIC-III, a freely accessible critical care database.
+Scientific Data 3, pp. 160035.
+External Links: Document
+Cited by: §5.3.
+Johnson et al. (2016b)
+A. Johnson, T. Pollard, and R. Mark
+MIMIC-III Clinical Database (version 1.4).
+Note: https://doi.org/10.13026/C2XW26PhysioNet. RRID:SCR_007345
+Cited by: §5.3.
+Kim et al. (2017)
+H. Kim, E. Bell, J. Kim, A. Sitapati, J. Ramsdell, C. Farcas, D. Friedman, S. F. Feupe, and L. Ohno-Machado
+iCONCUR: informed consent for clinical data and bio-sample use for research.
+Journal of the American Medical Informatics Association (JAMIA) 24 (2), pp. 380–387.
+External Links: Document
+Cited by: §1.
+Liu et al. (2023)
+R. Liu, Z. Bu, Y. Wang, S. Zha, and G. Karypis
+Coupling public and private gradient provably helps optimization.
+arXiv preprint arXiv:2310.01304.
+Cited by: §2,
+1st item,
+§4.1,
+§4.2.
+Mahloujifar et al. (2025)
+S. Mahloujifar, C. Guo, G. E. Suh, and K. Chaudhuri
+Machine Learning with Privacy for Protected Attributes .
+In 2025 IEEE Symposium on Security and Privacy (SP),
+Vol. , Los Alamitos, CA, USA, pp. 2640–2657.
+External Links: ISSN ,
+Document,
+Link
+Cited by: item 7,
+§1,
+§2,
+§3,
+2nd item,
+§4.2,
+§4.3,
+§4.3,
+§4.3,
+item 7,
+Definition 1.
+Mikolov et al. (2013)
+T. Mikolov, K. Chen, G. Corrado, and J. Dean
+Efficient estimation of word representations in vector space.
+External Links: 1301.3781,
+Link
+Cited by: §5.3.
+Mullenbach et al. (2018)
+J. Mullenbach, S. Wiegreffe, J. Duke, J. Sun, and J. Eisenstein
+Explainable prediction of medical codes from clinical text.
+External Links: 1802.05695,
+Link
+Cited by: §5.3,
+§5.3,
+§5.3.
+Nasr et al. (2023)
+M. Nasr, S. Mahloujifar, X. Tang, P. Mittal, and A. Houmansadr
+Effectively using public data in privacy preserving machine learning.
+In Proceedings of the 40th International Conference on Machine Learning, A. Krause, E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, and J. Scarlett (Eds.),
+Proceedings of Machine Learning Research, Vol. 202, pp. 25718–25732.
+External Links: Link
+Cited by: 2nd item.
+Reyna et al. (2019a)
+M. A. Reyna, C. S. Josef, R. Jeter, S. P. Shashikumar, M. B. Westover, S. Nemati, G. D. Clifford, and A. Sharma
+Early prediction of sepsis from clinical data: the physionet/computing in cardiology challenge.
+Critical Care Medicine 48 (2), pp. 210–217.
+External Links: Document
+Cited by: §5.2.
+Reyna et al. (2019b)
+M. Reyna, C. Josef, R. Jeter, S. Shashikumar, B. Moody, M. B. Westover, A. Sharma, S. Nemati, and G. D. Clifford
+Early prediction of sepsis from clinical data: the physionet/computing in cardiology challenge 2019 (version 1.0.0).
+Note: https://doi.org/10.13026/v64v-d857PhysioNet. RRID:SCR_007345
+External Links: Document
+Cited by: §5.2.
+Sajjadi et al. (2016)
+M. Sajjadi, M. Javanmardi, and T. Tasdizen
+Regularization with stochastic transformations and perturbations for deep semi-supervised learning.
+External Links: 1606.04586,
+Link
+Cited by: 3rd item.
+Sarkar et al. (2025)
+A. R. Sarkar, Y. Chuang, X. Jiang, and N. Mohammed
+Not fully synthetic: llm-based hybrid approaches towards privacy‑preserving clinical note sharing.
+In AMIA Joint Summits on Translational Science Proceedings,
+pp. 441–450.
+Note: Presented at AMIA Joint Summits on Translational Science
+Cited by: §5.3,
+§5.3.
+U.S. National Library of Medicine (2025)
+U.S. National Library of Medicine
+PMC Open Access Subset [internet].
+Note: https://pmc.ncbi.nlm.nih.gov/tools/openftlist/Bethesda (MD): National Library of Medicine. [cited 2025 Jul 24]
+Cited by: §5.3.
+Vu et al. (2020)
+T. Vu, D. Q. Nguyen, and A. Nguyen
+A label attention model for icd coding from clinical text.
+In Proceedings of the Twenty-Ninth International Joint Conference on Artificial Intelligence,
+IJCAI-PRICAI-2020, pp. 3335–3341.
+External Links: Link,
+Document
+Cited by: Appendix C,
+§5.3,
+§5.3.
+Weber et al. (2021)
+L. Weber, M. Sänger, J. Münchmeyer, M. Habibi, U. Leser, and A. Akbik
+HunFlair: an easy-to-use tool for state-of-the-art biomedical named entity recognition.
+Bioinformatics 37 (17), pp. 2792–2794.
+Cited by: §5.3.
+Yu et al. (2021)
+D. Yu, S. Naik, A. Backurs, S. Gopi, H. A. Inan, G. Kamath, J. Kulkarni, Y. T. Lee, A. Manoel, L. Wutschitz, et al.
+Differentially private fine-tuning of language models.
+arXiv preprint arXiv:2110.06500.
+Cited by: §5.3.
+[A1]
+Appendix A Experimental Setting Details
+[A1.SS1]
+A.1 Baseline Method Details
+[A1.SS1.p1]
+We compare FusionDP with the following baselines/variants:
+[A1.SS1.p2]
+1.
+[A1.I1.i1.p1]
+SGD_ori: A non-private model trained on the original data using standard SGD. The model is update with:
+[A1.Ex7]
+g=∇ℒ​(xori,y).g=\nabla\mathcal{L}(x_{\text{ori}},y).
+where xorix_{\text{ori}} is the original data. This serves as a utility upper bound, representing the best performance achievable without any privacy constraints.
+2.
+[A1.I1.i2.p1]
+SGD_hybrid: A non-DP model trained on a hybrid dataset, where sensitive features have been imputed using foundation models. The model is update with:
+[A1.Ex8]
+g=∇ℒ​(xhybrid,y).g=\nabla\mathcal{L}(x_{\text{hybrid}},y).
+where xhybridx_{\text{hybrid}} is the hybrid data. This is conceptually similar to training on synthetic data for the private features, which preserves privacy by avoiding the use of sensitive features directly.
+3.
+[A1.I1.i3.p1]
+SGD_pub: A non-DP model trained on a public dataset, where sensitive features have been masked to gaussian noise. The model is update with:
+[A1.Ex9]
+g=∇ℒ​(xpub,y).g=\nabla\mathcal{L}(x_{\text{pub}},y).
+where xpubx_{\text{pub}} is the public data.
+4.
+[A1.I1.i4.p1]
+DP-SGD (Abadi et al. 2016): A standard DP-SGD model that enforces sample-level differential privacy, protecting all features through clipping and noise addition during training. The model is update with:
+[A1.Ex10]
+g=DP-SGD​(∇ℒ​(xori,y))g=\text{DP-SGD}(\nabla\mathcal{L}\big(x_{\text{ori}},y\big))
+5.
+[A1.I1.i5.p1]
+Naïve Fusion: A naive baseline that combines gradients from DP-SGD (on original data) and SGD_hybrid (on hybrid data). At each step, the model is updated with a weighted average of the two gradients:
+[A1.Ex11]
+g=λ⋅DP-SGD​(∇ℒ​(xori,y))+(1−λ)⋅∇ℒ​(xhybrid,y),g=\lambda\cdot\text{DP-SGD}(\nabla\mathcal{L}\big(x_{\text{ori}},y\big))+(1-\lambda)\cdot\nabla\mathcal{L}\big(x_{\text{hybrid}},y\big),
+where λ∈[0,1]\lambda\in[0,1] controls the trade-off between the unbiased but noisy DP-SGD gradient and the noiseless but potentially biased SGD_hybrid gradient. The sensitive features remain protected due to the application of DP-SGD on the original data.
+6.
+[A1.I1.i6.p1]
+Naïve Fusion: A naive baseline that combines gradients from DP-SGD (on original data) and SGD_pub (on public data). At each step, the model is updated with a weighted average of the two gradients:
+[A1.Ex12]
+g=λ⋅DP-SGD​(∇ℒ​(xori,y))+(1−λ)⋅∇ℒ​(xPub,y),g=\lambda\cdot\text{DP-SGD}(\nabla\mathcal{L}\big(x_{\text{ori}},y\big))+(1-\lambda)\cdot\nabla\mathcal{L}\big(x_{\text{Pub}},y\big),
+where xpubx_{\text{pub}} is the public data
+7.
+[A1.I1.i7.p1]
+Feature DP: The algorithm used in (Mahloujifar et al. 2025)
+8.
+[A1.I1.i8.p1]
+Calibrated Fusion: An ablation of FusionDP that removes the representation consistency regularization. This variant isolates the impact of the representation consistency loss in our framework, allowing us to evaluate how much the consistency signal contributes to overall performance and stability.
+9.
+[A1.I1.i9.p1]
+FusionDP: Our proposed method.
+[A1.SS2]
+A.2 All Hyperparameters
+[A1.T2.1]
+[A1.T2.1.1]
+Method
+ϵ\epsilon
+Epochs
+CC
+α\alpha
+β\beta
+FusionDP
+0.1
+13
+0.1
+5.0
+0.2
+FusionDP
+0.3
+7
+0.2
+8.0
+0.5
+FusionDP
+0.5
+7
+0.5
+5.0
+0.2
+FusionDP
+0.7
+7
+0.4
+10.0
+0.2
+FusionDP
+1.0
+7
+0.6
+8.0
+0.2
+FusionDP
+1.5
+13
+1.3
+3.0
+0.5
+FusionDP
+2.0
+13
+1.8
+3.0
+0.5
+DP-SGD
+0.1
+7
+0.2
+0.0
+0.0
+DP-SGD
+0.3
+13
+0.5
+0.0
+0.0
+DP-SGD
+0.5
+13
+1.0
+0.0
+0.0
+DP-SGD
+0.7
+13
+1.5
+0.0
+0.0
+DP-SGD
+1.0
+13
+2.5
+0.0
+0.0
+DP-SGD
+1.5
+13
+2.5
+0.0
+0.0
+DP-SGD
+2.0
+13
+2.5
+0.0
+0.0
+Feature-DP
+0.1
+13
+0.05
+8.0
+0.0
+Feature-DP
+0.3
+13
+0.3
+3.0
+0.0
+Feature-DP
+0.5
+7
+1.0
+8.0
+0.0
+Feature-DP
+0.7
+13
+1.5
+5.0
+0.0
+Feature-DP
+1.0
+13
+1.8
+3.0
+0.0
+Feature-DP
+1.5
+7
+2.0
+5.0
+0.0
+Feature-DP
+2.0
+13
+2.5
+3.0
+0.0
+Calibrated Fusion
+0.1
+13
+0.05
+8.0
+0.0
+Calibrated Fusion
+0.3
+13
+0.1
+8.0
+0.0
+Calibrated Fusion
+0.5
+13
+0.3
+5.0
+0.0
+Calibrated Fusion
+0.7
+13
+0.5
+3.0
+0.0
+Calibrated Fusion
+1.0
+13
+1.0
+3.0
+0.0
+Calibrated Fusion
+1.5
+13
+1.2
+3.0
+0.0
+Calibrated Fusion
+2.0
+13
+1.0
+5.0
+0.0
+Naive Fusion
+0.1
+13
+0.1
+0.5
+0.0
+Naive Fusion
+0.3
+13
+0.5
+0.8
+0.0
+Naive Fusion
+0.5
+13
+1.5
+0.8
+0.0
+Naive Fusion
+0.7
+13
+2.0
+0.8
+0.0
+Naive Fusion
+1.0
+13
+2.2
+0.8
+0.0
+Naive Fusion
+1.5
+13
+2.5
+1.0
+0.0
+Naive Fusion
+2.0
+13
+3.0
+1.0
+0.0
+Naive Fusion-Pub
+0.1
+13
+0.1
+0.5
+0.0
+Naive Fusion-Pub
+0.3
+13
+0.5
+0.8
+0.0
+Naive Fusion-Pub
+0.5
+13
+1.5
+0.8
+0.0
+Naive Fusion-Pub
+0.7
+13
+2.0
+0.8
+0.0
+Naive Fusion-Pub
+1.0
+13
+2.2
+0.8
+0.0
+Naive Fusion-Pub
+1.5
+13
+2.5
+1.0
+0.0
+Naive Fusion-Pub
+2.0
+13
+3.0
+1.0
+0.0
+Table 2: Hyperparameters for Sepsis prediction
+[A1.T3.1]
+[A1.T3.1.1]
+Method
+ϵ\epsilon
+Epochs
+CC
+α\alpha
+β\beta
+FusionDP
+5.0
+25
+1.0
+0.5
+0.5
+DP-SGD
+5.0
+30
+1.5
+0.0
+0.0
+Feature-DP
+5.0
+30
+1.0
+0.2
+0.0
+Calibrated Fusion
+5.0
+13
+0.05
+8.0
+0.0
+Naive Fusion
+5.0
+30
+1.5
+0.5
+0.0
+Naive Fusion-Pub
+5.0
+30
+1.5
+0.5
+0.0
+Table 3: Hyperparameters for MIMIC-III clinical notes classification
+[A1.SS2.SSSx1]
+Hyperparameters Analysis.
+[A1.SS2.SSSx1.p1]
+For tabular Sepsis prediction, we conduct a grid search over key hyperparameters: clipping norm C∈[0.05,3.0]C\in[0.05,3.0], loss-balancing coefficient α∈[0,13]\alpha\in[0,13], and representation consistency weight β∈[0,1]\beta\in[0,1] across privacy budgets ϵ\epsilon. The optimal parameters for each epsilon each method is listed in table 2
+[A1.SS2.SSSx1.p2]
+For low privacy budgets (ϵ≤0.7\epsilon\leq 0.7), we use smaller CC to control noise magnitude but compensate with larger α\alpha values to amplify the private loss contribution. At higher ϵ\epsilon, larger CC allows more informative gradients from the private branch, requiring smaller α\alpha.
+[A1.SS2.SSSx1.p3]
+The consistency weight β\beta creates a fundamental trade-off: larger values improve representation alignment but increase gradient sensitivity and noise under strong privacy constraints. This can stabilize training and reduce imputation bias but may degrade utility without sufficient clipping norm.
+[A1.SS2.SSSx1.p4]
+Since these parameters interact, joint tuning of α\alpha, β\beta, and CC relative to ϵ\epsilon is essential for optimal privacy-utility trade-offs.
+[A1.SS2.SSSx1.p5]
+Moreover, we observe that adding the representation consistency loss into the private branch in FusionDPincreases sensitivity, as indicated by the higher optimal clipping norm CC compared to Calibrated Fusion. This requires injecting more noise to achieve the same privacy budget ϵ\epsilon. However, the increase remains moderate—FusionDPconsistently uses smaller CC values than DP-SGD. This suggests that representation alignment introduces additional sensitivity, but without incurring a substantial privacy cost, leading to a favorable trade-off that improves performance.
+[A1.SS3]
+A.3 Computing Infrastructure
+[A1.SS3.p1]
+All experiments are conducted in Python on an H100 GPU with 80GB memory running a Linux-based operating system. The names and versions of all libraries used are provided in the code appendix.
+[A2]
+Appendix B Tabular Classification Additional Details
+[A2.p1]
+Preprocessing Details.
+We preprocess the Sepsis dataset by retaining the most recent measurement for time-series features and discarding features with >>70% missing values. Given the severe class imbalance (7% positive cases), we downsample the majority class to achieve ∼\sim15% positive examples. This preprocessing step helps mitigate the effects of label imbalance and allows for a clearer assessment of our method’s effectiveness.
+[A2.p2]
+Backbone Details.
+The MLP consists of four fully connected layers. The first three layers are each followed by a GELU activation, LayerNorm for stabilization, and dropout with a probability of 0.15 for regularization. The final layer outputs a single logit, suitable for binary classification. We omit any activation function at the output layer to allow direct use of the BCEWithLogitsLoss objective during training.
+[A3]
+Appendix C Clinical Text Classification Additional Details
+[A3.p1]
+Figure 5 illustrates the LLM prompt for imputing the masked clinical text.
+Figure 4: Prompt for imputing redacted notes with GPT-4o-mini
+[A3.p2]
+Backbone.
+Compared to LAAT (Vu et al. 2020), which employs a BiLSTM encoder and more sophisticated attention mechanisms, CAML’s lightweight, convolution-based architecture offers greater computational efficiency and more stable gradient behavior under DP-SGD, making it better suited for privacy-preserving training. As a result, we choose CAML as the backbone model.
+[A3.p3]
+Each clinical note is encoded using a one-dimensional convolutional layer applied to the word embeddings, followed by a ReLU activation. For each ICD-9 code, a learnable label query vector attends to the hidden representations via dot-product attention, producing a label-specific summary. Final predictions are obtained through dot-product scoring between the summary and the query vector, followed by a bias term.
+[A3.SS1]
+C.1 Measures of Variation
+[A3.SS1.p1]
+The standard deviation across 5 runs for each method on MIMIC-III clinical notes classification are reported in Table 4.
+[A3.T4.1]
+F1
+Precision
+Recall
+AUC
+Model
+Micro
+Macro
+Micro
+Macro
+Micro
+Macro
+Micro
+Macro
+SGD-ORG (Non-Private)
+0.01906
+0.01142
+0.018825
+0.02366
+0.02587
+0.01714
+0.00709
+0.01359
+DP-SGD (Sample-level DP)
+0.01413
+0.00547
+0.02991
+0.01392
+0.01474
+0.01231
+0.01587
+0.01428
+SGD-Pub
+0.01499
+0.01927
+0.01533
+0.00864
+0.11355
+0.11598
+0.02744
+0.01714
+SGD-Hybrid
+0.01293
+0.01441
+0.01923
+0.00706
+0.04165
+0.04987
+0.01494
+0.00977
+Naïve Fusion-Pub
+0.00662
+0.00461
+0.00905
+0.00553
+0.00793
+0.00612
+0.00749
+0.01080
+Feature-DP
+0.00870
+0.00482
+0.02115
+0.01188
+0.00485
+0.00325
+0.00854
+0.00410
+Naïve Fusion
+0.00854
+0.00557
+0.03374
+0.00999
+0.01470
+0.01339
+0.01287
+0.01470
+Calibrated Fusion
+0.02221
+0.01590
+0.01744
+0.01584
+0.02236
+0.01602
+0.00674
+0.00875
+FusionDP
+0.00912
+0.01382
+0.02215
+0.02104
+0.00901
+0.01031
+0.00688
+0.00803
+Table 4: Standard deviation across 5 runs for each method on MIMIC-III clinical notes classification with ϵ=5.0\epsilon=5.0 and δ=N−1.1\delta=N^{-1.1}.
+[A3.SS2]
+C.2 Wilcoxon Signed-rank Test
+[A3.T5.1]
+F1
+Precision
+Recall
+AUC
+Model
+Micro
+Macro
+Micro
+Macro
+Micro
+Macro
+Micro
+Macro
+Calibrated Fusion
+0.0312
+0.0312
+0.0625
+0.0312
+0.8438
+0.7812
+0.0312
+0.0312
+DP-SGD
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+0.0625
+0.0312
+0.0312
+Feature-DP
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+Naive Fusion
+0.0312
+0.0312
+0.0625
+0.0312
+0.0625
+0.0312
+0.0312
+0.0625
+Naive Fusion (Public)
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+0.0312
+Table 5: Wilcoxon signed-rank test pp-values comparing FusionDP to each baseline across evaluation metrics. Bold values (p<0.05p<0.05) indicate statistical significance.
+[A3.SS2.p1]
+Table 5 presents one-sided Wilcoxon signed-rank test results comparing FusionDP against five private baselines across eight evaluation metrics on the MIMIC-III clinical text classification task, computed over 5 independent runs. Given the non-parametric nature of the Wilcoxon test and our small sample size (n=5n=5, the smallest possible non-zero p-value is 0.0312—indicating that FusionDP outperformed the baseline in all 5 runs for that metric.
+[A3.SS2.p2]
+FusionDP consistently outperforms existing methods on core classification metrics (F1 and AUC), with statistically significant improvements across all runs (p=0.0312p=0.0312). While FusionDP maintains competitive recall performance, its gains in recall-micro and recall-macro over Calibrated Fusion are not statistically significant, suggesting that it preserves sensitivity while achieving substantial improvements in precision and ranking performance—particularly valuable in imbalanced classification settings. These results demonstrate that FusionDP delivers consistent and robust performance gains over prior methods.
+[A4]
+Appendix D Additional Experiment for Sepsis Prediction
+Figure 5: Experiment on Sepsis prediction with only age, gender, ICU unit type as sensitive features. FusionDP consistently outperforms other private baselines.
+[A4.p1]
+We conduct an additional experiment on sepsis prediction where we vary the selection of sensitive features. Specifically, we treat only age, gender, and ICU unit type as private, while considering the hours between hospital and ICU admission, ICU length of stay, all vital signs and laboratory values as public. In this setting, we observe that these three private features contribute relatively little to sepsis prediction—evidenced by the near-identical performance of SGD_ori and SGD_pub, and even slightly better performance from SGD_hybrid. Notably, FusionDPmaintains stable performance across all privacy budgets ϵ\epsilon, which may be attributed to the dominance of the public gradient (computed on hybrid data) in guiding convergence. Among all baselines with privacy guarantees, FusionDPconsistently outperforms the others, further demonstrating its effectiveness even when the private features are weak predictors.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

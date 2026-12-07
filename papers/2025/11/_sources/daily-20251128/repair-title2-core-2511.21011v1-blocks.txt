@@ -1,0 +1,719 @@
+Staggered Environment Resets Improve Massively Parallel On-Policy Reinforcement Learning Skip to main content
+Report GitHub Issue
+× Title:
+Content selection saved. Describe the issue below:
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Massively Parallel RL
+Nonstationarity in RL
+Short Rollouts in Parallel RL
+3 Methodology
+3.1 Preliminaries: PPO in Massively Parallel Environments
+3.2 The Problem: Cyclical Nonstationarity with Synchronous Resets
+3.3 Staggered Resets
+4 Illustrative Experiments on Toy Environments
+4.1 Toy Environment Design
+4.2 Results on Toy Environments
+5 Experiments on High-Dimensional Robotics Tasks
+5.1 Experimental Setup
+5.2 State Visitation Dynamics in High-Dimensional Robotics
+5.3 Performance on High-Dimensional Robotics Tasks
+5.3.1 Performance Improvements with PPO on ManiSkill3 Tasks
+5.3.2 Validating Algorithm-Agnosticism with SAPG
+5.4 Scaling with Parallel Environments and Overcoming Performance Saturation
+6 Discussion
+7 Acknowledgements
+References
+A Motivating Experiments
+A.1 Empirical Motivation for the K ≪ H K\ll H Regime
+B Implementation Details
+B.1 Staggered Reset Implementation Details
+B.2 Details on Toy Environments
+B.2.1 Environment Dynamics
+B.2.2 Further Details on Ablations on Toy Environments
+B.3 Implementation Details and Hyperparameters for ManiSkill Experiments
+B.4 Implementation Details and Hyperparameters for SAPG Experiments
+C Additional Results on Toy Environments
+Naive Synchronous Resets (Figure c)
+Staggered Resets (Figure d)
+Impact on Learning (Figure a and b)
+C.1 State Visitation Distribution Analysis
+C.2 Impact of Progression Probability ( p prog p_{\text{prog}} )
+Non-Staggered Resets (Top Row):
+Staggered Resets (Bottom Row):
+C.3 Impact of Episode Horizon Length ( H H )
+Non-Staggered Resets (Top Row):
+Staggered Resets (Bottom Row):
+C.4 Impact of Reset Stochasticity ( λ R \lambda_{R} )
+Non-Staggered Resets (Top Row):
+Staggered Resets (Bottom Row):
+D Wall-Time Results and Additional Analysis
+D.1 Wall-Time Analysis for Staggering Granularity ( N B N_{B} )
+D.2 Wall-Clock Training Time for ManiSkill Environments
+E Quantitative Analysis of Cyclical Nonstationarity Effects
+E.0.1 Metric Computation Details
+Value Function Estimation Error.
+Policy Oscillations.
+Catastrophic Forgetting.
+E.0.2 Analysis of Results
+Value Function Instability.
+Policy Oscillations.
+Catastrophic Forgetting.
+License: CC BY 4.0 arXiv:2511.21011v1 [cs.LG] 26 Nov 2025
+Staggered Environment Resets Improve Massively Parallel On-Policy Reinforcement Learning
+Sid Bharthulwar Affiliation: Harvard University Email: sbharthulwar@college.harvard.edu Stone Tao Affiliation: UC San Diego Email: stao@ucsd.edu Hao Su Affiliation: UC San Diego Email: hao@sudo.ai Abstract
+Massively parallel GPU simulation environments have accelerated reinforcement learning (RL) research by enabling fast data collection for on-policy RL algorithms like Proximal Policy Optimization (PPO). To maximize throughput, it is common to use short rollouts per policy update, increasing the update-to-data (UTD) ratio. However, we find that, in this setting, standard synchronous resets introduce harmful nonstationarity, skewing the learning signal and destabilizing training. We introduce staggered resets, a simple yet effective technique where environments are initialized and reset at varied points within the task horizon. This yields training batches with greater temporal diversity, reducing the nonstationarity induced by synchronized rollouts. We characterize dimensions along which RL environments can benefit significantly from staggered resets through illustrative toy environments. We then apply this technique to challenging high-dimensional robotics environments, achieving significantly higher sample efficiency, faster wall-clock convergence, and stronger final performance. Finally, this technique scales better with more parallel environments compared to naive synchronized rollouts.
+1 Introduction
+Reinforcement Learning (RL) has emerged as a powerful paradigm for tackling complex sequential decision-making problems, particularly in continuous control domains like robotics [ 8 , 11 , 10 ] . However, RL often depends on vast quantities of interaction data, a requirement that can be prohibitively expensive or slow to acquire in real-world settings. Massively parallel simulation environments, especially those accelerated on GPUs [ 14 , 3 , 20 , 16 ] , have enabled data-generation throughput on orders of magnitude greater than traditional CPU-based setups. The increase in data throughput has enabled far faster training of robotics models with successful sim2real deployments of locomotion [ 21 , 15 ] , state-based manipulation [ 5 , 13 ] , and vision-based manipulation [ 26 , 32 , 24 ] .
+Despite this paradigm shift in data generation capabilities, the core algorithms, particularly on-policy methods like Proximal Policy Optimization (PPO) [ 22 ] , have often been adapted with only superficial changes—typically larger batch sizes and shorter per-environment rollouts ( K K ) to increase the update-to-data (UTD) ratio [ 21 ] . This strategy, while seemingly maximizing hardware utilization, overlooks a critical interaction between the data collection process and the learning algorithm’s stability when the task horizon ( H H ) significantly exceeds the rollout length ( K ≪ H K\ll H ).
+We argue that stable and efficient learning in this massively parallel regime requires more than just algorithmic re-tuning; it necessitates a modification to the environment interaction protocol itself. We introduce staggered resets , a simple yet highly effective technique that breaks this harmful synchronicity. By initializing parallel environments at diverse effective time steps distributed across the task horizon H H , staggered resets ensure that each training batch contains a rich, temporally heterogeneous mix of experiences. This provides the learner with a more stationary and representative view of the overall task dynamics within every gradient update. To summarize our contributions:
+•
+We precisely identify, evidence, and formulate the problem of cyclical batch nonstationarity stemming from synchronous full-episode resets combined with short rollouts ( K ≪ H K\ll H ) in massively parallel on-policy RL, explaining its detrimental impact on learning dynamics.
+•
+We propose staggered resets, an elegant and easily implementable mechanism independent of the RL algorithm itself to ensure temporal diversity within training batches by desynchronizing the effective starting points of parallel environments across the task horizon.
+•
+Through illustrative toy environments, we characterize the conditions under which this nonstationarity is most severe and staggered resets offer maximal benefit.
+•
+We provide compelling empirical evidence on challenging, high-dimensional robotics tasks, demonstrating that staggered resets significantly improve sample efficiency, wall-clock convergence speed, final policy performance, and scalability with increasing parallelism compared to standard synchronous reset protocols.
+2 Related Work
+Massively Parallel RL
+The inherent sample inefficiency of many reinforcement learning algorithms has significant research into scaling and parallelization to improve training time and performance. Early approaches, such as IMPALA and others [ 17 , 2 , 18 , 6 ] , utilized multiple CPU workers to achieve parallelism and scalability. These typically relied on benchmarks [ 31 , 4 , 28 ] built on top of CPU-based simulators like MuJoCo [ 27 ] , PyBullet [ 1 ] , PhysX etc. More recently, GPU-accelerated simulators [ 14 , 3 ] and other JAX-based GPU-accelerated environments [ 20 , 9 ] have enabled a much greater degree of parallelism, resulting in considerable speedups for training complex policies. Recent work has sought to replace the popular choice of PPO as an RL algorithm by improving scalability [ 12 , 25 ] . In contrast our work is algorithm-agnostic and addresses the challenge of handling non-stationary data in synchronous highly-parallel regimes for on-policy algorithms like PPO.
+Nonstationarity in RL
+Nonstationarity in the data distribution is a recognized challenge within reinforcement learning. Such nonstationarity can stem from various sources, including changes in environment dynamics, the reward function, or, as pertinent to our work, the data collection process itself. Previous research has explored related issues such as catastrophic forgetting in continual learning scenarios [ 7 ] and representation collapse arising from biased data. The "primacy bias," wherein early experiences exert a disproportionate influence on RL training, has also been documented [ 19 , 23 ] . Our work specifically highlights and aims to mitigate the cyclical nonstationarity induced by the interplay of synchronous resets and short rollouts in massively parallel RL settings.
+Short Rollouts in Parallel RL
+The use of short rollouts ( K ≪ H K\ll H ) in parallel RL is frequently motivated by the desire to increase update frequency (achieving a high update-to-data ratio) and maximize wall-clock training speed [ 30 , 12 ] . While this strategy can be effective, underlying issues related to data distribution bias are often overlooked. Some implementations incorporate partial resets—resetting environments upon task success, failure, or termination—which can introduce some eventual desynchronization. However, this process can be slow and may prove insufficient to counteract the initial bias, particularly when K K is very small. Furthermore, while some simulation environment implementations include versions of the reset staggering technique we propose [ 21 ] , these are typically not detailed in accompanying publications. To our knowledge, our work is the first to thoroughly investigate and analyze this method, as well as to characterize the environmental conditions under which it proves most effective.
+3 Methodology
+3.1 Preliminaries: PPO in Massively Parallel Environments
+We consider the standard RL setting where an agent interacts with an environment modeled as a Markov Decision Process (MDP), defined by ( S , A , P , r , ρ 0 , γ , H ) (S,A,P,r,\rho_{0},\gamma,H) , where S S is the state space, A A is the action space, P ⁡ ( s ′ | s , a ) P(s^{\prime}|s,a) is the transition probability function, r ⁡ ( s , a ) r(s,a) is the reward function, ρ 0 \rho_{0} is the initial state distribution, γ ∈ [ 0 , 1 ) \gamma\in[0,1) is the discount factor, and H H is the maximum episode horizon. The goal is to learn a policy π θ ​ ( a | s ) \pi_{\theta}(a|s) , parameterized by θ \theta , that maximizes the expected discounted cumulative return:
+J ( π θ ) = 𝔼 s 0 ∼ ρ 0 , a t ∼ π θ ( ⋅ | s t ) , s t + 1 ∼ P ( ⋅ | s t , a t ) [ ∑ t = 0 H − 1 γ t r ( s t , a t ) ] . J(\pi_{\theta})=\mathbb{E}_{s_{0}\sim\rho_{0},a_{t}\sim\pi_{\theta}(\cdot|s_{t}),s_{t+1}\sim P(\cdot|s_{t},a_{t})}\left[\sum_{t=0}^{H-1}\gamma^{t}r(s_{t},a_{t})\right].
+PPO [ 22 ] is an actor-critic method that optimizes this objective using policy gradients. It alternates between collecting trajectories using the current policy π θ old \pi_{\theta_{\text{old}}} and updating the policy parameters θ \theta as well as a value function.
+In the massively parallel setting, N N independent copies of the environment are simulated synchronously. During the data collection phase, each of the N N environments executes the current policy π θ old \pi_{\theta_{\text{old}}} for K K steps (the rollout length). This generates a batch of N × K N\times K transitions { ( s t , a t , r t , s t + 1 , d t ) } i = 1 . . N , t = 0 . . K − 1 \{(s_{t},a_{t},r_{t},s_{t+1},d_{t})\}_{i=1..N,t=0..K-1} , where d t d_{t} indicates if state s t + 1 s_{t+1} is terminal. This batch is then used to compute policy and value function gradients and perform updates for several epochs.
+3.2 The Problem: Cyclical Nonstationarity with Synchronous Resets
+Consider the common scenario in massively parallel RL where the PPO rollout length K K is chosen to be much smaller than the task horizon H H ( K ≪ H K\ll H ). This strategy aims to increase the update-to-data (UTD) ratio and overall data throughput. In standard synchronous implementations, where all N N parallel environments are reset only after completing their full H H -step episode duration:
+1.
+Initial Synchronized Start: All N N environments are initially reset, commencing their episodes at effective time t = 0 t=0 from an initial state distribution ρ 0 \rho_{0} .
+2.
+First Rollout Batch: For the first PPO update, each environment executes the current policy for K K steps. The resulting batch of N × K N\times K transitions exclusively contains data from the time window [ 0 , K − 1 ] [0,K-1] of the episode.
+3.
+Subsequent Rollout Batches: For the second PPO update, environments continue, and the batch is now formed from transitions within the window [ K , 2 ​ K − 1 ] [K,2K-1] . This pattern continues: for the j j -th PPO update (assuming no environment has yet completed H H steps), the batch consists of transitions exclusively from the window [ ( j − 1 ) ​ K , j ​ K − 1 ] [(j-1)K,jK-1] . Environments that terminate prematurely within a K K -step window (e.g., due to task success/failure before H H steps) are typically reset to t = 0 t=0 and continue, slightly desynchronizing from the main H H -step cycle but not fundamentally altering the batch-wise temporal homogeneity.
+4.
+Synchronized Full Reset: After approximately m = ⌈ H / K ⌉ m=\lceil H/K\rceil rollouts, all (or most) environments will have reached or exceeded H H elapsed steps since their last full reset. At this point, they are all synchronously reset back to an effective time t = 0 t=0 .
+5.
+Cycle Repetition: Consequently, the PPO update following this full synchronous reset (e.g., the ( m + 1 m+1 )-th update) will again process a batch exclusively composed of transitions from the [ 0 , K − 1 ] [0,K-1] window, mirroring the temporal origin of the very first batch.
+The crucial issue stemming from this process is a cyclical nonstationarity of the training batches. While each environment eventually explores states across its entire H H -step horizon, each individual batch used for a PPO gradient update is temporally homogeneous. It contains data only from a narrow K K -step slice of the overall task. The learner is thus fed a data stream where the underlying state distribution within the batch shifts dramatically and predictably from one update to the next, cycling through different segments of the episode. For instance, one batch might contain only early-episode states, the next only mid-episode states, and another only late-episode states, before abruptly reverting to early-episode states after the synchronous full reset of all environments. This cyclical bias prevents the learner from accurately estimating values and advantages, likely due to catastrophic forgetting phenomena (empirically verified in Appendix E ). This leads to poor performance, instability, and a failure to learn long-horizon behaviors, effectively negating the benefits of parallelization and high UTD ratios. Empirics we collect in Sections 4 and 5 justify this claim.
+3.3 Staggered Resets
+Figure 1 : Data collection in massively parallel RL. Rows are environments, columns are time within task horizon H H . Colors (red, orange, etc.) mark distinct task stages. (a) Synchronous Resets (Naive) : All environments start at t = 0 t=0 (red stage). Each rollout batch (e.g., Rollout 1: all red; Rollout 2: all orange) is temporally homogeneous. Batch content cycles through stages every H / K H/K rollouts, causing cyclical nonstationarity for the learner. (b) Staggered Resets : Environments start and hence at varied points in the task. Each rollout batch contains a mix of task stages (red, orange, green, blue, purple). This within-batch temporal diversity is maintained across rollouts, yielding a more stationary and representative data distribution.
+To counteract this detrimental cyclical nonstationarity, we introduce staggered resets . The core principle is to ensure that the N N parallel environments are not all synchronized to the same portion of the task at the beginning of each data collection phase. Instead, they are deliberately initialized to cover diverse effective time steps within the overall task. The mechanism is straightforward:
+Initial Staggering Strategy: Before the main training loop commences, each of the N N parallel environments i i is independently advanced (e.g., with random actions or the initial untrained policy) for a specific number of offset steps, t i offset t_{i}^{\text{offset}} . This offset t i offset t_{i}^{\text{offset}} can be sampled uniformly from [ 0 , H − 1 ] [0,H-1] .
+However, to manage the frequency of reset and advance operations (which can be costly, especially in GPU environments if not batched), we discretize the staggering process by dividing the N N parallel environments into N B N_{B} groups. Each environment i i is then assigned an offset t i offset t_{i}^{\text{offset}} sampled from a set of discrete intervals, e.g., { 0 ⋅ S , 1 ⋅ S , … , ( N B − 1 ) ⋅ S } \{0\cdot S,1\cdot S,\dots,(N_{B}-1)\cdot S\} , where S S is the stagger step size, chosen such that N B ⋅ S ≈ H N_{B}\cdot S\approx H . A standard choice is S = K S=K (the PPO rollout length), leading to offsets like { 0 ⋅ K , 1 ⋅ K , … , ⌊ ( H − K ) / K ⌋ ⋅ K } \{0\cdot K,1\cdot K,\dots,\lfloor(H-K)/K\rfloor\cdot K\} . This pre-initialization phase positions environments at distinct effective starting points within the task horizon H H .
+The choice of N B N_{B} (number of distinct offset groups) balances temporal diversity against the complexity of managing reset schedules; a heuristic of N B ≈ H / K N_{B}\approx H/K often works well, ensuring coverage of the horizon within each PPO update cycle while grouping initial advance operations.
+Synchronous Rollouts with Staggered Starts: Once initially staggered, the standard synchronous PPO data collection proceeds. All N N environments execute the current policy π θ old \pi_{\theta_{\text{old}}} for K K steps. However, because each environment i i effectively began its current episode segment at a different offset t i offset t_{i}^{\text{offset}} relative to the global task timeline, the aggregated batch of N × K N\times K transitions now contains experiences from a much wider and more representative range of the task horizon. For instance, if environments are staggered across multiples of K K , the collected batch will naturally include data segments corresponding to time windows like [ 0 , K − 1 ] [0,K-1] , [ K , 2 ​ K − 1 ] [K,2K-1] , …, [ H − K , H − 1 ] [H-K,H-1] , rather than being overwhelmingly biased towards a single segment. This concept is illustrated in Figure 1 (b).
+Handling Resets During Training:
+•
+End-of-Horizon Resets (End of H H ): After an environment accumulates H H effective steps, it is reset to s 0 ∼ ρ 0 s_{0}\sim\rho_{0} . These operations typically occur for entire groups of environments simultaneously, enabling efficient batching.
+•
+Partial Resets (Early Termination): If an environment j j terminates early (e.g., success/failure before H H lifetime steps), it is flagged. To optimize wall-clock time by maximizing batched operations, it waits for the next scheduled "reset gate" (when a group undergoes a reset by reaching H H elapsed lifetime steps). At this gate, environment j j is reset to s 0 ∼ ρ 0 s_{0}\sim\rho_{0} alongside others, starting its new episode from effective time t = 0 t=0 . This strategy minimizes the number of batched environment reset calls to align with N B N_{B} , thereby reducing wall-time costs. In practice, this approach effectively maintains the benefits of staggered data collection and its associated temporal diversity without significant degradation.
+Policy Updates: The aggregated batch ℬ \mathcal{B} now contains the temporally diverse transitions due to staggered starts/reset management. ℬ \mathcal{B} is then used for policy and value function updates in PPO.
+By ensuring temporal diversity within each batch , staggered resets provide the learner with a data distribution that better approximates the true state visitation distribution ρ π ( 0 : H − 1 ) \rho_{\pi}^{(0:H-1)} encountered over complete episodes. This stabilization is crucial for allowing the use of short rollouts K K (and thus high update-to-data ratios) without succumbing to the cyclical nonstationarity bias that plagues naive synchronous reset schemes. The improved data quality promotes more stable learning, better value estimates for states across the entire task, and ultimately, enhanced performance on long-horizon tasks. Our empirical results in Section 5 and Section 4 corroborate these benefits.
+4 Illustrative Experiments on Toy Environments
+To dissect the impact of staggered resets and pinpoint conditions where they offer maximal benefit, we conducted experiments in configurable 1-dimensional toy environments. These allow controlled variation of factors that often interact in real-world tasks. Understanding these interactions in simplified settings provides insights into the efficacy of staggered resets in more complex, high-dimensional scenarios that often exhibit similar characteristics.
+4.1 Toy Environment Design
+Our primary toy environment is a 1D chain of B B discrete levels. An episode spans H H steps, with each level covering L = H / B L=H/B steps. The agent’s state is its current level index b t = ⌊ t / L ⌋ b_{t}=\lfloor t/L\rfloor . In each level b b , the agent selects an action a t a_{t} from a discrete set A A . A fixed target action a b ∗ ∈ A a^{*}_{b}\in A is assigned to each level. Correct actions ( a t = a b t ∗ a_{t}=a^{*}_{b_{t}} ) yield a reward of + 0.5 +0.5 , incorrect actions − 0.5 -0.5 . We manipulate three key environment dynamics to explore when staggered resets are most impactful:
+Rollout Length Ratio ( K / H K/H ): We vary the environment task horizon H H , exploring scenarios from K ≈ H K\approx H (short effective skill horizon, less temporal bias) to K ≪ H K\ll H (long effective skill horizon where cyclical nonstationarity with naive resets is hypothesized to be severe).
+Reset Dynamics: Upon episode termination, resets can range from deterministic ( λ R = 0 \lambda_{R}=0 , always to level b 0 = 0 b_{0}=0 ) to stochastic ( λ R > 0 \lambda_{R}>0 , where b 0 ∼ Poisson ​ ( λ R ) b_{0}\sim\text{Poisson}(\lambda_{R}) centered around λ R \lambda_{R} ). This tests if inherent start-state randomness mitigates synchronous reset issues versus needing deliberate staggering. The term "Reset Homogeneity" in our plots (Figure 2 b) refers to 2 − λ R 2-\lambda_{R} , where higher values mean more deterministic (homogeneous) resets to b 0 = 0 b_{0}=0 .
+Sequential Skill Gating: Progression from level b b to b + 1 b+1 depends on a mastery threshold k mastery k_{\text{mastery}} (number of correct actions a b ∗ a^{*}_{b} ) and an unconditional progression probability p prog p_{\text{prog}} . The agent advances if mastery is met or a random check ( p prog p_{\text{prog}} ) succeeds. Varying p prog ∈ [ 0 , 1 ] p_{\text{prog}}\in[0,1] (where p prog = 0 p_{\text{prog}}=0 implies hard gating requiring k mastery > 0 k_{\text{mastery}}>0 ) creates tasks from simple linear progression to those requiring sequential skill acquisition.
+4.2 Results on Toy Environments
+Experiments on these toy environments (Figure 2 ) characterize how different environmental factors influence the efficacy of staggered resets compared to naive synchronous rollouts, particularly highlighting the impact of data non-stationarity.
+Figure 2 : PPO with Non-Staggered (blue) vs. Staggered (red) resets on toy environments (mean ± \pm 1 std dev). Staggered resets show robust performance as (a) horizon H H increases, (b) reset homogeneity ( 2 − λ R 2-\lambda_{R} ) increases, and (c) progression probability ( p prog p_{\text{prog}} ) varies, unlike non-staggered PPO which degrades especially with longer horizons, more deterministic resets, and easier skill gates ( p prog > 0 p_{\text{prog}}>0 ).
+Horizon Length (Figure 2 a): With fixed short rollouts ( K K ), each batch of N × K N\times K transitions is temporally homogeneous, covering only a K K -step slice of the H H -step task. As H H increases, the number of distinct temporal slices in the data collection cycle ( H / K H/K ) also grows. This means the periodicity of revisiting any specific task segment (e.g., the initial states) becomes longer. The learner struggles to consolidate information and may forget what it learned about earlier segments by the time the data cycle returns to them, especially with many intermediate, distinct batch types (see Figure 12 for a visualization of this forgetting process). Staggered resets, by providing temporally diverse data within each batch, maintain high performance irrespective of H H , effectively facilitating learning across the entire task horizon even when K ≪ H K\ll H .
+Reset Stochasticity/Homogeneity (Figure 2 b): This experiment, conducted with minimal skill gating ( p prog = 1.0 p_{\text{prog}}=1.0 ), varies the determinism of reset locations. As resets become more concentrated at the episode’s start (higher "Reset Homogeneity," i.e., λ R ≈ 0 \lambda_{R}\approx 0 ), the performance of non-staggered PPO deteriorates. While some inherent randomness in reset locations ( λ R > 0 \lambda_{R}>0 ) can offer minor desynchronization and marginal performance improvements for the naive method, deliberate staggering consistently yields substantially better results. This indicates that relying on incidental environmental randomness is insufficient to overcome the core non-stationarity induced by synchronous rollouts.
+Skill Gating Dynamics (Figure 2 c): This experiment tests how ( p prog ) (p_{\text{prog}}) (ease of progressing without mastery) affects data collection strategies. Staggered PPO performs robustly across all ( p prog ) (p_{\text{prog}}) levels, its comprehensive sampling ensuring sufficient data for learning all skills. Non-staggered PPO’s behavior is more complex: it performs best with stringent skill gates ( ( p prog = 0 ) ) ((p_{\text{prog}}=0)) , where the environment imposes a curriculum forcing mastery of early skills to reach later states. As ( p prog ) (p_{\text{prog}}) increases (gates soften), non-staggered PPO’s performance degrades. With relaxed gates, random advancement occurs, but the established data collection bias towards initial states prevents learning a coherent policy for the full task, as sporadic later-state exposure without mastery is insufficient. Consequently, the advantage of staggered resets widens as ( p prog ) (p_{\text{prog}}) increases. This highlights that the cyclical non-stationarity of naive rollouts is a key limiter, especially when environmental structures (like hard gates) that aid exploration are weak.
+The environmental factors varied in our toy experiments—horizon length, reset stochasticity, and skill gating—mirror complexities encountered in high-dimensional robotics tasks, such as those in ManiSkill3. For instance, long manipulation sequences often mean the task horizon H H is much larger than practical PPO rollout lengths K K , exacerbating the long periodicity issue seen in Figure 2 a. "Skill gates" in toy tasks are analogous to critical bottleneck sub-tasks in robotics, like achieving a stable grasp in StackCube-v1 before attempting to lift and place. If an agent can bypass such a bottleneck (akin to high p prog p_{\text{prog}} ) but its experience is fed in temporally homogeneous batches, learning a robust overall strategy becomes difficult. Similarly, the degree of stochasticity in initial object poses or slight variations in robot starting conditions in ManiSkill3 tasks relates to the reset stochasticity (Figure 2 b). Highly deterministic setups in robotics can make the cyclical batch problem more pronounced.
+5 Experiments on High-Dimensional Robotics Tasks
+5.1 Experimental Setup
+Our evaluation suite includes several challenging robotics tasks from ManiSkill3 [ 26 ] , a GPU-accelerated robotics framework based on SAPIEN [ 29 ] . We test on StackCube-v1 , a manipulation task requiring an agent to stack one cube onto another; PushT , where a T-shaped block must be pushed to a target pose; TwoRobotPushCube , where two robots work together to move a cube to a goal; Unitree Transport Box , a humanoid task where a box must be transported to a table; and Anymal Reach C , where an Anymal C robot must move to a specific goal location. We also test on MS-HumanoidWalk , a humanoid walking control task. These environments involve high-dimensional continuous state and action spaces, providing a suitable testbed for evaluating the effectiveness of staggered resets.
+5.2 State Visitation Dynamics in High-Dimensional Robotics
+Figure 3 : State visitation KDEs in StackCube-v1 over five rollouts. (a) Long Rollout ( K = 100 K=100 ): stable, broad coverage. (b) Naive Short Rollout ( K = 25 K=25 ): cyclical non-stationarity, narrow/erratic coverage. (c) Staggered Short Rollout ( K = 25 K=25 ): stable, diverse coverage, emulating (a) despite short trajectories.
+A central premise of this work is that the common practice of using short rollouts ( K ≪ H K\ll H ) with naive synchronous resets in massively parallel RL leads to a problematic data generation process. This process is characterized by a temporally unstable and skewed state visitation distribution, which we hypothesize significantly impedes learning. Our proposed staggered resets intervention aims to rectify this by enabling short rollouts to yield data distributions more similar to those from longer, more informative trajectories.
+To empirically assess this hypothesis, we visualize and analyze state visitation patterns on the challenging StackCube-v1 robotics manipulation task. Figure 3 presents Kernel Density Estimates (KDEs) of visited states in a given rollout buffer, projected onto their first two principal components derived from the aggregate data of all rollouts across an entire training run. Each row corresponds to a different data collection strategy, and columns depict the evolution of the state distribution over five consecutive PPO data collection rollouts.
+The Long Rollout PPO baseline ( K = 100 K=100 ), shown in Figure 3 a, serves as an empirical ideal, exhibiting broad and stable state coverage across all five rollouts. This pattern signifies a rich and temporally consistent data stream, achieved here at the expense of a lower UTD ratio.
+Figure 3 b, representing the Naive Short Rollout PPO strategy ( K = 25 K=25 ), illustrates the nonstationarity in consecutive rollout buffers induced by synchronous resets. Initial rollouts show a state distribution highly concentrated near the environment’s reset distribution. As training progresses, the distribution expands, but its shape and locus shift dramatically between rollouts. After the environments synchronously reset (following Rollout 4), the state distribution at Rollout 5 closely mirrors that of Rollout 1. This cyclical nonstationarity means the learner receives a constantly changing and biased view of the transition space, hindering its ability to form accurate value estimates and a robust policy.
+Figure 3 c depicts the state visitation dynamics for our Staggered Short Rollout PPO strategy (also K = 25 K=25 ). The distributions achieved by staggered resets qualitatively mirror the desirable breadth and consistency of the long rollout baseline (a). This empirical evidence strongly supports our central claim: staggered resets effectively counteract the cyclical non-stationarity induced by synchronous resets in short-rollout regimes.
+5.3 Performance on High-Dimensional Robotics Tasks
+To validate the effectiveness and generality of staggered resets, we conduct experiments on two distinct sets of high-dimensional robotics benchmarks, using two different state-of-the-art on-policy algorithms: Proximal Policy Optimization (PPO) and Split and Aggregate Policy Gradients (SAPG).
+Figure 4 : Staggered Resets (Ours, red) consistently outperform Synchronous Resets (blue) across different on-policy algorithms and task suites. Plots show the average evaluation metric (success rate or reward) vs. environment steps. Shaded areas show the standard deviation over 10 seeds. (Top & Middle Rows) On PPO with diverse ManiSkill3 tasks ( StackCube , PushT , etc.), staggered resets consistently improve learning speed, final performance, and stability. Performance is comparable only on the locomotion task MS-HumanoidWalk , where natural desynchronization reduces the severity of the problem. (Bottom Row) To demonstrate algorithm-agnosticism, we evaluate on SAPG with challenging AllegroKuka manipulation tasks. Staggered resets again yield substantial gains in sample efficiency and final reward, confirming the generality of our approach.
+5.3.1 Performance Improvements with PPO on ManiSkill3 Tasks
+As shown in the top and middle rows of Figure 4 , staggered resets achieve substantially faster convergence, higher final success rates, and greater stability on a wide range of PPO-based manipulation tasks. For instance, in PushT and StackCube-v1 , staggering leads to significantly higher and more stable final performance. Similarly, in AnymalC-Reach and TwoRobotPickCube , learning is markedly quicker and reaches a better asymptotic success rate. Crucially, with an increased evaluation of 10 seeds, the variance across runs is also substantially lower with staggered resets, confirming that our method improves overall training stability.
+Interestingly, on the locomotion task MS-HumanoidWalk , both methods perform comparably. As discussed in our toy experiments, locomotion environments often feature shorter effective skill horizons and highly stochastic reset behaviors (e.g., the agent falling at unpredictable times). These factors induce a degree of natural desynchronization, making the cyclical batch nonstationarity less severe and thereby reducing the marginal benefit of explicit staggering. This aligns with prior work [ 21 ] that employed a form of staggering in locomotion contexts, where our analysis suggests the benefits are less pronounced compared to more complex, longer-horizon manipulation tasks.
+5.3.2 Validating Algorithm-Agnosticism with SAPG
+A central claim of our work is that the benefits of staggered resets are algorithm-agnostic, stemming from the data distribution rather than the specifics of the learning update. To substantiate this, we conduct additional experiments with a more recent on-policy algorithm, SAPG [ 25 ] , on the challenging AllegroKuka dexterous manipulation tasks.
+The results, shown in the bottom row of Figure 4 , demonstrate that staggered resets significantly improve the performance of SAPG. Both AllegroKukaThrow and AllegroKukaRegrasping show dramatic improvements in sample efficiency and final asymptotic reward. Notably, these environments feature frequent early resets (e.g., on task success or object drop) and significant domain randomization, which can naturally induce some desynchronization and reduce the cyclicity problem. Despite this, staggered resets still yield a pronounced performance improvement, underscoring the robustness and general applicability of our method for improving data quality in massively parallel on-policy RL.
+5.4 Scaling with Parallel Environments and Overcoming Performance Saturation
+Figure 5 : Wall-clock time to convergence versus number of parallel environments ( N N ) for (a) StackCube-v1 and (b) Unitree G1 Transport Box
+A key challenge in massively parallel RL is effectively utilizing increased parallelism. SAPG [ 25 ] , shows that beyond a threshold, additional environments may not reduce wall-clock time and may even hurt performance due to higher gradient variance or communication overhead. We address this issue and show that staggered resets improve convergence speed across a wide range of N N , yielding a higher marginal utility of increased environment parallelism.
+Figure 5 shows the wall-clock time required to reach a fixed convergence threshold (70% success rate) as a function of the number of parallel environments N N . Results are shown for two representative tasks: StackCube-v1 (Figure 5 a) and Unitree G1 Transport Box (Figure 5 b).
+For Naive PPO (blue curves), increasing parallel environments ( N N ) initially speeds up wall-clock convergence. However, this benefit saturates or even reverses at larger N N (e.g., beyond N ≈ 1024 N\approx 1024 for StackCube-v1 , Figure 5 a; degrading sharply at N = 6144 N=6144 for Unitree G1 Transport Box , Figure 5 b). Hence, while data throughput rises, learning efficiency diminishes due to temporally homogeneous from many synchronously reset environments, offsetting parallelism gains. Conversely, Staggered PPO (red curves) demonstrates superior scaling, with wall-clock convergence time continuing to decrease as N N increases across all tested values, even beyond 6000 environments.
+6 Discussion
+Our investigation reveals a significant challenge in modern massively parallel on-policy RL. The cyclical nonstationarity introduced by synchronous environment resets when coupled with short rollouts ( K ≪ H K\ll H ) inadvertently biases the learning signal by repeatedly oversampling states from the initial segments of episodes. This bias can detrimentally affect learning stability, convergence speed, and ultimate policy quality, leading to issues like value function divergence and catastrophic forgetting, as we quantitatively demonstrate in Appendix E .
+Staggered resets directly address this nonstationarity without any changes to the core learning algorithm. By deliberately initializing parallel environments at varied effective time steps within the task horizon, we ensure that each training batch encompasses a temporally diverse set of experiences. This creates a more stationary and representative data distribution for the learner. The state visitation KDEs (Figure 3 ) offer compelling visual evidence: staggered resets with short rollouts yield broad and stable state coverage, closely emulating the desirable properties of much longer rollouts, whereas naive short rollouts suffer from erratic, cycling state distributions.
+Crucially, our work also provides empirical justification for focusing on the short-rollout ( K ≪ H K\ll H ) regime. As shown in our appendix experiments (Table 1 ), this regime is not merely a heuristic but is often optimal for wall-clock efficiency. On challenging tasks like StackCube-v1 , short rollouts ( K = 8 − 16 K=8-16 ) converge 2-3 × \times faster than long rollouts while achieving the same or better final performance, reinforcing that addressing issues within this specific setting is of high practical importance.
+The illustrative toy experiments (Section 4 ) further characterize the conditions where staggered resets are most impactful. Specifically, tasks with longer horizons relative to the rollout length, more deterministic (homogeneous) reset states, and weaker intrinsic task curricula (e.g., where agents are not strictly forced to master early skills to progress) show pronounced benefits from the explicit temporal diversification that staggering provides.
+A key practical advantage of staggered resets is their ability to enhance the scalability of on-policy RL in massively parallel settings (Section 5.4 , Figure 5 ). While naive PPO often encounters diminishing returns or even performance degradation as the number of parallel environments grows—likely due to increasingly redundant data—staggered resets facilitate continued improvements in wall-clock convergence time. This indicates a more effective utilization of parallel compute resources, as the increased data volume is also more diverse and informative.
+In conclusion, staggered resets provide a robust, easily implementable, and computationally inexpensive method to significantly enhance the performance and scalability of on-policy RL. Its benefits are algorithm-agnostic, improving performance for both PPO and more recent methods like SAPG (Section 5.3.2 ). By directly addressing the issue of cyclical data nonstationarity, this technique allows for more stable value estimation, faster convergence, and better final policies, paving the way for more effective learning in complex, long-horizon tasks.
+7 Acknowledgements
+Stone Tao is supported in part by the NSF Graduate Research Fellowship Program grant under grant No. DGE2038238.
+References
+[1] Erwin Coumans and Yunfei Bai. Pybullet, a python module for physics simulation for games, robotics and machine learning. http://pybullet.org , 2016–2021.
+[2] Lasse Espeholt, Hubert Soyer, Rémi Munos, Karen Simonyan, Volodymyr Mnih, Tom Ward, Yotam Doron, Vlad Firoiu, Tim Harley, Iain Dunning, Shane Legg, and Koray Kavukcuoglu. IMPALA: scalable distributed deep-rl with importance weighted actor-learner architectures. In Jennifer G. Dy and Andreas Krause (eds.), Proceedings of the 35th International Conference on Machine Learning, ICML 2018, Stockholmsmässan, Stockholm, Sweden, July 10-15, 2018 , volume 80 of Proceedings of Machine Learning Research , pp. 1406–1415. PMLR, 2018. URL http://proceedings.mlr.press/v80/espeholt18a.html .
+[3] C Daniel Freeman, Erik Frey, Anton Raichuk, Sertan Girgin, Igor Mordatch, and Olivier Bachem. Brax–a differentiable physics engine for large scale rigid body simulation. In Thirty-fifth Conference on Neural Information Processing Systems Datasets and Benchmarks Track (Round 1) , 2021.
+[4] Jiayuan Gu, Fanbo Xiang, Xuanlin Li, Zhan Ling, Xiqiang Liu, Tongzhou Mu, Yihe Tang, Stone Tao, Xinyue Wei, Yunchao Yao, Xiaodi Yuan, Pengwei Xie, Zhiao Huang, Rui Chen, and Hao Su. Maniskill2: A unified benchmark for generalizable manipulation skills. In International Conference on Learning Representations , 2023.
+[5] Ankur Handa, Arthur Allshire, Viktor Makoviychuk, Aleksei Petrenko, Ritvik Singh, Jingzhou Liu, Denys Makoviichuk, Karl Van Wyk, Alexander Zhurkevich, Balakumar Sundaralingam, Yashraj Narang, Jean-Francois Lafleche, Dieter Fox, and Gavriel State. Dextreme: Transfer of agile in-hand manipulation from simulation to reality. arXiv , 2022.
+[6] Dan Horgan, John Quan, David Budden, Gabriel Barth-Maron, Matteo Hessel, Hado van Hasselt, and David Silver. Distributed prioritized experience replay. In 6th International Conference on Learning Representations, ICLR 2018, Vancouver, BC, Canada, April 30 - May 3, 2018, Conference Track Proceedings . OpenReview.net, 2018. URL https://openreview.net/forum?id=H1Dy---0Z .
+[7] James Kirkpatrick, Razvan Pascanu, Neil Rabinowitz, Joel Veness, Guillaume Desjardins, Andrei A Rusu, and K Milan. Overcoming catastrophic forgetting in neural networks. Proceedings of the national academy of sciences , 114(13):3521–3526, 2017.
+[8] Jens Kober, J. Andrew Bagnell, and Jan Peters. Reinforcement learning in robotics: A survey. The International Journal of Robotics Research , 32(11):1238–1274, 2013.
+[9] Robert Tjarko Lange. Gymnax: Jax-based reinforcement learning environments, 2022. URL http://github.com/RobertTLange/gymnax .
+[10] Joonho Lee, Alexey Dosovitskiy, Dario Bellicoso, Vassilios Tsounis, Vladlen Koltun, and Marco Hutter. Learning agile and dynamic motor skills for legged robots. Sci. Robotics , 4(26), 2019. doi: 10.1126/SCIROBOTICS.AAU5872 . URL https://doi.org/10.1126/scirobotics.aau5872 .
+[11] Sergey Levine, Chelsea Finn, Trevor Darrell, and Pieter Abbeel. End-to-end training of deep visuomotor policies. In Journal of Machine Learning Research , volume 17, pp. 1–40, 2016.
+[12] Yunan Li, Viktor Makoviychuk, Yash Narang, Fabio Ramos, Marco Hutter, Arthur Allshire, and David Hoeller. Parallel advantage actor-critic for rapid end-to-end robotics training. IEEE Robotics and Automation Letters , 8(11):7113–7120, 2023.
+[13] Toru Lin, Kartik Sachdev, Linxi Fan, Jitendra Malik, and Yuke Zhu. Sim-to-real reinforcement learning for vision-based dexterous manipulation on humanoids. arXiv:2502.20396 , 2025.
+[14] Viktor Makoviychuk, Lukasz Wawrzyniak, Yunrong Guo, Michelle Lu, Kier Storey, Miles Macklin, David Hoeller, Nikita Rudin, Arthur Allshire, Ankur Handa, et al. Isaac gym: High performance gpu-based physics simulation for robot learning. In Thirty-fifth Conference on Neural Information Processing Systems Datasets and Benchmarks Track (Round 1) , 2021.
+[15] Gabriel Margolis, Ge Yang, Kartik Paigwar, Tao Chen, and Pulkit Agrawal. Rapid locomotion via reinforcement learning. In Robotics: Science and Systems , 2022.
+[16] Mayank Mittal, Calvin Yu, Qinxi Yu, Jingzhou Liu, Nikita Rudin, David Hoeller, Jia Lin Yuan, Ritvik Singh, Yunrong Guo, Hammad Mazhar, Ajay Mandlekar, Buck Babich, Gavriel State, Marco Hutter, and Animesh Garg. Orbit: A unified simulation framework for interactive robot learning environments. IEEE Robotics and Automation Letters , 8(6):3740–3747, 2023. doi: 10.1109/LRA.2023.3270034 .
+[17] Volodymyr Mnih, Adria Puigdomenech Badia, Mehdi Mirza, Alex Graves, Timothy Lillicrap, Tim Harley, David Silver, and Koray Kavukcuoglu. Asynchronous methods for deep reinforcement learning. In International conference on machine learning , pp. 1928–1937. PMLR, 2016.
+[18] Arun Nair, Praveen Srinivasan, Sam Blackwell, Cagdas Alcicek, Rory Fearon, Alessandro De Maria, Vedavyas Panneershelvam, Mustafa Suleyman, Charles Beattie, Stig Petersen, Shane Legg, Volodymyr Mnih, Koray Kavukcuoglu, and David Silver. Massively parallel methods for deep reinforcement learning. CoRR , abs/1507.04296, 2015. URL http://arxiv.org/abs/1507.04296 .
+[19] Evgenii Nikishin, Junhyuk Oh, Georg Ostrovski, Mohammad Gheshlaghi Azar, Hado van Hasselt, and Doina Lee. The primacy bias in deep reinforcement learning. arXiv preprint arXiv:2205.07803 , 2022.
+[20] Alexander Nikulin, Vladislav Kurenkov, Ilya Zisman, Viacheslav Sinii, Artem Agarkov, and Sergey Kolesnikov. XLand-minigrid: Scalable meta-reinforcement learning environments in JAX. In Intrinsically-Motivated and Open-Ended Learning Workshop, NeurIPS2023 , 2023. URL https://openreview.net/forum?id=xALDC4aHGz .
+[21] Nikita Rudin, David Hoeller, Philipp Reist, and Marco Hutter. Learning to walk in minutes using massively parallel deep reinforcement learning. In Aleksandra Faust, David Hsu, and Gerhard Neumann (eds.), Proceedings of the 5th Conference on Robot Learning , volume 164 of Proceedings of Machine Learning Research , pp. 91–100. PMLR, 08–11 Nov 2022. URL https://proceedings.mlr.press/v164/rudin22a.html .
+[22] John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. Proximal policy optimization algorithms. CoRR , abs/1707.06347, 2017. URL http://arxiv.org/abs/1707.06347 .
+[23] Max Schwarzer, Johan Samir Obando Ceron, Aaron Courville, Marc G Bellemare, Rishabh Agarwal, and Pablo Samuel Castro. Bigger, better, faster: Human-level Atari with human-level efficiency. In Andreas Krause, Emma Brunskill, Kyunghyun Cho, Barbara Engelhardt, Sivan Sabato, and Jonathan Scarlett (eds.), Proceedings of the 40th International Conference on Machine Learning , volume 202 of Proceedings of Machine Learning Research , pp. 30365–30380. PMLR, 23–29 Jul 2023. URL https://proceedings.mlr.press/v202/schwarzer23a.html .
+[24] Ritvik Singh, Arthur Allshire, Ankur Handa, Nathan Ratliff, and Karl Van Wyk. Dextrah-rgb: Visuomotor policies to grasp anything with dexterous hands, 2025. URL https://arxiv.org/abs/2412.01791 .
+[25] Jayesh Singla, Ananye Agarwal, and Deepak Pathak. Sapg: Split and aggregate policy gradients. In Proceedings of the 41st International Conference on Machine Learning (ICML 2024) , Proceedings of Machine Learning Research, Vienna, Austria, July 2024. PMLR.
+[26] Stone Tao, Fanbo Xiang, Arth Shukla, Yuzhe Qin, Xander Hinrichsen, Xiaodi Yuan, Chen Bao, Xinsong Lin, Yulin Liu, Tse kai Chan, Yuan Gao, Xuanlin Li, Tongzhou Mu, Nan Xiao, Arnav Gurha, Viswesh Nagaswamy Rajesh, Yong Woo Choi, Yen-Ru Chen, Zhiao Huang, Roberto Calandra, Rui Chen, Shan Luo, and Hao Su. Maniskill3: Gpu parallelized robotics simulation and rendering for generalizable embodied ai. Robotics: Science and Systems , 2025.
+[27] Emanuel Todorov, Tom Erez, and Yuval Tassa. Mujoco: A physics engine for model-based control. In 2012 IEEE/RSJ International Conference on Intelligent Robots and Systems , pp. 5026–5033. IEEE, 2012. doi: 10.1109/IROS.2012.6386109 .
+[28] Saran Tunyasuvunakool, Alistair Muldal, Yotam Doron, Siqi Liu, Steven Bohez, Josh Merel, Tom Erez, Timothy Lillicrap, Nicolas Heess, and Yuval Tassa. dm_control: Software and tasks for continuous control. Software Impacts , 6:100022, 2020. ISSN 2665-9638. doi: https://doi.org/10.1016/j.simpa.2020.100022 . URL https://www.sciencedirect.com/science/article/pii/S2665963820300099 .
+[29] Fanbo Xiang, Yuzhe Qin, Kaichun Mo, Yikuan Xia, Hao Zhu, Fangchen Liu, Minghua Liu, Hanxiao Jiang, Yifu Yuan, He Wang, Li Yi, Angel X. Chang, Leonidas J. Guibas, and Hao Su. SAPIEN: A simulated part-based interactive environment. In The IEEE Conference on Computer Vision and Pattern Recognition (CVPR) , June 2020.
+[30] Jie Xu, Viktor Makoviychuk, Yashraj Narang, Fabio Ramos, Wojciech Matusik, Animesh Garg, and Miles Macklin. Accelerated policy learning with parallel differentiable simulation. In International Conference on Learning Representations , 2021.
+[31] Tianhe Yu, Deirdre Quillen, Zhanpeng He, Ryan Julian, Karol Hausman, Chelsea Finn, and Sergey Levine. Meta-world: A benchmark and evaluation for multi-task and meta reinforcement learning. In Conference on Robot Learning (CoRL) , 2019. URL https://arxiv.org/abs/1910.10897 .
+[32] Kevin Zakka, Baruch Tabanpour, Qiayuan Liao, Mustafa Haiderbhai, Samuel Holt, Jing Yuan Luo, Arthur Allshire, Erik Frey, Koushil Sreenath, Lueder A. Kahrs, Carlo Sferrazza, Yuval Tassa, and Pieter Abbeel. Mujoco playground: An open-source framework for gpu-accelerated robot learning and sim-to-real transfer., 2025. URL https://github.com/google-deepmind/mujoco_playground .
+Appendix A Motivating Experiments
+A.1 Empirical Motivation for the K ≪ H K\ll H Regime
+To motivate the massively parallel short-rollout regime, we sweep K ∈ { 1 , 2 , 4 , 8 , 16 , 32 , 64 , 100 } K\in\{1,2,4,8,16,32,64,100\} on StackCube-v1 ( H = 100 H{=}100 ). Each configuration is trained for 100M steps across three seeds with identical hyperparameters. Short rollouts ( K = 8 K{=}8 – 16 16 ) reach the same or better final reward as long rollouts while converging 2 2 – 3 × 3\times faster in wall-clock time, confirming the practical relevance of K ≪ H K\ll H in massively parallel on-policy RL.
+Table 1: Performance sweep over rollout length K K on StackCube-v1 . Best results ( K = 8 K{=}8 – 16 16 ) in bold .
+(a) Final reward after 100M environment steps.
+Metric 1 2 4 8 16 32 64 100
+Staggered 0.38 ± \pm 0.06 0.47 ± \pm 0.01 0.70 ± \pm 0.00 0.74 ± \pm 0.00 0.72 ± \pm 0.03 0.75 ± \pm 0.02 0.71 ± \pm 0.03 0.70 ± \pm 0.02
+Naive 0.27 ± \pm 0.17 0.36 ± \pm 0.12 0.47 ± \pm 0.02 0.62 ± \pm 0.01 0.72 ± \pm 0.02 0.79 ± \pm 0.03 0.71 ± \pm 0.03 0.70 ± \pm 0.02
+(b) Environment steps (millions) to reach >75% success rate.
+Metric 1 2 4 8 16 32 64 100
+Staggered DNC DNC DNC 16.2 ± \pm 0.2 17.2 ± \pm 0.1 23.2 ± \pm 1.4 50.1 ± \pm 5.6 49.6 ± \pm 9.9
+Naive DNC DNC DNC 35.8 ± \pm 4.5 18.5 ± \pm 2.1 24.1 ± \pm 1.9 50.5 ± \pm 6.2 49.6 ± \pm 9.9
+(c) Wall-clock time (minutes) to reach >75% success rate.
+Metric 1 2 4 8 16 32 64 100
+Staggered DNC DNC DNC 16.6 ± \pm 3.2 15.3 ± \pm 1.0 22.5 ± \pm 2.3 40.0 ± \pm 8.7 42.6 ± \pm 8.7
+Naive DNC DNC DNC 26.2 ± \pm 2.1 31.5 ± \pm 13.6 30.0 ± \pm 11.9 41.1 ± \pm 4.5 43.2 ± \pm 9.9
+Observation. The fastest convergence is achieved with short rollouts ( K = 8 K{=}8 – 16 16 ) on an NVIDIA RTX-4090 GPU, matching Rudin et al. (2021) and Singla et al. (2024). Training with K = 1 K{=}1 – 4 4 fails to converge (DNC). Final reward saturates beyond K = 8 K{=}8 , reinforcing that modern massively parallel on-policy systems naturally operate in the K ≪ H K\ll H regime.
+Appendix B Implementation Details
+B.1 Staggered Reset Implementation Details
+The staggered reset mechanism aims to distribute the effective starting timesteps of the N N parallel environments across the task horizon H H . This was achieved by dividing environments into N B = ⌈ H / K ⌉ N_{B}=\lceil H/K\rceil groups, with each group j j starting its first "effective" episode step after an initial offset of j ⋅ K j\cdot K simulation steps (typically performed with random actions or the initial policy). This ensures that each PPO batch contains data from various segments of the task horizon.
+B.2 Details on Toy Environments
+The toy environments described in Section 4 were designed to isolate and study the effects of data nonstationarity under different environmental conditions. See Table 2 for the hyperparameters chosen for PPO in the toy environment. We describe more concretely the ablation and environment implementation details below.
+B.2.1 Environment Dynamics
+The environment is a 1-dimensional chain of B B discrete levels or "blocks". An episode lasts for a maximum of H H time steps. Each level b ∈ { 0 , … , B − 1 } b\in\{0,\dots,B-1\} covers L = H / B L=H/B steps. The agent’s state s t s_{t} is its current level index b t = ⌊ elapsed_steps t / L ⌋ b_{t}=\lfloor\text{elapsed\_steps}_{t}/L\rfloor . At each time step t t , the agent, being in level b t b_{t} , chooses an action a t a_{t} from a discrete set of A c A_{c} categories (e.g., A c = 20 A_{c}=20 ). Each level b b has a pre-assigned target action a b ∗ ∈ { 0 , … , A c − 1 } a^{*}_{b}\in\{0,\dots,A_{c}-1\} . The reward function is:
+r ⁡ ( s t , a t ) = { + 0.5 if ​ a t = a b t ∗ − 0.5 if ​ a t ≠ a b t ∗ r(s_{t},a_{t})=\begin{cases}+0.5&\text{if }a_{t}=a^{*}_{b_{t}}\\ -0.5&\text{if }a_{t}\neq a^{*}_{b_{t}}\end{cases}
+The episode terminates if elapsed_steps t ≥ H \text{elapsed\_steps}_{t}\geq H .
+B.2.2 Further Details on Ablations on Toy Environments
+The following parameters were varied to create the different experimental conditions shown in Figure 2 :
+•
+Horizon Length ( H H vs. K K ): (Figure 2 a) The task horizon H H (max_steps in code) was varied across values [50, 100, 200, 300, 400, 500]. The PPO rollout length K K (num_steps in PPO loop, i.e., buffer size per environment before update) was kept fixed at K = 5 K=5 . The block length L L was also fixed at 5 5 . For this experiment, skill gating was moderate ( p prog = 0.5 p_{\text{prog}}=0.5 , k mastery = 3 k_{\text{mastery}}=3 ) and reset was deterministic ( λ R = 0 \lambda_{R}=0 ).
+•
+Reset Stochasticity/Homogeneity ( λ R \lambda_{R} ): (Figure 2 b) Upon episode termination, the reset mechanism was varied. The parameter λ R \lambda_{R} (reset_stochasticity_lambda in code) controls the mean of a Poisson distribution from which the starting block b 0 b_{0} is sampled, i.e., b 0 ∼ Poisson ​ ( λ R ) b_{0}\sim\text{Poisson}(\lambda_{R}) , clamped to [ 0 , B − 1 ] [0,B-1] . λ R = 0 \lambda_{R}=0 corresponds to a deterministic reset to b 0 = 0 b_{0}=0 . The "Reset Homogeneity" axis in the plot is 2.0 − λ R 2.0-\lambda_{R} for visualization purposes (higher values = more deterministic starts at b 0 = 0 b_{0}=0 ). λ R \lambda_{R} was varied in [ 0.0 , 0.1 , … , 1.0 ] [0.0,0.1,\dots,1.0] . For this experiment, H = 50 H=50 , L = 5 L=5 , K = 5 K=5 , p prog = 1.0 p_{\text{prog}}=1.0 (easy progression), k mastery = 3 k_{\text{mastery}}=3 .
+•
+Skill Gating Dynamics ( p prog p_{\text{prog}} ): (Figure 2 c) Progression from the current block b b to b + 1 b+1 (when enough steps within block b b have nominally passed to enter b + 1 b+1 ) occurs if either:
+1.
+The agent has achieved "mastery" in block b b , defined as making at least k mastery k_{\text{mastery}} correct actions a b ∗ a^{*}_{b} within block b b during the current episode. ( k mastery = 3 k_{\text{mastery}}=3 was used).
+2.
+A random chance p prog p_{\text{prog}} for unconditional progression succeeds.
+The probability p prog p_{\text{prog}} (progression_prob in code) was varied in [ 0.0 , 0.1 , … , 1.0 ] [0.0,0.1,\dots,1.0] . p prog = 0 p_{\text{prog}}=0 means hard gating requiring mastery. For this experiment, H = 200 H=200 , L = 5 L=5 , K = 5 K=5 , λ R = 0 \lambda_{R}=0 .
+Table 2: PPO and Environment Hyperparameters for Toy Environment Experiments. Shaded rows categorize parameters. Values listed are defaults; specific sweeps varied H H , p prog p_{\text{prog}} , or λ R \lambda_{R} as detailed in text and figures.
+Hyperparameter Value
+PPO Algorithm Core Settings
+Learning Rate 3 × 10 − 4 3\times 10^{-4}
+Discount Factor ( γ \gamma ) 0.99
+GAE Lambda ( λ \lambda ) 0.95
+PPO Rollout Length ( K K ) 5 steps per environment
+Number of Parallel Environments ( N N ) 512
+Total Training Updates 150
+Update Epochs 4
+Number of Minibatches 4 (Minibatch size: ( 512 × 5 ) / 4 = 640 (512\times 5)/4=640 )
+PPO Clipping Coefficient ( ϵ \epsilon ) 0.2
+Value Function Loss Coefficient 0.5
+Entropy Bonus Coefficient 0.01
+Max Gradient Norm 0.5
+Network Architecture (Actor & Critic MLP)
+Input Current block index (integer state)
+Embedding Layer Input block index to 64-dim embedding
+Hidden Layers 4
+Units per Hidden Layer 256
+Activation Function ReLU
+Policy Output Categorical distribution over actions
+Value Output Scalar state value
+Optimization
+Optimizer Adam
+Toy Environment Base Parameters (Defaults for Sweeps)
+Episode Horizon ( H H ) Varied (e.g., 50, 100, 200, 375 for specific experiments)
+Block Length ( L L ) 5 steps
+Number of Action Categories ( A c A_{c} ) 20
+Reward for Correct Action +0.5
+Reward for Incorrect Action -0.5
+Success Definition Agent is in the final block at episode end
+Skill Gating: Progression Prob. ( p prog p_{\text{prog}} ) Varied (0.0 to 1.0)
+Skill Gating: Mastery Threshold ( k mastery k_{\text{mastery}} ) 3 correct actions
+Reset Stochasticity ( λ R \lambda_{R} ) Varied (Poisson mean for start block, 0.0 for deterministic)
+Staggered Resets Mechanism (When Enabled)
+Number of Stagger Blocks ( N B N_{B} ) ⌈ H / K ⌉ = ⌈ Episode Horizon / 5 ⌉ \lceil H/K\rceil=\lceil\text{Episode Horizon}/5\rceil
+Stagger Step Size ( S S ) K = 5 K=5
+B.3 Implementation Details and Hyperparameters for ManiSkill Experiments
+This section details the Proximal Policy Optimization (PPO) configuration for experiments on ManiSkill robotics tasks (Section 5 ), utilizing ManiSkill3 [ 26 ] for GPU-accelerated simulation. The exact PPO implementation is based on the one provided by ManiSkill3 baselines, which is based on LeanRL and CleanRL. Table 3 provides a comprehensive list of hyperparameters.
+Table 3: PPO Hyperparameters for ManiSkill Experiments. Common settings are listed first, followed by per-environment variations where applicable. Shaded rows categorize parameters.
+Hyperparameter Value / Per-Environment Specification
+PPO Algorithm Core Settings
+Learning Rate 3 × 10 − 4 3\times 10^{-4}
+Update Epochs 4
+Number of Minibatches 32
+PPO Clipping Coefficient ( ϵ \epsilon ) 0.2
+Value Function Loss Coefficient 0.5
+Entropy Bonus Coefficient 0.005
+Max Gradient Norm 0.5
+Advantage Normalization True (Per minibatch)
+Target KL for Early Stopping 0.1
+Network Architecture (Actor & Critic MLP)
+Hidden Layers 3
+Units per Hidden Layer [256, 256, 256]
+Activation Function Tanh
+Weight Initialization Orthogonal
+Policy Output Gaussian mean, learnable state-independent log std. dev.
+Optimization
+Optimizer Adam
+Adam Epsilon 1 × 10 − 5 1\times 10^{-5}
+Learning Rate Annealing False
+Environment Interaction & Data Collection (Common)
+Total Training Timesteps 2 × 10 8 2\times 10^{8}
+Partial Resets (Training) True
+Evaluation Environments 128
+Evaluation Partial Resets False
+Observation Normalization Via environment wrappers / running mean & std
+Reward Scaling Environment-dependent (aim for std approx. 1)
+Staggered Resets Mechanism (When Enabled)
+Staggering Mode Uniform distribution of start times
+Number of Stagger Blocks ( N B N_{B} ) ⌈ H / K ⌉ \lceil H/K\rceil (Task Horizon / Rollout Length)
+Stagger Step Size ( S S ) K K (Rollout Length)
+Per-Environment Specific Hyperparameters
+Parameter Values for: StackCube / PushT / AnymalC / HumanoidWalk
+/ TwoRobotCube / UnitreeBox
+Rollout Length ( K K ) 8 / 8 / 16 / 64 / 16 / 32
+Task Horizon ( H H ) 100 / 100 / 200 / 1000 / 100 / 500
+Discount Factor ( γ \gamma ) 0.8 / 0.99 / 0.99 / 0.97 / 0.8 / 0.8
+GAE Lambda ( λ \lambda ) 0.9 / 0.9 / 0.95 / 0.9 / 0.9 / 0.9
+Num. Parallel Env. ( N N ) 4096 / 4096 / 512 / 4096 / 2048 / 1024
+B.4 Implementation Details and Hyperparameters for SAPG Experiments
+This section details the configuration for the experiments on the AllegroKuka dexterous manipulation tasks (Section 5.3), which use the Split and Aggregate Policy Gradients (SAPG) algorithm. The experiments were conducted using the IsaacGym simulator. To ensure a fair comparison and isolate the effect of staggered resets, we adopt the official hyperparameters reported in the original SAPG paper [ 25 ] . Table 4 provides a comprehensive list of these hyperparameters. Our method introduces only the staggered reset mechanism on top of this baseline.
+Table 4: SAPG Hyperparameters for AllegroKuka Experiments, based on [ 25 ] . Shaded rows categorize parameters.
+Hyperparameter Value
+SAPG Algorithm Core Settings
+Learning Rate 1 × 10 − 4 1\times 10^{-4}
+Update Epochs 2
+Mini-batch Size Num. Parallel Env. × \times 4
+Clipping Coefficient ( ϵ \epsilon ) 0.1
+Value Function Loss Coefficient 4.0
+Entropy Bonus Coefficient 0 (default, see [ 25 ] for tuning)
+Max Gradient Norm 1.0
+KL Threshold for LR Update 0.016
+Bounds Loss Coefficient 0.0001
+Network Architecture (Recurrent Actor & Critic)
+Observation Preprocessor MLP with hidden layers [768, 512, 256]
+Policy/Value Core 1-layer LSTM with 768 hidden units
+Activation Function ELU
+Policy Output Gaussian mean, learnable state-independent std. dev.
+Optimization
+Optimizer Adam
+Environment Interaction & Data Collection
+Number of Parallel Env. ( N N ) 24576
+Rollout Length ( K K ) 16
+Discount Factor ( γ \gamma ) 0.99
+GAE Lambda ( λ \lambda ) 0.95
+LSTM Sequence Length 16
+Staggered Resets Mechanism (When Enabled)
+Staggering Mode Uniform distribution of start times
+Number of Stagger Blocks ( N B N_{B} ) ⌈ H / K ⌉ \lceil H/K\rceil (Task Horizon / Rollout Length)
+Stagger Step Size ( S S ) K K (Rollout Length)
+Appendix C Additional Results on Toy Environments
+To further illustrate the impact of synchronous versus staggered resets on the data distribution and learning progress, we visualize the training dynamics in one of the toy environments (specifically, H = 200 , L = 5 , K = 5 , p prog = 0.5 , λ R = 0 H=200,L=5,K=5,p_{\text{prog}}=0.5,\lambda_{R}=0 ). Figure 6 shows the training average accuracy and the mean distribution of environments across different blocks (states) over the course of training updates. For these experiments, we define accuracy as the rolling percentage of correct one-hot action guesses from the PPO agent.
+Figure 6 : Comparison of training dynamics in a toy environment with (a, c) naive synchronous resets versus (b, d) staggered resets. (a) & (b): Training average accuracy over 150 PPO updates. With naive resets (a), accuracy is unstable and struggles to converge. With staggered resets (b), accuracy rises quickly and stabilizes at a high level. (c) & (d): Heatmaps showing the mean number of environments occupying each block (y-axis) at each PPO update index (x-axis). (c) With naive synchronous resets, environments progress through blocks in tight, synchronized waves. After approximately 40 updates (when H / K = 200 / 5 = 40 H/K=200/5=40 rollouts complete an episode), all environments abruptly reset to block 0, leading to a cyclical pattern where training batches are temporally homogeneous (all early-episode, then all mid-episode, etc.). (d) With staggered resets, the distribution of environments across blocks is far more uniform at any given update index. This indicates that each training batch contains a mix of experiences from different stages of the episode, leading to a more stationary data distribution for the learner.
+Subplots (c) and (d) in Figure 6 are heatmaps where the x-axis represents the PPO training update index, the y-axis represents the block index (state) within the toy environment’s episode, and the color intensity indicates the mean number of parallel environments present in that block at that specific training update.
+Naive Synchronous Resets (Figure 6 c)
+The heatmap for naive synchronous resets clearly shows distinct diagonal bands. Each band signifies that the cohort of parallel environments is synchronously progressing through the episode’s blocks. A crucial observation is the abrupt termination of these bands followed by an immediate restart from block 0 (the bottom of the y-axis). This occurs approximately every 40 updates, corresponding to the episode horizon ( H = 200 H=200 ) divided by the rollout length ( K = 5 K=5 ). This pattern visually confirms the cyclical nonstationarity discussed in Section 3.2 : at any given update, the training batch is predominantly composed of states from a narrow segment of the episode, and this segment predictably cycles. For instance, for updates 1-5, data is from blocks near 0-4; for updates 35-40, data is from blocks near 35-39; then at update 41, data abruptly shifts back to blocks 0-4.
+Staggered Resets (Figure 6 d)
+In contrast, the heatmap for staggered resets shows a much more diffuse and uniform pattern. While environments still progress through blocks (indicated by the general upward-right trend), there is no global, abrupt reset of all environments. At any given PPO update index, environments are distributed across a wide range of blocks. This means that each training batch collected under staggered resets contains a temporally diverse mix of experiences—some from early parts of episodes, some from middle, and some from later parts. This significantly reduces the cyclical nonstationarity of the data fed to the PPO algorithm.
+Impact on Learning (Figure 6 a and 6 b)
+The consequences of these different state visitation dynamics are evident in the training accuracy plots. With naive synchronous resets (Figure 6 a), the learning curve for average accuracy is highly erratic, exhibiting periodic dips and slow overall improvement, struggling to consistently achieve high accuracy. This instability likely results from the PPO learner trying to adapt to the rapidly shifting data distributions. Conversely, with staggered resets (Figure 6 b), the average accuracy rises smoothly and rapidly, quickly converging to a high and stable level. This demonstrates that providing the learner with more temporally diverse and stationary batches facilitates more effective and stable learning.
+C.1 State Visitation Distribution Analysis
+We provide further detail on the state visitation dynamics in our toy environments by visualizing the mean environment block distribution over training updates (similar to Figure 6 c and 6 d) while systematically varying key environmental parameters. For all visualizations in this section, the PPO rollout length K = 5 K=5 , number of parallel environments N = 512 N=512 , total training updates shown are 150, environment block length L = 5 L=5 , number of action categories A c = 20 A_{c}=20 , and mastery threshold k mastery = 3 k_{\text{mastery}}=3 , unless specified otherwise. Base PPO hyperparameters are detailed in Appendix B.2 . Each figure’s top row shows results for naive synchronous resets, and the bottom row shows results for staggered resets.
+C.2 Impact of Progression Probability ( p prog p_{\text{prog}} )
+Figure 7 illustrates how the probability of unconditional progression, p prog p_{\text{prog}} , affects state visitation. The experiment uses a fixed horizon H = 200 H=200 and deterministic resets ( λ R = 0 \lambda_{R}=0 ).
+Figure 7 : Mean environment block distribution over training for varying progression probabilities ( p prog p_{\text{prog}} ). Top Row (Non-Staggered): From left to right, p prog = 0.0 , 0.5 , 1.0 p_{\text{prog}}=0.0,0.5,1.0 . Bottom Row (Staggered): From left to right, p prog = 0.0 , 0.5 , 1.0 p_{\text{prog}}=0.0,0.5,1.0 . With non-staggered resets, low p prog p_{\text{prog}} (hard skill gating) leads to environments bunching at early blocks, with sparse exploration of later stages. As p prog p_{\text{prog}} increases, environments progress more freely, but the strong cyclical reset pattern remains. With staggered resets, coverage is more uniform across updates regardless of p prog p_{\text{prog}} , though higher p prog p_{\text{prog}} allows environments to explore the full range of blocks more rapidly within their individual (staggered) episode timelines.
+Non-Staggered Resets (Top Row):
+•
+p prog = 0.0 p_{\text{prog}}=0.0 (Left): With hard skill gating, environments get stuck at early blocks if they fail to achieve mastery. The heatmap shows most environments concentrated at very low block indices, with only very few managing to progress. The cyclical reset pattern is still evident for those that do run the full course or get reset.
+•
+p prog = 0.5 p_{\text{prog}}=0.5 (Center): Partial random progression allows more environments to reach later blocks, but the density remains higher at earlier stages due to the gating. The cyclical nature of resets is clear.
+•
+p prog = 1.0 p_{\text{prog}}=1.0 (Right): Environments progress freely through blocks irrespective of mastery. This results in the most pronounced cyclical bands, as all environments synchronously march through the episode blocks and reset together.
+Staggered Resets (Bottom Row):
+Across all values of p prog p_{\text{prog}} , staggered resets maintain a significantly more uniform distribution of environments across different blocks at any given training update. While a lower p prog p_{\text{prog}} means individual environments might take longer or struggle more to traverse all blocks within their own episode lifetime, the staggering ensures that the batch fed to the learner still contains diverse experiences. The overall "texture" of the heatmap becomes denser as p prog p_{\text{prog}} increases, indicating that more environments are successfully exploring the full range of blocks over time, but the crucial within-batch temporal diversity is preserved by the staggered mechanism itself.
+C.3 Impact of Episode Horizon Length ( H H )
+Figure 8 shows the effect of varying the episode horizon length H H . For these plots, progression probability p prog = 0.5 p_{\text{prog}}=0.5 and reset stochasticity λ R = 0 \lambda_{R}=0 are fixed. The number of blocks B = H / L B=H/L changes with H H .
+Figure 8 : Mean environment block distribution over training for varying episode horizon lengths ( H H ). Top Row (Non-Staggered): From left to right, H = 10,150,375 H=10,150,375 . (Note: y-axis Block Index scales with H H ). Bottom Row (Staggered): From left to right, H = 10,150,375 H=10,150,375 . For non-staggered resets, shorter horizons ( H = 10 H=10 ) lead to very rapid cycles ( H / K = 10 / 5 = 2 H/K=10/5=2 updates per cycle). As H H increases, the period of these cycles becomes longer, potentially exacerbating learning instability. Staggered resets maintain uniform coverage irrespective of H H .
+Non-Staggered Resets (Top Row):
+•
+H = 10 H=10 (Left): With a very short horizon, the full episode cycle H / K = 10 / 5 = 2 H/K=10/5=2 updates. The cyclical pattern appears as very rapid, almost vertical bands. While cyclical, all parts of this very short episode are revisited extremely frequently. The y-axis shows only 2 blocks ( 10 / 5 10/5 ).
+•
+H = 150 H=150 (Center): The cycle period is 150 / 5 = 30 150/5=30 updates. Clear diagonal bands show synchronous progression and reset. The y-axis spans 30 blocks.
+•
+H = 375 H=375 (Right): The cycle period becomes 375 / 5 = 75 375/5=75 updates. The bands are elongated, indicating a longer time between revisiting the same episode phase. The y-axis spans 75 blocks. This long periodicity is hypothesized to be particularly detrimental.
+Staggered Resets (Bottom Row):
+Staggered resets consistently provide diverse state visitations within each batch, regardless of the horizon length H H . The heatmaps show that environments are distributed across the available blocks (which scale with H H ) at each update. This ensures the learner receives a more stationary data stream, which is particularly beneficial for longer horizons where the non-staggered approach suffers from infrequent revisitation of early-episode states.
+C.4 Impact of Reset Stochasticity ( λ R \lambda_{R} )
+Figure 9 visualizes the influence of reset stochasticity, λ R \lambda_{R} , which controls the mean of a Poisson distribution for sampling the starting block upon reset. Here, H = 200 H=200 and p prog = 0.5 p_{\text{prog}}=0.5 .
+Figure 9 : Mean environment block distribution over training for varying reset stochasticity ( λ R \lambda_{R} ). Top Row (Non-Staggered): From left to right, λ R = 0.0 , 1.0 , 2.0 \lambda_{R}=0.0,1.0,2.0 . Bottom Row (Staggered): From left to right, λ R = 0.0 , 1.0 , 2.0 \lambda_{R}=0.0,1.0,2.0 . For non-staggered resets, increasing λ R \lambda_{R} slightly "fuzzes" the start of each cycle after a mass reset, but the overall cyclical progression remains. Staggered resets maintain uniform coverage; λ R \lambda_{R} primarily influences the initial state distribution within each environment’s individual staggered timeline.
+Non-Staggered Resets (Top Row):
+•
+λ R = 0.0 \lambda_{R}=0.0 (Left): Deterministic reset to block 0. This results in the sharpest cyclical bands, as all environments restart precisely from the same initial state after completing an episode.
+•
+λ R = 1.0 \lambda_{R}=1.0 (Center) and λ R = 2.0 \lambda_{R}=2.0 (Right): Stochastic resets mean environments restart from a distribution of initial blocks centered around block 0 (due to Poisson sampling with mean λ R \lambda_{R} , then clamped). This causes the beginning of each major cycle (after most environments have run for H H steps) to appear slightly "fuzzier" or more spread out near block 0. However, once this initial phase passes, the environments that didn’t terminate early tend to re-synchronize in their progression, and the cyclical bands through the bulk of the episode remain prominent. The inherent reset stochasticity offers only a minor and temporary desynchronization.
+Staggered Resets (Bottom Row):
+With staggered resets, the distribution of environments across blocks remains largely uniform over updates, irrespective of λ R \lambda_{R} . The primary mechanism for achieving temporal diversity in batches is the explicit staggering of episode start times. The reset stochasticity parameter λ R \lambda_{R} further diversifies the exact starting block for an environment when its individual (staggered) episode concludes and it resets, but it does not fundamentally change the broad, uniform coverage ensured by the staggering mechanism itself. Staggered resets are effective even with deterministic environment resets ( λ R = 0.0 \lambda_{R}=0.0 ).
+These visualizations across different parameter sweeps consistently highlight the ability of staggered resets to create more temporally diverse and stationary training batches compared to naive synchronous resets, providing a more stable learning signal for the on-policy RL agent.
+Appendix D Wall-Time Results and Additional Analysis
+D.1 Wall-Time Analysis for Staggering Granularity ( N B N_{B} )
+A critical aspect of staggered resets is balancing the desired temporal diversity of training batches with the computational overhead associated with environment reset operations. While an ideal scenario might involve resetting each environment at a unique timestep (effectively N B ≈ N N_{B}\approx N , or even finer if N B ≈ H / sim_dt N_{B}\approx H/\text{sim\_dt} ), frequent, unbatched ‘env.reset()‘ calls can be costly, especially in GPU-accelerated simulations. The parameter N B N_{B} , representing the number of distinct stagger groups or "blocks," controls this trade-off. A smaller N B N_{B} means fewer, larger groups of environments are reset/advanced synchronously, reducing reset call frequency but potentially coarsening the approximation of a truly staggered (temporally diverse) data distribution.
+We empirically investigated this trade-off on the StackCube-v1 task ( H = 100 H=100 , with PPO rollout K = 8 K=8 , thus H / K ≈ 12.5 H/K\approx 12.5 ) by measuring the wall-clock time to reach a 70% success rate while varying N B N_{B} . Figure 10 illustrates the results.
+Figure 10 : Wall-clock time to convergence (70% success on StackCube-v1 ) as a function of the number of stagger blocks ( N B N_{B} ). Performance, measured by faster convergence (lower wall-clock time), improves significantly as N B N_{B} increases from 1 (naive synchronous resets) towards N B ≈ H / K N_{B}\approx H/K (here, H = 100 , K = 8 H=100,K=8 , so H / K ≈ 12.5 H/K\approx 12.5 ). Beyond this point, further increasing N B N_{B} yields diminishing returns or even a slight increase in wall-clock time, likely due to the overhead of managing more numerous, smaller reset groups outweighing marginal gains in temporal diversity. This demonstrates that a moderate number of stagger blocks (e.g., N B ≈ H / K N_{B}\approx H/K ) effectively balances temporal diversity benefits with wall-time efficiency, approximating a continuously staggered reset distribution without incurring prohibitive reset costs.
+The findings, shown in Figure 10 , indicate:
+•
+Few Blocks ( N B ≈ 1 N_{B}\approx 1 ): When N B = 1 N_{B}=1 , all environments are effectively synchronized, resembling the naive reset scheme. This results in the slowest wall-clock convergence due to the detrimental effects of cyclical batch nonstationarity.
+•
+Moderate Blocks ( N B ≈ H / K N_{B}\approx H/K ): As N B N_{B} increases, wall-clock time to convergence rapidly decreases. The optimal performance is typically observed when N B N_{B} is in the vicinity of H / K H/K . For StackCube-v1 with K = 8 K=8 , this optimal is around N B ≈ 10 − 13 N_{B}\approx 10-13 . This granularity provides sufficient temporal diversity in training batches to stabilize learning and accelerate convergence.
+•
+Many Blocks ( N B ≫ H / K N_{B}\gg H/K ): Further increasing N B N_{B} beyond H / K H/K leads to marginal improvements or even a slight degradation in wall-clock convergence time. While providing finer-grained staggering, the overhead of managing and executing resets for many small, distinct groups may start to outweigh the benefits from any additional (and likely minimal) gains in data diversity.
+This analysis demonstrates that a judicious choice of N B N_{B} , typically around H / K H/K , allows us to effectively approximate the benefits of a continuously staggered reset distribution (where each environment could theoretically start at any unique step within H H ) while maintaining wall-clock efficiency. This approach strikes a practical balance, achieving most of the sample efficiency gains from temporal diversity without incurring the potentially significant computational costs of excessively frequent or unbatched reset operations. The default setting in our experiments for staggering (see Appendix B.3 ) is chosen based on this principle, typically defaulting to ⌊ H / K ⌋ \lfloor H/K\rfloor .
+D.2 Wall-Clock Training Time for ManiSkill Environments
+Beyond improvements in sample efficiency (i.e., performance per environment step), staggered resets also demonstrate significant advantages in terms of wall-clock training time. Figure 11 presents a comparison of evaluation success rates against wall-clock time for several challenging ManiSkill tasks.
+Figure 11 : Comparison of evaluation success rates versus wall-clock training time for Staggered Resets (Ours, red) and Synchronous Resets (blue) on three ManiSkill tasks: AnymalC-Reach , UnitreeG1TransportBox , and StackCube . The x-axis represents wall-clock time (units may vary per plot, e.g., minutes or hours, but relative comparison is key). Staggered resets consistently achieve higher success rates faster, or reach comparable success rates in significantly less wall-clock time than synchronous resets. This highlights that the benefits of improved data quality and learning stability from staggered resets translate directly into more efficient use of compute time.
+As illustrated in Figure 11 , policies trained with staggered resets (red curves) consistently achieve target success rates in substantially less wall-clock time compared to those trained with naive synchronous resets (blue curves). For instance, in AnymalC-Reach , staggered resets reach over 80% success much earlier than synchronous resets begin to show significant learning. Similarly, for UnitreeG1TransportBox and StackCube , the learning curves for staggered resets are considerably steeper when plotted against wall time, indicating faster convergence to high-performing policies.
+This empirical evidence supports the conclusion that the improved sample efficiency and learning stability afforded by staggered resets directly translate into reduced overall training time, making the technique not only more data-efficient but also more computationally efficient in practice for achieving desired performance levels on complex robotics tasks. The overhead of managing staggered resets is outweighed by the gains from more effective learning per unit of time.
+Appendix E Quantitative Analysis of Cyclical Nonstationarity Effects
+In the main text (Sections 1, 3.2, and 4.2), we claim that the cyclical nonstationarity induced by synchronous resets can destabilize value function learning, induce policy oscillations, and cause catastrophic forgetting. This appendix provides direct quantitative evidence for these claims using the toy environment described in Section 4.1. We compare two settings: one using our proposed staggered resets and one using naive synchronous resets, with a moderate skill gate ( progression_prob=0.1 ) to highlight the differences.
+E.0.1 Metric Computation Details
+To substantiate our claims, we introduce three quantitative metrics computed during the toy environment training runs. The following descriptions detail their implementation.
+Value Function Estimation Error.
+To measure the stability of the critic network, we track the value function loss at each PPO update. This is computed as the Mean Squared Error (MSE) between the critic’s value predictions for the states in the rollout buffer, V ⁡ ( s t ) V(s_{t}) , and the empirical Monte-Carlo returns calculated via Generalized Advantage Estimation (GAE). Large spikes in this value indicate that the critic is struggling to predict returns, often due to a sudden shift in the underlying data distribution.
+Policy Oscillations.
+To quantify the magnitude of policy changes between updates, we measure the approximate KL divergence between the policy before an update ( π old \pi_{\text{old}} ) and the policy after the update ( π new \pi_{\text{new}} ). This is calculated as the mean squared difference between the log-probabilities of the actions taken during the rollout: 0.5 ⋅ 𝔼 ⁡ [ ( log ⁡ π new ​ ( a | s ) − log ⁡ π old ​ ( a | s ) ) 2 ] 0.5\cdot\mathbb{E}[(\log\pi_{\text{new}}(a|s)-\log\pi_{\text{old}}(a|s))^{2}] . Consistently high or spiky KL values suggest the agent is making large, unstable updates rather than smooth, incremental improvements.
+Catastrophic Forgetting.
+To directly measure the agent’s ability to retain knowledge of early-episode skills while training on late-episode data, we construct a "forgetting matrix." The process is as follows:
+1.
+At every training update t t , we record the agent’s average accuracy on each discrete block b b of the task, forming an accuracy matrix A ⁡ ( t , b ) A(t,b) .
+2.
+For each block, we compute the best-so-far accuracy achieved up to the current update: A best ​ ( t , b ) = max t ′ ≤ t ⁡ A ⁡ ( t ′ , b ) A_{\text{best}}(t,b)=\max_{t^{\prime}\leq t}A(t^{\prime},b) .
+3.
+We define forgetting at update t t for block b b as the difference between the peak performance and the current performance: Forgetting ​ ( t , b ) = A best ​ ( t , b ) − A ⁡ ( t , b ) \text{Forgetting}(t,b)=A_{\text{best}}(t,b)-A(t,b) .
+A high value in this matrix (visualized as a bright color in the plots) signifies that the agent previously had high accuracy on a specific block but has since "forgotten" how to solve it, resulting in a performance drop. A dark matrix indicates stable knowledge retention.
+Figure 12 : Training is stable with Staggered Resets. The left panel shows value function error (top) and policy KL divergence (bottom). Both metrics remain low and stable, with the value error (MSE) never exceeding 2.5. The right panel shows the forgetting matrix, which is almost completely dark, indicating that the agent successfully retains knowledge of all task stages throughout training.
+Figure 13 : Training is unstable with Synchronous (Naive) Resets. The left panel shows catastrophic spikes in value function error (top, MSE > 80) that coincide with mass reset events (updates 40, 80, 120), as well as more erratic policy updates (bottom). The forgetting matrix on the right shows bright, cyclical patterns, indicating severe forgetting of early-stage skills as the training data shifts to later stages.
+E.0.2 Analysis of Results
+Figures 12 and 13 provide compelling evidence for the detrimental effects of cyclical nonstationarity. The analysis below directly compares the corresponding plots from each figure.
+Value Function Instability.
+The value function error, visualized in the top-left plot of each figure, demonstrates the most dramatic effect. With synchronous resets (Figure 13 ), the value function experiences catastrophic prediction error spikes. The Mean Squared Error (MSE) surges to over 80 at regular intervals. These spikes align perfectly with the mass environment reset cycle (every 40 updates, as H / K = 200 / 5 = 40 H/K=200/5=40 ), which occurs when the data distribution abruptly shifts from late-episode states back to initial states. This provides clear evidence that the cyclical data stream makes it impossible for the critic to maintain a consistent estimate of state values. In stark contrast, the agent trained with staggered resets (Figure 12 ) maintains a stable and low value estimation error, never exceeding an MSE of 2.5.
+Policy Oscillations.
+The policy oscillation metric, measured by the KL divergence between consecutive policy updates (visualized in the bottom-left plot of each figure), also shows a clear difference. While both methods exhibit some variance, the policy under synchronous resets (Figure 13 ) becomes significantly more erratic after the first mass reset (update 40), exhibiting larger and more frequent spikes in KL divergence. This indicates that the learning algorithm is making large, corrective updates in response to the sudden distributional shift, rather than the smooth, incremental learning facilitated by the stationary data from staggered resets.
+Catastrophic Forgetting.
+The forgetting matrices, shown in the right panel of each figure, visualize the agent’s inability to retain knowledge. For the agent with synchronous resets (Figure 13 ), the matrix reveals a stark sawtooth pattern of forgetting. As the training data progresses to later blocks in an episode cycle, the agent’s accuracy on early blocks (e.g., blocks 0-10) is almost completely lost (bright yellow/orange). When the mass reset occurs, the agent must then relearn these initial skills. Conversely, the forgetting matrix for the staggered resets agent (Figure 12 ) is almost entirely black, signifying near-perfect knowledge retention across all task stages throughout training. Quantitatively, accuracy with naive resets drops by an average of 0.21 relative to its peak, while with staggered resets, the average drop is only 0.015—a 14-fold improvement in knowledge retention. This directly validates our central hypothesis: the cyclical data stream forces the agent into a destructive learn-forget cycle, which staggered resets completely mitigates.
+NeurIPS Paper Checklist
+1.
+Claims
+Question: Do the main claims made in the abstract and introduction accurately reflect the paper’s contributions and scope?
+Answer: [Yes]
+Justification: The abstract and introduction clearly state the problem of cyclical batch nonstationarity, the proposed solution of staggered resets, and the claimed benefits (improved sample efficiency, wall-clock convergence, final performance, scalability), which are then substantiated in the experimental sections (Sections 4 and 5).
+Guidelines:
+•
+The answer NA means that the abstract and introduction do not include the claims made in the paper.
+•
+The abstract and/or introduction should clearly state the claims made, including the contributions made in the paper and important assumptions and limitations. A No or NA answer to this question will not be perceived well by the reviewers.
+•
+The claims made should match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings.
+•
+It is fine to include aspirational goals as motivation as long as it is clear that these goals are not attained by the paper.
+2.
+Limitations
+Question: Does the paper discuss the limitations of the work performed by the authors?
+Answer: [Yes]
+Justification:
+Justification: The paper acknowledges that the benefits of staggered resets are less pronounced in locomotion tasks like MS-HumanoidWalk due to shorter effective skill horizons and natural desynchronization (Section 5.3). The discussion also frames the benefits in the context of "common high-throughput, short-rollout regimes" (Section 6).
+Guidelines:
+•
+The answer NA means that the paper has no limitation while the answer No means that the paper has limitations, but those are not discussed in the paper.
+•
+The authors are encouraged to create a separate "Limitations" section in their paper.
+•
+The paper should point out any strong assumptions and how robust the results are to violations of these assumptions (e.g., independence assumptions, noiseless settings, model well-specification, asymptotic approximations only holding locally). The authors should reflect on how these assumptions might be violated in practice and what the implications would be.
+•
+The authors should reflect on the scope of the claims made, e.g., if the approach was only tested on a few datasets or with a few runs. In general, empirical results often depend on implicit assumptions, which should be articulated.
+•
+The authors should reflect on the factors that influence the performance of the approach. For example, a facial recognition algorithm may perform poorly when image resolution is low or images are taken in low lighting. Or a speech-to-text system might not be used reliably to provide closed captions for online lectures because it fails to handle technical jargon.
+•
+The authors should discuss the computational efficiency of the proposed algorithms and how they scale with dataset size.
+•
+If applicable, the authors should discuss possible limitations of their approach to address problems of privacy and fairness.
+•
+While the authors might fear that complete honesty about limitations might be used by reviewers as grounds for rejection, a worse outcome might be that reviewers discover limitations that aren’t acknowledged in the paper. The authors should use their best judgment and recognize that individual actions in favor of transparency play an important role in developing norms that preserve the integrity of the community. Reviewers will be specifically instructed to not penalize honesty concerning limitations.
+3.
+Theory Assumptions and Proofs
+Question: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof?
+Answer: [N/A]
+Justification: The paper proposes an empirical method and supports its claims with experimental results and illustrative explanations rather than formal theoretical results or mathematical proofs.
+Guidelines:
+•
+The answer NA means that the paper does not include theoretical results.
+•
+All the theorems, formulas, and proofs in the paper should be numbered and cross-referenced.
+•
+All assumptions should be clearly stated or referenced in the statement of any theorems.
+•
+The proofs can either appear in the main paper or the supplemental material, but if they appear in the supplemental material, the authors are encouraged to provide a short proof sketch to provide intuition.
+•
+Inversely, any informal proof provided in the core of the paper should be complemented by formal proofs provided in appendix or supplemental material.
+•
+Theorems and Lemmas that the proof relies upon should be properly referenced.
+4.
+Experimental Result Reproducibility
+Question: Does the paper fully disclose all the information needed to reproduce the main experimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)?
+Answer: [Yes]
+Justification: This paper details the intervention made to standard PPO in great detail in the methodology section. Due to the simplicity of the intervention, along with the great detail in which it is presented, reproduction of the main experimental results (which are done on open source benchmarks such as ManiSkill) is of ease to other researchers. The appendix details full hyperparameters, best practices, and instructions for reproduction of the empirics shown.
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+If the paper includes experiments, a No answer to this question will not be perceived well by the reviewers: Making the paper reproducible is important, regardless of whether the code and data are provided or not.
+•
+If the contribution is a dataset and/or model, the authors should describe the steps taken to make their results reproducible or verifiable.
+•
+Depending on the contribution, reproducibility can be accomplished in various ways. For example, if the contribution is a novel architecture, describing the architecture fully might suffice, or if the contribution is a specific model and empirical evaluation, it may be necessary to either make it possible for others to replicate the model with the same dataset, or provide access to the model. In general. releasing code and data is often one good way to accomplish this, but reproducibility can also be provided via detailed instructions for how to replicate the results, access to a hosted model (e.g., in the case of a large language model), releasing of a model checkpoint, or other means that are appropriate to the research performed.
+•
+While NeurIPS does not require releasing code, the conference does require all submissions to provide some reasonable avenue for reproducibility, which may depend on the nature of the contribution. For example
+(a)
+If the contribution is primarily a new algorithm, the paper should make it clear how to reproduce that algorithm.
+(b)
+If the contribution is primarily a new model architecture, the paper should describe the architecture clearly and fully.
+(c)
+If the contribution is a new model (e.g., a large language model), then there should either be a way to access this model for reproducing the results or a way to reproduce the model (e.g., with an open-source dataset or instructions for how to construct the dataset).
+(d)
+We recognize that reproducibility may be tricky in some cases, in which case authors are welcome to describe the particular way they provide for reproducibility. In the case of closed-source models, it may be that access to the model is limited in some way (e.g., to registered users), but it should be possible for other researchers to have some path to reproducing or verifying the results.
+5.
+Open access to data and code
+Question: Does the paper provide open access to the data and code, with sufficient instructions to faithfully reproduce the main experimental results, as described in supplemental material?
+Answer: [Yes]
+Justification: We are attaching a preliminary and anonymized version of the code used for the experiments we run. Additionally, we describe our method in great detail, so faithful reproduction of the experimental results is highly accessible.
+Guidelines:
+•
+The answer NA means that paper does not include experiments requiring code.
+•
+Please see the NeurIPS code and data submission guidelines ( https://nips.cc/public/guides/CodeSubmissionPolicy ) for more details.
+•
+While we encourage the release of code and data, we understand that this might not be possible, so “No” is an acceptable answer. Papers cannot be rejected simply for not including code, unless this is central to the contribution (e.g., for a new open-source benchmark).
+•
+The instructions should contain the exact command and environment needed to run to reproduce the results. See the NeurIPS code and data submission guidelines ( https://nips.cc/public/guides/CodeSubmissionPolicy ) for more details.
+•
+The authors should provide instructions on data access and preparation, including how to access the raw data, preprocessed data, intermediate data, and generated data, etc.
+•
+The authors should provide scripts to reproduce all experimental results for the new proposed method and baselines. If only a subset of experiments are reproducible, they should state which ones are omitted from the script and why.
+•
+At submission time, to preserve anonymity, the authors should release anonymized versions (if applicable).
+•
+Providing as much information as possible in supplemental material (appended to the paper) is recommended, but including URLs to data and code is permitted.
+6.
+Experimental Setting/Details
+Question: Does the paper specify all the training and test details (e.g., data splits, hyperparameters, how they were chosen, type of optimizer, etc.) necessary to understand the results?
+Answer: [Yes]
+Justification: Yes, we include all hyperparameters and implementation details in the appendix for the purpose of reproduction and comprehension of results.
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+The experimental setting should be presented in the core of the paper to a level of detail that is necessary to appreciate the results and make sense of them.
+•
+The full details can be provided either with the code, in appendix, or as supplemental material.
+7.
+Experiment Statistical Significance
+Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?
+Answer: [Yes]
+Justification:
+Justification: The paper reports performance curves with shaded regions representing standard deviation over 10 seeds for the robotics experiments (e.g., Figure 4, caption states "Shaded area show the standard deviation over 10 seeds") and mean ± 1 std dev for toy experiments (Figure 2, caption states "mean ± 1 std dev").
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+The authors should answer "Yes" if the results are accompanied by error bars, confidence intervals, or statistical significance tests, at least for the experiments that support the main claims of the paper.
+•
+The factors of variability that the error bars are capturing should be clearly stated (for example, train/test split, initialization, random drawing of some parameter, or overall run with given experimental conditions).
+•
+The method for calculating the error bars should be explained (closed form formula, call to a library function, bootstrap, etc.)
+•
+The assumptions made should be given (e.g., Normally distributed errors).
+•
+It should be clear whether the error bar is the standard deviation or the standard error of the mean.
+•
+It is OK to report 1-sigma error bars, but one should state it. The authors should preferably report a 2-sigma error bar than state that they have a 96% CI, if the hypothesis of Normality of errors is not verified.
+•
+For asymmetric distributions, the authors should be careful not to show in tables or figures symmetric error bars that would yield results that are out of range (e.g. negative error rates).
+•
+If error bars are reported in tables or plots, The authors should explain in the text how they were calculated and reference the corresponding figures or tables in the text.
+8.
+Experiments Compute Resources
+Question: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?
+Answer: [Yes]
+Justification: Yes, we provide sufficient information on compute resources to replicate experiments in the Appendix. Additionally, the majority of our experiments can be interpreted as GPU-agnostic, as they focus on sample efficiency, so any GPU that is able to hold the relevant batches in memory can reproduce these results.
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+The paper should indicate the type of compute workers CPU or GPU, internal cluster, or cloud provider, including relevant memory and storage.
+•
+The paper should provide the amount of compute required for each of the individual experimental runs as well as estimate the total compute.
+•
+The paper should disclose whether the full research project required more compute than the experiments reported in the paper (e.g., preliminary or failed experiments that didn’t make it into the paper).
+9.
+Code Of Ethics
+Question: Does the research conducted in the paper conform, in every respect, with the NeurIPS Code of Ethics https://neurips.cc/public/EthicsGuidelines ?
+Answer: [Yes]
+Justification: The research focuses on algorithmic improvements for reinforcement learning within simulated environments. It does not involve human subjects, sensitive data, or direct societal deployments that would raise immediate concerns under the NeurIPS Code of Ethics.
+Guidelines:
+•
+The answer NA means that the authors have not reviewed the NeurIPS Code of Ethics.
+•
+If the authors answer No, they should explain the special circumstances that require a deviation from the Code of Ethics.
+•
+The authors should make sure to preserve anonymity (e.g., if there is a special consideration due to laws or regulations in their jurisdiction).
+10.
+Broader Impacts
+Question: Does the paper discuss both potential positive societal impacts and negative societal impacts of the work performed?
+Answer: [N/A]
+Justification: The paper focuses on the technical contributions and performance improvements of the proposed method for reinforcement learning training, and does not include a specific section or discussion on broader positive or negative societal impacts, as these are not deemed relevant within the context of the project.
+Guidelines:
+•
+The answer NA means that there is no societal impact of the work performed.
+•
+If the authors answer NA or No, they should explain why their work has no societal impact or why the paper does not address societal impact.
+•
+Examples of negative societal impacts include potential malicious or unintended uses (e.g., disinformation, generating fake profiles, surveillance), fairness considerations (e.g., deployment of technologies that could make decisions that unfairly impact specific groups), privacy considerations, and security considerations.
+•
+The conference expects that many papers will be foundational research and not tied to particular applications, let alone deployments. However, if there is a direct path to any negative applications, the authors should point it out. For example, it is legitimate to point out that an improvement in the quality of generative models could be used to generate deepfakes for disinformation. On the other hand, it is not needed to point out that a generic algorithm for optimizing neural networks could enable people to train models that generate Deepfakes faster.
+•
+The authors should consider possible harms that could arise when the technology is being used as intended and functioning correctly, harms that could arise when the technology is being used as intended but gives incorrect results, and harms following from (intentional or unintentional) misuse of the technology.
+•
+If there are negative societal impacts, the authors could also discuss possible mitigation strategies (e.g., gated release of models, providing defenses in addition to attacks, mechanisms for monitoring misuse, mechanisms to monitor how a system learns from feedback over time, improving the efficiency and accessibility of ML).
+11.
+Safeguards
+Question: Does the paper describe safeguards that have been put in place for responsible release of data or models that have a high risk for misuse (e.g., pretrained language models, image generators, or scraped datasets)?
+Answer: [N/A]
+Justification: The paper proposes an algorithmic technique for training reinforcement learning agents and does not release new datasets or pre-trained models that inherently pose a high risk for misuse requiring specific safeguards.
+Guidelines:
+•
+The answer NA means that the paper poses no such risks.
+•
+Released models that have a high risk for misuse or dual-use should be released with necessary safeguards to allow for controlled use of the model, for example by requiring that users adhere to usage guidelines or restrictions to access the model or implementing safety filters.
+•
+Datasets that have been scraped from the Internet could pose safety risks. The authors should describe how they avoided releasing unsafe images.
+•
+We recognize that providing effective safeguards is challenging, and many papers do not require this, but we encourage authors to take this into account and make a best faith effort.
+12.
+Licenses for existing assets
+Question: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected?
+Answer: [Yes]
+Justification: The paper properly credits the creators of existing assets like ManiSkill3, SAPIEN, Isaac Gym, and Brax through citations (e.g., [1], [6], [13], [14], [17], [28]).
+Guidelines:
+•
+The answer NA means that the paper does not use existing assets.
+•
+The authors should cite the original paper that produced the code package or dataset.
+•
+The authors should state which version of the asset is used and, if possible, include a URL.
+•
+The name of the license (e.g., CC-BY 4.0) should be included for each asset.
+•
+For scraped data from a particular source (e.g., website), the copyright and terms of service of that source should be provided.
+•
+If assets are released, the license, copyright information, and terms of use in the package should be provided. For popular datasets, paperswithcode.com/datasets has curated licenses for some datasets. Their licensing guide can help determine the license of a dataset.
+•
+For existing datasets that are re-packaged, both the original license and the license of the derived asset (if it has changed) should be provided.
+•
+If this information is not available online, the authors are encouraged to reach out to the asset’s creators.
+13.
+New Assets
+Question: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets?
+Answer: [N/A]
+Justification: The paper introduces a new technique (staggered resets) rather than releasing new datasets, models, or formally packaged software libraries as its primary contributions.
+Guidelines:
+•
+The answer NA means that the paper does not release new assets.
+•
+Researchers should communicate the details of the dataset/code/model as part of their submissions via structured templates. This includes details about training, license, limitations, etc.
+•
+The paper should discuss whether and how consent was obtained from people whose asset is used.
+•
+At submission time, remember to anonymize your assets (if applicable). You can either create an anonymized URL or include an anonymized zip file.
+14.
+Crowdsourcing and Research with Human Subjects
+Question: For crowdsourcing experiments and research with human subjects, does the paper include the full text of instructions given to participants and screenshots, if applicable, as well as details about compensation (if any)?
+Answer: [N/A]
+Justification: The research described in the paper does not involve crowdsourcing or experiments with human subjects.
+Guidelines:
+•
+The answer NA means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Including this information in the supplemental material is fine, but if the main contribution of the paper involves human subjects, then as much detail as possible should be included in the main paper.
+•
+According to the NeurIPS Code of Ethics, workers involved in data collection, curation, or other labor should be paid at least the minimum wage in the country of the data collector.
+15.
+Institutional Review Board (IRB) Approvals or Equivalent for Research with Human Subjects
+Question: Does the paper describe potential risks incurred by study participants, whether such risks were disclosed to the subjects, and whether Institutional Review Board (IRB) approvals (or an equivalent approval/review based on the requirements of your country or institution) were obtained?
+Answer: [N/A]
+Justification: The research described in the paper does not involve human subjects and therefore does not require IRB approval or discussion of risks to participants.
+Guidelines:
+•
+The answer NA means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Depending on the country in which research is conducted, IRB approval (or equivalent) may be required for any human subjects research. If you obtained IRB approval, you should clearly state this in the paper.
+•
+We recognize that the procedures for this may vary significantly between institutions and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the guidelines for their institution.
+•
+For initial submissions, do not include any information that would break anonymity (if applicable), such as the institution conducting the review.
+16.
+Declaration of LLM usage
+Question: Does the paper describe the usage of LLMs if it is an important, original, or non-standard component of the core methods in this research? Note that if the LLM is used only for writing, editing, or formatting purposes and does not impact the core methodology, scientific rigorousness, or originality of the research, declaration is not required.
+Answer: [N/A]
+Justification: The core method development in this research does not involve LLMs as any important, original, or non-standard component.
+Guidelines:
+•
+The answer NA means that the core method development in this research does not involve LLMs as any important, original, or non-standard components.
+•
+Please refer to our LLM policy ( https://neurips.cc/Conferences/2025/LLM ) for what should or should not be described.
+Experimental support, please view the build logs for errors. Generated by L A T E xml .
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+Click the "Report Issue" ( ) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders , member institutions , , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

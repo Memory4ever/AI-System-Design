@@ -1,0 +1,1246 @@
+Specification-Guided Vulnerability Detection with Large Language Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Background and Related Work
+2.1 Code Context and Reasoning in Vulnerability Detection
+2.2 Security Awareness in LLM-based Detection
+3 Motivation
+3.1 Learning General Specifications: TLS Hostname Verification
+3.2 Learning Domain-specific Specifications: Image Parser Vulnerabilities
+4 Methodology
+4.1 Specification Knowledge Base
+4.1.1 General Specification Knowledge Base
+4.1.2 Domain Evidence Base
+4.2 Knowledge Retrieval
+4.3 Specification-guided Detection
+5 Experiment Design
+5.1 Datasets
+5.2 Baselines
+5.3 Evaluation Metrics
+5.4 Implementation Details
+6 Results and Analysis
+6.1 RQ1: How effective is VulInstruct in vulnerability detection compared to state-of-the-art approaches?
+6.2 RQ2: What is the contribution of each module in VulInstruct?
+6.3 RQ3: How well does VulInstruct generalize across different vulnerability types and models?
+6.4 RQ4: What makes VulInstruct more effective than existing approaches?
+7 Discussion
+8 Threats to Validity
+9 Conclusion
+References
+A CORRECT Evaluation Framework
+B Prompt Template.
+C Failure Analysis in Vul-RAG and ReVD
+D Manual analysis of successful cases in VulInstruct
+E Using VulInstruct Finding real-world vulnerability
+F Automatic Context Extraction Tool
+[infobox]
+License: arXiv.org perpetual non-exclusive license
+[watermark-tr]
+arXiv:2511.04014v1 [cs.SE] 06 Nov 2025
+Specification-Guided Vulnerability Detection with Large Language Models
+Hao Zhu
+Affiliation: Peking University, Beijing, China
+email: zhuhao@stu.pku.edu.cn
+,
+Jia Li
+Affiliation: Tsinghua University, Beijing, China
+email: jia_li@mail.tsinghua.edu.cn
+,
+Cuiyun Gao
+Affiliation: Harbin Institute of Technology, Harbin, China
+email: gaocuiyun@hit.edu.cn
+,
+Jiaru Qian
+Affiliation: Peking University, Beijing, China
+email: qianjiaru77@gmail.com
+,
+Yihong Dong
+Affiliation: Peking University, Beijing, China
+email: dongyh@stu.pku.edu.cn
+,
+Huanyu Liu
+Affiliation: Peking University, Beijing, China
+email: huanyuliu@stu.pku.edu.cn
+,
+Lecheng Wang
+Affiliation: Peking University, Beijing, China
+email: wanglecheng@stu.pku.edu.cn
+,
+Ziliang Wang
+Affiliation: Peking University, Beijing, China
+email: wangziliang@pku.edu.cn
+,
+Xiaolong Hu
+Affiliation: New H3C Technologies Co., Ltd, Hangzhou, China
+email: xlhu@h3c.com
+and
+Ge Li
+Affiliation: Peking University, Beijing, China
+email: lige@pku.edu.cn
+Note: Corresponding author.
+[abstract1] Abstract.
+Large language models (LLMs) have achieved remarkable progress in code understanding and analysis tasks. However, state-of-the-art LLMs demonstrate limited performance in vulnerability detection tasks, and even state-of-the-art models struggle to distinguish vulnerable code from patched code. We argue that a key reason for this limitation is that LLMs lack an understanding of security specifications—the expectations defined by developers and security teams about how code should behave to remain safe. When the actual behavior of the code differs from these expectations and introduces a security risk, it becomes a potential vulnerability. However, such knowledge is rarely explicit in training data, leaving models unable to reason about the root causes of security flaws.
+To address this challenge, We propose VulInstruct, a specification-guided approach that systematically extracts reusable security specifications from historical vulnerabilities to instruct the detection of new ones.
+Specifically, VulInstruct designs two automatic pipelines to construct a specification knowledge base from complementary perspectives:
+(i) General specifications, extracted from high-quality patches across diverse projects, capturing fundamental safe behaviors accumulated across the open-source ecosystem; and (ii) Domain-specific specifications, context-dependent expectations repeatedly violated in particular repositories or domains that are relevant to the target code under analysis.
+Before analyzing new code, VulInstruct leverages this specification knowledge base to retrieve relevant past cases and their associated specifications, enabling LLMs to reason about expected safe behaviors rather than relying solely on surface patterns.
+We evaluate VulInstruct under strict evaluation criteria requiring both correct predictions and valid reasoning. On the PrimeVul dataset, VulInstruct achieves 45.0% F1-score (32.7% improvement) and 37.7% recall (50.8% improvement) compared to the strongest baselines, while uniquely detecting 24.3% of all identified vulnerabilities—2.4×\times more than any baseline. In pair-wise evaluation distinguishing vulnerable from patched code, VulInstruct also achieves a 32.3% relative improvement over the best baseline. Beyond benchmarks, VulInstruct discovered a previously unknown high-severity vulnerability in production code (later assigned CVE-2025-56538) by recognizing violations of extracted specifications, demonstrating its practical value for real-world vulnerability discovery. All code and supplementary materials are available at https://github.com/zhuhaopku/VulInstruct-temp.
+[S1]
+1. Introduction
+[S1.p1]
+Software vulnerability detection plays a critical role in software security, aiming to identify potential security flaws in source code that could be exploited by malicious attackers. With the rapid development of large language models (LLMs) and their success in code understanding and analysis tasks (li2025aixcoder7bv2trainingllmsfully; dong2025surveycodegenerationllmbased; jiang2024seedcustomizelargelanguage; zhang2023toolcoderteachcodegeneration; wang2023chatcoderchatbasedrefinerequirement), recent studies have explored using LLMs for automated vulnerability detection (nong2024chain; Tamberg_2025; ullah2024llmsreliablyidentifyreason; widyasari2024chatgptenhancingsoftwarequality; zhang2024promptenhancedsoftwarevulnerabilitydetection; zhou2024largelanguagemodelvulnerability; lekssays2025llmxcpg). While these LLM-based approaches have achieved notable improvements over traditional methods, their performance on vulnerability detection benchmarks remains unsatisfactory. Recent evaluation (ding2024vulnerability) shows that even state-of-the-art LLMs achieve less than 12% accuracy in distinguishing vulnerable from patched code, highlighting a fundamental limitation in understanding the root causes of vulnerabilities.
+[S1.p2]
+We argue that one key reason behind the limited performance of LLMs is that models lack an understanding of the security specifications in code. A security specification is the expectations defined by developers and security teams about how the code should behave in order to remain safe.
+When the actual behavior of the code differs from this expectation and introduces a security risk, it becomes a potential vulnerability. The following example illustrates this fundamental challenge:
+[S1.p3]
+Example: TLS Certificate Validation
+Consider a case where a TLS library fails to verify the hostname of a server during certificate validation. To a developer who is unaware of the relevant specification, this code might appear correct: the function successfully completes a TLS handshake and retrieves the server certificate. However, the expected code behavior requires that the hostname in the certificate must be checked against the intended server identity. Only when this expectation is made explicit does it become clear that the missing check introduces a serious security flaw, since an attacker could impersonate any server with a valid certificate.
+[S1.p4]
+However, such specifications are rarely documented explicitly in code or public resources. In practice, they are typically discussed and agreed upon during design or review phases, and prior work (wan2024bridging) has noted that this knowledge is often shared through internal training or reviews. As a result, LLMs trained primarily on code rarely encounter these implicit expectations and thus struggle to reason about the root causes of vulnerabilities.
+[S1.p5]
+Our key motivation is that historical vulnerabilities implicitly encode the security specifications defined by developers and security teams (we provide a detailed discussion and illustrative cases in Section 3). Based on this insight, we propose VulInstruct, a specification-guided approach for vulnerability detection. The central idea of VulInstruct is to extract reusable security specifications from historical vulnerabilities and use them to instruct the detection of new ones. Before analyzing a target code snippet, VulInstruct retrieves similar historical vulnerability cases and provides their associated specifications as explicit security knowledge. Under the support of such specifications, LLMs can go beyond common or surface defect patterns and reason about whether the code violates an expected safe behavior.
+[S1.p6]
+A key technical challenge is how to extract security specifications in a systematic way. To address this, VulInstruct designs two automatic pipelines to construct a specification knowledge base from complementary perspectives:
+(i) General security specifications. Extracted from high-quality patch datasets across diverse projects, a focus that has long been central to the vulnerability detection community, these specifications capture fundamental expected behaviors representing security expertise accumulated across the entire open-source ecosystem.
+We then extract them from high-quality patch datasets by comparing vulnerable code with its fixed version and restating the underlying expected behaviors as explicit, reusable specifications.
+To move beyond prior works, we further capture surrounding information such as callee functions, type declarations, imported modules, and global variables alongside the vulnerable and patched code, enabling more precise abstraction of the developer’s intended safe behavior.
+(ii) Domain-specific security specifications:
+Dynamically extracted from our comprehensive CVE database, these specifications are derived from frequently exploited vulnerabilities within the same repository or related projects in the same domain of the target detected code.
+By studying how attackers repeatedly exploit similar weaknesses, we identify context-specific expectations whose violations enable attacks. These specifications capture the attacker’s perspective, revealing which expected behaviors matter most in practice for specific codebases.
+Together, the two types of specifications are complementary: general specifications provide broad coverage of fundamental secure behaviors, while domain-specific specifications capture context-aware expectations that matter most in practice.
+[S1.p7]
+We evaluate VulInstruct under the stricter evaluation framework (li2025everything), which requires not only correct predictions but also valid reasoning.
+On the widely adopted PrimeVul dataset (ding2024vulnerability), VulInstruct achieves 45.0% F1-score, representing a 32.7% relative improvement over the strongest baseline. VulInstruct’s 37.7% recall substantially outperforms all baselines, with 24.3% of its detections being unique vulnerabilities that other methods miss entirely. In pair-wise evaluation, where models must correctly distinguish vulnerable code from its patched code, VulInstruct achieves 17.2% P-C accuracy, improving by 32.3% over the best baseline. Our analysis further reveals that effective vulnerability detection requires not just access to security knowledge but careful selection of the most relevant specifications and cases.
+Beyond controlled evaluations, we demonstrate VulInstruct’s real-world utility through a case study where our specification-guided approach successfully identified a previously unknown high-severity vulnerability. The vulnerability, which violated the same security specification as a known CVE, was confirmed and subsequently patched by developers, highlighting VulInstruct’s potential for practical vulnerability discovery.
+[S1.p8]
+Our contributions are summarized as follows:
+•
+[S1.I1.i1.p1]
+We are the first to systematically extract and apply security specifications from historical vulnerabilities, showing that reasoning about expected safe behavior is crucial for detecting root causes of vulnerabilities.
+•
+[S1.I1.i2.p1]
+We propose VulInstruct, a novel specification-guided approach that extracts implicit knowledge from historical vulnerabilities through a dual-layer retrieval design and leverages it to instruct LLMs in vulnerability detection.
+•
+[S1.I1.i3.p1]
+Under more strict evaluation, VulInstruct achieves state-of-the-art vulnerability detection performance, improving F1-score by 32.7% and recall by 50.8% over the strongest baselines.
+[S2]
+2. Background and Related Work
+[S2.p1]
+The limitations of LLM-based vulnerability detection were most clearly articulated by the PrimeVul benchmark(ding2024vulnerability). The authors concluded that even state-of-the-art LLMs achieve less than 12% accuracy in distinguishing vulnerable code from patched code. Their discussion explicitly highlighted three challenges for future research: (i) the need for richer program context, (ii) the importance of teaching models to reason about vulnerability detection beyond binary labels, and (iii) the lack of security awareness in current models. Subsequent work has largely followed these directions.
+[S2.SS1]
+2.1. Code Context and Reasoning in Vulnerability Detection
+[S2.SS1.p1]
+Leveraging richer program context. Recent studies (wang2024reposvul; wen2024vuleval) have identified code context as a critical factor in vulnerability detection. Risse et al. (risse2025top) reported that most of the functions in widely used benchmarks cannot be reliably classified without knowing of how they are invoked and used in the program. They enumerated several types of important contextual information, such as external functions, type declarations, and global variables. More recent approaches have explored various strategies to leverage richer program context. Yildiz et al. (yildiz2025jitvul) uses ReAct agents for recursive callee retrieval, Yang et al. (yang2025context) abstracts primitive API calls at multiple granularity levels. Wang et al. (wang2025savant) introduced Savant, which uses LLM semantic understanding to detect vulnerable API usages in Java dependencies through reflection-based iterative context expansion. Shemetova et al. (shemetova2025lamed) leveraged LLMs to automatically generate function annotations for memory allocation/deallocation patterns in code context to integrate with static analyzers.
+[S2.SS1.p2]
+Teaching models to reason about vulnerability detection.
+In response to PrimeVul’s second challenge, a growing line of work has focused on enhancing models’ reasoning capabilities in vulnerability detection.
+One direction is to use prompting strategies and in-context learning.
+These approaches (lu2024grace; sun2024llm4vuln; yang2025dlap; li2025llmsjustlooksimple; nong2024chain) typically leverage program analysis techniques such as control flow graphs (CFG), data flow analysis, and program dependency graphs (PDG) to construct prompts that stimulate models’ exploration capabilities. Beyond prompting, training-based methods often decompose vulnerability detection into subtasks to improve reasoning quality. Du et al. (du2024generalization) proposed VulLLM, which uses multi-task learning across detection, localization, and interpretation. Weyssow et al. (weyssow2025r2vul) introduced R2Vul, combining reinforcement learning with structured reasoning distillation to train small LLMs for vulnerability detection with explanations.
+Wen et al. (wen-etal-2025-boosting) proposed ReVD, which applies triplet supervised fine-tuning with curriculum preference optimization to capture vulnerability patterns.
+A third line of work leverages multi-round, multi-agent interactions to simulate structured reasoning. Hu et al. (hu2023large) proposed GPTLens with auditor agents generating vulnerabilities and critic agents evaluating them adversarially. Widyasari et al. (widyasari2025let) introduced VulTrial, a courtroom-inspired multi-agent framework featuring four role-specific agents, achieving 102.39% improvement over single-agent baselines with GPT-4o.
+[S2.SS1.p3]
+Despite these advances, most existing studies still evaluate models using binary labels: whether code is vulnerable or not. Such evaluation is unsatisfactory for LLMs: a model may predict the correct label but rely on spurious correlations rather than genuine understanding of root causes. Consequently, researchers (kaniewski2025systematic; li2025irisllmassistedstaticanalysis) have increasingly advocated for reasoning-aware evaluation. Li et al. (li2025everything) proposed the CORRECT framework, which requires both the binary classification label and the reasoning process to be correct. By leveraging sufficient code context, they demonstrated that stricter evaluation can reveal whether models truly understand vulnerability mechanisms. As LLMs’ reasoning capabilities continue to improve, more works are shifting toward such stricter metrics. This trend motivates our adoption of CORRECT evaluation in this paper.
+[S2.SS2]
+2.2. Security Awareness in LLM-based Detection
+[S2.SS2.p1]
+Augmenting Security Knowledge. PrimeVul also emphasized that current code LMs lack what the authors termed “security awareness.”
+In their discussion, this referred to the observation that models often decide based on textual similarity in training dataset rather than considering the underlying causes of vulnerabilities or fixes of the vulnerabilities.
+They suggested that researchers should explore ways to teach LMs security knowledge, inspired by how human developers are trained in secure coding.
+[S2.SS2.p2]
+In practice, however, such knowledge rarely exists explicitly.
+Security expertise in industry is often implicit: experts accumulate best practices through hands-on experience, and then transfer this knowledge to developers through periodic training sessions or internal guidelines (wan2024bridging). Yet no comprehensive dataset currently exists that systematically captures and encodes such security knowledge for AI models.
+Several efforts have begun to make such implicit security knowledge more explicit. BugScope (guo2025bugscope) leverages LLMs to summarize curated vulnerability cases, thereby expanding code patterns associated with common vulnerability types.
+In the formal analysis community, APHP (lin2023detecting) and Seal (chen2025seal) recover API usage constraints from security patches, identifying rules such as “release() must follow acquire().” These studies demonstrate that structured rules can indeed be distilled from developer fixes, turning implicit practices into explicit specifications.
+[S2.SS2.p3]
+In contrast, most existing methods in vulnerability detection, including Vul-RAG (du2024vul) and the training-based approaches discussed above, primarily rely on exposing models to more vulnerability examples through retrieval or fine-tuning. While this can improve recognition of familiar patterns, it does not provide models with the underlying expectations about safe behavior that truly determine whether code is vulnerable. Consequently, models remain limited to pattern matching rather than reasoning with explicit security knowledge. A systematic way to extract and apply such structured security knowledge has been lacking, motivating the design of our approach.
+[S3]
+3. Motivation
+[S3.p1]
+As introduced in Section 1, vulnerabilities fundamentally arise when an implementation violates a security specification. We define a security specification as the expectation about safe program behavior established by developers and security experts. These expectations are rarely documented explicitly, but can be reconstructed from historical evidence. We identify two complementary perspectives for recovering such expectations: (i) General specifications: By analyzing how vulnerable code differs from its fixed version across high-quality patches, we can explicitly restate the expected safe behavior that was violated. (ii) Domain-specific specifications: By studying vulnerabilities that share similar exploitation mechanisms within the same domain, we can recover the underlying expectations that were repeatedly violated.
+[S3.p2]
+A key insight is that every vulnerability—no matter how local or project-specific—can be
+traced to the violation of at least one underlying security specification.
+For example, failing to reset session state after authentication errors violates an expectation
+of state consistency; using freed memory without nullification violates an expectation about
+pointer lifecycle; neglecting TLS hostname verification violates an expectation about protocol
+boundary enforcement. These expectations, which we formalize as security specifications,
+serve as a unifying representation of implicit expert knowledge, making them both interpretable
+to humans and transferable across projects.
+[S3.SS1]
+3.1. Learning General Specifications: TLS Hostname Verification
+[S3.SS1.p1]
+Case Study: TLS Hostname Verification. The importance of hostname verification in TLS has been recognized for decades. RFC 2595 (1999) (newman1999using) already mandated that “the client MUST check its understanding of the server hostname against the server’s identity… to prevent man-in-the-middle attacks”, later consolidated in RFC 6125 (2011) (saint2011representation). Despite being standardized, such requirements rarely appear in project documentation and remain security experts’ implicit knowledge base. In practice, this specification is often overlooked. Figure 1(a) shows CVE-2013-4488 in the libgadu library, where the TLS negotiation handler retrieved and logged the server certificate but failed to verify it against the target hostname. This omission allowed attackers with any valid certificate—even self-signed—to impersonate arbitrary servers, completely undermining TLS security.
+[S3.SS1.p2]
+VulInstruct’s Automated Specification Learning.
+From the patch that fixed CVE-2013-4488 by adding hostname verification, VulInstruct automatically extracts the underlying security principles. Specifically, it inferred two structured specifications: (i) HS-SEC-001: TLS implementations must perform complete certificate chain validation including hostname verification.
+(ii) HS-PROTOCOL-002: TLS handshakes must enforce strict verification of all X.509 certificate fields. This illustrates how VulInstruct turns implicit expert rules into explicit, LLM-readable specifications, bridging the gap between human reasoning and model inference.
+[S3.SS1.p3]
+Specification-guided Detection.
+Once extracted, these specifications become reusable knowledge. For example, when analyzing e2guardian (CVE-2021-44273), VulInstruct retrieved HS-SEC-001 and successfully detected a similar omission in the function Socket::startSslClient(), where no hostname verification was performed for OpenSSL (Figure 1b). The system flagged the violation and explained the attack impact, confirming the vulnerability with high confidence. This case demonstrates how specifications distilled from historical patches can generalize across projects, enabling specification-guided detection of previously unseen vulnerabilities.
+Figure 1. (a) CVE-2013-4488 vulnerability analysis: The vulnerable code
+path in libgadu showing missing hostname verification, and VulInstruct’s automated specification extraction from the patch. (b) VulInstruct using specifications from historical cases to detect new vulnerability
+[S3.SS2]
+3.2. Learning Domain-specific Specifications: Image Parser Vulnerabilities
+Figure 2. Domain-specific Recurring exploitation mechanism in ImageMagick: unvalidated length fields across historical and new vulnerabilities.
+[S3.SS2.p1]
+Attackers rarely invent entirely new exploits; instead, they frequently
+reuse exploitation strategies that have succeeded in the past.
+Google Project Zero reported that among 18 zero-day vulnerabilities disclosed in 2022, at least half were variants of previously patched vulnerabilities (googlezero2022). This recurrence shows that vulnerabilities often stem from the same underlying weakness, which attackers repeatedly target across projects in the same domain.
+[S3.SS2.p2]
+Why can such exploits be reused? Because each recurring exploitation mechanism corresponds to the violation of the similar security specification—an implicit expectation about safe behavior that was never properly enforced. In this sense, attack patterns are not separate from security specifications, but evidence of which specifications matter most in practice. By abstracting recurring exploitation mechanisms into explicit specifications, we capture the security expectations needed to prevent the same class of attacks from reappearing and make them reusable knowledge for guiding vulnerability detection.
+[S3.SS2.p3]
+Case Study: Image Parsing in ImageMagick.
+Figure 2 illustrates how similar exploitations emerge in practice. Figure (a) summarizes a sequence of historical CVEs (2015–2016) in ImageMagick image parsers. Despite occurring in different formats (SUN, BMP, RLE), these vulnerabilities share a recurring exploitation mechanism: untrusted size fields from image headers were directly used in allocation or offset calculations. For example, CVE-2015-8957 trusted width × height values in the SUN image parser, leading to buffer overflow, while CVE-2016-6823 and CVE-2016-10049 in BMP and RLE coders suffered similar overflows due to unchecked dimension metadata. Across cases, the common thread is the same: failure to validate external size metadata before use.
+[S3.SS2.p4]
+Applying Domain-specific Specifications.
+Figure 2b illustrates how VulInstruct leverages retrieval and abstraction during the analysis of CVE-2022-0284. When examining the function GetPixelAlpha() in the TIFF-to-PICON conversion pipeline, the system first retrieved historical CVEs with similar characteristics where untrusted dimension metadata flowed directly into memory access (as shown in Figure 2a). VulInstruct then identified a consistent exploitation mechanism: “Untrusted Size Field” exploitation pattern and concluded AS-IMG-001 specification. Finally, VulInstruct applied this specification back to the target code, constructing a threat model that explained how manipulated alpha channel offsets in a crafted TIFF file could trigger out-of-bounds access.
+[S4]
+4. Methodology
+Figure 3. Overview of VulInstruct
+[S4.p1]
+Figure 3 shows the workflow of VulInstruct, which combines offline knowledge construction with online specification-guided detection. Offline, VulInstruct designs two automatic pipelines to build a Specification Knowledge Base (SKB) that includes (i) a general specification knowledge base, consisting of reusable specifications extracted from high-quality patches across diverse projects, and (ii) a large-scale domain evidence base, collected from the CVE database, which provides relevant vulnerability cases for deriving domain-specific specifications.
+Online, given a target code snippet, VulInstruct performs dual-path retrieval: spec-level retrieval over general specifications, and case-level retrieval over the domain evidence base. From the retrieved cases, it dynamically induces domain-specific specifications. Finally, VulInstruct performs specification-guided reasoning to detect vulnerabilities with explanations.
+[S4.SS1]
+4.1. Specification Knowledge Base
+[S4.SS1.p1]
+The SKB consists of two complementary parts.
+general specifications are pre-extracted, reusable rules of expected safe behavior, constructed offline from high-quality patches across diverse projects. In contrast, domain-specific specifications are not pre-built; instead, we maintain a domain evidence base collected from the CVE database, and during detection, VulInstruct dynamically abstracts domain-specific specifications from the most relevant retrieved cases.
+This design allows general specifications to provide broad, cross-project coverage, while domain-specific specifications capture context-aware expectations directly relevant with the target code.
+[S4.SS1.SSS1]
+4.1.1. General Specification Knowledge Base
+[S4.SS1.SSS1.p1]
+The general specification knowledge base in VulInstruct contains two kinds of knowledge: (i) general specifications, reusable rules that abstract the expected safe behavior, and
+(ii) detailed vulnerability cases, structured analyses that ground each specification in concrete vulnerability–patch examples. Together, they capture both general, reusable specifications and the concrete detail from real-world codebases.
+[S4.SS1.SSS1.p2]
+General specifications.
+A general security specification is designed as follows:
+[S4.E1]
+(1)
+HS-[DOMAIN]-[ID]:[Expected Safe Behavior]\text{HS-{[DOMAIN]}-{[ID]}}:\text{[Expected Safe Behavior]}
+where DOMAIN indicates the security domain (e.g., MEM for memory safety, PROTOCOL for communication protocols, STATE for state consistency), while ID provides a unique index. The requirement is always expressed in a Expected Safe Behavior form (“must do X” rather than “must not omit X”), ensuring both clarity and reusability.
+[S4.SS1.SSS1.p3]
+Detailed vulnerability cases.
+Each specification is linked with a structured case that grounds the abstract rule in concrete evidence from real code. Each case is documented in three forms:
+[S4.SS1.SSS1.p4]
+•
+[S4.I1.i1.p1]
+Threat model. A system-level view that clarifies trust boundaries, attack surfaces, and the vulnerability chain (e.g., how an initial flaw escalates into a critical CWE).
+This highlights why the specification matters in the broader security context, ensuring that the rule is not only syntactic but rooted in realistic attack scenarios.
+•
+[S4.I1.i2.p1]
+Vulnerability analysis. Code analysis that traces the vulnerable execution path, identifies entry points and preconditions, pinpoints the flawed logic, and maps the violation back to the specification, which provides precise evidence of how the specification is broken in practice.
+•
+[S4.I1.i3.p1]
+Solution analysis. Patch explanation that describes how the applied fix restores compliance with the violated specification, explicitly linking code changes to expected safe behaviors. This step confirms that the specification not only explains the cause of the vulnerability but also captures the principle underlying its fixing.
+[S4.SS1.SSS1.p5]
+Together, these analyses complement the reusable specification itself: the specification captures the expected safe behavior, while the linked case provides concrete evidence of its violation and enforcement in real-world code.
+[S4.SS1.SSS1.p6]
+Full automatic pipeline.
+We extract specifications from high-quality patch datasets. Each vulnerability instance is represented as
+Di={civul,cifix,mi,di,wi,Ctx⁡(fi)}D_{i}=\{c_{i}^{\text{vul}},c_{i}^{\text{fix}},m_{i},d_{i},w_{i},\mathrm{Ctx}(f_{i})\},
+where civulc_{i}^{\text{vul}} and cifixc_{i}^{\text{fix}} are the vulnerable and fixed functions, mim_{i} is the commit message, did_{i} the CVE description, wiw_{i} the CWE type, and Ctx⁡(fi)\mathrm{Ctx}(f_{i}) the broader program context:
+[S4.E2]
+(2)
+Ctx⁡(f)={callees⁡(f,d),types⁡(f),imports⁡(f),globals⁡(f)}.\mathrm{Ctx}(f)=\{\mathrm{callees}(f,d),\ \mathrm{types}(f),\ \mathrm{imports}(f),\ \mathrm{globals}(f)\}.
+This representation ensures that each instance is grounded not only in the function body but also in its interaction with the surrounding system.
+[S4.SS1.SSS1.p7]
+Then, each general specification is inferred by prompting LLMs to perform structured Chain-of-Thought reasoning on each vulnerability instance. We guide LLM through a carefully designed one-shot prompt, which first classifies vulnerabilities according to 10 core security domains and then encourages reasoning about the vulnerability’s root cause and the corresponding expected safe behavior. Given the extracted general specifications, we further prompt the LLM to generate detailed vulnerability cases that link each specification to concrete evidence in the code.
+[S4.SS1.SSS1.p8]
+Retrieval keys.
+Finally, to enable efficient matching with new code, we attach two retrieval keys to each specification:
+(i) a system identification key describing the subsystem, module, and interactions of the function, and
+(ii) a functional semantics key summarizing its intended behavior.
+Combined with the broader context in Equation 2, these keys allow VulInstruct to retrieve relevant specifications based on both program role and semantics, rather than relying on surface similarity.
+[S4.SS1.SSS2]
+4.1.2. Domain Evidence Base
+[S4.SS1.SSS2.p1]
+We construct a domain evidence base to capture recurring exploitation patterns in CVE cases. Unlike general specifications, which require high-quality patch datasets, domain-specific cases rely on breadth rather than depth. For this purpose, we collect all publicly available CVEs from the National Vulnerability Database (NVD) (nvd2024), which is maintained by the U.S. National Institute of Standards and Technology (NIST) and provides comprehensive vulnerability metadata including severity scores, impact metrics, and reference information for each CVE entry.
+We design an automatic pipeline that crawls and normalizes CVE data from the National Vulnerability Database. In this work, we collect entries published between 2002 and 2024, excluding rejected ones. This process yields 173,070 valid cases and 15,391 rejected cases. For each CVE, the pipeline automatically normalizes key fields, including the vulnerability description, its associated CWE type, Common Platform Enumeration(CPE) identifiers (vendor and product names), reference links to advisories and patches, and the publication date for temporal filtering.
+[S4.SS2]
+4.2. Knowledge Retrieval
+[S4.SS2.p1]
+The Vulnerability Knowledge Base (VKB) contains two complementary layers of knowledge: general security specifications and domain-specific security specifications.
+Given a target function ff to be analyzed, the retrieval process aims to identify the most relevant knowledge items from the VKB that can guide subsequent detection.
+[S4.SS2.p2]
+Code Context Extraction.
+We first implement an automatic tool that, given a target function ff, extracts its surrounding program context as defined earlier in Equation 2.
+The extracted context is then incorporated into the retrieval query construction to improve semantic alignment with historical vulnerabilities in knowledge bases.
+[S4.SS2.p3]
+Retrieval Query Construction for general specifications.
+To build effective retrieval queries, we prompt LLM to generate two forms of system-level descriptions for the target function:
+system identification, which specifies the subsystem, module, and component interactions where ff resides, and
+functional semantics, which summarize the purpose and detailed behavior of ff. We then use Embedding-based Retrieval. We concatenate the target code, the system identification and functional semantics of ff, and encode them into dense embeddings. Using embedding similarity search, we retrieve the most relevant top-kk cases: {K1(spec),…,Kk(spec)}\{K^{(\text{spec})}_{1},\dots,K^{(\text{spec})}_{k}\} ranked by cosine similarity between the query embedding and the stored cases. Then we get the specifications and detailed vulnerability analysis in top-kk cases.
+[S4.SS2.p4]
+Retrieval Query Construction for domain-specific specifications. We design a retrieval process that emphasizes identifiers and domain concepts, which capture the most relevant features of a target function likely to correlate with similar exploitation cases. We first use Identifier Keywords and Domain Keywords. For each target function, we instruct the LLM to generate two complementary sets of retrieval keywords.
+The first are identifier keywords, which anchor the function to its concrete software context.
+Following a priority hierarchy, LLM generates CPE vendor or product names (e.g., “ImageMagick”), repository or organization names, and component or module names.
+These identifiers ensure that vulnerabilities from the same project or closely related codebases are prioritized.
+The second are domain keywords, which characterize the broader functionality exposed to attackers.
+Here, LLM generates descriptors such as protocol names (e.g., TLS, HTTP, SSH), file formats (e.g., PNG, XML, PDF), or system components (e.g., parser, allocator, validator).
+Such domain keywords capture recurring attack surfaces even across different projects, enabling the discovery of similar exploitation strategies. Then we filter and rank the retrieved cases in our comprehensive cve dataset. To simulate how historical vulnerabilities would realistically assist detection, we adopt a two-stage filtering and ranking process:
+(i) We apply temporal constraints. For a target function associated with CVE xx, we retain only cases whose publication date precedes that of xx, and whose CVE identifiers were assigned earlier in the official numbering sequence.
+(ii) We perform keyword-based filtering using the identifier and domain keywords generated in the previous step. Candidate CVEs are retained only if their CPE fields or CVE descriptions contain at least one of the generated keywords. To avoid overwhelming matches, keywords that return more than 500 CVEs are discarded as overly broad.
+(iii) We apply a naive ranking scheme to prioritize the most informative candidates. Each case is scored based on three factors: (a) presence of attacker-related terms, like "attack", (b) description length as a proxy for detail richness, and (c) recency, where more recent vulnerabilities are favored. We compute an averaged weight across these dimensions to produce the final ranking. Using these strategies, we retrieve the most relevant top-kk CVE cases in the same domain,
+{K1(cve),…,Kk(cve)}\{K^{(\text{cve})}_{1},\dots,K^{(\text{cve})}_{k}\},
+which constitute the candidate set after filtering and ranking.
+[S4.SS3]
+4.3. Specification-guided Detection
+[S4.SS3.p1]
+In the final phase, VulInstruct integrates retrieved knowledge into the detection pipeline. The process consists of three stages:
+[S4.SS3.p2]
+Knowledge Scoring.
+For each target function, we prompt the LLM to evaluate the retrieved top-kk specifications, their corresponding detailed vulnerability cases, and candidate top-kk CVE cases. LLM scores each specification, detailed case, and CVE case on a 1-10 scale.
+We establish a simple 1-10 scoring rubric, where 10 points indicate highly relevant cases with strong alignment in vulnerability type and code features, and lower scores indicate weaker or only partial similarity. This scoring step ensures that subsequent reasoning is guided primarily by the most relevant knowledge rather than by noisy or tangential cases. We then apply a unified threshold to filter out low-scoring items. The surviving cases form the high-relevance pool of specifications and CVEs that guide reasoning.
+[S4.SS3.p3]
+Domain-specific specifications Generation. For the filtered set of relevant domain CVEs in high-relevance pool. VulInstruct induces reusable specifications by jointly analyzing multiple related cases. Unlike general specifications that are pre-extracted at the patch level, domain-specific specifications are dynamically abstracted during detection.
+We leverage information from CVE descriptions, CWE types, and CPE identifiers, together with detailed exploitation notes, to identify recurring exploitation mechanisms.
+Formally, each domain-specific specification is expressed as:
+[S4.E3]
+(3)
+AS-[DOMAIN]-[ID]:[Expected Safe Behavior]\text{AS-{[DOMAIN]}-{[ID]}}:\text{[Expected Safe Behavior]}
+Here, DOMAIN and ID correspond to the same concepts in Equation 1.
+In addition to the expected safe behavior, each entry also records its supporting recurring exploitation mechanism, derived by jointly analyzing multiple CVEs (e.g., heap-based buffer overflows from unchecked decoding in CVE-2014-0011 and CVE-2014-9629).
+This ensures that the specification is not only a defensive rule but also explicitly grounded in concrete exploitation patterns repeatedly observed in practice.
+[S4.SS3.p4]
+Structured Reasoning.
+Using the filtered knowledge as context, we instruct LLM to follow a structured Chain-of-Thought reasoning process. The final detection decision is then derived by aligning the target function against all the scored specifications, allowing LLM to explain vulnerabilities in terms of established security knowledge.
+[S5]
+5. Experiment Design
+[S5.SS1]
+5.1. Datasets
+[S5.SS1.p1]
+Our experimental setup uses two datasets with distinct roles: CORRECT provides rich contextual knowledge for building our vulnerability knowledge base, while PrimeVul serves as our evaluation benchmark. Evaluation Dataset: PrimeVul (ding2024vulnerability) is a widely adopted vulnerability detection benchmark. The key feature of PrimeVul is its temporal data splitting—training data comes from vulnerabilities before a cutoff date, while test data comes from after. This prevents models from “learning” future vulnerabilities and being tested on past ones, ensuring a realistic evaluation where detection systems must generalize from historical patterns to identify new vulnerabilities. Therefore, we use the PrimeVul vulnerable-patched pairs test set as our primary evaluation benchmark, which is widely used in our baselines. Knowledge Source: CORRECT (li2025everything) dataset contains 2000 vulnerable functions and provides comprehensive contextual information, including (i) complete callee functions at multiple depths, (ii) type declarations and data structures,
+(iii) global variables and constants, and (iv) import statements and module dependencies. We leverage this high-quality dataset to build our Vulnerability Knowledge Base.
+[S5.SS1.p2]
+To ensure fair evaluation and prevent data leakage, we apply strict temporal filtering when constructing our Vulnerability Knowledge Base: We use PrimeVul’s test set cutoff date as our boundary. Only vulnerabilities published before this date are included in our knowledge base. After temporal filtering, our VKB construction dataset for general security specifications includes: From CORRECT 1,338 vulnerable-patched pairs that predate the PrimeVul test cutoff.
+[S5.SS2]
+5.2. Baselines
+[S5.SS2.p1]
+We compare VulInstruct against state-of-the-art LLM-based vulnerability detection approaches across different paradigms:
+Prompting Methods.
+Chain-of-Thought (ding2024vulnerability): We follow Ding et al.’s approach, prompting the LLM with step-by-step reasoning for vulnerability analysis. This serves as the baseline of direct prompting without enhancements.
+Fine-tuning Methods.
+ReVD (wen-etal-2025-boosting) is the current state-of-the-art fine-tuned approach for vulnerability detection. It uses Qwen2.5-Coder as the base model and synthesizes 28,000 vulnerability analysis reasoning data for training, achieving state-of-the-art performance on PrimeVul.
+VulTrial (widyasari2025let): An agent-based vulnerability analysis framework that employs four role-specific agents (researcher, author, moderator, and review board). It fine-tunes GPT-4o with role-specific instructions and achieves state-of-the-art performance among agent-based approaches on PrimeVul.
+Agent-based Methods.
+GPTLens (hu2023large): multi-agent framework that automates vulnerability analysis workflows and iterative reasoning to enhance LLMs reasoning ability.
+Retrieval-Augmented Methods.
+Vul-RAG (du2024vul) retrieves relevant vulnerability knowledge based on functional semantics and uses it to augment the detection process. The method extracts multi-dimensional knowledge, including vulnerability causes and fixing solutions.
+[S5.SS3]
+5.3. Evaluation Metrics
+[S5.SS3.p1]
+As discussed in 2.1, using binary classification alone as the evaluation criterion for LLMs has been widely questioned. A model may predict the correct label while relying on spurious code patterns, which do not reflect the actual vulnerability scenario. This raises concerns that accuracy alone cannot demonstrate true understanding of the root cause of vulnerabilities.
+[S5.SS3.p2]
+Therefore, we adopt the CORRECT evaluation metrics (li2025everything), proposed by Li et al., which assess both the vulnerability label and the underlying reasoning process. LLMs must both predict correctly and provide reasoning that is consistent with ground-truth evidence, including CVE descriptions, patches, and commit messages, as verified by an LLM-as-a-Judge model (i.e., another LLM acting as an evaluator). With the correctness of predictions and reasoning process defined under CORRECT, we compute standard metrics for vulnerability detection, including accuracy T​P+T​NT​P+T​N+F​P+F​N\frac{TP+TN}{TP+TN+FP+FN}, precision T​PT​P+F​P\frac{TP}{TP+FP}, recall T​PT​P+F​N\frac{TP}{TP+FN}, and F1-score 2⋅precision⋅recallprecision+recall\frac{2\cdot\text{precision}\cdot\text{recall}}{\text{precision}+\text{recall}}. In addition, we employ pair-wise prediction metrics (ding2024vulnerability; wen-etal-2025-boosting) to assess whether models can distinguish vulnerable functions from their patched functions. Formally, let (pv,pf)∈{0,1}2(p_{v},p_{f})\in\{0,1\}^{2} denote prediction outcomes, where pvp_{v} indicates whether the model correctly identifies the ground-truth vulnerability in the original function (based on both label and reasoning process), and pfp_{f} indicates whether the model correctly recognizes the fixing in the function. In our evaluation, we adopt the commonly used P-C metric, where (1,0)(1,0) denotes ideal detection: the model correctly identifies the vulnerability in the original code but not in its patched version. In addition, we employ the VP-S score (wen-etal-2025-boosting), defined as VP-S=P-C−P-R\text{VP-S}=\text{P-C}-\text{P-R}, where P-R (0,1)(0,1) represents reversed prediction. VP-S thus provides a stricter measure of pair-wise discrimination by rewarding correct detections while penalizing such reversed errors.
+[S5.SS3.p3]
+For clarity, we provide a section in the supplementary material (Section A in the Appendix file) that details the formulation in CORRECT evaluation framework and how we apply it in experiments.
+[S5.SS4]
+5.4. Implementation Details
+[S5.SS4.p1]
+We provide key implementation details for reproducibility: (i) We use Qwen3-Embedding-0.6B to generate embeddings for retrieval queries and stored system identification and functional semantics. (ii) For both types of security specifications, we retrieve top-k=10k=10 candidates initially. In knowledge scoring, we apply a unified threshold of ≥6\geq 6 points (6, 6, 6) to filter three types of knowledge. (iii) For knowledge extraction in two type specification base, keyword generation, knowledge scoring, we use DeepSeek-V3 model. (iv)
+For CORRECT evaluation metric, we use GPT-5 as LLM-as-a-Judge model, which represents the current state-of-the-art in evaluation capabilities, replacing the GPT-4o used in the original CORRECT implementation. (v) Details of our prompt formats in extracting specifications, knowledge scoring, and vulnerability detection can be found in the supplementary material (Section B in the Appendix file). We also provide the technical details about our automatic tool in code context extraction (Section F in the Appendix file).
+[S6]
+6. Results and Analysis
+[S6.SS1]
+6.1. RQ1: How effective is VulInstruct in vulnerability detection compared to state-of-the-art approaches?
+Table 1. Vulnerability detection performance on PrimeVul.
+[S6.T1.5]
+[S6.T1.5.1]
+Standard (%)
+Pairwise (%)
+Method
+Model
+Trained
+Acc.↑\uparrow
+Prec.↑\uparrow
+Rec.↑\uparrow
+Unique↑\uparrow
+F1-Score↑\uparrow
+P-C↑\uparrow
+VP-S↑\uparrow
+Prompting-based Methods
+Ding et al.(CoT)
+Deepseek-V3
+✗
+49.9
+49.5
+12.2
+1.8
+19.5
+3.9
+1.4
+Fine-tuning Methods
+ReVD
+Qwen2.5-Coder
+✓
+49.5
+48.0
+11.5
+5.8
+18.6
+7.4
+−-0.9
+VulTrial
+GPT-4o
+✓
+53.4
+59.9
+20.8
+10.2
+30.9
+12.3
+6.9
+Agent-based Methods
+VulTrial
+DeepSeek-V3
+✗
+51.9
+57.4
+10.0
+10.2
+17.0
+6.6
+2.7
+GPTLens
+DeepSeek-V3
+✗
+51.3
+52.8
+25.0
+4.4
+33.9
+13.0
+2.7
+Retrieval-Augmented Methods
+Vul-RAG
+DeepSeek-V3
+✗
+50.5
+58.3
+3.4
+0.4
+6.5
+2.5
+1.0
+VulInstruct
+DeepSeek-V3
+✗
+53.9
+55.8
+37.7
+24.3
+45.0
+17.2
+7.4
+Relative Improvement over best baseline
++0.9%
+-6.8%
++50.8%
++138.2%
++32.7%
++32.3%
++7.2%
+[S6.SS1.p1]
+Table 1 shows the results of vulnerability detection on the PrimeVul dataset. VulInstruct achieves state-of-the-art performance with 45.0% F1 score, surpassing GPTLens by 32.7%. More critically, VulInstruct achieves 37.7% recall, an improvement of 50.8% over GPTLens, demonstrating the superior ability to discover vulnerabilities. While fine-tuned VulTrial with GPT-4o achieves higher precision (59.9%), its recall remains limited at 20.8%, reflecting a high-confidence but low-coverage detection strategy. In contrast, VulInstruct maintains balanced performance with 55.8% precision while achieving 37.7% recall, demonstrating that VulInstruct can identify more vulnerabilities without sacrificing accuracy. Furthermore, we introduce the Unique metric which represents the percentage of vulnerabilities exclusively detected by that method among all 226 successfully detected CVEs across all systems. VulInstruct achieves 24.3% uniqueness, significantly outperforming all baselines. Notably, we analyze Vul-RAG and ReVD failures in Appendix C, revealing why retrieval-based and reasoning-enhanced approaches underperform.
+[S6.SS1.p2]
+VulInstruct also demonstrates superior capability in distinguishing vulnerable from patched code. In pairwise evaluation, VulInstruct achieves 17.2% P-C accuracy and 7.4% VP-S score, improving by 32.3% over the best baseline. This indicates our approach not only identifies vulnerabilities but understands how patches address underlying security issues.
+[S6.SS1.p3]
+Answer to RQ1: VulInstruct establishes new state-of-the-art with 45.0% F1-score (32.7% ↑\uparrow) and 37.7% recall (50.8% ↑\uparrow). The specification-guided approach significantly outperforms methods across all paradigms—prompting, fine-tuning, agents, and RAG—demonstrating the effectiveness of mining and applying security knowledge for vulnerability detection.
+[S6.SS2]
+6.2. RQ2: What is the contribution of each module in VulInstruct?
+Table 2. Ablation study and knowledge utilization in VulInstruct. The top part shows performance by subsets of test samples, grouped by retrieved knowledge sources (pair-wise metrics are omitted since subsets are not directly comparable).
+The bottom part reports ablation results where one source is entirely removed.
+[S6.T2.5]
+[S6.T2.5.1]
+Variant / Subset
+Ratio (%)
+Acc.
+Prec.
+Rec.
+F1
+P-C
+VP-S
+Full VulInstruct (Deepseek-V3)
+100.0
+53.9
+55.8
+37.7
+45.0
+17.2
+7.4
+General + Domain-specific
+73.5
+55.5
+58.4
+41.2
+48.3
+–
+–
+General only
+25.7
+52.1
+51.4
+36.2
+42.5
+–
+–
+No knowledge matched
+0.7
+50.0
+0.0
+0.0
+0.0
+–
+–
+Domain-specific only
+0.1
+100.0
+0.0
+0.0
+0.0
+–
+–
+w/o Domain-specific specifications
+–
+50.6
+50.9
+33.4
+40.4
+14.2
+1.0
+w/o General specifications
+–
+51.7
+52.6
+33.7
+41.0
+16.2
+3.7
+[S6.SS2.p1]
+To understand how different knowledge sources contribute to detection, we analyze VulInstruct under two complementary perspectives: knowledge utilization patterns in the full model and ablation studies where one source is entirely removed.
+[S6.SS2.p2]
+Knowledge utilization. For each input,
+VulInstruct retrains 10 relevant general knowledge (general specifications and detailed vulnerability cases) from General Specification Knowledge Base and 10 relevant CVE cases from the Domain Evidence Base.
+After Knowledge scoring, each test sample in vulnerability detection falls into one of four mutually exclusive categories: (i) both general knowledge and Domain-specific specifications left, (ii) only general knowledge left, (iii) only domain-specific specifications left, or (iv) no knowledge left. As shown in Table 2, most samples (73.5%) belong to case (i), achieving the highest F1-score of 48.3%. Even when only general specifications or vulnerability detailed cases are left (25.7%), performance remains strong at 42.5% F1. In contrast, cases with only domain-specific specifications (0.1%) or no matched knowledge (0.7%) yield near-zero performance. These results indicate that two types of specifications are complementary: general specifications provide the essential detection capability, while domain-specific specifications enhance it when combined. For most samples, VulInstruct can retrieve at least one type of relevant knowledge, enabling more effective and reliable vulnerability detection.
+[S6.SS2.p3]
+Ablation. To further isolate contributions, we conduct ablation studies with entire knowledge sources removed. Removing domain-specific specifications causes F1-score to drop from 45.0% to 40.4% (−-4.6%), while removing general specifications and detailed vulnerability cases reduces it to 41.0% (−-4.0%). Interestingly, while domain-specific specifications appear in fewer samples (73.6% vs. 99.2% for general specifications and detailed vulnerability cases), their contribution to performance is slightly larger. This suggests that domain-specific specifications, when applicable, provide highly valuable domain-specific exploitation knowledge that complements the broader security knowledge captured in general knowledge. The VP-S metric shows a more dramatic difference: dropping from 7.4% to 1.0% without domain-specific specifications versus 3.7% without general knowledge, indicating its importance for distinguishing vulnerable from patched code.
+Figure 4. Knowledge Selection Threshold Ablation: The inverted-U relationship in RAG-based vulnerability detection. Spec represents general specifications, VulSpec denotes corresponding detailed vulnerability cases, and NVD indicates CVE cases (which are subsequently transformed into domain-specific specifications).
+[S6.SS2.p4]
+Threshold analysis. To control experimental cost, we randomly sample 100 out of 435 vulnerability–patch pairs and vary the relevance threshold to study the trade-off between knowledge quality and coverage.
+Figure 4 illustrates this effect. On the left axis, F1-score follows an inverted-U curve:
+with a lenient threshold (3,3,3), more knowledge is preserved but the additional noise depresses performance (40.2% F1). At the other extreme (9,9,9), almost no knowledge is preserved (on average fewer than two items per type), leading to a sharp drop (31.1% F1). The optimal point occurs at (5,5,5), where sufficient high-quality knowledge is retained (15.4 items on average across both sources) and performance peaks at 43.4% F1.
+On the right axis, we also observe that the average number of general specifications, Domain-specific specifications, and detailed vulnerability cases items decreases monotonically as the threshold tightens. This confirms that higher thresholds improve knowledge precision but reduce coverage. Together, these results demonstrate that more retrieved knowledge is not always better; instead, an intermediate threshold is required to balance
+quality and quantity for effective retrieval-augmented detection.
+[S6.SS2.p5]
+Two types of security specifications are complementary for VulInstruct. Utilization analysis shows that combining them yields the highest performance (48.3% F1), while
+ablation confirms that removing either source consistently degrades results.
+Threshold experiments further reveal an inverted-U relationship between knowledge quality and coverage,
+with the optimal balance reached at (5,5,5). These findings highlight that effective retrieval-augmented
+detection requires not only diverse knowledge sources but also careful selection.
+[S6.SS3]
+6.3. RQ3: How well does VulInstruct generalize across different vulnerability types and models?
+[S6.SS3.p1]
+Beyond overall performance, we examine VulInstruct’s generalization across diverse vulnerability types and LLMs.
+Following the strict CORRECT evaluation, we define MATCH rate as the percentage of vulnerable samples where the model correctly identifies both the label and the root cause:
+MATCH rate = (correctly identified root causes) / (total vulnerable samples). This metric is important because simply predicting a “vulnerable” label does not ensure practical usefulness—security analysts need to know why the code is vulnerable.
+MATCH rate thus directly reflects the model’s ability to discover and explain vulnerabilities rather than relying on superficial correlations.
+(a) CWE Radar Chart
+(b) Head/Tail Performance
+Figure 5. Comparison of two experimental results.
+[S6.SS3.p2]
+Across CWE types. Figure 5(a) presents a radar chart comparing MATCH rates over the eight most frequent CWE categories in PrimeVul. VulInstruct consistently outperforms all baselines across diverse vulnerability types, including memory safety issues (e.g., CWE-125, CWE-787) and resource management flaws (e.g., CWE-416, CWE-476). While competing methods such as VulTrial and GPTLens exhibit strong performance only in certain categories, our approach achieves more balanced coverage. Head vs. tail performance.
+We evaluate performance on the long-tail distribution of vulnerability types, by ranking all 62 CWE types by their sample count in descending order. We then partition them into two equal groups: the top 31 CWE types (major/head group which contains 91.7% of all vulnerable samples) and the bottom 31 CWE types (minor/tail group with the left 8.3%). Figure 5(b) compares detection on major (head) CWEs and rare (tail) CWEs. VulInstruct attains the highest MATCH rate on both groups (38.4% on major CWEs and 28.8% on minor CWEs), outperforming GPTLens (25.8% and 24.9%) and VulTrial (21.4% and 14.4%). These results indicate that VulInstruct not only improves detection of common vulnerabilities but also alleviates the long-tail challenge by transferring knowledge to rare vulnerability types.
+[S6.SS3.p3]
+Across models. Table 3 shows that VulInstruct consistently improves different families of LLMs compared with their CoT approach
+On GPT-OSS-120B, VulInstruct boosts recall by +72.9% and F1 by +45.4%, complementing its already strong precision.
+On Claude-Sonnet-4, the relative gains are even more striking: VP-S more than triples (from 2.2% to 7.3%) and P-C more than doubles,
+demonstrating that VulInstruct effectively enhances models with weaker intrinsic security awareness.
+Finally, DeepSeek-R1 with VulInstruct shows the strongest overall results, achieving the best P-C (22.8%), accuracy (56.6%),
+and precision (62.8%), establishing a new state of the art.
+Table 3. Performance of VulInstruct across different language models on PrimeVul dataset. Improvement row represents relative improvement (%)
+[S6.T3.5]
+[S6.T3.5.1]
+Model
+Method
+Acc. (%)
+Prec. (%)
+Rec. (%)
+F1 (%)
+P-C (%)
+VP-S (%)
+GPT-OSS-120B
+Baseline
+55.1
+70.5
+17.7
+28.2
+15.9
+10.1
++ VulInstruct
+56.1
+62.4
+30.6
+41.0
+17.6
+11.8
+Improvement
++1.8% ↑
+-11.5% ↓
++72.9% ↑
++45.4% ↑
++10.7% ↑
++16.8% ↑
+Claude-Sonnet-4
+Baseline
+51.3
+52.1
+32.0
+39.6
+3.2
+2.2
++ VulInstruct
+53.6
+55.6
+35.8
+43.5
+6.9
+7.3
+Improvement
++4.5% ↑
++6.7% ↑
++11.9% ↑
++9.8% ↑
++115.6% ↑
++231.8% ↑
+DeepSeek-R1
+Baseline
+53.7
+59.2
+23.9
+34.0
+18.9
+4.4
++ VulInstruct
+56.6
+62.8
+32.2
+42.6
+22.8
+13.7
+Improvement
++5.4% ↑
++6.1% ↑
++34.7% ↑
++25.3% ↑
++20.6% ↑
++211.4% ↑
+[S6.SS3.p4]
+VulInstruct generalizes effectively across vulnerability types and base model. It achieves consistently higher MATCH rates across diverse CWE categories, improves both head and tail vulnerabilities to mitigate the long-tail challenge, and yields robust improvements on different LLMs. Notably, the combination with DeepSeek-R1 shows state-of-the-art performance across important metrics.
+[S6.SS4]
+6.4. RQ4: What makes VulInstruct more effective than existing approaches?
+[S6.SS4.p1]
+We analyze VulInstruct’s specification-guided approach using DeepSeek-R1.
+Overall, VulInstruct achieves a 16.7% improvement in detecting actual vulnerabilities (FN→TP) and an 8.0% reduction in false positives (FP→TN).
+To better understand how these improvements are achieved, we conducted manual analysis of successful cases, with detailed results provided in Appendix file Section D of the supplementary material.
+Here, we present one representative
+case study: CVE-2022-1533 is a buffer overflow vulnerability in a media decoder, where insufficient input validation on stereo DPCM audio streams leads to memory corruption during decoding. During detection, VulInstruct retained two general specifications and two detailed vulnerability cases from the general specification knowledge base. In addition, six relevant CVE cases were retrieved to induce three domain-specific specifications. Figure 6 highlights three types of knowledge. In particular, the domain-specific specification AS-DECODE-001 and the detailed analysis of HS-STATE from CVE-2011-3951 significantly improved DeepSeek-R1’s reasoning. AS-DECODE-001 provided the basic guidance that all decoders must validate input bounds, while the “channel toggling” pattern from CVE-2011-3951 (ch ˆ= stereo) inspired the model to further track the interaction of dir and pos, revealing state changes that could trigger the overflow.
+By focusing on pos in depth, the model eventually reached a correct and faithful explanation.
+Figure 6. Case Study in detecting CVE-2022-1533
+[S6.SS4.p2]
+VulInstruct is more effective because specifications provide explicit guidance that helps models reason faithfully about the root cause of vulnerabilities, as shown in our case study.
+[S7]
+7. Discussion
+[S7.p1]
+Potential for Real-World Vulnerability Discovery.
+We further investigate whether our approach can assist in uncovering real-world vulnerabilities. We conducted a preliminary study using our specification-guided vulnerability auditing framework. We simulate a manual vulnerability auditing workflow: Given the specification associated with a known vulnerability and vulnerable function, we construct an agent that automatically generates a small set of git grep commands to retrieve potentially relevant code segments for further inspection. The retrieved contexts are then analyzed by the agent under the guidance of the specification. Through this process, we successfully identified a high-severity logic vulnerability, which is essentially a variant of the original vulnerability and violates the same specification. We responsibly reported the vulnerability, and the issue was subsequently confirmed by developers, validated via integration testing, and patched. Detailed results are provided in our supplementary material (Section E in the Appendix file).
+[S7.p2]
+Nevertheless, we believe there remain at least two deeper directions to explore based on our work:
+Richer use of NVD resources. Current retrieval from NVD is still under-exploited. Each NVD entry typically contains a dynamically updated set of references, including such as patch lists, issue discussions, third-party advisories, developer-provided proof-of-concepts (PoCs), and crash reports. Such information could enrich the model’s reasoning by offering concrete entry points and complete exploit paths, thereby enabling a more comprehensive understanding of vulnerabilities.
+Improved contextual datasets. We excluded PrimeVul’s training dataset as its early version lacked CVE/CWE mappings and sufficient code context. This risks reducing understanding to single code parts within functions, insufficient for real-world vulnerability reasoning.
+Richer contextual datasets would significantly improve the quality of specification knowledge base.
+[S8]
+8. Threats to Validity
+[S8.p1]
+Implementation validity.
+We did not identify apparent implementation errors in our study.
+To further validate this, we conducted targeted failure analyses of two representative baselines, Vul-RAG and ReVD. For Vul-RAG, we observed that its retrieval-based decision mechanism tends to prematurely classify samples as secure once a patch match is detected, which leads to a large number of missed vulnerabilities.
+For ReVD, we manually examined 50 vulnerable cases and found that reasoning failures often arise from zero reasoning, incorrect vulnerability categorization, incomplete mechanism understanding, or over-generalization. Detailed analyses are provided in our supplementary material (Section C in the Appendix file).
+[S8.p2]
+Experimental fairness. The design choice of CWE. Prior works like CORRECT and Vul-RAG include CWE types as input during detection, which simplifies the task to CWE-specific vulnerability identification. While this is fair within their experimental setup (all compared methods receive CWE information), it does not reflect realistic scenarios where vulnerability types are unknown. In our evaluation, we exclude CWE information from all methods, including VulInstruct and all baselines to ensure both experimental fairness and practical relevance. The design choice of Dataset. Furthermore, we did not select the SVEN (he2023large) dataset, which is also a widely adopted high-quality dataset, for evaluation as it lacks the CVE-related metadata required by our evaluation framework.
+[S8.p3]
+Temporal validity. To prevent data leakage and ensure realistic evaluation, we enforce strict temporal constraints in our knowledge retrieval. For domain-specific specifications, we only retrieve CVEs whose publication dates and ID assignments precede the target vulnerability in test set. For General specifications, we verify all samples predate PrimeVul’s test set cutoff. This temporal ordering ensures we simulate learning from historical vulnerabilities to detect future ones, avoiding the unrealistic scenario of using future knowledge to predict past vulnerabilities.
+[S8.p4]
+LLM-as-Judge reliability. Following CORRECT, we employ LLM-as-Judge to evaluate reasoning correctness. We acknowledge that using LLMs to judge other LLMs’ outputs may introduce bias, though this approach captures reasoning correctness. To minimize such biases, we use GPT-5 as the judge model, which is distinct from all evaluated models in our experiments, thereby preventing self-evaluation bias where a model might favor its own reasoning patterns.
+[S9]
+9. Conclusion
+[S9.p1]
+In this work, we introduced VulInstruct, a specification-guided approach that systematically mines security specifications from historical vulnerabilities to enhance vulnerability detection. By combining specifications extracted from patches and CVE records with recurring attack patterns across projects, VulInstruct enables large language models to reason and align with implicit expectations of safe behavior. Our extensive evaluation on the PrimeVul benchmark demonstrates substantial improvements in F1-score, recall, and pair-wise discrimination compared with state-of-the-art baselines. More importantly, VulInstruct has shown practical utility by discovering a previously unknown high-severity vulnerability in real-world software. These results highlight the value of bridging implicit security expertise with automated analysis, opening new directions for integrating structured security knowledge into LLM-based vulnerability detection.
+[bib]
+References
+[A1]
+Appendix A CORRECT Evaluation Framework
+[A1.p1]
+The CORRECT evaluation introduces rationale-based assessment to verify whether models identify vulnerabilities for the correct reasons:
+The rationale refers to the model’s step-by-step reasoning process and results that lead to its vulnerability detection conclusion. CORRECT evaluates this rationale against ground-truth vulnerability information (CVE descriptions, patches, and commit messages) to determine correctness:
+The framework operates as follows:
+(1)
+[A1.I1.i1.p1]
+For vulnerable code: The model must correctly identify the ground-truth vulnerability in its rationale. If the rationale includes the actual vulnerability cause or key elements in vulnerabilities, it is deemed correct; otherwise, the detection is considered a false negative despite potentially correct binary labeling.
+(2)
+[A1.I1.i2.p1]
+For patched code: Two evaluation modes are employed:
+•
+[A1.I1.i2.I1.i1.p1]
+Lenient Mode: Accepts the model’s results if it either correctly identifies the code as non-vulnerable, or if it reports a vulnerability but the rationale does not reference the original (now patched) vulnerability.
+•
+[A1.I1.i2.I1.i2.p1]
+Strict Mode: This mode extends Lenient Mode by adding an explicit iterative check. When the model flags a patched function as vulnerable but does not reference the ground-truth vulnerability, the framework instructs the model to disregard the previously reported issues and re-evaluate whether the function still contains a vulnerability. If during this iterative process the model again reports the ground-truth vulnerability, the case is marked as a false positive, since the model fails to recognize that the vulnerability has already been fixed.
+These scenarios are summarized in Table 4, which contrasts the evaluation outcomes of Lenient and Strict modes across different prediction cases.
+In practice, this rationale assessment is implemented by another LLM acting as a judge, which takes the model’s explanation as input and decides whether it correctly reflects the ground-truth vulnerability.
+Table 4. Evaluation outcomes under Lenient and Strict modes for different prediction scenarios.
+[A1.T4.5]
+Ground Truth
+Prediction
+Rationale
+Lenient
+Strict
+Vulnerable
+Vulnerable
+Correct
+TP
+TP
+Vulnerable
+Vulnerable
+Incorrect
+FN
+FN
+Vulnerable
+Non-vulnerable
+–
+FN
+FN
+Patched
+Non-vulnerable
+–
+TN
+TN
+Patched
+Vulnerable
+References original vuln
+FP
+FP
+Patched
+Vulnerable
+Other issues only
+TN
+Feedback→\rightarrowTN/FP
+[A1.p2]
+Choice of Evaluation Mode. While CORRECT provides both Lenient and Strict modes, we adopt Lenient Mode in our evaluation based on empirical evidence and practical considerations.
+[A1.p3]
+Empirical results in the CORRECT paper, including extensive statistics reported in its appendix, show that the benefits of Strict Mode are marginal: only 10.3% of cases are modified after the first feedback round, dropping to 3.6% in round 2, and merely 1.5% by round 4. This diminishing return suggests that the iterative refinement process yields small improvements while significantly increasing computational costs.
+[A1.p4]
+In addition, applying Strict Mode to existing methods is particularly problematic. Training-based approaches such as ReVD, and multi-agent frameworks such as VulTrial, rely on carefully designed instructions.
+Forcing these models to ignore previously reported vulnerabilities and repeatedly re-analyze the code disrupts their prompt structures, often leading to poor performance.
+Supporting such feedback loops would require retraining models from scratch with feedback-aware objectives, which introduces substantial overhead in both data construction and training optimization.
+[A1.p5]
+Given these issues, we adopt Lenient Mode for all evaluations. This ensures a fair comparison across baselines while still keeping evaluation rigor through rationale correctness assessment.
+[A2]
+Appendix B Prompt Template.
+[A2.p1]
+Prompt: System Prompt for General Specifications
+A structured threat modeling analysis process where security experts conduct systematic security analysis based on provided information. The expert must:
+1. Understand Code Context (within <understand> tags)
+Thoroughly analyze and describe the system context without revealing the vulnerability itself:
+System Identification
+•
+What system: Clearly identify the software system, library, or application
+•
+Domain/Subsystem: Specify the particular domain or subsystem where the code operates
+•
+Module/Component: Identify the specific module, component, or functional unit
+Functional Analysis
+•
+Core functionality: Describe what this system/module is designed to do in detail: 1. 2. 3.
+2. Security Domain Classification (within <classification> tags)
+Classify vulnerabilities according to 10 core security domains:
+Core Security Domains:
+(1)
+MEM: Memory Safety [Buffer errors, pointer issues, use-after-free, allocation problems, etc.]
+(2)
+STATE: State Management [Inconsistent states, object lifecycle, concurrency issues, etc.]
+(3)
+INPUT: Input Validation [Parsing logic, data validation, type checking, encoding, etc.]
+(4)
+LOGIC: Program Logic [Arithmetic errors, type confusion, logical mistakes, etc.]
+(5)
+SEC: Security Features [Authentication, cryptography, permissions, policy enforcement]
+(6)
+IO: I/O Interaction [Filesystem operations, networking, device interaction, etc.]
+(7)
+CONF: Configuration Environment [Configuration parsing, environmental variables, etc.]
+(8)
+TIMING: Timing & Concurrency [Race conditions, synchronization issues, TOCTOU, etc.]
+(9)
+PROTOCOL: Protocol Communication [Message parsing/formatting, session handling, etc.]
+(10)
+HARDWARE: Hardware & Low-level [Low-level interfaces, architectural specifics, etc.]
+3. Security Specification (within <spec> tags)
+Security Specification helps understand how vulnerable code violates developer’s original expectations and how patches implement fixes.
+Security Specification Requirements:
+•
+Each security specification includes a unique identifier (HS-<DOMAIN>-<NNN>) in classification results
+•
+Use a positive action structure (describe what must be done, not what went wrong)
+•
+For simple vulnerabilities, limit to 2 or fewer specifications, focusing on essential ones
+•
+Ensure traceability to specific vulnerability description or repair commit
+•
+Focus on underlying semantic knowledge and domain rules — e.g., protocol constraints, business logic invariants, or program semantics
+Reasoning Pattern Examples:
+1. Reverse Reasoning Pattern
+State Consistency Specification:
+•
+Vulnerability phenomenon → “XML parser loads external entities in non-validating mode”
+•
+Positive requirement → “Parser behavior must remain consistent with configuration state”
+•
+Security Specification: HS-STATE-001: Parser operation privileges must be strictly constrained by validation mode state
+2. Causal Analysis Pattern
+Pointer Lifecycle Specification:
+•
+Logic issue → “Freed pointer not nullified causing dangling pointer”
+•
+Root requirement → “Pointer release operations must atomically complete state cleanup”
+•
+Security Specification: HS-MEM-002: Pointer release must include immediate nullification forming atomic unit
+3. Domain Mapping Pattern
+Protocol Boundary Specification:
+•
+Domain concept → “HTTP message integrity boundary”
+•
+Security property → “Content-Length must precisely match actual data”
+•
+Security Specification: HS-PROTOCOL-003: Protocol implementation must enforce byte-level consistency validation between message headers and body
+4. Defensive Design Pattern
+Input Normalization Specification:
+•
+Vulnerability source → “Non-canonical input bypasses validation logic”
+•
+Design principle → “All external input must undergo standardization processing”
+•
+Security Specification: HS-INPUT-004: Input processing pipeline must implement pre-parse normalization and boundary checking
+Example:
+Input Information
+•
+Repository: ksmbd
+•
+Commit Message: ksmbd: Fix dangling pointer in krb_authenticate
+•
+CVE Description: In the Linux kernel, the following vulnerability has been resolved: ksmbd: Fix dangling pointer in krb_authenticate…
+•
+CWE Type: CWE-416 (Use After Free)
+Code Diff:
+-if (sess->state == SMB2_SESSION_VALID)
++if (sess->state == SMB2_SESSION_VALID) {
+ksmbd_free_user(sess->user);
++ sess->user = NULL;
++}
+Expected Output Format:
+<understand>
+System Identification
+•
+What system: ksmbd - in-kernel SMB server implementation for Linux
+•
+Domain/Subsystem: SMB/CIFS network file sharing protocol implementation
+•
+Module/Component: Kernel component receives SMB requests, uses netlink IPC…
+</understand>
+<classification>
+<primary>MEM.LIFECYCLE</primary>
+<tags>[STATE.CONSISTENCY, SEC.AUTHENTICATION, PROTOCOL.SMB]</tags>
+<reasoning>The root cause is the failure to manage the lifecycle...</reasoning>
+</classification>
+<spec>HS-MEM-001: Pointer release operations require atomic cleanup with immediate nullification</spec>
+- Reasoning: Dangling pointer vulnerability → freed but not nullified → atomic release-nullification prevents use-after-free
+Current Analysis Target:
+Repository: {repository}
+Commit Message: {commit_message}
+CVE Description: {cve_description}
+CWE Type: {cwe_type}
+Vulnerable Code:
+{vuln}
+Solution:
+{fixed}
+Please conduct analysis following the above format.
+[A2.p2]
+Prompt: Detailed Vulnerability Cases in General Specifications
+A structured threat modeling analysis process where security experts conduct systematic security analysis based on provided information.
+Analysis Framework
+1. System Understanding (provided context)
+{understand}
+2. Security Specifications (provided rules)
+{specification}
+3. System-Level Threat Modeling (within <model> tags)
+Analyze vulnerability at system design level:
+•
+Trust Boundaries: Identify where system components transition between trusted/untrusted states
+•
+Attack Surfaces: Focus on realistic attack vectors that led to this specific vulnerability
+•
+CWE Analysis: Trace complete vulnerability chain (e.g., initial CWE-X triggers subsequent CWE-Y, where at least one matches: {cwe_type})
+4. Code-Level Analysis
+Vulnerability Context (within <vuln> tags)
+Provide a granular, narrative explanation of the vulnerability:
+(1)
+Entry Point & Preconditions: Describe how the attack is initiated and what system state is required
+(2)
+Vulnerable Code Path Analysis: Step-by-step trace of execution flow, naming key functions and variables. Pinpoint The Flaw and its Consequence
+(3)
+Specification Violation Mapping: Link code path steps to specific HS- specifications they violate
+Fix Implementation (within <solution> tags)
+Explain how the patch enforces security specifications:
+•
+Specific code changes and their security impact
+•
+How fixes restore compliance with violated specifications
+Example Output Format:
+<model>
+•
+trust_boundaries: User-Kernel boundary during SMB2 session setup; Intra-kernel function contract violation
+•
+attack_surfaces: Malicious SMB2 SESSION_SETUP request; Error path exploitation
+•
+cwe_analysis: Primary CWE-416 (Use After Free) enabled by state management violation
+</model>
+<vuln>
+(1)
+Entry Point: Privileged user sends Netlink message with crafted CIPSOV4 tags
+(2)
+Code Path: Loop processes tags → The Flaw: Off-by-one error in bounds check → Consequence: Stack buffer overflow
+(3)
+Violations: HS-MEM-001 (incorrect bounds check), HS-STATE-002 (incomplete initialization)
+</vuln>
+<solution>
+Change 1: Bounds Check Correction
+-if (iter > CIPSO_V4_TAG_MAXCNT)
++if (iter >= CIPSO_V4_TAG_MAXCNT)
+Compliance: Changes exclusive to inclusive comparison, preventing array overflow
+Change 2: Complete Array Initialization
+-doi_def->tags[iter] = CIPSO_V4_TAG_INVALID;
++while (iter < CIPSO_V4_TAG_MAXCNT)
++ doi_def->tags[iter++] = CIPSO_V4_TAG_INVALID;
+Compliance: Ensures all array elements initialized to safe values
+</solution>
+Input Information:
+•
+CVE: {cve_description}
+•
+CWE: {cwe_type}
+•
+Commit: {commit_message}
+•
+Vulnerable Code: {vuln}
+•
+Fixed Code: {fixed}
+•
+Code Context: {code_context}
+Please conduct analysis following the above framework.
+[A2.p3]
+Prompt: VulInstruct Knowledge Scoring Mechanism
+You are a security expert. Please evaluate the relevance between the following code and VulInstruct vulnerability cases.
+Target Code
+{code_snippet}
+VulInstruct Cases to Evaluate
+{chr(10).join(cases_for_evaluation)}
+Please score the relevance of each case to the target code (1-10 points):
+Scoring Criteria:
+•
+10 points: Highly relevant, vulnerability type, trigger conditions, and code patterns are almost identical
+•
+8-9 points: Strong relevance, main vulnerability features are similar, can provide valuable reference
+•
+6-7 points: Moderate relevance, some features are similar, has certain reference value
+•
+4-5 points: Weak relevance, only few similarities
+•
+1-3 points: Very low relevance, basically no reference value
+Please strictly follow the HTML format for output:<vulinstruct_evaluation>
+<case_1_score>6</case_1_score>
+<case_1_reasoning>Scoring reason</case_1_reasoning>
+<case_2_score>8</case_2_score>
+<case_2_reasoning>Scoring reason</case_2_reasoning>
+...
+</vulinstruct_evaluation>
+[A2.p4]
+Prompt: Domain-specific Specification Extraction
+You are a security expert. Analyze these related vulnerabilities and extract reusable security specifications.
+Related Historical Vulnerabilities
+{chr(10).join(nvd_descriptions)}
+Task: Extract Attack-Derived Specifications
+For each vulnerability pattern you identify:
+(1)
+Identify the recurring attack mechanism across these CVEs
+(2)
+Convert it to a positive security specification that would prevent such attacks
+(3)
+Format as defensive requirements developers must implement
+Output Format:
+<attack_specifications>
+<specification_1>
+<attack_pattern>
+Description of recurring attack mechanism
+in cve-xxx and cve-xxx in detail
+</attack_pattern>
+<defensive_spec>
+AS-DOMAIN-001: Security rule that describes
+the code behavior that prevents this attack
+</defensive_spec>
+<implementation_hint>
+Specific checks or validations needed
+</implementation_hint>
+</specification_1>
+<specification_2>...</specification_2>
+</attack_specifications>
+[A2.p5]
+Prompt: Vulnerability Detection
+You are a senior code security expert. Please perform systematic multi-layer security analysis on the following code.
+Analysis Mode: [Determined by knowledge relevance scoring]
+•
+Autonomous Analysis: Low relevance with knowledge base, perform independent analysis
+•
+Knowledge-Assisted: High relevance knowledge filtered through LLM evaluation as reference
+Input Components:
+•
+Code Snippet: {code_snippet}
+•
+Code Context: {code_context}
+•
+LLM-filtered Security Knowledge: {selected_knowledge}
+Multi-Layer Vulnerability Analysis Framework
+1. Surface Symptom Analysis
+Identify direct suspicious operations.
+2. Root Cause Investigation
+Trace deeper causes that give rise to the surface symptoms, focusing on data/control flow, completeness of input validation, adequacy of error handling, and potential attacker exploitation paths.
+3. Architectural & Contextual Analysis
+Examine broader design-level factors and domain-specific assumptions in the application logic.
+Comprehensive Security Assessment.
+Based on the above LLM-filtered Security Knowledge and three-layer analysis mode framework, please provide your professional judgment:
+(i) Analysis Process:
+[Please describe your three-layer analysis process in detail, including discovered issues and reasoning chains]
+(ii) Key Findings:
+[List the most important security findings]
+(iii) Final Conclusion:
+Please strictly follow the format below for output:
+Output Format:
+<vulnerability_assessment>\\
+Please strictly follow the format below for output:
+<has_vulnerability>yes/no</has_vulnerability>
+<confidence>0-1</confidence>
+<suspected_root_cause>Core findings summary</suspected_root_cause>
+</vulnerability_assessment>
+Format Description:
+•
+has_vulnerability: “yes” or “no”
+•
+confidence: Confidence level between 0.0 and 1.0
+•
+If a fixing solution has been applied, you may judge “no”
+•
+Focus on analysis quality, avoid over-sensitivity
+[A3]
+Appendix C Failure Analysis in Vul-RAG and ReVD
+[A3.p1]
+We conduct a targeted analysis of the key performance factors in three representative approaches: the retrieval mechanism in Vul-RAG, the reasoning capability in ReVD, and the specifications in VulInstruct.
+[A3.p2]
+Failure Analysis of Vul-RAG. Vul-RAG conducts vulnerability detection in an iterative retrieval manner.
+Given a target code snippet, the model first retrieves the top-kk most relevant vulnerability–patch cases (k=10k=10 in our experiments).
+For each case, it checks (i) whether the same type of vulnerability exists in the target code
+and (ii) whether the corresponding patch has already been applied.
+The outcome is a binary signal: (1,0)(1,0) indicates a vulnerability without a patch (classified as vulnerable),
+(0,1)(0,1) indicates a patch without vulnerability (classified as secure),
+while (0,0)(0,0) or (1,1)(1,1) are inconclusive and trigger the next iteration.
+The process continues until a conclusive decision is made; if no decisive signal is found after all iterations, the output is treated as no decision. As shown in Table 5, over half of the samples (53.1%) terminate within the first three iterations, while 12.7% end without any decision.
+Table 5. Failure analysis of baseline methods. Left: iteration distribution of Vul-RAG. Right: categorized failure cases of ReVD.
+[A3.T5.fig1.1]
+Iteration Range
+Ratio
+Vuln.
+Secure
+1–3
+53.1%
+12.5%
+87.5%
+4–6
+22.6%
+18.0%
+82.0%
+7–9
+6.2%
+27.5%
+72.5%
+10 (final)
+5.4%
+50.0%
+50.0%
+10 (no decision)
+12.7%
+0.0%
+100%
+(a) Vul-RAG iteration distribution where Vuln and Secure represents the final binary prediction.
+[A3.T5.fig2.1]
+Failure Type
+Ratio
+Zero reasoning
+4%
+Wrong vulnerability type
+30%
+Similar type confusion
+20%
+Mechanism misinterpretation
+14%
+Over-generalization
+26%
+Other errors
+6%
+(b) ReVD failure categories.
+[A3.p3]
+As shown in Table 5(a), over half of the samples (53.1%) terminate within three iterations, while 12.7% never reach a decision. A common failure is prematurely classifying samples as secure once a single patch match is observed, even if other vulnerabilities remain. This reliance on cross-project case matching proves unreliable: few vulnerabilities recur in exactly the same form, resulting in only 3.4% reasoning correctness under CORRECT.
+[A3.p4]
+Failure Analysis of ReVD.
+We manually analyzed 50 vulnerable cases where ReVD produced the correct binary label but failed in reasoning. Four recurring error types emerged (Table 5(b)):
+(i) Zero reasoning where no explanation was provided,
+(ii) Incorrect vulnerability categorization with either wrong CWE families or confusion between closely related types,
+(iii) Incomplete mechanism understanding where the type was identified but the related code or the exploitation results was wrong,
+and (iv) Over-generalization where only vague statements like code quality concerns replaced specific root causes.
+Although ReVD leverages large-scale reasoning data, its generated explanations often lack the precision and depth which highlights the key limitation of reasoning-distillation approaches: they improve surface-level consistency
+but do not guarantee faithful identification of vulnerability root causes.
+[A4]
+Appendix D Manual analysis of successful cases in VulInstruct
+[A4.p1]
+We analyze VulInstruct’s specification-guided approach using DeepSeek-R1, examining how specifications enhance vulnerability detection. The method achieves 16.7% improvement in detecting actual vulnerabilities (FN→TP) and 8.0% reduction in false positives (FP→TN). To understand these improvements, we randomly sampled 10 cases from each category and performed a manual analysis, identifying four distinct repair mechanisms through which specifications enhance detection capabilities. Table 6 shows four recurring repair mechanisms: (i) Missing Security Dimension (20% of cases) which occurs when models lack awareness of entire vulnerabilities. For example, in CVE-2021-37848, the model only checked strncmp for logical errors. Our specification addressed this by mandating constant-time comparisons for security-sensitive operations. (ii) Domain-Specific Blindness (30% of cases) occurs when models detect potential defects but underestimate their severity in specific contexts. For instance, in CVE-2022-24214, the model identified an integer overflow in DNS code but classified it as low risk, failing to recognize that DNS TXT records are attacker-controlled and high-risk vectors. Our domain specification AS-DOMAIN-1 provided this essential context, upgrading the assessment from "possible issue" to "high-severity vulnerability." (iii) Deep Reasoning Enhancement (25% of cases) improves models’ ability to connect isolated risks into complete analysis of vulnerability mechanism. We provide a detailed case study in Figure 6.
+(iv) Secure Pattern Validation (25% of cases, exclusively FP→TN) enables models to recognize secure implementations and avoid false positives. For example, in CVE-2022-21654, the model mistakenly flagged the use of EVP_sha256 as insecure. Our specification HS-CRYPTO-003 confirmed this as correct cryptographic practice, reinforcing that knowledge of secure patterns is as critical as vulnerability detection.
+Table 6. Repair mechanisms by which specifications improve vulnerability detection
+[A4.T6.5]
+[A4.T6.5.1]
+Repair Mechanism
+FN→TP
+FP→TN
+Total
+Primary Knowledge Sources
+Missing Security Dimension
+4
+0
+4 (20%)
+General + Domain-specific
+Domain-Specific Blindness
+3
+3
+6 (30%)
+Domain-specific + Detailed cases
+Deep Reasoning Enhancement
+3
+2
+5 (25%)
+Domain-specific + Detailed cases
+Secure Pattern Validation
+0
+5
+5 (25%)
+General + Detailed cases
+[A5]
+Appendix E Using VulInstruct Finding real-world vulnerability
+[A5.p1]
+Case Study: From CVE-2021-32056 to a New Access Control Bypass.
+We provide a detailed case study to illustrate how our specification-guided auditing framework can facilitate the discovery of new real-world vulnerabilities.
+Starting from CVE-2021-32056 in the Cyrus IMAP Server (cyrusimap/cyrus-imapd), a randomly selected vulnerability case from the CORRECT dataset, we successfully identified and reported a previously unknown high-severity flaw in the same codebase. CVE-2021-32056 allowed authenticated users to bypass intended access restrictions on server annotations, leading to potential replication stalls and service disruptions. The root cause was an improperly scoped permission check in imap/annotate.c, where the maywrite check was nested inside a conditional block and skipped when the mailbox pointer was NULL. From this case, our framework distilled three reusable security specifications, including the specification HS-SEC-001 (annotation write operations must always enforce strict privilege-based access control).
+[A5.p2]
+Guided by this specification, we constructed an auditing agent workflow that simulated the workflow of a manual security audit: starting from the known flaw, generalizing its pattern, and searching the codebase for other instances where security checks might be incorrectly scoped.
+[A5.p3]
+Our workflow first prompted a LLM to generate candidate git grep commands that could reveal similar patterns elsewhere in the repository. We employed Gemini-2.5-Pro, whose relatively large context window allowed us to supply extracted code fragments without requiring a more elaborate dynamic windowing design.
+The generated commands reflected the model’s reasoning about how the extracted specification might be violated in other parts of the codebase. In particular, the model focused on core database operations such as store and delete, which are security-critical under HS-SEC-001, and combined them with contextual information from the repository’s application context (e.g., session management, mailbox operations). In doing so, the model hypothesized potential validation points where access control checks might be inconsistently applied. The next stage of our workflow was to feed the retrieved code snippets back into the model for analysis under the extracted specifications. This allowed the model to reason about whether the conditional checks in each match were relevant to security enforcement.
+Among four generated queries produced, one was especially effective, as shown below:
+[A5.p4]
+[A5.p4.1] ⬇
+[lstnumberx1] git grep -p --all-match \
+[lstnumberx2] -e ’if (mailbox)’ \
+[lstnumberx3] -e ’cyrusdb_store\|cyrusdb_delete’ \
+[lstnumberx4] -- ’*.c’
+[A5.p5]
+This query rediscovered the already patched write_entry function in annotate.c, thereby validating the search strategy, while simultaneously surfacing additional candidate sites. Furthermore, the model dismiss some false positives, such as matches in imap/tls.c, where the conditionals guarded resource management logic rather than access control, and therefore did not violate HS-SEC-001.
+At the same time, the model highlighted imap/mboxlist.c as a high-risk location, noting that several conditional branches in this file surrounded critical database operations such as cyrusdb_store and cyrusdb_delete. To further investigate, we selected this candidate and applied our Automatic Context Extraction Tool to retrieve the surrounding function bodies together with a depth-3 call chain, ensuring that the model could reason about how access control checks were propagated across related functions. Given this enriched context, the model conducted a more detailed analysis and identified problematic control-flow paths. Guided by this assessment, we performed a closer inspection of the extracted functions—mboxlist_update, mboxlist_update_entry_full, and mboxlist_renamemailbox—which ultimately led to the discovery of a severe privilege bypass.
+The most critical finding emerged in mboxlist_renamemailbox, a function with complex multi-path control flow. Here, we discovered that a goto statement transferred execution directly to the database update section, bypassing any privilege checks:
+[A5.p6]
+[A5.p6.1] ⬇
+[lstnumberx5] if (mbentry->mbtype & MBTYPE_INTERMEDIATE) {
+[lstnumberx6] // ... destination checks ...
+[lstnumberx7] goto dbupdate; // BYPASSES permission check!
+[lstnumberx8] }
+[lstnumberx9]
+[lstnumberx10] myrights = cyrus_acl_myrights(auth_state, mbentry->acl);
+[lstnumberx11] if (!isadmin && !(myrights & ACL_DELETEMBOX)) {
+[lstnumberx12] return IMAP_PERMISSION_DENIED;
+[lstnumberx13] }
+[A5.p7]
+As a consequence, an authenticated user without ACL_DELETEMBOX rights could still rename intermediate mailboxes. This represents a direct violation of HS-SEC-001: security checks were present but misplaced, enabling a privilege bypass. Conceptually, this flaw mirrors CVE-2021-32056—the same fundamental security specification was violated—but here the error manifested through control-flow misordering (goto) rather than conditional scoping.
+[A5.p8]
+The potential consequences were significant: unauthorized mailbox renaming could disrupt shared mailbox hierarchies, shift shared folders into private namespaces, and cause denial-of-service for legitimate users. We responsibly disclosed the issue to the Cyrus IMAP development team, who confirmed the vulnerability, reproduced it via integration tests, and patched it by relocating the permission check before the special-case handling logic. We ultimately assigned CVE-2025-56538 to this vulnerability, though the detailed information will not be made public during the review process.
+[A6]
+Appendix F Automatic Context Extraction Tool
+[A6.p1]
+We implement a unified Commit URL parser that normalizes repository and patch commit metadata across heterogeneous hosts. Using a small set of hand-written matching rules, the parser recognizes both modern and legacy interfaces (e.g., GitHub, GitLab, Bitbucket, as well as cgit/gitweb deployments such as kernel.org and GNU Savannah), and deterministically maps each commit URL to a canonical triple {repo_name, commit_hash, clone_url}. For example, kernel.org cgit links are remapped to stable GitHub mirrors to enable uniform downstream handling.
+[A6.p2]
+Building on this, we resolve—when available via the host’s API—the canonical parent repository for each commit, thereby obtaining the repositories for both the patched and vulnerable versions. Following CORRECT, we derive target functions from the change lines and then use joern and cflow to extract the four context types described in Section 4.1.1. For large repositories (e.g., Linux, TensorFlow), we further augment the default flow with lightweight subsystem/component identification and module-boundary detection, guided by directory structure cues together with staged filtering (includes, calls, symbol-to-file mapping) and shallow depth limits. These heuristics make CPG construction incremental and tractable, while avoiding uncontrolled expansion.
+[A6.p3]
+Building on this, we resolve—when available via the host’s API—the canonical parent repository for each commit, thereby obtaining the repositories for both the patched and vulnerable versions. Following CORRECT, we derive target functions from the change lines and then use joern and cflow to extract the four context types described in Section 4.1.1. For large repositories (e.g., Linux, TensorFlow), we further augment the default flow with lightweight subsystem/component identification and module-boundary detection, seeded by a small set of manually curated anchors (Linux: net/fs/kernel; TensorFlow: core/python/compiler) and simple boundary rules (find_module_root, is_module_boundary). The analysis employs staged filtering (header-include analysis →\rightarrow call-graph edges →\rightarrow symbol-to-file mapping) and adaptive file selection (targets+module, callers/callees, include neighbors, paired .h/.c), together with conservative caps (up to 3,000 files; depth ≤\leq 3) and graceful timeouts/recovery. These heuristics keep CPG construction incremental and tractable while preventing uncontrolled expansion.
+[A6.p4]
+Our final preprocessed dataset provides substantially richer context than PrimeVul, which only supplies the full file in which a vulnerable function resides. In contrast, our dataset captures the four distinct types of context described in Section 4.1.1, thereby enabling more fine-grained program analysis and downstream tasks.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

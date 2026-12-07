@@ -1,0 +1,3147 @@
+
+
+
+MARS-SQL: A MULTI-AGENT REINFORCEMENT LEARNING FRAMEWORK FOR TEXT-TO-SQL
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Preliminaries
+
+3 Methodology
+
+
+3.1 Grounding Agent: Reasoning-driven Schema Identification
+
+3.2 Generation Agent: Multi-turn Trajectory Generation
+
+3.3 Validation Agent: Verification and Selection
+
+
+4 Experiment
+
+
+4.1 Experiment Setup
+
+
+4.1.1 Implementations
+
+4.1.2 Benchmark Dataset and Evaluation Metric
+
+4.1.3 Baseline models
+
+
+4.2 Main Results
+
+4.3 Ablation Studies
+
+
+4.3.1 Multi-agent frame components analysis
+
+4.3.2 Influence of different max interaction turns.
+
+4.3.3 Selection methods analysis.
+
+
+
+5 Related Work
+
+
+5.1 LLMs for Text-to-SQL
+
+5.2 Multi-Agent systems
+
+5.3 Reinforcement Learning
+
+5.4 Test-Time Scaling
+
+
+6 Conclusion
+
+References
+
+A The Use of Large Language Models
+
+B Training Details
+
+
+B.1 Grounding Agent
+
+B.2 Generation Agent
+
+B.3 Validation Agent
+
+
+C Dataset
+
+
+C.1 Training Dataset
+
+C.2 Evaluation Dataset
+
+
+D Table Level Grounding
+
+
+7The prompt used to guide the agent in the table-level schema linking task. It includes the role description, task instructions, output format examples, and the prefix for the agent’s response.
+
+
+E Multi-turn Generation
+
+
+9Prompt example for SQL reasoning
+
+
+F Interaction turns impact
+
+G Impact of Multiple Candidate Generations
+
+H Validation Agent
+
+
+12The prompt used for the Generative Validation Agent. The agent is framed as a SQL expert and is provided with the problem, the proposed SQL query, and any relevant external knowledge. It evaluates the logical correctness of the query and must provide a final “Yes" or “No" judgment.
+
+
+I LLM as a judge prompt
+
+
+13The prompt used for the Selection Agent, operating as an LLM judge. It guides the model to select the best SQL query from multiple candidates by evaluating their reasoning, SQL code, and critically, their execution observations. Strict output instructions ensure a direct index selection.
+
+
+J Selection method comparison
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01008v1 [cs.CL] 02 Nov 2025
+
+
+
+
+
+MARS-SQL: A MULTI-AGENT REINFORCEMENT LEARNING FRAMEWORK FOR TEXT-TO-SQL
+
+
+Haolin Yang
+††thanks: Equal Contribution.
+  
+Jinpeng Zhang††footnotemark: 
+          
+          
+        
+
+  
+Zhitao He
+
+  
+Yi R. (May) Fung
+
+Affiliation: The Hong Kong University of Science and Technology
+
+Affiliation: {hyangby, jzhanggr, zhebu, yrfung}@ust.hk
+
+
+Abstract
+    
+
+Translating natural language to SQL remains difficult for complex queries. Such queries often need environmental interaction and self-correction. To address this, we introduce MARS-SQL, a novel multi-agent framework that combines principled task decomposition and interactive reinforcement learning (RL). Our system comprises three specialized agents: a Grounding Agent for schema linking, a Generation Agent for query generation, and a Validation Agent for final selection. The core of our framework is the Generation agent, which is trained via a multi-turn RL policy. Adopting a ReAct-style Think-Act-Observe loop, the agent iteratively generates thoughts, executes SQL actions against a live database, and revises its strategy based on execution feedback, enabling dynamic, stateful reasoning and self-correction. At inference time, we generate multiple interaction trajectories to explore diverse reasoning paths. The Validation agent, then selects the optimal trajectory by modeling verification as a next-token prediction task and choosing the solution with the highest generation probability. This structured workflow pipelines specialized agents. It combines interactive RL for generation with generative modeling for verification. The approach proves highly effective for robust and accurate SQL generation. Experiments show that MARS-SQL achieves state-of-the-art Execution Accuracy of 77.84% on the BIRD dev set and 89.75% on the Spider test set. Our code is available at https://github.com/YangHaolin0526/MARS-SQL.
+  
+
+
+     
+     
+    
+
+
+
+
+
+
+
+
+
+  
+
+
+
+
+1 Introduction
+
+
+
+Translating natural language questions into executable Structured Query Language (SQL) is an essential task that allows non-expert users to access structured data (Xie et al., 2025a; Li et al., 2024a; Li et al., 2023). Recent Large Language Models (LLMs) can generate simple queries for well-organised academic benchmarks. However, they often struggle with the complexity of real-world enterprise databases (Hong et al., 2025; Lei et al., 2025). To bridge this gap and tackle the challenges of interacting with complex, real-world databases, researchers have started developing SQL agents (Li et al., 2025c; Wang et al., 2025b; Li et al., 2025b). Instead of producing a query in one step, an SQL agent allows an LLM to interact with the database through multiple rounds of reasoning and feedback. This interactive process resembles how human analysts explore data, making it a more natural and effective way to handle complex database tasks.
+
+
+
+Current methodologies in the broader field of AI agents have explored several distinct avenues. A prominent strategy is the use of multi-agent systems, where a complex task is decomposed into specialized sub-tasks, each handled by a dedicated agent (Chang et al., 2024; Huang et al., 2025a; Hong et al., 2024). A parallel line of work uses test-time scaling methods that generate multiple candidate queries and then select the best one (Ni et al., 2023; Li et al., 2022). In the specific domain of Text-to-SQL, these methodologies manifest in two primary forms. One approach relies on monolithic models, which handle schema comprehension, logical planning, and SQL generation in a single pass (Pourreza et al., 2025; Li et al., 2024b). Another prominent approach involves multi-agent frameworks that improve modularity by using API calls to closed-source LLMs, where different agent roles are defined mainly through prompting (Pourreza et al., 2024; Liu et al., 2025b).
+
+
+
+At first glance, SQL agents appear to be a straightforward solution. However, the gap between human reasoning and current LLM capabilities creates several practical challenges. These challenges include (i) Compositional reasoning: Agents often struggle to formulate and maintain a coherent long-term plan required for complex queries. They may fail to correctly combine multiple SQL clauses—such as joins, subqueries, and aggregations—often getting stuck in a loop of fixing minor syntax without addressing the flawed high-level logic (Chaturvedi et al., 2025).
+(ii) Schema understanding: When faced with a large and noisy schema, an agent’s exploration can be inefficient. It may repeatedly attempt to query hallucinated columns or fail to identify the correct join keys, leading to multiple turns of unproductive interactions with the database (Deng et al., 2025). (iii) Environmental grounding:
+While interactivity is central to the agent concept, current models often lack the nuanced ability to fully leverage environmental feedback (Huang et al., 2025b).
+They struggle to diagnose specific SQL dialect errors or recover from ambiguous execution outcomes,
+limiting their self-correction
+
+
+Table 1: Feature Comparison of Text-to-SQL Frameworks.
+
+
+
+
+
+Capability
+Open-Source
+Closed-Source
+MARS-SQL
+
+
+
+
+Multi-Agent Architecture
+✗
+✓
+✓
+
+
+Complex Schema Support
+✗
+✓
+✓
+
+
+Interactive Reasoning
+✗
+✗
+✓
+
+
+Efficient Selection
+✗
+✗
+✓
+
+
+
+
+
+
+capabilities (Zhang et al., 2025a).
+The confluence of these challenges in compositional reasoning, schema understanding, and environmental grounding presents a significant cognitive load that is difficult for any single agent to manage effectively. Therefore, we believe that a multi-stage approach is essential to address these issues systematically.
+
+
+Figure 1: Illustration of interactive reasoning process in MARS-SQL.
+
+
+
+To overcome these challenges, we introduce MARS-SQL, a novel framework built on a multi-stage methodology. This approach has a dual meaning: (1) a multi-agent architecture that enables clear task decomposition, and (2) a multi-turn reasoning process for interactive query generation. As we highlight in Table 1, MARS-SQL integrates capabilities such as interactive reasoning and effective selection that are largely absent in existing open and closed-source systems. Our system distributes tasks across three specialised agents: a Grounding Agent for reasoning-driven schema identification, a Generation Agent for Multi-turn Trajectory Generation, and a Validation Agent for Verification and Selection, allowing each to excel at its sub-task. The core innovation of our framework is the Generation Agent’s multi-turn reasoning, which is trained via an interactive reinforcement learning (RL) policy. Adopting a ReAct-style Think-Act-Observe loop (Yao et al., 2022), it builds queries step by step—formulating thoughts, executing partial SQL actions on the live database, and learning from feedback. As shown in Figure 1, this interactive process enables dynamic reasoning and self-correction based on real-world outcomes. To further improve robustness, multiple reasoning trajectories are explored during inference, and the Validation Agent selects the optimal result. Through this multi-agent workflow, MARS-SQL achieves strong empirical results, reaching a new state-of-the-art Execution Accuracy of 77.84% on the BIRD development set and 89.75% on the Spider test set, surpassing previous leading methods.
+
+
+
+Our main contributions are as follows:
+
+
+1. 
+
+
+We introduce MARS-SQL, a novel multi-agent framework that decomposes complex Text-to-SQL tasks. Its specialised architecture consists of three complementary agents: a Grounding Agent for schema linking, a Generation Agent for interactive query building, and a Validation Agent for robust final selection.
+
+
+2. 
+
+
+We propose two core technical innovations within this framework: (a) a stateful, interactive SQL generation process for the Generation Agent, trained as a multi-turn RL policy within a Think–Act–Observe loop to enable dynamic reasoning and self-correction using live database feedback; and (b) a Validation Agent that reframes candidate selection as an efficient next-token prediction task.
+
+
+3. 
+
+
+MARS-SQL achieves new state-of-the-art performance, with 77.84% execution accuracy on the BIRD development set and 89.75% on the Spider test set, demonstrating the effectiveness of our interactive, multi-agent design.
+
+
+
+
+
+
+
+2 Preliminaries
+
+
+
+Background Formulation. The primary goal of a Text-to-SQL system is to translate a natural language question into an executable SQL query. We can formally define this task as learning a mapping from a user question and a group of database schemas to the corresponding SQL query.
+
+
+
+Let QQ be the natural language question posed by a user. Let SS be the database schema, which defines the structure of the database. The schema SS consists of a set of tables T={t1,t2,…,tm}T=\{t_{1},t_{2},\dots,t_{m}\}, where each table tit_{i} is composed of a set of columns Ci={ci,1,ci,2,…,ci,k}C_{i}=\{c_{i,1},c_{i,2},\dots,c_{i,k}\}. The schema also includes information about data types, primary keys (PKs), and foreign keys (FKs) that define the relationships between tables. The objective is to generate a SQL query YY such that when it is executed on the database instance DD, it produces the correct answer to the question QQ.
+
+
+
+Conventionally, the Text-to-SQL problem is treated as a sequence-to-sequence translation task, where the goal is to learn a function ff:
+
+
+
+
+
+Y=f⁡(Q,S)Y=f(Q,S)
+
+(1)
+
+
+This formulation, however, treats the generation as a single, static step and fails to capture the exploratory and corrective nature required for solving complex analytical queries.
+
+
+
+Reformulation as an Interactive Decision Process.
+As highlighted in the introduction, the static, one-shot formulation is insufficient for complex reasoning. A human analyst does not simply translate; they interact, explore, and refine. To model this more robust process, we reformulate Text-to-SQL as a sequential decision-making task, grounded in the ReAct paradigm (Yao et al., 2023).
+
+
+
+Instead of learning a direct mapping to a final query, our goal is to learn an optimal policy, π\pi, that generates a trajectory of thoughts and actions to solve the problem. A complete interaction trajectory, τ\tau, is a sequence of multiple rounds:
+
+
+
+
+
+τ=(h1,α1,ω1,…,hM,αM,ωM)\tau=(h_{1},\alpha_{1},\omega_{1},\dots,h_{M},\alpha_{M},\omega_{M})
+
+(2)
+
+
+Each turn in the trajectory consists of:
+
+
+• 
+
+
+Thought (hth_{t}): An internal reasoning step where the agent analyzes the problem state, reflects on past observations, and plans the next action.
+
+
+• 
+
+
+Action (αt\alpha_{t}): An operation chosen by the agent from a predefined action space 𝒜\mathcal{A}. In our framework, this primarily involves executing SQL queries against the database.
+
+
+• 
+
+
+Observation (ωt\omega_{t}): The feedback received from the environment after executing action αt\alpha_{t}. This could be a query result, a database error, or other information that guides the agent’s next thought.
+
+
+
+
+
+Under this formulation, the objective is to learn an optimal policy π⁡(αt|Q,S,(h<t,α<t,ω<t))\pi(\alpha_{t}|Q,S,(h_{<t},\alpha_{<t},\omega_{<t})) that maximizes the expected total reward over the trajectory, E⁡[R⁡(τ)]E[R(\tau)]. The reward R⁡(τ)R(\tau) is typically determined by the final outcome—whether the trajectory successfully produces a correct and executable SQL query. This interactive, policy-based formulation naturally accommodates the trial-and-error and self-correction that are essential for tackling complex, real-world database queries.
+
+
+
+
+
+3 Methodology
+
+
+
+As illustrated in Figure 2, we introduce MARS-SQL, a novel multi-agent framework that treats Text-to-SQL generation as an interactive, tool-augmented decision-making process. The framework operates in three stages: Grounding, Generation, and Validation. Initially, a Grounding Agent prunes the full database schema to only the tables and columns relevant to the user question. Subsequently, a Generation agent executes a multi-turn rollout, producing multiple distinct interaction trajectories by actively querying the database. Finally, a Validation Agent scores each trajectory, and the one with the highest confidence score is selected as the final answer.
+
+
+Figure 2: The three-stage workflow of MARS-SQL. (1) Grounding: A Grounding Agent selects the relevant schema. (2) Generation: A Generation agent produces multiple interaction trajectories using a Think-Act-Observe loop. (3) Validation: A Validation agent scores and selects the best trajectory.
+
+
+
+
+3.1 Grounding Agent: Reasoning-driven Schema Identification
+
+
+
+The Grounding Agent performs table-level schema linking. Its goal is to learn a policy πG​r​o​u​n​d\pi_{Ground}. For each table ti∈T⁡(1≤i≤F)t_{i}\in T(1\leq i\leq F) and the user’s question QQ, the agent takes the pair xi=(Q,ti)x_{i}=(Q,t_{i}) as input. It then generates a structured output oi=(di,Ci′)o_{i}=(d_{i},C^{\prime}_{i}), where di∈{‘Y’, ‘N’}d_{i}\in\{\text{`Y', `N'}\} is the relevance decision and Ci′⊆CiC^{\prime}_{i}\subseteq C_{i} is the predicted subset of essential columns. The final output of this stage is the reduced schema S′S^{\prime}, containing only the tables and columns deemed relevant: S′={(ti,Ci′)∣oi​ has ​di=‘Y’}S^{\prime}=\{(t_{i},C^{\prime}_{i})\mid o_{i}\text{ has }d_{i}=\text{`Y'}\}.
+
+
+
+
+Training Algorithm. 
+We train the agent using Group Relative Policy Optimization (GRPO) (Shao et al., 2024). For each input xix_{i}, the model generates a group of GG candidate outputs {o1,…,oG}\{o_{1},\dots,o_{G}\}. The policy πθ\pi_{\theta} is then updated via the objective:
+
+
+
+
+
+JGRPO(θ)=𝔼[1G∑j=1Gmin(πθ​(oj|xi)πθold​(oj|xi)Aj,clip(πθ​(oj|xi)πθold​(oj|xi),1−ϵ,1+ϵ)Aj)−βDKL(πθ∥πref)]J_{\text{GRPO}}(\theta)=\mathbb{E}\left[\frac{1}{G}\sum_{j=1}^{G}\min\left(\frac{\pi_{\theta}(o_{j}|x_{i})}{\pi_{\theta_{\text{old}}}(o_{j}|x_{i})}A_{j},\text{clip}\left(\frac{\pi_{\theta}(o_{j}|x_{i})}{\pi_{\theta_{\text{old}}}(o_{j}|x_{i})},1-\epsilon,1+\epsilon\right)A_{j}\right)-\beta D_{\text{KL}}(\pi_{\theta}\|\pi_{\text{ref}})\right]
+
+(3)
+
+
+where AjA_{j} is the advantage for candidate ojo_{j}. The agent’s prompt template is in Appendix 7.
+
+
+
+Reward Design.
+The reward function RG​r​o​u​n​dR_{Ground} provides a granular score based on the accuracy of the agent’s prediction. Let the agent’s parsed prediction be P=(dp,Cp)P=(d_{p},C_{p}), where dp∈{‘Y’, ‘N’}d_{p}\in\{\text{`Y', `N'}\} is the relevance decision and CpC_{p} is the set of predicted columns. Let the ground truth be o∗=(dg,Cg)o^{*}=(d_{g},C_{g}). The reward Rg​(o,o∗)R_{g}(o,o^{*}) is defined as:
+
+
+
+
+
+RG​r​o​u​n​d​(o,o∗)={1.0if ​o=o∗​ (perfect match)max⁡(0.5,|Cg||Cp|)if ​dp=dg=‘Y’ and ​Cg⊂Cp​ (superset)0.2if ​dp=‘Y’ and ​dg=‘N’ (incorrect ‘Y’)0.1if ​dp=dg=‘Y’ and ​Cg⊈Cp​ (missing columns)0.0if response format is invalidR_{{Ground}}(o,o^{*})=\begin{cases}1.0&\text{if }o=o^{*}\text{ (perfect match)}\\
+\max(0.5,\frac{|C_{g}|}{|C_{p}|})&\text{if }d_{p}=d_{g}=\text{`Y'}\text{ and }C_{g}\subset C_{p}\text{ (superset)}\\
+0.2&\text{if }d_{p}=\text{`Y'}\text{ and }d_{g}=\text{`N'}\text{ (incorrect `Y')}\\
+0.1&\text{if }d_{p}=d_{g}=\text{`Y'}\text{ and }C_{g}\not\subseteq C_{p}\text{ (missing columns)}\\
+0.0&\text{if response format is invalid}\end{cases}
+
+
+
+This scheme rewards perfect accuracy while providing partial credit for nearly correct answers, guiding the agent towards effective schema linking.
+
+
+
+
+
+3.2 Generation Agent: Multi-turn Trajectory Generation
+
+
+
+The Generation Agent is the central component, tasked with producing SQL queries. Its input is the user question QQ and the reduced schema S′S^{\prime} from the Grounding Agent. Its output is a set of NN candidate interaction trajectories, {τ1,…,τN}\{\tau_{1},\dots,\tau_{N}\}, where each trajectory comprises of MM rounds of the Think-Act-Observe process. The correct trajectory is expected to result in the final SQL solution YiY_{i}.
+
+
+
+MDP Formulation. We model the multi-turn generation process as a Markov Decision Process (MDP), defined by the tuple (𝒮,𝒜,P,R)(\mathcal{S},\mathcal{A},P,R).
+
+
+• 
+
+
+State Space 𝒮\mathcal{S}: A state sts_{t} represents the history of interaction up to round tt, containing the sequence of past thoughts, actions, and observations ((h1,α1,ω1),…,(ht−1,αt−1,ωt−1))((h_{1},\alpha_{1},\omega_{1}),\dots,(h_{t-1},\alpha_{t-1},\omega_{t-1})).
+
+
+• 
+
+
+Action Space 𝒜\mathcal{A}: An action at=(ht,αt)a_{t}=(h_{t},\alpha_{t}) consists of generating a thought hth_{t} and an executable SQL αt\alpha_{t}.
+
+
+• 
+
+
+Transition PP: P⁡(st+1|st,at)P(s_{t+1}|s_{t},a_{t}) is the transition probability, which is determined by the environment (i.e., the database executing the action αt\alpha_{t}).
+
+
+• 
+
+
+Reward RR: The reward function Rg​e​n​(τ)R_{gen}(\tau) provides a sparse signal based on the final outcome of a complete trajectory τ\tau.
+
+
+
+The goal is to learn a policy πG​e​n​(at|st)\pi_{Gen}(a_{t}|s_{t}) that maximizes the return J⁡(πG​e​n)=𝔼τ∼πG​e​n​[RG​e​n​(𝒯)]J(\pi_{Gen})=\mathbb{E}_{\tau\sim\pi_{Gen}}[R_{Gen}(\mathcal{T})].
+
+
+
+Training. We train the policy πG​e​n\pi_{Gen} using Group Relative Policy Optimization (GRPO). For an input (Q,S′)(Q,S^{\prime}), we generate a group of GG trajectories {τ1,…,τG}\{\tau_{1},\dots,\tau_{G}\}, where each trajectory t​a​uitau_{i} consists of a sequence of states and actions (s0i,a0i,s1i,…)(s_{0}^{i},a_{0}^{i},s_{1}^{i},\dots). The GRPO objective for trajectories is defined as:
+
+
+
+
+
+
+
+
+JGRPO​(θ)=𝔼(Q,S′)∼𝒟,{τi}i=1G∼πθold​[1G​∑i=1G∑t=0|τi|−1∑j=1|ati|min⁡(πθ​(at,ji|sti,at,<ji)πθold​(at,ji|sti,at,<ji)​Ai,clip​(πθ​(at,ji|sti,at,<ji)πθold​(at,ji|sti,at,<ji),1−ϵ,1+ϵ)​Ai)]J_{\text{GRPO}}(\theta)=\mathbb{E}_{\begin{subarray}{c}(Q,S^{\prime})\sim\mathcal{D},\\
+\{\tau_{i}\}_{i=1}^{G}\sim\pi_{\theta_{\text{old}}}\end{subarray}}\left[\frac{1}{G}\sum_{i=1}^{G}\sum_{t=0}^{|\tau_{i}|-1}\sum_{j=1}^{|a_{t}^{i}|}\min\left(\frac{\pi_{\theta}(a_{t,j}^{i}|s_{t}^{i},a_{t,<j}^{i})}{\pi_{\theta_{\text{old}}}(a_{t,j}^{i}|s_{t}^{i},a_{t,<j}^{i})}A_{i},\text{clip}\left(\frac{\pi_{\theta}(a_{t,j}^{i}|s_{t}^{i},a_{t,<j}^{i})}{\pi_{\theta_{\text{old}}}(a_{t,j}^{i}|s_{t}^{i},a_{t,<j}^{i})},1-\epsilon,1+\epsilon\right)A_{i}\right)\right]
+
+
+(4)
+
+
+where at,jia_{t,j}^{i} is the jj-th token of action atia_{t}^{i} in trajectory τi\tau_{i}, and AiA_{i} is the advantage for the entire trajectory, computed based on the relative rewards of all trajectories within the group. The reward signal Rg​e​n​(τ)R_{gen}(\tau) used to compute AiA_{i} is derived solely from execution outcomes, encouraging the agent to prioritize both syntactic validity and semantic correctness:
+
+
+
+
+
+Rg​e​n​(τ)={1.0if final query is valid and execution correct0.0if valid but incorrect−1.0if invalidR_{gen}(\tau)=\begin{cases}1.0&\text{if final query is valid and execution correct}\\
+0.0&\text{if valid but incorrect}\\
+-1.0&\text{if invalid}\end{cases}
+
+
+
+This coarse but decisive feedback gives the agent freedom to discover effective reasoning strategies without being constrained to annotated step-level traces.
+
+
+
+Interactive Reasoning. The agent is grounded in the ReAct paradigm (Yao et al., 2023), interleaving reasoning and acting in a Think-Act-Observe loop. This iterative structure transforms SQL generation from a one-shot translation into a dialogue with the database, enabling robust recovery from errors.
+
+
+
+
+
+3.3 Validation Agent: Verification and Selection
+
+
+
+The Validation Agent selects the optimal solution from the multiple candidates generated. Its input is the set of NN candidate trajectories {τ1,…,τN}\{\tau_{1},\dots,\tau_{N}\} and the original question QQ. Its output is the single best trajectory, τfinal\tau_{\text{final}}. We employ a Generative Validation agent VV, reframing verification as a next-token prediction task that leverages the base model’s own capabilities.
+
+
+
+Training and Inference. 
+The Validation Agent is trained via supervised fine-tuning (SFT) to generate a single token response: “Yes” for a correct trajectory or “No” for an incorrect one, conditioned on the question and trajectory. The prompt structure is in Appendix C.1.
+
+
+
+At inference time, the agent’s score for a trajectory τi\tau_{i} is the average probability of the “Yes” token across
+MM stochastic reasoning rounds :
+
+
+
+
+
+V⁡(τi)=1M​∑j=1MP⁡(yj=“Yes”|τi,Q)V(\tau_{i})=\frac{1}{M}\sum_{j=1}^{M}P(y_{j}=\text{``Yes''}|\tau_{i},Q)
+
+(5)
+
+
+The trajectory with the highest confidence score is selected as the final answer:
+
+
+
+
+
+τfinal=arg⁡maxi∈{1,…,N}​V​(τi)\tau_{\text{final}}=\underset{i\in\{1,\dots,N\}}{\arg\max}\,V(\tau_{i})
+
+(6)
+
+
+This method effectively turns the generative model into a high-quality reranker, capable of discerning the most plausible and accurate reasoning path among many alternatives.
+
+
+
+
+
+
+4 Experiment
+
+
+
+
+4.1 Experiment Setup
+
+
+
+
+4.1.1 Implementations
+
+
+
+Our experimental setup consists of three distinct agents: a Grounding Agent, a Generation Agent, and a Validation Agent. All models were implemented using PyTorch and trained on NVIDIA H800 GPUs.
+The Grounding and Generation Agents were trained using Reinforcement Learning (RL). The Grounding Agent was developed with the Verl framework (Sheng et al., 2024), using training data prepared with SQLGlot (Mao, 2023). The Generation Agent utilized a framework adapted from SkyRL (Liu et al., 2025a). The prompt structures for these agents are detailed in Appendix D and Appendix E, with specific training hyperparameters listed in Appendix B.
+
+
+
+The Validation Agent was trained via full-parameter Supervised Fine-tuning (SFT) of the Qwen2.5-Coder-7B-Instruct model (Hui et al., 2024). The dataset for this agent was constructed by generating multiple trajectories for each question in the BIRD training set using our trained Generation Agent. Positive and negative examples were then selected based on final execution results. The prompt format for the Validation Agent is shown in Appendix H, and its training hyperparameters are also detailed in Appendix B.
+
+
+
+
+
+4.1.2 Benchmark Dataset and Evaluation Metric
+
+
+
+All experiments are conducted on the BIRD  (Li et al., 2023),Spider 1.0  (Yu et al., 2019) and Spider-DK (Gan et al., 2021) dataset. We adapt Bird for in-domain evaluation and use Spider, Spider-DK as an out-of-domain dataset. Details on these datasets are in Appendix  C.2.
+
+
+
+We evaluate model performance using Execution Accuracy (EX), which is the primary metric for correctness. A predicted SQL query receives a score of 1 if its execution result is identical to the execution result of the ground-truth query, and 0 otherwise. The final score is the percentage of correctly executed queries.
+
+
+
+
+
+4.1.3 Baseline models
+
+
+
+To contextualize the performance of our method, MARS-SQL, we conduct a comprehensive comparison against a diverse set of models. These are organized into three distinct categories: Base models, High-performing closed-source systems, and Trained open-source models. 
+Base Models:  This category includes foundational LLMs used without task-specific fine-tuning to establish a performance baseline. We evaluate O3-mini, GPT-4o (OpenAI, 2023), GPT-5 and Qwen2.5-coder-7B (Hui et al., 2024). These results help gauge the inherent Text-to-SQL capabilities of modern LLMs before specialized training. 
+Closed Source Multi agentic framework:  This category consists of systems that leverage powerful proprietary models via APIs, representing the upper bound of performance achievable with leading commercial technology. These methods, such as CHESS  (Talaei et al., 2024), OpenSearch-SQL  (Xie et al., 2025b), XiYan-SQL  (Liu et al., 2025b), and CHASE-SQL  (Pourreza et al., 2024), typically employ sophisticated frameworks and prompting techniques. This comparison situates our open-source multi-agent framework performance against industry-leading systems.
+Open Source Agentic Framework:  This group comprises leading open-source models specifically fine-tuned for the Text-to-SQL task, representing the current state-of-the-art in the research community. These models, including CodeS (Li et al., 2024b), Share (Qu et al., 2025), OmniSQL (Li et al., 2025a), Arctic-Text2SQL-R1 (Yao et al., 2025), and Reasoning SQL (Pourreza et al., 2025), employ various advanced training methodologies. Comparing MARS-SQL against these systems assesses its competitiveness and advancements over existing specialized methods.
+
+
+
+
+
+
+4.2 Main Results
+
+
+
+As presented in Table 2, our method, MARS-SQL, trained solely on the BIRD training set, achieves state-of-the-art execution accuracy on both the Bird-dev (77.84%) and the Spider-test (89.75%). Additionally, it obtains the second-highest score on the Spider-DK benchmark with 78.13%.
+
+
+
+In-Domain Performance on BIRD-dev. 
+On the in-domain BIRD-dev set, MARS-SQL establishes a new state-of-the-art with an execution accuracy of 77.84%. This result represents a significant improvement of 5.55% over the next best open-source competitor, Reasoning SQL (72.29%). More impressively, our 7B model also outperforms all listed closed-source solutions, including the strong CHASE-SQL + Gemini (74.90%). This demonstrates the superior effectiveness of our training methodology on this complex, real-world benchmark.
+
+
+
+Out-of-Domain Generalization. 
+The out-of-domain generalization of MARS-SQL is particularly noteworthy, demonstrated by its strong performance on both the Spider-test and Spider-DK benchmarks. On the broad Spider-test set, it achieves a state-of-the-art score of 89.75%, showcasing exceptional generalization to unseen schemas and question types. This robustness extends to the specialized Spider-DK benchmark—which tests for implicit domain knowledge—where MARS-SQLsecures a competitive second-highest score of 78.13%. Crucially, these results were achieved without any exposure to the Spider training set. This contrasts with competitors like Arctic-Text2SQL-R1, which required training on Spider data (from which Spider-DK is derived) to achieve its high scores. Therefore, our model’s performance highlights that training solely on the diverse BIRD dataset effectively equips it for broad cross-domain and knowledge-intensive challenges.
+
+
+Table 2: Main results on the BIRD-dev, Spider-test, and Spider-DK benchmarks. We report Execution Accuracy (%). ‘Thinking?’ indicates whether the method uses a multi-step reasoning process. Our model is compared against base models and other advanced open and closed-source methods. Bold indicates the best result, and underline indicates the second best.
+
+
+
+
+
+Model
+Params
+Thinking?
+Training set
+Bird-dev (%)
+Spider-test (%)
+Spider-DK (%)
+
+
+Base Models
+
+
+
+O3-mini
+-
+Yes
+-
+61.34
+78.82
+71.77
+
+
+Qwen-2.5-coder
+7B
+No
+-
+54.56
+75.87
+61.31
+
+
+GPT-4o
+-
+No
+-
+61.90
+77.10
+72.9
+
+
+GPT-5
+-
+No
+-
+65.45
+78.39
+66.92
+
+
+Closed-source Multi agentic framework
+
+
+
+CHESS
+-
+No
+-
+65.00
+87.2
+-
+
+
+OpenSearch-SQL+ GPT-4o
+-
+No
+-
+69.30
+87.1
+-
+
+
+XiYan-SQL
+-
+No
+-
+73.34
+89.65
+-
+
+
+CHASE-SQL + Gemini
+-
+Yes
+-
+74.90
+87.6
+-
+
+
+Open Source Agentic Framework
+
+
+
+Qwen-2.5-coder+SFT
+7B
+No
+Bird
+61.08
+76.38
+58.69
+
+
+Qwen-2.5-coder+RL
+7B
+Yes
+Bird
+62.32
+77.85
+66.54
+
+
+CodeS
+7B
+No
+Spider
+57.17
+80.3
+72.0
+
+
+Share
+8B
+No
+Bird
+64.14
+85.90
+75.3
+
+
+OmniSQL
+32B
+No
+OmniSQL
+64.5
+87.60
+76.1
+
+
+Arctic-Text2SQL-R1
+7B
+Yes
+Bird+Spider
+70.70
+88.80
+81.5
+
+
+Reasoning SQL
+14B
+Yes
+Bird
+72.29
+81.43
+73.03
+
+
+MARS-SQL
+7B
+Yes
+Bird
+77.84
+89.75
+78.13
+
+
+
+
+
+
+
+
+4.3 Ablation Studies
+
+
+
+
+4.3.1 Multi-agent frame components analysis
+
+
+
+We conduct a systematic ablation study to validate the contribution of each key component in our MARS-SQL framework, with results presented in Table 3.
+The analysis confirms that both the Schema Grounder and the Generative Validation Agent are critical; removing either leads to a significant degradation in performance on all benchmarks. Notably, our purpose-built Validation Agent substantially outperforms a strong alternative like Self-Consistency (77.84% vs. 72.93% on BIRD-dev), highlighting the benefits of a specialized validation agent. Crucially, the results reveal a powerful synergistic effect, as the final performance gain of the full model is far greater than the sum of the individual components’ contributions. This indicates that the Grounder enables the Generator to produce higher-quality trajectories, which our Validation Agent can then select more accurately. These findings validate our central hypothesis that each agent in the MARS-SQL framework is indispensable for achieving state-of-the-art performance.
+
+
+Table 3: Ablation study on the components of our multi-agent framework. We evaluate the contribution of each agent (Grounder, Verifier) and training strategy (SFT vs. RL). The final row, MARS-SQL, represents our full proposed model, demonstrating the synergistic effect of all components.
+
+
+
+
+
+Configuration
+Model Size
+Bird dev (%)
+Spider test (%)
+Spider DK (%)
+
+
+Ablating Core Components
+
+
+
+
+Generator Only (Base)
+7B
+66.37
+80.11
+69.91
+
+
+w/o verifier (Grounding agent+ RL Generator)
+7B
+68.71
+80.72
+70.65
+
+
+w/o Grounder (RL Generator + Verifier)
+7B
+69.75
+89.19
+77.01
+
+
+w/ Self-Consistency (instead of Verifier)
+7B
+72.93
+83.51
+73.08
+
+
+MARS-SQL (Full Framework)
+7B
+77.84
+89.75
+78.13
+
+
+
+
+
+
+
+
+4.3.2 Influence of different max interaction turns.
+
+
+Figure 3: Execution accuracy on Bird-dev of models fine-tuned with different maximum interaction turns (T), evaluated at inference turn limits of 1, 5, and 10.
+
+
+
+We then study the impact of the maximum interaction turns (T) during Reinforcement Learning. The results are visualized in Figure 3, with full details provided in Appendix F. As shown, increasing T from 1 to 10 consistently improves both Greedy and Best of 8 accuracy. Notably, our model trained with T=10 significantly outperforms models trained with fewer turns across all inference settings. For instance, at Inference (T=10), it achieves 69.88% Greedy accuracy, surpassing the T=1 model (67.60%) and the base model (55.76%).
+Furthermore, this process enhances single-pass reliability by narrowing the gap between Best of 8 (potential) and Greedy (actual) performance. This gap shrinks from a substantial 23.33% in the base model to 12.19% in the T=1 model at Inference (T=1). Training with a larger T reinforces this effect, making the model’s greedy output more aligned with its optimal potential, thereby improving its dependability.
+
+
+
+
+
+4.3.3 Selection methods analysis.
+
+
+Figure 4: Comparison of different selection strategy.
+
+
+
+To validate the effectiveness of our Generative Validation Agent, we compare it against several alternative selection strategies, as illustrated in Figure 4. While common approaches such as Self-Consistency or using a powerful LLM as a Judge (e.g., GPT-4.1) provide a reasonable baseline, their performance is both suboptimal and inconsistent across the different benchmarks. In stark contrast, our fine-tuned Generative Validation Agent consistently outperforms all other methods by a significant margin. On the challenging Spider-test, it achieves a correct selection rate of 97.15%, a substantial improvement over the next-best strategy’s 92.09%. Similar significant gains are observed on both BIRD-dev and Spider-DK. This consistent superiority demonstrates the stability and robustness of our specialized approach. Unlike general-purpose models or heuristic-based methods, our Validation Agent reliably identifies the most accurate reasoning trajectory, making it a critical component for achieving state-of-the-art performance. Full execution accuracy results for each method are detailed in Appendix J.
+
+
+
+
+
+
+
+5 Related Work
+
+
+
+
+5.1 LLMs for Text-to-SQL
+
+
+
+The rise of Large Language Models (LLMs) has brought notable progress to Text-to-SQL tasks, moving past traditional sequence-to-sequence approaches. Recent studies emphasize in-context learning, where strategies such as Chain-of-Thought (CoT) prompting are used to break down complex queries into intermediate reasoning steps (Tai et al., 2023; Dong et al., 2023). Frameworks like DIN-SQL (Pourreza and Rafiei, 2023) and DAIL-SQL (Gao et al., 2023) have systematically explored prompt engineering and multi-stage pipelines that include schema linking, generation, and refinement to boost performance. Building on these ideas, more recent studies  (Wang et al., 2025a; Deng et al., 2025; Gao et al., 2025; Xie et al., 2025b) move toward structured, multi-step workflows that better match the complexity of real databases and diverse queries. Our work adopts this decompositional philosophy but shifts away from static prompting by introducing a dynamic, learning-based agentic system.
+
+
+
+
+
+5.2 Multi-Agent systems
+
+
+
+Large Language Models (LLMs) have enabled sophisticated multi-agent systems by adopting specialized roles via in-context prompting (Wang et al., 2024; Min et al., 2022). Our focus is on goal-oriented problem-solving frameworks, rather than social simulations (Zhang et al., 2024; Hua et al., 2024), where tasks are divided among collaborating agents. The complexity of these collaborations has grown from simple debating (Du et al., 2023) to structured workflows with the use of tools, such as software development agents ChatDev (Qian et al., 2024), MetaGPT  (Hong et al., 2024) and CollabUIAgent (He et al., 2025). Other notable approaches include the generic framework AutoGen (Wu et al., 2023) and the dynamic cooperation in AutoAgents (Chen et al., 2024). Following this established paradigm, we propose a specialized pipeline for Text-to-SQL using Grounding, Generation, and Validation agents.
+
+
+
+
+
+5.3 Reinforcement Learning
+
+
+
+Reinforcement Learning (RL) is increasingly used to enhance the complex reasoning capabilities of LLMs, especially when combined with chain-of-thought prompting  (Wei et al., 2023; OpenAI, 2024). This approach has proven highly effective, achieving state-of-the-art results in fields like mathematics and code generation (Qin et al., 2023; Zhao et al., 2024). Typical approaches fine-tune models with policy gradient methods such as PPO or GRPO, rewarding logical soundness or correct outcomes  (Shao et al., 2024; DeepSeek-AI et al., 2025). While PPO is a common choice, GRPO offers advantages by being less prone to high variance and more memory-efficient, as it does not require loading an additional critic model. In parallel, interactive reasoning paradigms like ReAct (Yao et al., 2022) leverage prompting-based Think–Act–Observe loops to enable tool use and self-correction, but without explicit policy training. While Text-to-SQL requires similarly complex reasoning, explicit RL for this domain remains underexplored. Our work addresses this gap by training the Generation agent’s policy with execution-based rewards, enabling robust, stateful query generation and dynamic self-correction.
+
+
+
+
+
+5.4 Test-Time Scaling
+
+
+
+To enhance performance without the cost of retraining, many researchers have focused on inference-time techniques. Self-consistency, for instance, has become a popular method where multiple reasoning paths are sampled and the final answer is chosen by majority vote (Wang et al., 2023). This concept has been further refined by verification and reranking methods, which employ an external mechanism or model to score and select the best candidate from a pool of outputs (Zheng et al., 2023; Gu et al., 2025). Our approach builds on the recent innovation of Generative Verifiers (Zhang et al., 2025b). Instead of a voting process or a separate classifier, our Validation Agent reframes selection as a next-token prediction problem. It assesses each potential solution trajectory by calculating the probability of the model generating a “Yes" token, ultimately selecting the trajectory with the highest confidence score.
+
+
+
+
+
+
+6 Conclusion
+
+
+
+In this work, we introduced MARS-SQL, a multi-agent framework designed to overcome the limitations of static, single-pass Text-to-SQL approaches. By dividing the task into schema grounding, interactive query generation, and final validation, MARS-SQL achieves strong and reliable performance through the use of specialised agents. The core of our system is the Generation agent, which uniquely leverages reinforcement learning within a ReAct-style Think–Act–Observe loop to enable dynamic reasoning and self-correction. MARS-SQL established new state-of-the-art execution accuracies on BIRD (77.84%) and Spider (89.75%), demonstrating strong cross-domain generalization by achieving its Spider result without any training on the Spider dataset. Ablation studies further demonstrate that each agent plays a distinct role, and their combination delivers substantial gains over any single component. Overall, these results suggest that shifting from static, single-pass generation to interactive, multi-agent reasoning offers a promising direction for building more dependable, data-centric AI systems.
+
+
+
+
+
+Reproducibility Statement
+
+
+
+To ensure the reproducibility of our work, we are committed to making our code and models publicly available upon publication. All experiments were conducted on publicly accessible and widely used benchmarks: BIRD (Li et al., 2023), Spider (Yu et al., 2019), and Spider-DK (Gan et al., 2021). The primary evaluation metric is Execution Accuracy (EX), a standard in the Text-to-SQL field. Key details regarding our implementation, including the multi-agent framework architecture, prompt structures for each agent, and training hyperparameters, are described in the main body of the paper and further detailed in the Appendix. Our methodology, including the use of Group Relative Policy Optimization (GRPO) and the specific design of our reward functions, is explicitly formulated to facilitate replication by future research.
+
+
+
+
+
+Ethics Statement
+
+
+
+The primary goal of this research is to develop more robust and reliable Text-to-SQL systems, aiming to democratize data access for non-expert users and reduce barriers to data-driven insights. Our work relies exclusively on publicly available datasets (BIRD and Spider) that are standard academic benchmarks and do not contain personally identifiable information or sensitive user data. We acknowledge that any Text-to-SQL system, including ours, carries an inherent risk of generating incorrect or unintended queries, which could lead to flawed analysis if deployed without human oversight. However, our framework’s emphasis on dynamic self-correction and robust verification is a direct attempt to mitigate these risks and improve the reliability of AI agents interacting with databases. We believe the potential benefits of making complex data more accessible outweigh the risks, and we encourage the deployment of such systems in a manner that includes human-in-the-loop validation for critical applications.
+
+
+
+
+
+References
+
+
+      
+
+Chang et al. (2024)
+
+C.-Y. Chang, Z. Jiang, V. Rakesh, M. Pan, C.-C. M. Yeh, G. Wang, M. Hu, Z. Xu, Y. Zheng, M. Das, and N. Zou.
+
+
+MAIN-RAG: Multi-Agent Filtering Retrieval-Augmented Generation, Dec. 2024.
+
+
+URL http://arxiv.org/abs/2501.00332.
+
+
+arXiv:2501.00332 [cs].
+
+
+      
+
+Chaturvedi et al. (2025)
+
+S. Chaturvedi, A. Chadha, and L. Bindschaedler.
+
+
+SQL-of-Thought: Multi-agentic Text-to-SQL with Guided Error Correction, Aug. 2025.
+
+
+URL http://arxiv.org/abs/2509.00581.
+
+
+arXiv:2509.00581 [cs].
+
+
+      
+
+Chen et al. (2024)
+
+G. Chen, S. Dong, Y. Shu, G. Zhang, J. Sesay, B. F. Karlsson, J. Fu, and Y. Shi.
+
+
+AutoAgents: A Framework for Automatic Agent Generation, Apr. 2024.
+
+
+URL http://arxiv.org/abs/2309.17288.
+
+
+arXiv:2309.17288 [cs].
+
+
+      
+
+DeepSeek-AI et al. (2025)
+
+DeepSeek-AI, D. Guo, D. Yang, H. Zhang, J. Song, and R. Zhang.
+
+
+Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning, 2025.
+
+
+URL https://arxiv.org/abs/2501.12948.
+
+
+      
+
+Deng et al. (2025)
+
+M. Deng, A. Ramachandran, C. Xu, L. Hu, Z. Yao, A. Datta, and H. Zhang.
+
+
+RefoRCE: A text-to-SQL agent with self-refinement, format restriction, and column exploration.
+
+
+In ICLR 2025 Workshop: VerifAI: AI Verification in the Wild, 2025.
+
+
+URL https://openreview.net/forum?id=OuFIfDBwQd.
+
+
+      
+
+Dong et al. (2023)
+
+X. Dong, C. Zhang, Y. Ge, Y. Mao, Y. Gao, lu Chen, J. Lin, and D. Lou.
+
+
+C3: Zero-shot text-to-sql with chatgpt, 2023.
+
+
+URL https://arxiv.org/abs/2307.07306.
+
+
+      
+
+Du et al. (2023)
+
+Y. Du, S. Li, A. Torralba, J. B. Tenenbaum, and I. Mordatch.
+
+
+Improving factuality and reasoning in language models through multiagent debate, 2023.
+
+
+URL https://arxiv.org/abs/2305.14325.
+
+
+      
+
+Gan et al. (2021)
+
+Y. Gan, X. Chen, and M. Purver.
+
+
+Exploring underexplored limitations of cross-domain text-to-sql generalization, 2021.
+
+
+URL https://arxiv.org/abs/2109.05157.
+
+
+      
+
+Gao et al. (2023)
+
+D. Gao, H. Wang, Y. Li, X. Sun, Y. Qian, B. Ding, and J. Zhou.
+
+
+Text-to-sql empowered by large language models: A benchmark evaluation, 2023.
+
+
+URL https://arxiv.org/abs/2308.15363.
+
+
+      
+
+Gao et al. (2025)
+
+Y. Gao, Y. Liu, X. Li, X. Shi, Y. Zhu, Y. Wang, S. Li, W. Li, Y. Hong, Z. Luo, J. Gao, L. Mou, and Y. Li.
+
+
+A preview of xiyan-sql: A multi-generator ensemble framework for text-to-sql, 2025.
+
+
+URL https://arxiv.org/abs/2411.08599.
+
+
+      
+
+Gu et al. (2025)
+
+J. Gu, X. Jiang, Z. Shi, H. Tan, X. Zhai, C. Xu, W. Li, Y. Shen, S. Ma, H. Liu, S. Wang, K. Zhang, Y. Wang, W. Gao, L. Ni, and J. Guo.
+
+
+A Survey on LLM-as-a-Judge, Mar. 2025.
+
+
+URL http://arxiv.org/abs/2411.15594.
+
+
+arXiv:2411.15594 [cs].
+
+
+      
+
+Gui et al. (2024)
+
+L. Gui, C. Gârbacea, and V. Veitch.
+
+
+BoNBoN Alignment for Large Language Models and the Sweetness of Best-of-n Sampling, Nov. 2024.
+
+
+URL http://arxiv.org/abs/2406.00832.
+
+
+arXiv:2406.00832 [cs].
+
+
+      
+
+He et al. (2025)
+
+Z. He, Z. Liu, P. Li, Y. R. Fung, M. Yan, J. Zhang, F. Huang, and Y. Liu.
+
+
+Advancing Language Multi-Agent Learning with Credit Re-Assignment for Interactive Environment Generalization, Aug. 2025.
+
+
+URL http://arxiv.org/abs/2502.14496.
+
+
+arXiv:2502.14496 [cs].
+
+
+      
+
+Hong et al. (2024)
+
+S. Hong, M. Zhuge, J. Chen, X. Zheng, Y. Cheng, C. Zhang, J. Wang, Z. Wang, S. K. S. Yau, Z. Lin, L. Zhou, C. Ran, L. Xiao, C. Wu, and J. Schmidhuber.
+
+
+MetaGPT: Meta Programming for A Multi-Agent Collaborative Framework, Nov. 2024.
+
+
+URL http://arxiv.org/abs/2308.00352.
+
+
+arXiv:2308.00352 [cs].
+
+
+      
+
+Hong et al. (2025)
+
+Z. Hong, Z. Yuan, Q. Zhang, H. Chen, J. Dong, F. Huang, and X. Huang.
+
+
+Next-generation database interfaces: A survey of llm-based text-to-sql, 2025.
+
+
+URL https://arxiv.org/abs/2406.08426.
+
+
+      
+
+Hua et al. (2024)
+
+W. Hua, L. Fan, L. Li, K. Mei, J. Ji, Y. Ge, L. Hemphill, and Y. Zhang.
+
+
+War and Peace (WarAgent): Large Language Model-based Multi-Agent Simulation of World Wars, Jan. 2024.
+
+
+URL http://arxiv.org/abs/2311.17227.
+
+
+arXiv:2311.17227 [cs].
+
+
+      
+
+Huang et al. (2025a)
+
+J.-t. Huang, J. Zhou, T. Jin, X. Zhou, Z. Chen, W. Wang, Y. Yuan, M. R. Lyu, and M. Sap.
+
+
+On the Resilience of LLM-Based Multi-Agent Collaboration with Faulty Agents, May 2025a.
+
+
+URL http://arxiv.org/abs/2408.00989.
+
+
+arXiv:2408.00989 [cs].
+
+
+      
+
+Huang et al. (2025b)
+
+Y. Huang, S. Li, Z. Fan, M. LIU, W. Liu, and Y. R. Fung.
+
+
+Scaling environments for LLM agents: Fundamentals, approaches, and future directions.
+
+
+In Workshop on Scaling Environments for Agents, 2025b.
+
+
+URL https://openreview.net/forum?id=9axZcDTiJm.
+
+
+      
+
+Hui et al. (2024)
+
+B. Hui, J. Yang, Z. Cui, J. Yang, D. Liu, L. Zhang, T. Liu, J. Zhang, B. Yu, K. Lu, K. Dang, Y. Fan, Y. Zhang, A. Yang, R. Men, F. Huang, B. Zheng, Y. Miao, S. Quan, Y. Feng, X. Ren, X. Ren, J. Zhou, and J. Lin.
+
+
+Qwen2.5-Coder Technical Report, Nov. 2024.
+
+
+URL http://arxiv.org/abs/2409.12186.
+
+
+arXiv:2409.12186 [cs].
+
+
+      
+
+Lei et al. (2025)
+
+F. Lei, J. Chen, Y. Ye, R. Cao, D. Shin, H. Su, Z. Suo, H. Gao, W. Hu, P. Yin, V. Zhong, C. Xiong, R. Sun, Q. Liu, S. Wang, and T. Yu.
+
+
+Spider 2.0: Evaluating language models on real-world enterprise text-to-sql workflows, 2025.
+
+
+URL https://arxiv.org/abs/2411.07763.
+
+
+      
+
+Li et al. (2024a)
+
+B. Li, Y. Luo, C. Chai, G. Li, and N. Tang.
+
+
+The Dawn of Natural Language to SQL: Are We Fully Ready?
+
+
+Proceedings of the VLDB Endowment, 17(11):3318–3331, July 2024a.
+
+
+ISSN 2150-8097.
+
+
+doi:10.14778/3681954.3682003.
+
+
+URL http://arxiv.org/abs/2406.01265.
+
+
+arXiv:2406.01265 [cs].
+
+
+      
+
+Li et al. (2024b)
+
+H. Li, J. Zhang, H. Liu, J. Fan, X. Zhang, J. Zhu, R. Wei, H. Pan, C. Li, and H. Chen.
+
+
+CodeS: Towards Building Open-source Language Models for Text-to-SQL, Feb. 2024b.
+
+
+URL http://arxiv.org/abs/2402.16347.
+
+
+arXiv:2402.16347 [cs].
+
+
+      
+
+Li et al. (2025a)
+
+H. Li, S. Wu, X. Zhang, X. Huang, J. Zhang, F. Jiang, S. Wang, T. Zhang, J. Chen, R. Shi, H. Chen, and C. Li.
+
+
+OmniSQL: Synthesizing High-quality Text-to-SQL Data at Scale, July 2025a.
+
+
+URL http://arxiv.org/abs/2503.02240.
+
+
+arXiv:2503.02240 [cs].
+
+
+      
+
+Li et al. (2023)
+
+J. Li, B. Hui, G. Qu, J. Yang, B. Li, B. Li, B. Wang, B. Qin, R. Cao, R. Geng, N. Huo, X. Zhou, C. Ma, G. Li, K. C. C. Chang, F. Huang, R. Cheng, and Y. Li.
+
+
+Can llm already serve as a database interface? a big bench for large-scale database grounded text-to-sqls, 2023.
+
+
+URL https://arxiv.org/abs/2305.03111.
+
+
+      
+
+Li et al. (2025b)
+
+J. Li, X. Li, G. Qu, P. Jacobsson, B. Qin, B. Hui, S. Si, N. Huo, X. Xu, Y. Zhang, Z. Tang, Y. Li, F. Widjaja, X. Zhu, F. Zhou, Y. Huang, Y. Papakonstantinou, F. Ozcan, C. Ma, and R. Cheng.
+
+
+SWE-SQL: Illuminating LLM Pathways to Solve User SQL Issues in Real-World Applications, July 2025b.
+
+
+URL http://arxiv.org/abs/2506.18951.
+
+
+arXiv:2506.18951 [cs].
+
+
+      
+
+Li et al. (2025c)
+
+J. Li, T. Wu, Y. Mao, Y. Gao, Y. Feng, and H. Liu.
+
+
+SQL-Factory: A Multi-Agent Framework for High-Quality and Large-Scale SQL Generation, Sept. 2025c.
+
+
+URL http://arxiv.org/abs/2504.14837.
+
+
+arXiv:2504.14837 [cs].
+
+
+      
+
+Li et al. (2022)
+
+Y. Li, D. Choi, J. Chung, N. Kushman, J. Schrittwieser, R. Leblond, T. Eccles, J. Keeling, F. Gimeno, A. D. Lago, T. Hubert, P. Choy, C. d. M. d’Autume, I. Babuschkin, X. Chen, P.-S. Huang, J. Welbl, S. Gowal, A. Cherepanov, J. Molloy, D. J. Mankowitz, E. S. Robson, P. Kohli, N. d. Freitas, K. Kavukcuoglu, and O. Vinyals.
+
+
+Competition-Level Code Generation with AlphaCode.
+
+
+Science, 378(6624):1092–1097, Dec. 2022.
+
+
+ISSN 0036-8075, 1095-9203.
+
+
+doi:10.1126/science.abq1158.
+
+
+URL http://arxiv.org/abs/2203.07814.
+
+
+arXiv:2203.07814 [cs].
+
+
+      
+
+Liu et al. (2025a)
+
+S. Liu, S. Hegde, S. Cao, A. Zhu, D. Li, T. Griggs, E. Tang, A. Malik, K. Hakhamaneshi, R. Liaw, P. Moritz, M. Zaharia, J. E. Gonzalez, and I. Stoica.
+
+
+Skyrl-sql: Matching gpt-4o and o4-mini on text2sql with multi-turn rl, 2025a.
+
+
+      
+
+Liu et al. (2025b)
+
+Y. Liu, Y. Zhu, Y. Gao, Z. Luo, X. Li, X. Shi, Y. Hong, J. Gao, Y. Li, B. Ding, and J. Zhou.
+
+
+XiYan-SQL: A Novel Multi-Generator Framework For Text-to-SQL, July 2025b.
+
+
+URL http://arxiv.org/abs/2507.04701.
+
+
+arXiv:2507.04701 [cs].
+
+
+      
+
+Mao (2023)
+
+T. Mao.
+
+
+Sqlglot.
+
+
+https://github.com/tobymao/sqlglot, 2023.
+
+
+Accessed: 2024-06-09.
+
+
+      
+
+Min et al. (2022)
+
+S. Min, X. Lyu, A. Holtzman, M. Artetxe, M. Lewis, H. Hajishirzi, and L. Zettlemoyer.
+
+
+Rethinking the Role of Demonstrations: What Makes In-Context Learning Work?, Oct. 2022.
+
+
+URL http://arxiv.org/abs/2202.12837.
+
+
+arXiv:2202.12837 [cs].
+
+
+      
+
+Ni et al. (2023)
+
+A. Ni, S. Iyer, D. Radev, V. Stoyanov, W.-t. Yih, S. I. Wang, and X. V. Lin.
+
+
+LEVER: Learning to Verify Language-to-Code Generation with Execution, Sept. 2023.
+
+
+URL http://arxiv.org/abs/2302.08468.
+
+
+arXiv:2302.08468 [cs].
+
+
+      
+
+OpenAI (2023)
+
+OpenAI.
+
+
+Gpt-4 technical report, 2023.
+
+
+      
+
+OpenAI (2024)
+
+OpenAI.
+
+
+Openai o1 system card, 2024.
+
+
+URL https://arxiv.org/abs/2412.16720.
+
+
+      
+
+Pourreza and Rafiei (2023)
+
+M. Pourreza and D. Rafiei.
+
+
+Din-sql: Decomposed in-context learning of text-to-sql with self-correction, 2023.
+
+
+URL https://arxiv.org/abs/2304.11015.
+
+
+      
+
+Pourreza et al. (2024)
+
+M. Pourreza, H. Li, R. Sun, Y. Chung, S. Talaei, G. T. Kakkar, Y. Gan, A. Saberi, F. Ozcan, and S. O. Arik.
+
+
+Chase-sql: Multi-path reasoning and preference optimized candidate selection in text-to-sql, 2024.
+
+
+URL https://arxiv.org/abs/2410.01943.
+
+
+      
+
+Pourreza et al. (2025)
+
+M. Pourreza, S. Talaei, R. Sun, X. Wan, H. Li, A. Mirhoseini, A. Saberi, and S. O. Arik.
+
+
+Reasoning-SQL: Reinforcement Learning with SQL Tailored Partial Rewards for Reasoning-Enhanced Text-to-SQL, Apr. 2025.
+
+
+URL http://arxiv.org/abs/2503.23157.
+
+
+arXiv:2503.23157 [cs].
+
+
+      
+
+Qian et al. (2024)
+
+C. Qian, W. Liu, H. Liu, N. Chen, Y. Dang, J. Li, C. Yang, W. Chen, Y. Su, X. Cong, J. Xu, D. Li, Z. Liu, and M. Sun.
+
+
+ChatDev: Communicative Agents for Software Development, June 2024.
+
+
+URL http://arxiv.org/abs/2307.07924.
+
+
+arXiv:2307.07924 [cs].
+
+
+      
+
+Qin et al. (2023)
+
+Y. Qin, S. Liang, Y. Ye, K. Zhu, L. Yan, Y. Lu, Y. Lin, X. Cong, X. Tang, B. Qian, S. Zhao, L. Hong, R. Tian, R. Xie, J. Zhou, M. Gerstein, D. Li, Z. Liu, and M. Sun.
+
+
+ToolLLM: Facilitating Large Language Models to Master 16000+ Real-world APIs, Oct. 2023.
+
+
+URL http://arxiv.org/abs/2307.16789.
+
+
+arXiv:2307.16789 [cs].
+
+
+      
+
+Qu et al. (2025)
+
+G. Qu, J. Li, B. Qin, X. Li, N. Huo, C. Ma, and R. Cheng.
+
+
+Share: An slm-based hierarchical action correction assistant for text-to-sql, 2025.
+
+
+URL https://arxiv.org/abs/2506.00391.
+
+
+      
+
+Shao et al. (2024)
+
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. K. Li, Y. Wu, and D. Guo.
+
+
+DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models, Apr. 2024.
+
+
+URL http://arxiv.org/abs/2402.03300.
+
+
+arXiv:2402.03300 [cs].
+
+
+      
+
+Sheng et al. (2024)
+
+G. Sheng, C. Zhang, Z. Ye, X. Wu, W. Zhang, R. Zhang, Y. Peng, H. Lin, and C. Wu.
+
+
+Hybridflow: A flexible and efficient rlhf framework.
+
+
+arXiv preprint arXiv: 2409.19256, 2024.
+
+
+      
+
+Tai et al. (2023)
+
+C.-Y. Tai, Z. Chen, T. Zhang, X. Deng, and H. Sun.
+
+
+Exploring chain-of-thought style prompting for text-to-sql, 2023.
+
+
+URL https://arxiv.org/abs/2305.14215.
+
+
+      
+
+Talaei et al. (2024)
+
+S. Talaei, M. Pourreza, Y.-C. Chang, A. Mirhoseini, and A. Saberi.
+
+
+CHESS: Contextual Harnessing for Efficient SQL Synthesis, Nov. 2024.
+
+
+URL http://arxiv.org/abs/2405.16755.
+
+
+arXiv:2405.16755 [cs].
+
+
+      
+
+Wang et al. (2025a)
+
+B. Wang, C. Ren, J. Yang, X. Liang, J. Bai, L. Chai, Z. Yan, Q.-W. Zhang, D. Yin, X. Sun, and Z. Li.
+
+
+Mac-sql: A multi-agent collaborative framework for text-to-sql, 2025a.
+
+
+URL https://arxiv.org/abs/2312.11242.
+
+
+      
+
+Wang et al. (2025b)
+
+B. Wang, C. Ren, J. Yang, X. Liang, J. Bai, L. Chai, Z. Yan, Q.-W. Zhang, D. Yin, X. Sun, and Z. Li.
+
+
+MAC-SQL: A Multi-Agent Collaborative Framework for Text-to-SQL, Mar. 2025b.
+
+
+URL http://arxiv.org/abs/2312.11242.
+
+
+arXiv:2312.11242 [cs].
+
+
+      
+
+Wang et al. (2023)
+
+X. Wang, J. Wei, D. Schuurmans, Q. Le, E. Chi, S. Narang, A. Chowdhery, and D. Zhou.
+
+
+Self-Consistency Improves Chain of Thought Reasoning in Language Models, Mar. 2023.
+
+
+URL http://arxiv.org/abs/2203.11171.
+
+
+arXiv:2203.11171 [cs].
+
+
+      
+
+Wang et al. (2024)
+
+X. Wang, Y. Xiao, J.-t. Huang, S. Yuan, R. Xu, H. Guo, Q. Tu, Y. Fei, Z. Leng, W. Wang, J. Chen, C. Li, and Y. Xiao.
+
+
+InCharacter: Evaluating Personality Fidelity in Role-Playing Agents through Psychological Interviews, June 2024.
+
+
+URL http://arxiv.org/abs/2310.17976.
+
+
+arXiv:2310.17976 [cs].
+
+
+      
+
+Wei et al. (2023)
+
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, B. Ichter, F. Xia, E. Chi, Q. Le, and D. Zhou.
+
+
+Chain-of-thought prompting elicits reasoning in large language models, 2023.
+
+
+URL https://arxiv.org/abs/2201.11903.
+
+
+      
+
+Wu et al. (2023)
+
+Q. Wu, G. Bansal, J. Zhang, Y. Wu, B. Li, E. Zhu, L. Jiang, X. Zhang, S. Zhang, J. Liu, A. H. Awadallah, R. W. White, D. Burger, and C. Wang.
+
+
+Autogen: Enabling next-gen llm applications via multi-agent conversation, 2023.
+
+
+URL https://arxiv.org/abs/2308.08155.
+
+
+      
+
+Xie et al. (2025a)
+
+W. Xie, Y. Dai, and W. Jiang.
+
+
+Sde-sql: Enhancing text-to-sql generation in large language models via self-driven exploration with sql probes, 2025a.
+
+
+URL https://arxiv.org/abs/2506.07245.
+
+
+      
+
+Xie et al. (2025b)
+
+X. Xie, G. Xu, L. Zhao, and R. Guo.
+
+
+Opensearch-sql: Enhancing text-to-sql with dynamic few-shot and consistency alignment, 2025b.
+
+
+URL https://arxiv.org/abs/2502.14913.
+
+
+      
+
+Yao et al. (2022)
+
+S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. R. Narasimhan, and Y. Cao.
+
+
+React: Synergizing reasoning and acting in language models.
+
+
+In The Eleventh International Conference on Learning Representations, 2022.
+
+
+      
+
+Yao et al. (2023)
+
+S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao.
+
+
+React: Synergizing reasoning and acting in language models, 2023.
+
+
+URL https://arxiv.org/abs/2210.03629.
+
+
+      
+
+Yao et al. (2025)
+
+Z. Yao, G. Sun, L. Borchmann, Z. Shen, M. Deng, B. Zhai, H. Zhang, A. Li, and Y. He.
+
+
+Arctic-Text2SQL-R1: Simple Rewards, Strong Reasoning in Text-to-SQL, May 2025.
+
+
+URL http://arxiv.org/abs/2505.20315.
+
+
+arXiv:2505.20315 [cs].
+
+
+      
+
+Yu et al. (2019)
+
+T. Yu, R. Zhang, K. Yang, M. Yasunaga, D. Wang, Z. Li, J. Ma, I. Li, Q. Yao, S. Roman, Z. Zhang, and D. Radev.
+
+
+Spider: A large-scale human-labeled dataset for complex and cross-domain semantic parsing and text-to-sql task, 2019.
+
+
+URL https://arxiv.org/abs/1809.08887.
+
+
+      
+
+Zhang et al. (2025a)
+
+J. Zhang, H. Yang, K. Miao, R. Zhang, R. Pi, J. Gao, and X. Zhou.
+
+
+Exesql: Self-taught text-to-sql models with execution-driven bootstrapping for sql dialects, 2025a.
+
+
+URL https://arxiv.org/abs/2505.17231.
+
+
+      
+
+Zhang et al. (2025b)
+
+L. Zhang, A. Hosseini, H. Bansal, M. Kazemi, A. Kumar, and R. Agarwal.
+
+
+Generative Verifiers: Reward Modeling as Next-Token Prediction, Feb. 2025b.
+
+
+URL http://arxiv.org/abs/2408.15240.
+
+
+arXiv:2408.15240 [cs].
+
+
+      
+
+Zhang et al. (2024)
+
+Y. Zhang, R. Sun, Y. Chen, T. Pfister, R. Zhang, and S. Arik.
+
+
+Chain of agents: Large language models collaborating on long-context tasks, 2024.
+
+
+URL https://arxiv.org/abs/2406.02818.
+
+
+      
+
+Zhao et al. (2024)
+
+Y. Zhao, H. Yin, B. Zeng, H. Wang, T. Shi, C. Lyu, L. Wang, W. Luo, and K. Zhang.
+
+
+Marco-o1: Towards Open Reasoning Models for Open-Ended Solutions, Nov. 2024.
+
+
+URL http://arxiv.org/abs/2411.14405.
+
+
+arXiv:2411.14405 [cs].
+
+
+      
+
+Zheng et al. (2023)
+
+L. Zheng, W.-L. Chiang, Y. Sheng, S. Zhuang, Z. Wu, Y. Zhuang, Z. Lin, Z. Li, D. Li, E. P. Xing, H. Zhang, J. E. Gonzalez, and I. Stoica.
+
+
+Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena, Dec. 2023.
+
+
+URL http://arxiv.org/abs/2306.05685.
+
+
+arXiv:2306.05685 [cs].
+
+
+    
+
+
+
+
+
+Appendix A The Use of Large Language Models
+
+
+
+Large Language Models (LLMs) were utilized in a limited, assistive capacity for specific tasks in this project. For manuscript preparation, the authors supplied their own draft to an LLM, which then provided suggestions to improve grammar, enhance clarity, and ensure an academic tone. The LLM was also used to generate a list of potential titles for inspiration, though the final title was conceived and refined by the authors and not taken directly from any single output. In the implementation phase, an LLM served as a coding assistant by offering code completions and debugging support. However, all final code, experimental design, and validation were implemented and verified exclusively by the authors. It is important to emphasize that LLMs were NOT used for core scientific contributions, such as generating research ideas, designing experiments, or conducting the literature review. All conceptual work and experimental design originated solely with the authors.
+
+
+
+
+
+Appendix B Training Details
+
+
+
+This section provides the detailed hyperparameters used for training our three agents. All agents were trained on NVIDIA H800 GPUs.
+
+
+
+
+B.1 Grounding Agent
+
+
+
+The Grounding Agent was trained using Reinforcement Learning baesd on Qwen2.5-Coder-7B-Instruct. Its primary role is to identify the correct database schema entities relevant to the user’s question. The training was conducted using the Verl framework [Sheng et al., 2024]. The hyperparameters for the RL training and data generation phases are detailed in Table 4.
+
+
+
+
+
+B.2 Generation Agent
+
+
+
+The Generation Agent was also trained using Reinforcement Learning based on Qwen2.5-Coder-7B-Instruct, leveraging a training framework adapted from SkyRL [Liu et al., 2025a]. This agent is responsible for generating the reasoning SQL query trajectories. Its training and data generation hyperparameters are identical to those of the Grounding Agent, as shown in Table 4.
+
+
+        
+
+Table 4: Hyperparameters for Grounding and Generation Agent RL Training.
+
+        
+
+
+
+
+
+Parameter
+Value
+
+
+Training Parameters
+
+
+Learning Rate
+1×10−61\times 10^{-6}
+
+
+Batch Size
+128
+
+
+Trajectory Rollout Parameters
+
+
+Temperature
+0.6
+
+
+Top-p
+0.95
+
+
+
+      
+
+
+        
+
+Table 5: Hyperparameters for Validation Agent Dataset Generation.
+
+        
+
+
+
+
+
+Parameter
+Value
+
+
+
+
+Candidates per Question
+16
+
+
+Temperature
+0.7
+
+
+Top-p
+0.9
+
+
+Top-k
+50
+
+
+
+      
+
+
+
+
+
+B.3 Validation Agent
+
+
+
+The Validation Agent was trained via Supervised Fine-tuning (SFT) to select the best SQL query from the candidates generated by the Generation Agent. We performed a full-parameter fine-tuning of the Qwen2.5-Coder-7B-Instruct model [Hui et al., 2024] using the Llama Factory framework. The SFT training hyperparameters are listed in Table 6, and the parameters for generating its training dataset are in Table 5.
+
+
+Table 6: Hyperparameters for Validation Agent SFT.
+
+
+
+
+Parameter
+Value
+
+
+Base Model
+Qwen2.5-Coder-7B-Instruct
+
+
+Epochs
+3
+
+
+Learning Rate Scheduler
+Cosine
+
+
+Initial Learning Rate
+1×10−51\times 10^{-5}
+
+
+Effective Batch Size
+4
+
+
+   Per-device Batch Size
+1
+
+
+   Gradient Accumulation
+2 steps
+
+
+Precision
+bf16
+
+
+Optimization
+DeepSpeed ZeRO Stage 3
+
+
+
+
+
+
+
+
+Appendix C Dataset
+
+
+
+
+C.1 Training Dataset
+
+
+
+Our training data is derived from the Bird benchmark, which comprises 9,428 question-SQL pairs. To ensure high quality, we first filtered this dataset by removing samples flagged as incorrect  [Pourreza et al., 2025, Li et al., 2024b] by both Gemini-2.5-pro and GPT-4o, resulting in a clean set of 8,036 training examples. From this set, we constructed the fine-tuning data for the grounding task. For each of the 8,036 question-database pairs, we generated a distinct training instance for every table within that database. This process resulted in a large-scale dataset of 90,102 individual data points. For each point, the ground truth—whether a table is relevant and which of its columns are used—was programmatically extracted from the gold SQL query using the SQLGlot parser.
+
+
+
+We constructed a specialized dataset for training the Verifier via Supervised Fine-Tuning (SFT). First, for each question in our filtered BIRD training set, we used both our fine-tuned Generator agent and the initial base model to perform inference, generating a diverse pool of 16 candidate trajectories per question. This ensures the Validation Agent is exposed to a wide range of reasoning paths, both correct and flawed. From this pool, we curated a preference dataset by selecting one positive example (a trajectory leading to a correct execution result) and one negative example (a trajectory leading to an incorrect result) for each question. We mix the order of correct and incorrect trajectories in each pair at random to prevent order bias during training. Since the number of cases containing both correct and incorrect trajectories is limited, some questions yield only flawed trajectories. In such cases, we add the ground truth SQL query in the prompt as a suggestion to help the model generate proper trajectories. We applied best-of-N and worst-of-N [Gui et al., 2024] strategies to select both positive and negative examples. This process yielded a final dataset of approximately 16,000 training instances. Each instance is a triplet containing the user’s question, the full interaction trajectory (including all [Think], [SQL], and [Observation] steps), and the final execution result.
+
+
+
+
+
+C.2 Evaluation Dataset
+
+
+
+BIRD is a large-scale, realistic benchmark designed to evaluate modern Text-to-SQL systems. It features complex databases (33.4 GB across 95 databases), questions from 37 professional domains, and imperfect real-world data values requiring robust handling. BIRD uniquely emphasizes the generation of both correct and efficient SQL queries, making it an ideal testbed for our framework. Our primary evaluations are performed on its development set, which contains 1,534 examples.
+
+
+
+Spider 1.0 is a comprehensive, cross-domain benchmark containing 10,181 questions and 5,693 unique complex SQL queries across 200 multi-table databases. It serves as a standard for evaluating cross-domain Text-to-SQL performance. For our evaluation, we use the official test set, which includes 2,147 examples.
+
+
+
+Spider-DK, an extension of Spider, is designed specifically to test a model’s ability to handle queries requiring implicit domain knowledge. It comprises samples from the Spider development set that were manually modified to depend on real-world information for correct interpretation. This benchmark simulates scenarios where user queries rely on specific domain context. We evaluate our model on the Spider-DK test set, which contains 535 examples.
+
+
+
+
+
+
+Appendix D Table Level Grounding
+
+
+
+Table 7 details the prompt for our RL-trained Schema Grounding Agent, which elicit a step-by-step reasoning process during inference. It instructs the agent to analyze a given table’s schema in the context of the user’s question and any external knowledge. The agent is required to first articulate its analysis within ‘<<think>>’ tags, followed by a final, parsable decision in ‘<<answer>>’ tags. This output must specify the table’s relevance (‘Y’/‘N’) and, if applicable, a Python list of useful columns. This structured format ensures a transparent and predictable output format crucial for our framework.
+
+
+
+Table 7: The prompt used to guide the agent in the table-level schema linking task. It includes the role description, task instructions, output format examples, and the prefix for the agent’s response.
+
+
+Prompt for Table-level Schema Linking
+
+
+
+
+
+
+
+User:
+
+
+
+
+
+You are doing table level schema linking. Given a table with schema information and the task, you should think step by step and decide whether this table is related to the task.
+
+
+
+
+
+Your thought process should be enclosed in <think></think> tags, and your final decision in <answer></answer> tags.
+
+
+
+
+
+For the answer, first state ’Y’ for relevant or ’N’ for not relevant. If relevant, also provide a Python list of the column names you believe are most useful.
+
+
+
+
+
+Example of a final answer format:
+
+
+
+
+
+<answer>
+
+
+
+
+
+Y
+
+
+
+
+
+["player_name", "team_name", "matches_played"]
+
+
+
+
+
+</answer>
+
+
+
+
+
+or
+
+
+
+
+
+<answer>
+
+
+
+
+
+N
+
+
+
+
+
+</answer>
+
+
+
+
+
+Here is the information for the current task:
+
+
+
+
+
+### Table Information:
+
+
+
+
+
+{table_info}
+
+
+
+
+
+### User Question:
+
+
+
+
+
+{task}
+
+
+
+
+
+### External Knowledge (if any):
+
+
+
+
+
+{external}
+
+
+
+
+
+
+
+
+Assistant:
+
+
+
+
+
+Let me solve this step by step.
+
+
+
+
+
+<think>
+
+
+
+
+
+
+
+
+Table 8 presents recall and precision statistics for our schema grounding agent, comparing our RL-based approach against the base model and a version trained with Supervised Fine-Tuning (SFT). The results clearly demonstrate the superiority of our method, which achieves exceptionally high recall and precision across all benchmarks. On the complex in-domain BIRD-dev set, our primary concern is recall. Our agent achieves a recall of 97.78%, with only 48 examples failing to identify all required schema components, which we consider a highly effective result. Simultaneously, it maintains a high precision of 90.74%, indicating that the selections are not only comprehensive but also accurate. This strong performance extends to the out-of-domain Spider-test and Spider-DK benchmarks, underscoring the robustness of our RL-trained grounding agent.
+
+
+Table 8: Recall and precision statistics after grounding for Bird-dev, Spider-test and Spider-DK. Recall measures the percentage of instances where all required columns were identified. Precision measures the ratio of required columns to all selected columns, indicating the selection’s accuracy.
+
+
+
+
+
+Grounding Model
+Bird dev
+Spider test
+Spider DK
+
+
+
+Recall (%)
+Precision (%)
+Recall (%)
+Precision (%)
+Recall (%)
+Precision (%)
+
+
+
+
+Qwen 7B (Base)
+68.59
+53.45
+87.48
+69.22
+84.25
+66.54
+
+
+Qwen 7B + SFT
+74.97
+67.01
+90.39
+78.16
+88.60
+72.71
+
+
+Qwen 7B + RL (Ours)
+97.78
+90.74
+98.97
+93.62
+98.13
+91.59
+
+
+
+
+
+
+
+
+Appendix E Multi-turn Generation
+
+
+
+Table 9 details the comprehensive prompt structure used to guide the agent’s multi-turn generation process. The prompt establishes the agent’s persona as a data science expert and provides all necessary context, including the database schema, external knowledge, and the user’s question. It strictly enforces an output format that requires the agent to vocalize its reasoning within <<think>> blocks before executing a query in a <<sql>> block. The database returns feedback in an <<observation>> block, which the agent uses for subsequent reasoning turns, ultimately providing the final answer in a <<solution>> block. This iterative structure is designed to facilitate a dynamic, step-by-step problem-solving process.
+
+
+Table 9: Prompt example for SQL reasoning
+
+        
+
+
+Prompt Format for SQL Reasoning
+
+
+
+
+
+
+
+Prompt Description:
+
+
+
+
+
+You are a data science expert. Below, you are provided with a database schema and a natural language question. Your task is to understand the schema and generate a valid SQL query to answer the question within limited turns. You should breakdown the problem, draft your reasoning process, and generate the solution.
+
+
+
+
+
+Database Engine:
+
+
+
+
+
+SQLite
+
+
+
+
+
+Database Schema:
+
+
+
+
+
+{db_details}
+
+
+
+
+
+This schema describes the database’s structure, including tables, columns, primary keys, foreign keys, and any relevant relationships or constraints.
+
+
+
+
+
+External Knowledge:
+
+
+
+
+
+{external_knowledge}
+
+
+
+
+
+Question:
+
+
+
+
+
+{question}
+
+
+
+
+
+Important Instructions:
+
+
+
+
+
+- Make sure you only output the information that is asked in the question. If the question asks for a specific column, make sure to only include that column in the SELECT clause, nothing more.
+
+
+
+
+
+- The generated query should return all of the information asked in the question without any missing or extra information.
+
+
+
+
+
+- Before generating the final SQL query, please think how to write the query. It should include detailed considerations such as analysing questions, summarizing relevant findings, brainstorming new ideas, verifying the accuracy of the current steps, refining any errors, thinking of how to call SQL tools, and revisiting previous steps.
+
+
+
+
+
+Output Format (STRICTLY ENFORCED):
+
+
+
+
+
+- Conduct thinking inside <think>...</think> blocks every time you get new observation or information. Start with <think>...</think> blocks in your responses as shown in the following example.
+
+
+
+
+
+- You can use SQL tool written within a single <SQL>your SQL</SQL> block to explore or verify. You can’t use the format ‘‘‘SQL ; \n‘‘‘, you must use the format <SQL>your SQL</SQL> to get the output. <SQL>your SQL</SQL> block should follow closely behind <think>...</think> block. SQL tool output will be shown as dataframe inside <observation>...</observation>. Based on this observation, you can think again and refine.
+
+
+
+
+
+- The returned dataframe will be truncated in 50 rows if observation is too long.
+
+
+
+
+
+- If you find no further exploration is needed or have only 1 turn left, you MUST directly provide the final SQL query solution inside <solution>...</solution>.
+
+
+
+
+
+- All your responses should be in the <think>...</think>, <sql>...</sql>, <observation>...</observation>, <solution>...</solution> blocks.
+
+
+
+
+
+Example:
+
+
+
+
+
+Question: how many pigs are in the farm?
+
+
+
+
+
+Database Schema:
+
+
+
+
+
+Table: animals
+
+
+
+
+
+- id (INTEGER, PRIMARY KEY)
+
+
+
+
+
+- species (TEXT)
+
+
+
+
+
+- age (INTEGER)
+
+
+
+
+
+- name (TEXT)
+
+
+
+
+
+Output:
+
+
+
+
+
+<think>I am querying how many pigs are in the farm. I will begin by checking if the ’animals’ table exists and contains entries with species = ’pig’.</think>
+
+
+
+
+
+<SQL>SELECT COUNT(*) FROM animals WHERE species = ’pig’;</SQL>
+
+
+
+
+
+<observation>
+
+
+
+
+
++----------+
+
+
+
+
+
+| COUNT(*) |
+
+
+
+
+
++----------+
+
+
+
+
+
+| 12 |
+
+
+
+
+
++----------+
+
+
+
+
+
+</observation>
+
+
+
+
+
+<think>The result indicates that there are 12 pigs in the farm. Since the question asks for how many pigs, I can now output the final SQL as the solution.</think>
+
+
+
+
+
+<solution>SELECT COUNT(*) FROM animals WHERE species = ’pig’;</solution>
+
+
+
+
+      
+
+
+
+
+Figure 5 provides a concrete example of the agent’s interactive and self-correcting workflow. The agent initially generates a query with a typographical error in a table name ‘fprm’. Upon receiving an ‘OperationalError’ from the database , it correctly identifies the mistake in its next thought process, corrects the table name to ‘frpm’, and re-executes the query. The second attempt returns an empty result , prompting the agent to re-evaluate its filtering logic. It deduces that it incorrectly used a district name as a county name and refines the ‘WHERE’ clause accordingly. This final attempt successfully retrieves the correct data, leading the agent to output the validated query as its final solution.
+
+
+Figure 5: Example of interactive process in the generation.
+
+
+
+
+
+Appendix F Interaction turns impact
+
+
+
+Table 10 presents an ablation study on the impact of the maximum number of interaction turns (T) allowed during training and inference. The study compares the performance of the base model against versions fine-tuned with maximum turn limits of T=1, T=5, and T=10. For each training configuration, we report three execution accuracy metrics on the BIRD-dev benchmark: Greedy (a single output), Best of 8 (the highest score among 8 candidates), and Selected (the score after reranking). The results indicate that increasing the number of turns during fine-tuning consistently improves performance. For example, the model trained with T=10 achieves the highest Greedy (69.88%) and Best of 8 (83.89%) accuracy when inferring with 10 turns, demonstrating the value of a larger interaction budget for complex reasoning.
+
+
+Table 10: Ablation study on the maximum number of interaction turns (T). We compare the original model against models fine-tuned with different turn limits. For each setting, we report Greedy accuracy (from a single output), Best of 8 accuracy, and Selected accuracy (after reranking 8 candidates) with grounding agent. All scores are execution accuracy (%) on the BIRD-dev benchmark.
+
+
+
+
+
+
+
+Model
+(Trained w/ Max Turns)
+
+Inference (T=1)
+Inference (T=5)
+Inference (T=10)
+
+
+
+Greedy(%)
+Best of 8(%)
+Select(%)
+Greedy(%)
+Best of 8(%)
+Select(%)
+Greedy(%)
+Best of 8(%)
+Select(%)
+
+
+
+
+Original Model (Base)
+54.43
+77.76
+69.69
+55.41
+77.82
+70.34
+55.76
+77.56
+70.07
+
+
+Trained (T=1)
+66.41
+78.6
+72.06
+66.95
+78.76
+72.75
+67.60
+80.63
+74.19
+
+
+Trained (T=5)
+67.60
+82.19
+75.29
+69.30
+83.7
+77.84
+68.25
+82
+76.40
+
+
+Trained (T=10)
+67.73
+83.61
+76.86
+69.36
+83.95
+77.12
+69.88
+83.89
+77.57
+
+
+
+
+
+
+
+
+Appendix G Impact of Multiple Candidate Generations
+
+
+
+To evaluate the impact of generating multiple candidate trajectories, we conduct a “Best-of-N" analysis, where N is the number of parallel rollouts. As shown in Table 11, increasing the number of candidates provides a substantial performance boost. This demonstrates that the exploratory nature of our Generator agent is effective at covering the solution space, with the upper-bound performance (Pass@N) increasing consistently with more samples. The final accuracy, after applying our Generative Validation Agent, also benefits from a larger pool of high-quality candidates to select from.
+
+
+Table 11: Impact of “Best-of-N" selection on the BIRD-dev benchmark. Greedy (Best of 1) is the execution accuracy of the final selected trajectory. Best of N represents the upper-bound performance (Pass@N), indicating the percentage of times at least one correct trajectory was found among N candidates. Inference parameters: temperature=0.8, top_k=50, top_p=0.7, max_iterations=5.
+
+
+
+
+Selection Strategy
+Execution Accuracy (%)
+
+
+
+
+Greedy (Best of 1)
+69.30
+
+
+Best of 2
+74.04
+
+
+Best of 4
+79.71
+
+
+Best of 8
+83.76
+
+
+Best of 16
+86.31
+
+
+Best of 32
+87.54
+
+
+
+
+
+
+
+Appendix H Validation Agent
+
+
+
+Our Generative Validation Agent is guided by the prompt detailed in Table 12. The prompt instructs the agent to act as an expert SQL data analyst, with the objective of evaluating the logical correctness of a proposed SQL solution for a given problem. Unlike our previous approach, this prompt no longer constrains the agent to reason about a sampled or truncated database. Instead, it assumes the agent evaluates the query’s validity against the full database schema and context. The prompt structure provides the agent with the user’s question, the candidate SQL solution, and a dedicated field for any relevant “External Knowledge" that might be necessary for a correct evaluation. The output format remains strict, requiring the agent to begin its response with a definitive “Yes" or “No" before any subsequent reasoning.
+
+
+
+Table 12: The prompt used for the Generative Validation Agent. The agent is framed as a SQL expert and is provided with the problem, the proposed SQL query, and any relevant external knowledge. It evaluates the logical correctness of the query and must provide a final “Yes" or “No" judgment.
+
+
+Prompt for Generative Validation Agent
+
+
+
+
+
+
+
+User:
+
+
+
+
+
+Task Background:
+
+
+
+
+
+You are an expert SQL data analyst. Your task is to verify if a proposed solution correctly answers a user’s question.
+
+
+
+
+
+Problem:
+
+
+
+
+
+{question}
+
+
+
+
+
+External Knowledge:
+
+
+
+
+
+{external_knowledge}
+
+
+
+
+
+Proposed Solution:
+
+
+
+
+
+{solution_text}
+
+
+
+ 
+
+
+
+
+Your Task:
+
+
+
+
+
+Based on all the information, is the SQL query in the solution logically correct for answering the question?
+
+
+
+
+
+You must answer with “Yes" or “No" first, before any other text.
+
+
+
+
+
+Is the answer correct (Yes/No)?
+
+
+
+
+
+
+
+
+
+
+Appendix I LLM as a judge prompt
+
+
+
+The prompt in Table 13 is used for our baseline selection method LLM as a judge. This prompt is designed to guide the model in identifying the optimal SQL query from a set of generated candidates. The agent is explicitly instructed to consider each candidate’s associated reasoning, the SQL query itself, and most crucially, its execution observation on the database. This emphasis on execution results is paramount, as it allows the agent to distinguish between syntactically correct queries and those that truly provide the correct and complete answer to the user’s question, even if a query might appear correct but yields erroneous or empty results. After presenting the user’s question and the formatted candidate solutions (each including reasoning, SQL, and execution output), the prompt concludes with strict instructions for the agent to output only the index number of the single best candidate. In cases of ties, the candidate with the lowest index is to be chosen, ensuring a deterministic selection process.
+
+
+
+Table 13: The prompt used for the Selection Agent, operating as an LLM judge. It guides the model to select the best SQL query from multiple candidates by evaluating their reasoning, SQL code, and critically, their execution observations. Strict output instructions ensure a direct index selection.
+
+
+Prompt for Selection Agent (LLM as a Judge)
+
+
+
+
+
+
+
+User:
+
+
+
+
+
+Task Background:
+
+
+
+
+
+You are an expert SQL data analyst. Your task is to select the BEST SQL query that correctly answers a user’s question.
+
+
+
+
+
+You are given several candidates. For each candidate, you will see its reasoning, the SQL query itself, and importantly, the result of executing that query on the database. A query might look correct but return an error or empty/wrong data. You must use the execution observation to make your final decision.
+
+
+
+
+
+Here is the user’s question:
+
+
+
+
+
+{question}
+
+
+
+
+
+Evaluate the following candidates based on ALL available information. Does the “Execution Observation" for a candidate actually answer the user’s question?
+
+
+
+
+
+—
+
+
+
+
+
+{formatted_candidates}
+
+
+
+
+
+—
+
+
+
+
+
+Final Analysis:
+
+
+
+
+
+Considering the reasoning, the SQL code, and especially the execution results, which single candidate provides the most correct and complete answer to the user’s question?
+
+
+
+
+
+Instructions for your response:
+
+
+
+
+
+
+• 
+
+Respond with ONLY the index number of the single best candidate.
+
+• 
+
+If multiple candidates produce correct results, select the one with the LOWEST index number.
+
+• 
+
+Do not include any other words, symbols, or explanations.
+
+
+
+
+
+
+
+Best candidate index:
+
+
+
+
+
+
+
+
+
+
+Appendix J Selection method comparison
+
+
+
+We compare our proposed Generative Validation Agent against several strong baselines for trajectory selection, with the results detailed in Table 14. The initial Pass@8 accuracy of our Generator agent’s output establishes the theoretical upper bound for any selection method, as it represents the percentage of questions for which at least one of the eight generated trajectories is correct.
+
+
+Table 14: Ablation study of different selection strategies. The first row, Pass@8, shows the baseline execution accuracy (%) of the eight candidate trajectories from our Generator agent before any selection. Subsequent rows report the final accuracy after applying each method to select the best trajectory. Self-Consistency picks the most frequent result, LLM as a Judge uses GPT-4o/Qwen for selection, and Ours uses our fine-tuned 7B Generative Validation Agent.
+
+
+
+
+
+Method
+Model Size
+Bird dev (%)
+Spider test (%)
+Spider DK (%)
+
+
+Pass@8 (Generator Output)
+-
+83.76
+90.68
+82.06
+
+
+
+
+LLM as a Judge (GPT-4.1)
+Unkonwn
+75.15
+83.47
+71.40
+
+
+LLM as a Judge (Qwen)
+7B
+70.47
+79.60
+70.09
+
+
+Self-Consistency
+-
+72.93
+83.51
+73.08
+
+
+Ours (Generative Verifier)
+7B
+77.84
+89.75
+78.13
+
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

@@ -1,0 +1,2257 @@
+
+
+
+Scaling Graph Chain-of-Thought Reasoning: A Multi-Agent Framework with Efficient LLM Serving
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract.
+
+1 Introduction
+
+2 Background and Related Works
+
+
+2.1 Problem Definition
+
+2.2 Existing Graph Reasoning Methods
+
+2.3 RAG and CoT
+
+2.4 LLM Inference and Prefix Caching
+
+
+3 Motivation and Key Insights
+
+4 Multi-Agent Graph-CoT Framework
+
+
+4.1 Overview
+
+4.2 Workflow
+
+4.3 Code Generation Optimization
+
+
+5 Graph-CoT-Aware LLM Inference
+
+
+5.1 Vertex-Centric KV Cache Reuse Model
+
+5.2 Priority-based KV Cache Eviction Policy
+
+5.3 Pipelined Execution Strategy
+
+
+6 Evaluation
+
+
+6.1 Implementation Details
+
+6.2 Experimental Setup
+
+6.3 Accuracy Comparison
+
+6.4 Token Consumption Comparison
+
+6.5 End-to-End Latency Breakdown
+
+6.6 Throughput Comparison
+
+6.7 Efficiency of Different Optimizations
+
+6.8 Error Analysis of Code Generation
+
+
+7 Discussion
+
+8 Conclusion
+
+References
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01633v1 [cs.LG] 03 Nov 2025
+
+
+
+Scaling Graph Chain-of-Thought Reasoning: A Multi-Agent Framework with Efficient LLM Serving
+
+
+Chengying Huan1,
+Ziheng Meng1,
+Yongchao Liu2,
+Zhengyi Yang3,
+Shipeng Li1,
+Xiabao Wu2,
+Haitao Zhang2,
+Yue Yun2,
+Yun Zhu4,
+Shaonan Ma5,
+Rong Gu1,
+Chuntao Hong2,
+Guihai Chen1,
+Chen Tian1
+
+Affiliation: 1Nanjing University;
+2Ant Group;
+3University of New South Wales;
+4Shanghai Artificial Intelligence Laboratory;
+5Tsinghua University
+
+
+
+Abstract.
+    
+
+Graph Chain-of-Thought (Graph-CoT) enables large language models (LLMs) to perform step-by-step reasoning over graph-structured knowledge, but existing pipelines suffer from low accuracy, excessive token usage, high latency, and low throughput due to single-agent monolithic prompts, repeated context re-encoding, and inefficient serving execution.
+We present GLM, the first multi-agent Graph-CoT system co-designed with an optimized LLM serving architecture. GLM decomposes reasoning into specialized agents for classification, reasoning, action generation, and graph retrieval, enabling branching and selective context sharing to reduce prompt length and reasoning iterations while preserving reasoning quality, thereby improving accuracy and reducing overall token consumption.
+To scale inference, we introduce a Graph-CoT–aware LLM inference mechanism with graph-specific KV-cache management, priority-based eviction, and pipelined execution to improve serving efficiency.
+Experiments demonstrate that GLM improves answer accuracy by up to 38%, reduces token cost by up to 95.7%, lowers inference latency by 90.3%, and achieves up to 15.1×\times higher throughput compared to state-of-the-art Graph-CoT baselines, enabling efficient adoption for complex real-world reasoning at scale.
+  
+††authors: .
+
+
+PVLDB Reference Format:
+  PVLDB, 14(1): XXX-XXX, 2026.
+doi:XX.XX/XXX.XX
+††
+          
+          
+        This work is licensed under the Creative Commons BY-NC-ND 4.0 International License. Visit https://creativecommons.org/licenses/by-nc-nd/4.0/ to view a copy of this license. For any use beyond those covered by this license, obtain permission by emailing info@vldb.org. Copyright is held by the owner/author(s). Publication rights licensed to the VLDB Endowment. 
+Proceedings of the VLDB Endowment, Vol. 14, No. 1 ISSN 2150-8097. 
+doi:XX.XX/XXX.XX 
+
+
+
+
+
+1. Introduction
+
+
+
+
+Figure 1. Graph-CoT Framework.
+
+
+
+Large Language Models (LLMs) such as GPT-4 (Achiam et al., 2023), Qwen (Bai et al., 2023), Gemini (Team et al., 2023), and DeepSeek (DeepSeek-AI, 2024) have demonstrated remarkable general-purpose capabilities across multiple domains, including vibe coding (Liu et al., 2023; Jiang et al., 2024; Jiang et al., 2025; Zhang et al., 2023), ChatBot (Thoppilan et al., 2022; Hosseini-Asl et al., 2020; Zhang et al., 2024; Yang et al., 2024), and complex reasoning (Plaat et al., 2024; Huang and Chang, 2023; Lai et al., 2024; Lu et al., 2023).
+In practice, reasoning ability and quality have become crucial determinants of the utility of LLMs for real-world applications such as program synthesis (Gehring et al., [n.d.]; Wang and Chen, 2023), robotic planning (Zawalski et al., 2024; Cheng et al., 2024), and autonomous agents (Deng et al., 2023; Wang et al., 2024).
+
+
+
+To support complex reasoning, Chain-of-Thought (CoT) prompting (Wei et al., 2022) has emerged as a core mechanism, enabling step-by-step inference by decomposing complex tasks into intermediate steps and thereby emulating human problem-solving processes.
+Despite these advances, LLMs remain constrained by hallucination and limited access to domain-specific, proprietary, or real-time information. To mitigate these limitations, Retrieval-Augmented Generation (RAG) (Lewis et al., 2020a; Guu et al., 2020; Asai et al., 2024) has become a widely adopted paradigm, enhancing factuality and grounding by integrating external retrieval into the generation process.
+
+
+
+Graph-CoT.
+Conventional RAG pipelines operate primarily on independent text chunks (i.e., flat text), overlooking the rich structural and relational dependencies across entities that are prevalent in real-world data such as knowledge graphs, enterprise data lakes, scientific repositories, financial networks, and other structured datasets.
+To bridge this gap, the state-of-the-art work on Graph Chain-of-Thought (Graph-CoT) reasoning (Jin et al., 2024) extends RAG by tightly integrating LLM reasoning with graph retrieval as illustrated in Figure 1, enabling iterative interaction between LLMs and graph data.
+Specifically, Graph-CoT allows LLMs to iteratively query graph nodes, inspect attributes, explore neighbors, and accumulate evidence along graph structures.
+This paradigm supports multi-step relational reasoning beyond static text retrieval and highlights a promising direction for enabling data-driven LLM reasoning over complex, structured information sources (Li et al., 2024; Jin et al., 2024; Sun et al., 2023).
+
+
+
+Limitations.
+While Graph-CoT introduces a compelling paradigm for structured reasoning, current approaches face two fundamental limitations for effective application at scale:
+
+
+
+High Token Cost with Limited Accuracy Gains.
+State-of-the-art Graph-CoT frameworks that employ a single-agent design which incur substantial token overhead yet yield limited accuracy gains.
+By consolidating all reasoning functions into a single prompt, these approaches maintain contextual coherence but are vulnerable to the “lost-in-the-middle” effect, where important information is overlooked as the context grows—particularly in Graph-CoT, where the prompt contains both long natural-language context and retrieved graph information.
+This often results in unstable reasoning and incorrect decisions, especially on complex multi-hop tasks.
+To maintain accuracy, existing systems rely on multiple rounds of iterative reasoning; however, each step re-encodes the full context and intermediate traces, resulting in substantial token overhead.
+Achieving moderate accuracy often requires long reasoning chains and repeated prompt extensions, frequently exceeding 40,000 tokens per query. With commercial models such as GPT-4.5 (OpenAI, [n.d.]), this can cost over $3 per query, making single-agent Graph-CoT economically infeasible at scale.
+Despite this high token budget, accuracy improvements remain modest, highlighting the inefficiency of single-agent CoT for structured graph reasoning.
+On GRBench (Jin et al., 2024), existing Graph-CoT systems achieve R–L values (the proportion of correct reasoning steps relative to total chain length) between 31% and 46% (Table 1), falling short of the commonly accepted 50% threshold for reliable LLM reasoning (Chen et al., 2024; Vendrow et al., 2025).
+This indicates that simply increasing token consumption does not reliably yield better graph reasoning performance.
+
+
+
+High Latency with Poor Throughput Scalability.
+The Graph-CoT framework suffer from significant efficiency bottlenecks. In our preliminary experiments, we observe that current Graph-CoT methods exhibit end-to-end latency ranging from 11s to 39s per query (Table 1), which is far below what is acceptable for real-time or interactive applications such as question answering or conversational agents, where low-latency, second-scale responsiveness is typically required. This inefficiency mainly arises from the combined cost of large LLM inference overhead and the long graph retrieval latency inherent in the Graph-CoT workflow.
+Existing Graph-CoT frameworks do not effectively leverage KV caching, despite its proven benefits in modern LLM serving. Directly applying standard cache mechanisms, such as those in vLLM (Kwon et al., 2023), is ill-suited for Graph-CoT, as each reasoning step is prompted and re-encoded independently, preventing the reuse of previously computed hidden states and forcing redundant decoding over similar contexts.
+Furthermore, Graph-CoT reasoning unfolds step-by-step, producing long and highly variable intermediate traces that disrupt prefix sharing, leading to low cache reuse, substantial computational redundancy, and, ultimately, degraded throughput.
+In addition, graph knowledge is retrieved at fine granularity (e.g., per-node or per-edge), yielding fragmented content that rarely aligns into common prefixes across steps or queries, resulting in low KV-cache reuse even when multiple queries contain semantically similar facts.
+Finally, graph retrieval incurs a high cost (up to 23% of the total time as shown in Figure 11) and must be executed across multiple sequential rounds. The combination not only increases end-to-end latency but also severely limits throughput, preventing efficient execution at scale.
+
+
+Table 1. Graph-CoT and GLM Performance Comparison
+
+
+
+
+
+Graph-CoT
+GLM (Ours)
+
+
+Domain
+Cost ($)
+Acc. (R-L)
+Latency (s)
+Cost ($)
+Acc. (R-L)
+Latency (s)
+
+
+Academic
+1.9
+0.31
+27.2
+0.1
+0.55
+3.0
+
+
+E-commerce
+1.9
+0.39
+17.8
+0.1
+0.77
+3.1
+
+
+Literature
+1.7
+0.42
+11.3
+0.1
+0.65
+2.8
+
+
+Healthcare
+3.6
+0.33
+38.6
+0.2
+0.62
+3.4
+
+
+Legal
+2.8
+0.46
+22.8
+0.2
+0.63
+5.9
+
+
+
+
+
+Our Solution and Contributions.
+To address the limitations, we revisit existing Graph-CoT designs and jointly co-design the reasoning framework and LLM serving architecture, incorporating system-level optimizations to enable scalable Graph-CoT reasoning.
+We present GLM, a multi-agent Graph-CoT LLM framework with an optimized LLM serving that improves accuracy, latency, and token efficiency.
+GLM extends Graph-CoT with a multi-agent design and integrates code generation and selective branch execution to reduce token usage and end-to-end latency while improving answer accuracy.
+It organizes reasoning as a directed graph of fine-grained, interdependent steps executed by specialized agents, generalizing linear chain-of-thought into a more expressive Graph-CoT abstraction.
+We further introduce Graph-CoT–specific KV-cache management and pipelined execution to enhance runtime efficiency, significantly reducing latency and increasing throughput.
+Together, these techniques improve accuracy, reduce token consumption, and accelerate inference. Experimental results demonstrate that this co-designed reasoning-and-serving architecture enables LLMs to scale to complex graph reasoning tasks both effectively and efficiently.
+The key contributions of this paper are as follows:
+
+
+
+
+• 
+
+
+Multi-Agent Graph-CoT Framework.
+We propose GLM, the first multi-agent Graph-CoT reasoning framework.
+GLM employs four collaborative agents, including a Graph RAG retriever and three LLM-based agents: a classification agent, a reasoning agent, and an action agent.
+This design enables branching and selective context sharing, reduces the number of reasoning iterations, and substantially shortens prompts while preserving reasoning quality, thereby improving LLM reasoning accuracy and reducing overall token consumption.
+
+
+• 
+
+
+Graph-CoT–Aware LLM Inference.
+We introduce a Graph-CoT–aware LLM inference mechanism that combines specialized KV-cache management with pipelined execution.
+Specifically, we design a vertex-centric KV-cache reuse model that caches coarse-grained vertex representations to maximize reuse across multi-agent reasoning, together with a priority-based KV-cache eviction policy tailored to Graph-CoT access patterns to improve cache efficiency and reduce inference latency.
+Additionally, we develop a pipelined execution strategy that overlaps graph retrieval with LLM inference and enables parallel execution for concurrent queries, significantly improving end-to-end throughput.
+
+
+• 
+
+
+Extensive Experimental Evaluation. We conduct comprehensive experiments against four baseline methods on GRBench (Jin et al., 2024), a diverse graph reasoning benchmark covering five domains: academia, e-commerce, literature, healthcare, and law. Experimental results show that GLM improves reasoning accuracy by up to 60%, 62%, 55% and 38% compared to Base LLM (Bai et al., 2023), Text RAG (Gao et al., 2023), Graph RAG (Ye et al., 2024) and Graph-CoT (Jin et al., 2024), respectively. Furthermore, it substantially outperforms Graph-CoT across multiple key metrics: reducing token cost by up to 95.7%, lowering inference latency by 90.3%, and achieving up to 15.1×\times higher throughput.
+
+
+
+
+
+
+
+2. Background and Related Works
+
+
+
+
+2.1. Problem Definition
+
+
+
+With the proliferation of large-scale graph data across diverse real-world applications, an increasing number of studies leverage graphs to enhance reasoning capabilities in LLMs (Wu et al., 2024; Cao, 2024; Jin et al., 2024).
+A graph reasoning framework enables LLMs to iteratively reason over graph-structured data, allowing them to access domain-specific knowledge and improve answer accuracy.
+
+
+
+Graph Reasoning Problem.
+Let q∼𝒟q\sim\mathcal{D} denote a query drawn from a distribution 𝒟\mathcal{D}, and let GG be an external graph that can be accessed during reasoning.
+We consider a set of agents 𝒜={a1,…,aK}\mathcal{A}=\{a_{1},\dots,a_{K}\} coordinated by a policy π\pi.
+Given a query qq, the interaction among the policy π\pi, the agents 𝒜\mathcal{A}, and the graph GG induces a stochastic reasoning trajectory
+τ∼Pπ,𝒜(⋅∣q,G)\tau\sim P^{\pi,\mathcal{A}}(\,\cdot\mid q,G).
+An answer y^\hat{y} is generated from the trajectory through a decoding function gg, i.e., y^=g⁡(τ)\hat{y}=g(\tau).
+Correctness is evaluated by an accuracy function A​c​c​(y^,y⋆​(q))∈[0,1]Acc(\hat{y},y^{\star}(q))\in[0,1], where y⋆​(q)y^{\star}(q) denotes the ground-truth answer.
+Efficiency is measured by the total token cost T​o​k​(τ)Tok(\tau) and end-to-end latency L​a​t​(τ)Lat(\tau).
+
+
+
+The optimization objective is to design a policy π\pi and agent set 𝒜\mathcal{A} that maximize expected accuracy under bounded cost and latency constraints:
+
+
+
+
+(1)
+
+maxπ,𝒜𝔼q∼𝒟𝔼τ∼Pπ,𝒜(⋅∣q,G)[Acc(g(τ),y⋆(q))]s.t.𝔼q,τ​[T​o​k​(τ)]≤τmax,𝔼q,τ​[L​a​t​(τ)]≤ℓmax.\begin{array}[]{cl}\max_{\pi,\,\mathcal{A}}&\mathbb{E}_{q\sim\mathcal{D}}\,\mathbb{E}_{\tau\sim P^{\pi,\mathcal{A}}(\,\cdot\mid q,G)}\big[Acc(g(\tau),y^{\star}(q))\big]\\[3.0pt]
+\text{s.t.}&\mathbb{E}_{q,\tau}[Tok(\tau)]\leq\tau_{\max},\\[2.0pt]
+&\mathbb{E}_{q,\tau}[Lat(\tau)]\leq\ell_{\max}.\end{array}
+
+
+
+
+
+In practice, a trajectory τ=(s0,u0,o1,…,sT)\tau=(s_{0},u_{0},o_{1},\dots,s_{T}) records the sequence of states sts_{t}, actions utu_{t} (e.g., selecting an agent or issuing a graph operation), and observations ot+1o_{t+1} returned by either an agent ak∈𝒜a_{k}\in\mathcal{A} or the graph GG.
+The policy π\pi governs routing decisions, agent selection, memory management, and termination.
+The total token cost and latency are instantiated as:
+T​o​k​(τ)=∑t=0T(tok​_​in​(ut)+tok​_​out​(ot+1)),L​a​t​(τ)=∑t=0TΔ​tt.Tok(\tau)=\sum_{t=0}^{T}\!\big(\mathrm{tok\_in}(u_{t})+\mathrm{tok\_out}(o_{t+1})\big),Lat(\tau)=\sum_{t=0}^{T}\!\Delta t_{t}.
+
+
+
+Remark. Unlike most prior work, which pays limited attention to token cost and efficiency (i.e., end-to-end latency and throughput), we explicitly model both via Tok⁡(τ)\mathrm{Tok}(\tau) and Lat⁡(τ)\mathrm{Lat}(\tau) and treat them as top-priority optimization objectives in our design.
+
+
+
+
+
+2.2. Existing Graph Reasoning Methods
+
+
+
+Recent research has explored how to design effective policies and agent architectures to improve reasoning accuracy over graph-structured data (Li et al., 2024; Wang et al., 2023; Jiang et al., 2023; Jin et al., 2024).
+GraphReader (Li et al., 2024) adopts a planning-based, coarse-to-fine exploration strategy that leverages predefined functions to read node contents and neighbourhoods, while maintaining iterative note-taking and reflection.
+KnowledGPT (Wang et al., 2023) formulates graphs and queries as executable programs, using a Program-of-Thought framework to generate and execute search code that interacts with a lightweight knowledge-base API for multi-hop reasoning.
+StructGPT (Jiang et al., 2023) employs an Iterative Reading–then–Reasoning (IRR) loop, in which task-specific interfaces extract graph evidence that the LLM subsequently reasons over after linearization.
+However, these approaches primarily emphasize reasoning accuracy, often overlooking efficiency metrics such as token consumption and end-to-end latency.
+
+
+
+Among existing methods, Graph-CoT (Jin et al., 2024) represents the current state-of-the-art solution for graph reasoning.
+It instantiates an iterative Reasoning–Interaction–Execution framework, enabling the LLM to autonomously determine subsequent graph operations, issue primitive function calls, execute them on an external graph, and repeat this process until convergence.
+This explicit stepwise traversal allows the model to exploit graph topology dynamically, contrasting with static retrieval-augmented generation (RAG) approaches that rely on context stuffing without structural awareness.
+
+
+
+
+
+2.3. RAG and CoT
+
+
+
+Retrieval-Augmented Generation (RAG).
+RAG enhances the response quality of large language models (LLMs) by integrating external knowledge sources during inference, which is particularly beneficial for knowledge-intensive tasks (Huang et al., 2025).
+A typical RAG pipeline consists of two stages: retrieval and generation (Gao et al., 2023).
+In the retrieval stage, external documents or knowledge bases are first encoded into vector representations and indexed for efficient similarity search (Lewis et al., 2020b).
+Given a query QQ, the most relevant entities are retrieved and concatenated with QQ to form an augmented prompt.
+This enriched prompt is then passed to the LLM, enabling it to generate responses that are more contextually grounded.
+
+
+
+Chain-of-Thought (CoT).
+CoT prompting (Wei et al., 2022) is a widely adopted technique for improving the reasoning capability of LLMs (Chen et al., 2025), particularly in complex or multi-step reasoning tasks.
+Instead of directly producing an answer, CoT encourages the model to generate intermediate reasoning steps in a structured format (e.g., <input, thoughts, output>).
+These intermediate steps guide the model through reasoning processes such as arithmetic computation, commonsense inference, and symbolic deduction (Wang et al., 2022; Lyu et al., 2023).
+Compared to conventional few-shot prompting, CoT enhances both interpretability and performance by decomposing complex reasoning into a sequence of transparent and verifiable sub-tasks.
+
+
+
+
+
+2.4. LLM Inference and Prefix Caching
+
+
+
+During LLM inference, computation proceeds in two stages: the Prefill stage and the Decoding stage.
+In the prefill stage, the entire input sequence X=[x1,x2,…,xs]X=[x_{1},x_{2},\ldots,x_{s}] is processed to initialize the key–value (KV) cache.
+At each transformer layer, token embeddings are projected into query (QQ), key (KK), and value (VV) representations.
+The KK and VV tensors are stored in the KV cache for efficient reuse during subsequent decoding.
+Once the first output token xs+1x_{s+1} is produced, the model transitions into the autoregressive decoding phase, generating tokens sequentially based on previously generated ones while incrementally updating the KV cache.
+
+
+
+Prefix caching is a widely adopted optimization technique for reducing redundant computation in LLM inference.
+The key idea is to cache the KV-cache blocks corresponding to previously processed input prefixes and reuse these cached blocks when new requests share identical prefixes, therefore reducing latency and GPU usage while preserving outputs.
+When GPU memory is limited, cached blocks are evicted according to predefined policies, with Least Recently Used (LRU) being the most common strategy.
+
+
+
+
+
+
+3. Motivation and Key Insights
+
+
+
+
+Figure 2. Sensitivity of accuracy on reason steps.
+
+
+
+In this section, we first conclude the limitations of existing single-agent Graph-CoT frameworks and then summarize the key insights that motivate our proposed system, GLM.
+
+
+
+Limitations of Graph-CoT.
+Current frameworks struggle with queries requiring multi-hop reasoning for two reasons: (i) the limitations of the single-agent paradigm and (ii) inefficiencies in the LLM inference stack.
+(1) Single-agent limitations. Existing Graph-CoT frameworks struggle with complex multi-hop reasoning under a single-agent architecture. As reasoning steps increase, input sequences grow longer and accumulate redundant context, causing information dilution and the “lost-in-the-middle” problem. Consequently, Graph-CoT accuracy drops sharply with increasing step depth, e.g., the GPTScore (Fu et al., 2024) declines from 0.42 at 3 steps to 0.17 at 9 steps (Figure 2). In contrast, our multi-agent design achieves comparable reasoning with fewer steps and greater accuracy. Moreover, existing Graph-CoT frameworks suffer from high token overhead due to repeated prefixes and growing context (e.g., $1.9∼\sim$3.6 per GPT-4.5 query; see Table 1).
+(2) Inference inefficiencies. Under concurrency, KV-cache hit rates are modest (e.g., 61% with vLLM in our measurements), and naive LRU eviction, along with non-canonical ordering of entity facts, impedes prefix reuse;
+retriever latency also increases with graph size. As a result, Graph-CoT exhibits end-to-end latencies of up to 39 s per query (Table 1), which is far from sufficient for real-time or interactive applications.
+
+
+
+Based on the limitations and observations of existing approaches, we derive the following key insights and core design principles:
+
+
+
+Key Insights.
+Based on the above limitations, we make two key insights:
+(i) a multi-agent framework that separates retrieval from reasoning, routes deterministic queries to skip steps, and replaces long CoT chains with single-pass code, thereby reducing redundant context and token cost while improving accuracy; and
+(ii) a co-designed LLM optimization stack that maximizes KV-prefix reuse (via coarse node-fact chunks and reuse-aware priority eviction) and pipelines retrieval with decoding to hide retrieval latency, thereby reducing end-to-end latency and increasing throughput.
+
+
+
+Key Objective.
+Guided by the key insights, we build GLM to make Graph-CoT both accurate and efficient. GLM provides a multi-agent planning and runtime substrate for Graph-CoT (Section 4) and a Graph-CoT–aware inference stack (Section 5). We specify the plan abstraction and cost model, cache and scheduling policies,
+a pipelined execution engine, and evaluate it on large graphs to demonstrate higher accuracy, lower token usage, lower end-to-end latency, and higher throughput than prior Graph-CoT systems.
+
+
+
+
+
+4. Multi-Agent Graph-CoT Framework
+
+
+
+
+Figure 3. Multi-agent reasoning framework workflow.
+
+
+
+
+4.1. Overview
+
+
+
+We first introduce GLM’s multi-agent Graph-CoT framework, designed to improve accuracy while reducing token usage (Figure 3). It comprises a Graph RAG retriever and three LLM agents: a classifier (C-Agent), a reasoner (R-Agent), and an action generator (A-Agent). Agents operate on task-specific inputs and invoke the inference engine to produce intermediate or final outputs, while the retriever supplies the necessary graph facts at each step. We next formalize the LLM-agent abstraction.
+
+
+Definition 0 (LLM-based Agent).
+
+
+Given an LLM service defined as: L​L​M:Prompt→OutputLLM:\text{Prompt}\rightarrow\text{Output}, an LLM-based agent is a 3-tuple, X-Agent=(Ix,Px,Ox)\text{X-Agent}=(I_{x},P_{x},O_{x}), where IxI_{x} is the input space (e.g., outputs from upstream agents, user queries, or graph information), PxP_{x} is the prompt template that maps IxI_{x} to LLM instructions (enabling tasks such as reasoning, summarization, or code generation), and OxO_{x} is the output space comprising all possible outputs of LLM. The execution mechanism of an agent involves applying its agent-specific prompt template PxP_{x} to a given input i∈Ixi\in I_{x}, generating a formatted prompt that is then passed to the LLM to produce the final output o∈Oxo\in O_{x}. Formally, this can be expressed as: o=LLM​(Px​(i)).o=\text{LLM}(P_{x}(i)).
+
+
+
+
+Building on the agent definition above, we now introduce the specific agents used in our multi-agent reasoning framework, as illustrated in Figure 4.
+
+
+
+
+Figure 4. Graph-CoT and GLM’s agents comparison.
+
+
+
+Classification Agent (C-Agent).
+The Classification Agent determines whether a question is deterministic or non-deterministic. Deterministic questions can be answered directly by retrieving information from the graph, such as “What is the price of A?”. Non-deterministic questions, like “Recommend the next item based on user history: A, B,” require multi-hop reasoning over multiple nodes and relationships.
+
+
+
+Formally, C-Agent=(Ic,Pc,Oc)\text{C-Agent}=(I_{c},P_{c},O_{c}), where IcI_{c} is the natural-language question, PcP_{c} is the prompt template for classification, and Oc∈{deterministic,non-deterministic}O_{c}\in\{\text{deterministic},\text{non-deterministic}\}.
+
+
+
+Reasoning Agent (R-Agent).
+The Reasoning Agent is responsible for determining whether the currently known information is sufficient to answer a given question. If the available information is insufficient, the agent identifies what additional information is required. Otherwise, it proceeds to provide the final answer directly. The Reasoning Agent operates through a notebook mechanism, which accumulates and maintains known facts during the chain-of-thought reasoning process. At each step, the notebook is updated with new facts retrieved from the graph by the retriever.
+
+
+
+Formally, the Reasoning Agent is defined as:
+R-agent=(It,Pt,Ot),\text{R-agent}=(I_{t},P_{t},O_{t}),
+where ItI_{t} is the input space, consisting of the current notebook (i.e., known facts) and the user question; PtP_{t} is the prompt template, which encodes this information to guide reasoning; and OtO_{t} is the output space, representing either the final answer or a specification of additional information needed.
+
+
+
+Action Agent (A-Agent).
+The Action Agent generates executable Python code snippets to retrieve the missing information identified by the Reasoning Agent. Unlike prior Graph-CoT systems (Jin et al., 2024), which limit actions to predefined operations, our agent produces expressive code that can combine multiple functions, use basic control structures (e.g., if-else, for), and employ standard data types (set, list, dict). This allows complex reasoning to be completed in a single execution step, reducing multi-round interactions. The agent outputs only the essential results via print(), avoiding redundant intermediate context.
+
+
+
+Formally, the Action Agent is defined as:
+A-Agent=(Ia,Pa,Oa),\text{A-Agent}=(I_{a},P_{a},O_{a}),
+where IaI_{a} is the input space, representing the missing information specified by the Reasoning Agent; PaP_{a} is the prompt template, which encodes the task of generating the corresponding code snippet; and OaO_{a} is the output space, consisting of the generated Python code.
+
+
+Algorithm 1  Multi-Agent Reasoning Workflow.
+
+
+              1:
+              
+              
+            Question qq, C-Agent, R-agent, A-Agent, Retriever, LLM service.
+
+
+
+              2:
+              
+              
+            oc←L​L​M​(Pc​(q))o_{c}\leftarrow LLM(P_{c}(q))
+
+
+
+              3:
+              
+              
+            if oc==o_{c}== yes then
+
+
+
+              4:
+              
+              
+              oa←L​L​M​(Pa​(q))o_{a}\leftarrow LLM(P_{a}(q))
+
+
+
+              5:
+              
+              
+              a←R​e​t​r​i​e​v​e​r​(oa)a\leftarrow Retriever(o_{a})
+
+
+
+              6:
+              
+              
+            else
+
+
+              7:
+              
+              
+              Initialize notebook n←{}n\leftarrow\{\}
+
+
+
+              8:
+              
+              
+              while T​r​u​eTrue do
+
+
+
+              9:
+              
+              
+               ot←L​L​M​(Pt​(n,q))o_{t}\leftarrow LLM(P_{t}(n,q))
+
+
+
+              10:
+              
+              
+               if oto_{t} indicates answer completeness then
+
+
+
+              11:
+              
+              
+                  a←ota\leftarrow o_{t}
+
+
+
+              12:
+              
+              
+                  break
+
+
+
+              13:
+              
+              
+               else
+
+
+              14:
+              
+              
+                  OPENoa←L​L​M​(Pa​(ot)))o_{a}\leftarrow LLM(P_{a}(o_{t})))
+
+
+
+              15:
+              
+              
+                  or←R​e​t​r​i​e​v​e​r​(oa)o_{r}\leftarrow Retriever(o_{a})
+
+
+
+              16:
+              
+              
+                  n←n∪{or}n\leftarrow n\cup\{o_{r}\}
+
+
+
+              17:
+              
+              
+               end if
+
+
+              18:
+              
+              
+              end while
+
+
+              19:
+              
+              
+            end if
+
+
+              20:
+              
+              
+            return final answer aa
+
+
+
+
+
+
+Graph RAG Retriever.
+In addition to the LLM-based agents, a key component of GLM is the Graph RAG Retriever, which bridges the Action Agent and the underlying graph. When the Action Agent generates a Python snippet to obtain missing information, it is executed via Python’s exec() function, and the results are appended to the agent’s notebook as new knowledge for subsequent reasoning. We build upon the Graph-CoT (Jin et al., 2024) retrieval interface and extend it with a new function, NodeInfo(), which provides vertex-centric contextual information (see Section 5.1). Specifically, RetrieveNode() maps entities to node IDs through vector search over the graph’s embedding index (GPU-accelerated), while other functions map node IDs to their attributes and metadata stored in an in-memory dictionary. Table 2 summarizes all core functions, including our extensions.
+
+
+
+
+
+Function
+Input
+Output
+Function Description
+
+
+RetrieveNode
+text
+nodeID
+Returns the ID of the node most relevant to the input text using vector similarity.
+
+
+NodeInfo
+nodeIDs
+vertex chunk
+Returns the vertex chunk for the given node.
+
+
+NodeFeature
+nodeIDs, featureName
+values
+Retrieves feature values for the given nodes.
+
+
+NodeDegree
+nodeID, neighbourType
+degree
+Returns the number of neighbours of the specified type for the given node.
+
+
+neighbourCheck
+nodeID, neighbourType
+nodeIDs
+Returns the neighbours of the specified type for the given node.
+
+Table 2. Summary of core graph-related functions in Graph RAG retriever.
+
+
+
+
+
+4.2. Workflow
+
+
+
+Upon receiving a question qq, GLM initiates a multi-agent reasoning workflow, coordinating interactions between LLM-based agents and the Graph RAG retriever, as detailed below:
+
+
+
+Step 1: The Classification Agent determines whether qq is deterministic or non-deterministic. If qq is deterministic, we proceed directly to Step 3. Otherwise, we move to Step 2.
+
+
+
+Step 2: For non-deterministic questions, the Action Agent generates a code snippet oao_{a} based on qq. This snippet is executed by the Graph RAG retriever to obtain relevant information from the graph dataset. The final answer is then extracted and returned using the print statement within the executed code.
+
+
+
+Step 3: Initialize an empty notebook n={}n=\{\}. The Reasoning Agent takes qq and nn as input and produces the missing information oto_{t}.
+
+
+
+Step 4: Enable iterative chain-of-thought reasoning: (1) Action Agent: Generate a code snippet oao_{a} from oto_{t}; (2) Graph RAG Retriever: Execute oao_{a} and append the result to the notebook nn; (3) Reasoning Agent: Generate the next oto_{t} based on qq and nn.
+
+
+
+This iterative process continues until a termination condition is met, whereby the output of Reasoning Agent oto_{t} represents a complete answer to the original query. At that point, oto_{t} is returned as the final output of the system. The overall workflow is detailed in Algorithm 1.
+
+
+
+
+Figure 5. Multi-agent reasoning example.
+
+
+
+Case Study.
+Figure 5 shows two flows.
+(1) Deterministic (“What is the price of A?”): The C-Agent classifies the query as deterministic. The A-Agent produces a one-shot snippet that fetches and prints A’s price. The Retriever executes the snippet and returns the answer.
+(2) Non-deterministic (“Recommend next item given A,B”): The C-Agent classifies the query as non-deterministic. The R-agent first infers what additional information is required to answer the query, reasoning that full representations of items A and B are needed. The A-Agent generates a code snippet to retrieve this information, which is executed by the Retriever and appended to the known context. With the updated context, the R-agent observes that both A and B share item C, and its category and price are also similar to those of the items the user has viewed. The R-agent concludes that Item C is the most appropriate recommendation for the user.
+
+
+
+Cost Model - Token Usage Analysis.
+Let TGT_{\text{G}}, TcT_{\text{c}}, TaT_{\text{a}}, and TtT_{\text{t}} denote the average token consumption per invocation by the Graph-CoT agent, classification agent, action agent, and reasoning agent, respectively. We assume that Tc≪TGT_{\text{c}}\ll T_{\text{G}}. Additionally, as shown in Figure 4, we approximate that Ta+Tt≈TGT_{\text{a}}+T_{\text{t}}\approx T_{\text{G}}.
+
+
+
+For Graph-CoT, each reasoning step requires two invocations (thought and action), assume that for each question, Graph-CoT requires k1k_{1} step, yielding a total of 2​k1⋅TG2k_{1}\cdot T_{\text{G}} tokens.
+
+
+
+For GLM, the token cost depends on the query type. For deterministic queries, only one classification and one action invocation are needed, i.e., Tc+TaT_{\text{c}}+T_{\text{a}}. For non-deterministic queries, the classification agent is called once, while the action agent and reasoning agent are called k2k_{2} and k2+1k_{2}+1 times, respectively. Based on the assumption, the total becomes approximately (k2+1)⋅TG(k_{2}+1)\cdot T_{\text{G}}.
+
+
+
+As a result, the reduction compared to the baseline Graph-CoT is as follows:
+For deterministic queries, the reduction is approximately (2​k1−1)⋅TG(2k_{1}-1)\cdot T_{\text{G}};
+For non-deterministic queries, the reduction is approximately (2​k1−k2−1)⋅TG(2k_{1}-k_{2}-1)\cdot T_{\text{G}}.
+These results further highlight the significant token-efficiency advantages of GLM, demonstrating its superiority across both simple and complex reasoning tasks.
+
+
+
+
+
+4.3. Code Generation Optimization
+
+
+
+Given a graph gg and a specification of missing information mm produced by the Reasoning Agent, code generation defines a mapping 𝒢:(q,m)→s\mathcal{G}:(q,m)\rightarrow s that yields an executable code snippet ss.
+
+
+
+Code Generation within Graph-CoT.
+In Graph-CoT, code refers to a predefined set of graph-retrieval functions (RetrieveNode, NodeFeature, neighbourCheck, NodeInfo) that the LLM can invoke to obtain the required information from the graph.
+
+
+
+Limitations of Existing Graph-CoT Code Generation.
+In the original Graph-CoT framework, the LLM interacts with the external graph by selecting from a fixed set of predefined retrieval functions and providing their parameters. This design constrains retrieval granularity and leads to inefficiencies in two common cases. First, when a query requires information from multiple vertices, multiple reasoning rounds must be executed to collect all necessary data. Second, when the target information depends on intermediate computation (e.g., the intersection of two vertices’ neighbour lists), the system must explicitly retrieve and store all intermediate results, increasing both context size and token cost.
+
+
+
+Our Approach.
+To overcome these limitations, we introduce a code generation optimization that enables the Action Agent to synthesize complete executable Python snippets rather than merely selecting from predefined functions. Each snippet is composed only of: (i) the predefined graph-retrieval functions and basic control; (ii) optional local computations (e.g., aggregation, set intersection) to derive the precise information required by mm; and (iii) a minimal print() statement that outputs only the final result, avoiding unnecessary intermediate text. Executing ss once against the Graph RAG retriever produces the required facts to update the agent’s notebook or generate the final answer, thereby replacing multiple reasoning rounds with a single deterministic program execution and significantly reducing token usage and latency.
+
+
+
+Case Study.
+As illustrated in Figure 6, for queries requiring information from multiple vertices, a single code snippet can invoke several graph functions within one reasoning round, thereby reducing interaction steps. For queries involving intermediate computations, the snippet performs local data processing (e.g., averaging or intersection) internally, eliminating redundant intermediate storage and minimizing reasoning overhead. This optimization effectively reduces both the number of reasoning rounds and the total token consumption per query.
+
+
+
+
+Figure 6. Code snippet: reducing reasoning steps.
+
+
+
+
+
+
+5. Graph-CoT-Aware LLM Inference
+
+
+
+Building on GLM ’s multi-agent Graph-CoT reasoning framework, this section presents graph-cot aware LLM inference optimizations aimed at enhancing end-to-end inference efficiency, reducing end-to-end latency, and improving throughput. Specifically:
+(1) We propose a vertex-centric KV cache reuse model that leverages the graph structure to share prefix KV caches across queries, reducing latency during the LLM prefill stage;
+(2) We introduce an efficient KV cache scheduling strategy that minimizes redundant KV computations and improves cache hit rates under high-throughput workloads;
+(3) We design a novel pipelined execution strategy that overlaps retrieval with the LLM inference stage, effectively hiding retrieval latency and improving overall system responsiveness.
+
+
+
+
+5.1. Vertex-Centric KV Cache Reuse Model
+
+
+
+Unlike text-based RAG systems, which benefit from well-defined chunk boundaries that enable efficient precomputation and prefix KV cache reuse, Graph RAG lacks such structural regularity. In Graph-CoT, retrieval typically occurs at the vertex level, where each vertex contributes a lightweight, atomic fact, such as a feature value or a local structural property (e.g., node degree). As a result, the retrieved context forms a flat and unordered collection of individual facts, limiting the effectiveness of KV cache reuse: during prefill, the model can often reuse only the first retrieved fact, reducing the benefits of caching.
+
+
+
+To address this limitation, we introduce a fine-grained retrieval unit that aggregates richer contextual information per retrieval. Specifically, we define a vertex chunk as a reusable, localized subgraph that consists of a central node and its 1-hop neighbours. This structure provides more meaningful context per retrieval, enabling higher KV cache reuse and reducing redundant computation. Formally, the vertex chunk for a given nodeID is defined as follows:
+
+
+[Node:<nodeID> {k1:v1, k2:v2,...}]
+[neighbours:(n1 {k1:v1,...}),(n2 {k1:v1,...}),...]
+
+
+
+
+Here, <nodeID> denotes the central node, and each neighbour is represented by a unique identifier (e.g., n1, n2, etc.). The k:v pairs correspond to key-value attributes associated with each node.
+
+
+
+To prevent an excessive number of neighbours from inflating the vertex chunk, we sort each vertex’s neighbours by weight (e.g., node degree) and retain only the top-kk nodes with the highest weights.
+Additionally, using a coarser-grained retrieval unit can further reduce reasoning rounds: the LLM can directly select an entire vertex chunk for a given node in a single step rather than iteratively indexing all of the node’s information.
+This approach reduces both the number of reasoning steps and the overall token overhead, improving efficiency in Graph-CoT workflows.
+
+
+
+Vertex-Centric KV Cache Reuse Model.
+Consider the reasoning process for a non-deterministic query, where a notebook accumulates information from the Graph RAG over multiple iterations. As illustrated in Figure 7, in the first iteration, the notebook retrieves a vertex chunk associated with a specific node. The reasoning agent processes this chunk (vertex chunk 1), generating the corresponding KV cache.
+Because the notebook retains this information, the same vertex chunk remains relevant across subsequent iterations, allowing its KV cache to be reused, thus eliminating redundant computation. In the second iteration, the same vertex chunk is reused, with its precomputed KV cache directly applied, avoiding recomputation. The reused chunk is highlighted in blue.
+Consider now a second, independent query that also retrieves the same vertex chunk. Since the KV cache for this chunk has already been computed, it can be reused without recomputation.
+
+
+
+
+Figure 7. Example of prefix KV cache reuse model.
+
+
+
+
+
+5.2. Priority-based KV Cache Eviction Policy
+
+
+
+Existing LLM serving systems commonly employ prefix caching to accelerate inference and typically rely on a Least Recently Used (LRU) policy to manage full KV caches. Prefix caching allows queries that share the same prefix to reuse the KV cache directly, avoiding redundant computation. However, LRU policies often evict entries that will be needed in the near future, leading to unnecessary recomputation and inefficiencies. In particular, KV entries corresponding to information retrieved from the graph may be evicted under high workloads, even though they will be reused in subsequent reasoning steps. Conversely, suffixes generated by recently executed agents often change rapidly with task progress and are unlikely to be reused; yet, they are still temporarily retained in the cache.
+
+
+
+To address these limitations, we observe that the likelihood of future reuse varies across different segments of agents’ inputs. KV cache entries associated with low-reuse segments should be evicted first, while those with high expected reuse should be retained longer. Based on this insight, we propose a priority-based KV cache eviction policy that accounts for task-specific reuse patterns and manages cache retention more intelligently, reducing redundant computation and improving overall inference efficiency.
+
+
+
+Specifically, we introduce a four-tier priority-based KV cache eviction policy to manage prefix KV cache entries based on their expected reuse. Each computed KV entry is assigned a priority level that guides cache retention and eviction decisions under GPU memory constraints. As illustrated in Figure 4, GLM employs three LLM-based agents, each driven by a distinct prompt template. Each template is composed of a shared prefix and a query-specific suffix. The shared prefix remains constant across interactions and is reused frequently, making it critical for performance. As such, we assign these entries Priority I and keep them permanently cached throughout execution. For the reasoning agent, the notebook evolves incrementally during multi-step reasoning, with new content appended at each round. This leads to repeated reuse of notebook-related KV entries within a single query session, justifying their classification as Priority II. These entries are retained for the duration of the session. After the question is resolved, the notebook content is downgraded to Priority III, as it may still be relevant to future queries, particularly when similar reasoning chains or memory contexts are involved. In contrast, components that are less frequently reused, e.g., missed information from the action agent or the question input in the classification agent, are inexpensive to regenerate. These are assigned Priority IV and are the first to be evicted under memory pressure.
+
+
+
+Based on the assigned priorities, we implement an eviction policy that removes KV cache blocks in descending order of evictability when the cache is full.
+We evict KV-cache entries in descending priority: Priority IV, then Priority III, then Priority II. Eviction order is determined by LRU in any priority.
+Compared to vLLM’s single-queue LRU, our priority-based KV-cache eviction maintains multiple queues and evicts the lowest-priority entries first. This adds only modest scheduling overhead, which Figure 15 shows is far outweighed by the resulting throughput and latency gains.
+
+
+
+Case Study.
+Figure 8 illustrates GLM with node colors showing KV status:
+gray = shared prefixes (always cached),
+green = newly added,
+blue = active and still cached,
+red = evicted.
+Two questions (Q1, Q2) proceed as follows:
+
+
+(1) 
+
+
+Shared prefixes (Priority I) are cached. The C-Agent handles Q1 and Q2 (Priority IV) and classifies both as non-deterministic.
+
+
+(2) 
+
+
+The R-Agent receives Q1 and Q2. Notebooks are empty, so both are inserted under the R-Agent prefix; the previous C-Agent KV entries are evicted.
+
+
+(3) 
+
+
+The A-Agent receives the missing-information requests from the R-Agent; earlier R-Agent KV entries are evicted.
+
+
+(4) 
+
+
+After executing the A-Agent snippets, facts info1 (Q1) and info2 (Q2) are added to notebooks (Priority II). Q2 is now complete, and info2 is downgraded to Priority III.
+
+
+(5) 
+
+
+Only one new A-Agent request arrives for info3 (Q1, Priority II). info1 remains cached.
+
+
+(6) 
+
+
+The R-Agent finalizes Q1 using the notebook with info1 and info3. Since info1 is cached, only info3 and Q1 are reinserted. The response includes Finish, indicating completion.
+
+
+
+
+
+
+Figure 8. KV cache scheduling example.
+
+
+
+
+
+5.3. Pipelined Execution Strategy
+
+
+
+Given the structure of our multi-agent Graph-CoT framework, we design a pipelining strategy to effectively hide the latency of the Graph RAG retriever. In particular, we observe that when executing code snippets generated by the action agent, the majority of retrieval latency stems from the RetrieveNode function due to the computational complexity involved in performing similarity searches within the vector database. This function typically appears only once, often as the first line of the code snippet. Based on this observation, we divide the action agent’s LLM inference into two stages: (1) the prefill stage and the decoding stage of the line containing the RetrieveNode call, and (2) the decoding stage of the remaining tokens. As illustrated in Figure 9, the key idea is to pipeline the execution of the retriever with the second phase of the action agent. The green segment represents the prefill phase of the LLM. The yellow segment corresponds to the initial decoding stage, which includes the decoding of the RetrieveNode function call. Once this call is decoded, the retrieval process is immediately triggered. While the retriever executes (indicated by the pink segment), the LLM concurrently continues decoding the remaining tokens. The dashed arrow illustrates the overlap between retrieval execution and token generation. This overlap is the foundation of our pipelining strategy, which effectively hides retrieval latency and improves overall throughput in multi-agent execution.
+
+
+
+To this mechanism, the action agent generates output in a streaming fashion. Once a line containing the RetrieveNode function is detected, the system immediately spawns a pipeline task to execute the retrieval. The retrieved result then replaces the original function call within the partial code sequence, enabling the LLM to complete the remaining decoding based on the updated context.
+
+
+
+To further reduce retrieval latency, we integrate a caching mechanism tightly into the pipeline execution. Specifically, we maintain a bounded LRU global cache that maps RetrieveNode inputs (i.e., text queries) to their corresponding output NodeIDs. This cache prevents redundant computation for repeated retrievals. When a RetrieveNode call is detected during the first stage, the system first checks the cache for a match. If a cached result is found, it is reused directly; otherwise, the retrieval is executed and the result is inserted into the cache for future use.
+
+
+
+
+Figure 9. Pipelined execution strategy.
+
+
+Table 3. Summary of GRbench dataset statistics.
+
+
+
+Domain
+Topic
+Abbr
+Graph Statistics
+Questions
+
+
+# Nodes
+# Edges
+
+
+Academic
+DBLP
+ac
+∼\sim8M
+∼\sim52M
+150
+
+
+E-commerce
+Amazon
+ec
+∼\sim9M
+∼\sim313M
+200
+
+
+Literature
+Goodreads
+li
+∼\sim3M
+∼\sim22M
+240
+
+
+Healthcare
+Disease
+he
+∼\sim47K
+∼\sim4M
+270
+
+
+Legal
+Freelaw
+le
+∼\sim84M
+∼\sim114M
+180
+
+
+SUM
+-
+-
+104M
+505M
+1040
+
+
+
+Table 4. Benchmark accuracy comparison of LLM variants evaluated with Rouge-L (R-L) and GPTScore.
+
+
+
+
+Academic
+E-commerce
+Literature
+Healthcare
+Legal
+
+
+
+R-L
+GPTScore
+R-L
+GPTScore
+R-L
+GPTScore
+R-L
+GPTScore
+R-L
+GPTScore
+
+
+Base
+0.09
+0.15
+0.14
+0.20
+0.11
+0.23
+0.06
+0.20
+0.16
+0.26
+
+
+Text RAG
+0.09
+0.14
+0.25
+0.31
+0.15
+0.28
+0.04
+0.20
+0.21
+0.26
+
+
+Graph RAG
+0.28
+0.33
+0.34
+0.37
+0.21
+0.32
+0.11
+0.16
+0.21
+0.24
+
+
+Graph-CoT
+0.31
+0.4
+0.39
+0.44
+0.42
+0.53
+0.33
+0.46
+0.46
+0.53
+
+
+GLM
+0.55
+0.55
+0.77
+0.79
+0.65
+0.68
+0.62
+0.70
+0.63
+0.64
+
+
+
+Figure 10. Token consumption comparison.
+
+
+Figure 11. End-to-end latency comparison.
+
+
+
+
+
+
+6. Evaluation
+
+
+
+
+6.1. Implementation Details
+
+
+
+We implemented a prototype of GLM in approximately 3K lines of Python. It is built on vLLM (Kwon et al., 2023) (v0.8.5), with essential modifications to support our Graph-CoT–aware mechanisms.
+
+
+
+System Architecture.
+GLM adopts a modular architecture with two main components: (1) an LLM-based agent module and (2) a Graph RAG retriever module, each implemented as an independent class. The agent module supports specialized agents (classification, reasoning, and action) through customizable prompt templates stored in a custom directory, enabling easy modification and extension to new datasets. The execution follows Algorithm 1, allowing flexible integration of new agents and control flows.
+
+
+
+Parallel Batch Processing.
+For efficient concurrent query handling, GLM uses a thread pool in which each query runs on an independent thread that shares the same agent and retriever instances to reduce memory overhead. The vLLM backend dynamically batches requests and schedules inference across multiple GPUs, ensuring scalability and high throughput.
+
+
+
+Fault Tolerance.
+GLM ensures robustness through two recovery layers. For code execution errors, the system logs the faulty code and the error message, feeding them back to the LLM for self-correction. For request-level failures, a timeout and recovery mechanism restarts or resumes execution from the last successful step using cached KV pairs, preventing redundant computation and improving reliability under heavy load.
+
+
+
+
+
+6.2. Experimental Setup
+
+
+
+Hardware. All experiments are conducted using NVIDIA A100 GPUs with Python 3.8 and Hugging Face Transformers v4.36.2. For retrieval, we use MPNet-v2 as the encoder and implement indexing with FAISS (Johnson et al., 2019). The backbone LLM for our main experiments is Qwen3-235B-A22B (Bai et al., 2023), with the decoding temperature fixed at t=0t=0 to ensure deterministic outputs. Specifically, we deploy the Qwen3-235B-A22B variant using vLLM v0.8.5 on a cluster of eight NVIDIA A800 SXM4 GPUs, each equipped with 80 GB of high-bandwidth memory (HBM) and interconnected via NVLINK.
+
+
+
+Baselines. We compare GLM against four widely used categories of baseline methods: standard LLMs (Base LLMs), text retrieval-augmented LLMs (Text RAG LLMs), graph retrieval-augmented LLMs (Graph RAG LLMs), and multi-step reasoning with graph interaction (Graph-CoT):
+
+
+• 
+
+
+Base LLMs: This baseline tests whether LLMs(Bai et al., 2023) can answer questions using only their internal knowledge, without any access to external data. We provide direct instructions along with the question and allow the LLM to generate an answer.
+
+
+• 
+
+
+Text RAG LLMs: Following (Gao et al., 2023), this method treats the external graph as a plain text corpus. A retriever selects relevant textual content, which is then appended to the prompt as contextual information to guide the LLM’s response.
+
+
+• 
+
+
+Graph RAG LLMs: Extending the Text RAG approach, this method linearizes both the retrieved node and its associated subgraph (e.g., 1-hop ego-graph) into a textual sequence, which is then used as input to the Graph RAG LLM (Ye et al., 2024). This provides a more structured relational context for the model.
+
+
+• 
+
+
+Graph-CoT: As proposed in (Jin et al., 2024), this method enables LLMs to interact with graphs in an iterative reasoning process. At each step, the model formulates a sub-query, retrieves the necessary information from the graph, and incorporates it into the reasoning trajectory for multi-hop question answering.
+
+
+
+
+
+Evaluation Metrics. We use rule-based and model-based metrics for evaluation. For rule-based assessment, we adopt ROUGE-L (R-L) (Lin, 2004) to measure surface-level overlap with ground-truth answers. For model-based evaluation, following (Jin et al., 2024), we use GPT-4 as a judge to evaluate semantic correctness by comparing the generated answers with the ground truth. The percentage of outputs judged as semantically correct is reported as GPTScore (Fu et al., 2024). We also measure system-level performance using end-to-end latency, throughput (requests per second), and total token consumption to assess efficiency and cost under realistic serving conditions.
+
+
+
+Datasets. We evaluate GLM on GRBench (Jin et al., 2024), a benchmark for assessing LLM reasoning over structured knowledge. As shown in Table 3, GRBench includes 1,740 manually curated QA pairs from ten real-world graphs across five domains: academia, e-commerce, literature, healthcare, and law. Each question requires one of three reasoning types: factual retrieval, multi-hop reasoning, or inductive inference, providing diverse graph reasoning challenges.
+
+
+Figure 12. Per-stage token usage comparison.
+
+
+
+
+
+6.3. Accuracy Comparison
+
+
+
+We first evaluate the accuracy improvements of GLM compared to all baseline methods, using both ROUGE-L (R-L) and GPTScore metrics, as reported in Table 4. The results demonstrate that GLM consistently and significantly outperforms all baselines across the evaluated benchmarks. Specifically, GLM achieves an accuracy gain of 60% over Base LLMs, 62% over Text RAG, 55% over Graph RAG, and 38% over Graph-CoT. These gains are primarily attributed to GLM ’s novel multi-agent design and code-based reasoning strategy.
+
+
+
+A substantial portion of the improvement over Graph-CoT stems from questions that require multi-hop reasoning and information aggregation across multiple nodes. While Graph-CoT often struggles to maintain coherent reasoning over long chains and frequently exceeds the step limit in complex scenarios, GLM delegates sub-tasks to specialized agents and replaces repetitive LLM reasoning with deterministic, executable code snippets. This results in more structured, accurate, and scalable reasoning.
+
+
+
+When compared with Base LLMs, GLM shows the largest accuracy gain, which depend solely on internal knowledge and often hallucinate or omit details. Text RAG performs better than Base LLMs due to the inclusion of external textual context; however, its retrieval process often fails to recall all relevant information needed for complete reasoning, leading to suboptimal accuracy. Graph RAG LLMs and Graph-CoT perform better than the previous two by incorporating structured graph-aware context and enabling multi-step reasoning. Nonetheless, they still fall short of GLM due to limitations in reasoning coherence and system efficiency.
+
+
+
+In conclusion, GLM achieves the highest accuracy among all evaluated methods by leveraging its multi-agent Graph-CoT framework, which enables task decomposition, effective use of external graph knowledge, and efficient reasoning through code execution.
+
+
+Figure 13. Per-stage latency breakdown comparison.
+
+
+
+
+
+6.4. Token Consumption Comparison
+
+
+
+To demonstrate the token efficiency of our multi-agent Graph-CoT reasoning framework, we compare the token consumption of the baseline Graph-CoT with our proposed approach, GLM.
+
+
+
+We first examine the total number of tokens consumed during inference. As shown in Figure 10, Graph-CoT exhibits substantial token overhead due to iterative multi-step reasoning, long shared prefixes, and redundant context retention. In contrast, GLM achieves significantly lower token usage. Specifically, the average token consumption per instance ranges from 1,538 ∼\sim 2,974 tokens in GLM, compared to 22,613 ∼\sim 45,490 tokens in Graph-CoT, representing up to a 95.7% reduction.
+
+
+
+To understand the source of these improvements, we further break down the token usage by measuring (i) the average number of LLM invocations per query and (ii) the average number of tokens consumed per invocation. GLM requires only 2 ∼\sim 3 LLM calls per instance on average, with each call using approximately 769 ∼\sim 991 tokens. In comparison, Graph-CoT performs an average of 9 ∼\sim 14 invocations per query, each consuming 1,875 ∼\sim 4,483 tokens. These results confirm that GLM achieves substantial token savings by reducing both the frequency and per-call cost of LLM usage, leading to significantly more efficient inference.
+
+
+
+This efficiency stems from three key advantages of GLM. First, its multi-agent architecture comprising specialized classification, thought, and action agents, ensures that each component operates with minimal, task-specific context, thereby avoiding redundant prompt content. Second, unlike Graph-CoT, which carries the full intermediate reasoning state across steps, GLM maintains only essential graph-derived facts in a lightweight notebook, significantly reducing prompt length. Third, GLM replaces verbose multi-step reasoning chains with concise, executable code snippets, thereby minimizing the total number of LLM invocations required per task.
+
+
+
+We further analyze token composition across agents. As shown in Figure 13, for non-deterministic questions, the classification, thought, and action agents contribute to token usage in an approximate ratio of 2.5% : 82.3% : 15.1%. This reflects the fact that reasoning agents process large graph-retrieved vertex chunks, which dominate the token budget. For deterministic questions, token contributions from the classification and action agents are distributed in a ratio of approximately 16.7% : 83.3%, where the classification agent consumes substantially fewer tokens, consistent with our architectural analysis in Section 4.
+
+
+Figure 14. Throughput comparison.
+
+
+Table 5. Fine-grained error taxonomy contrasting Graph-CoT and GLM.
+
+
+
+Error category
+Brief description
+Graph-CoT
+Graph-CoT with code generation
+GLM
+
+
+Unexpected agent output
+The agent violates expected format.
+42 (41%)
+49 (51%)
+2 (4%)
+
+
+Retrieval process error
+The system fetches irrelevant information.
+20 (19%)
+20 (21%)
+18 (43%)
+
+
+Code execution error
+Generated code fails during runtime.
+2 (2%)
+20 (21%)
+20 (48%)
+
+
+Step limit exceeded
+The reasoning exceeds the preset step limit.
+38 (37%)
+8 (8%)
+2 (4%)
+
+
+
+Figure 15. 
+Performance breakdown of individual optimizations: (a) evaluates the pipelined execution strategy, highlighting latency improvements; (b) and (c) assess the vertex-centric KV cache reuse model, reporting gains in throughput and cache hit rate; (d) and (e) analyze the priority-based KV cache eviction policy, also in terms of throughput and cache hit rate.
+
+
+
+
+
+
+6.5. End-to-End Latency Breakdown
+
+
+
+Figure 11 shows the end-to-end latency of Graph-CoT and GLM. Empirically, Graph-CoT requires 11.3 ∼\sim 38.6 seconds per query, while GLM completes the same tasks in just 2.8 ∼\sim 5.9 seconds, achieving a latency reduction of up to 74.7% ∼\sim 90.3%. Graph-CoT incurs significantly higher latency, primarily due to its single-agent execution model and the lack of system-level optimizations. In contrast, GLM achieves substantially lower latency through its inherently multi-agent design and three core system optimizations: (1) a pipelined execution strategy that overlaps Graph RAG retrieval with LLM decoding, (2) a vertex-centric KV cache reuse model that efficiently reuses KV cache, and (3) a priority-based KV cache eviction policy that avoids unnecessary computation.
+
+
+
+We further analyze end-to-end latency by examining the time distribution across system components. For the Graph RAG retriever, Graph-CoT incurs approximately 0.1 ∼\sim 5.5 seconds for retrieval and 10.1 ∼\sim 38.5 seconds for LLM inference. Retrieval accounts for roughly 0.2% ∼\sim 23.1% of the total latency, with the majority of time dominated by multi-step reasoning and LLM decoding. In contrast, GLM reduces retrieval time to around 0.1 ∼\sim 0.6 seconds and LLM inference time to 2.8 ∼\sim 5.4 seconds. Retrieval constitutes only 1.2% ∼\sim 9.3% of the total latency, primarily because it overlaps with LLM decoding, effectively masking most of the retrieval overhead. On smaller datasets, such as Healthcare and Literature, retrieval latency is almost entirely hidden during the decoding phase. However, for larger datasets like Legal, retrieval latency becomes more noticeable due to increased subgraph fetching and preprocessing times that extend beyond the LLM decoding window.
+
+
+
+We also examine the latency breakdown of LLM inference within GLM ’s multi-agent framework in Figure 13. For non-deterministic questions, the classification agent, reasoning agent, and action agent contribute to latency in a ratio of 3.7% : 42.1% : 54.2%. This distribution reflects a trade-off between input and output token lengths: the reasoning agent typically processes more input tokens, increasing prefill and decoding overhead, while the action agent produces longer output sequences (e.g., code snippets), which require more decoding steps. Both agents benefit from relatively high KV cache hit rates on input tokens, mitigating the incremental cost of processing lengthy contexts. Consequently, their total inference times remain comparable. For deterministic questions, the classification and reasoning agents account for 12.4% to 87.6% of the latency, consistent with the token distribution reported in Section 6.4.
+
+
+
+
+
+6.6. Throughput Comparison
+
+
+
+Throughput is defined as the number of question–answer pairs processed per unit time. As shown in Figure 14, Graph-CoT achieves a modest throughput of only 0.6 ∼\sim 2.2 queries per second. In contrast, our proposed system, GLM, delivers higher throughput, reaching 6.8 ∼\sim 9.1 queries per second. This improvement stems from two core design principles: (1) a multi-agent architecture that parallelizes and accelerates the reasoning process, and (2) a vertex-centric KV cache reuse model combined with an efficient KV cache eviction policy that maximizes cache reuse and eliminates redundant computations. Together, these optimizations make GLM particularly well-suited for high-throughput scenarios under constrained compute budgets, achieving up to 3.2×\times to 15.1×\times higher throughput than Graph-CoT.
+
+
+
+
+
+6.7. Efficiency of Different Optimizations
+
+
+
+We analyze the impact of different system-level optimizations on computational efficiency, focusing on three key components: the vertex-centric KV cache reuse model, priority-based KV cache eviction policy, and the pipelined execution strategy. To evaluate the cache-related optimizations designed primarily for non-deterministic queries, we augment the original datasets with additional non-deterministic questions. In particular, the e-commerce and literature datasets are extended due to the limited number of such queries in the original benchmark. Detailed results are presented in Figure 15, covering latency, throughput, and cache hit ratio comparisons.
+
+
+
+Efficiency of Pipeline Execution Strategy.
+We evaluate the pipelined execution strategy, which overlaps the execution of retrieval with LLM decoding. Without pipelining, average response latency ranges from 4.3 ∼\sim 10.2 seconds. With pipelining enabled, latency is reduced to 2.8 ∼\sim 5.3 seconds—an improvement of up to 47.8%. This gain is achieved by precomputing retrieval results and masking I/O latency during token generation, thereby reducing idle time and improving responsiveness in interactive workloads.
+
+
+
+Efficiency of Vertex-Centric KV Cache Reuse Model.
+This optimization improves the information granularity in Graph RAG retrieval by enabling prefix segments of the KV cache to be shared across different queries. As a result, it reduces redundant computation and improves execution efficiency. Experimental results show a 41.6% increase in throughput and a 17.7% boost in cache hit rate. Moreover, coarser-grained retrieval not only enhances reuse opportunities but also shortens the overall reasoning steps required by the GLM, further amplifying the throughput benefit.
+
+
+
+Efficiency of the Priority-Based KV Cache Eviction Policy.
+This mechanism improves cache utilization by assigning eviction priorities based on token frequency and reuse potential. As shown in Figure 15, it improves overall throughput by 14.3% and reduces the cache miss rate by 15.1%, showing its effectiveness in managing limited GPU memory and reducing redundant recomputation.
+
+
+
+In conclusion, GLM’s performance optimizations effectively improve throughput, increase the cache hit rate, and reduce latency across various configurations, demonstrating the overall effectiveness of our system-level design.
+
+
+
+
+
+6.8. Error Analysis of Code Generation
+
+
+
+In this section, we analyze failure cases in Graph-CoT and GLM. Table 5 categorizes errors into four types: unexpected agent output, retrieval process error, code execution error, and step limit exceeded.
+
+
+
+In Graph-CoT, the most frequent failure (41%) arises from unexpected agent output, caused by the single-agent design handling long contexts, which often leads to the loss of intermediate information. The second most common error (37%) is step limit exceeded, which occurs when queries require information from multiple nodes, resulting in reasoning rounds that exceed the allowed limit.
+
+
+
+Introducing the code generation optimization compresses multi-step reasoning into a single executable snippet, reducing the number of steps per query (e.g., from 8 to 4). This significantly lowers the incidence of step limit exceeded errors. However, this optimization increases code execution errors, as the LLM now synthesizes full code snippets rather than selecting from a predefined set of graph-interaction functions.
+
+
+
+In GLM, the multi-agent framework further mitigates unexpected agent output, reducing it from 41% to 2% because each agent operates within a minimal, task-specific context and is less likely to lose track of intermediate information. Overall, code generation introduces a trade-off: code execution errors increase (2% →\rightarrow 20%) while step limit exceeded errors drop dramatically (38% →\rightarrow 8%).
+Additional optimizations in GLM further reduce unexpected agent output, demonstrating the effectiveness of the multi-agent and inference-aware design.
+
+
+
+
+
+
+7. Discussion
+
+
+
+Impact on AI–Data System Co-Design.
+This work bridges LLM reasoning and graph data management by introducing a multi-agent Graph-CoT framework co-designed with system-level serving optimizations. The proposed classification–reasoning–action decomposition offers a reusable modular abstraction for accelerating long-memory agents(Zhang et al., 2025), graph-enhanced LLMs(Liu et al., 2024), and retrieval-augmented systems(Peng et al., 2024) across tasks such as knowledge-graph QA, structured information extraction, and task planning. Moreover, our vertex-centric KV-cache reuse and priority-based eviction policies generalize to multi-agent and structured RAG serving pipelines, providing a practical path toward high-throughput, low-latency inference at scale. We believe this work opens new directions for research at the intersection of data systems and LLMs, advancing scalable, structure-aware reasoning systems.
+
+
+
+Limitations and Future Work.
+Graph-CoT opens several promising directions for future research. We highlight two main limitations of the current work and the corresponding opportunities for improvement in future research.
+First, the accuracy of GLM remains bounded by the capability of the underlying backbone LLM. Future research may explore techniques such as knowledge distillation from larger models, lightweight fine-tuning (e.g., adapter or LoRA), tighter retrieval–reasoning calibration, and structure-aware prompting to reduce dependence on raw model capacity.
+Second, the graph retrieval process can introduce significant latency, particularly in the absence of GPU acceleration, and it often constitutes the dominant system bottleneck. Future work could investigate optimizing the retrieval pipeline and overall system architecture to reduce latency and resource consumption while preserving reasoning quality.
+
+
+
+
+
+8. Conclusion
+
+
+
+In this work, we revisited Graph-CoT reasoning and addressed the scalability limitations of existing single-agent approaches, which suffer from high token cost, latency, and limited accuracy. We introduced GLM, a multi-agent Graph-CoT framework co-designed with an optimized LLM serving architecture and system-level optimizations tailored for Graph-CoT workloads. GLM improves accuracy while dramatically reducing token usage and inference latency. Extensive experiments demonstrate that GLM delivers substantial accuracy gains with significant efficiency improvements, making structured LLM reasoning practical at scale.
+
+
+
+
+
+References
+
+
+      
+
+Achiam et al. (2023)
+
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al. 2023.
+
+
+Gpt-4 technical report.
+
+
+arXiv preprint arXiv:2303.08774 (2023).
+
+
+
+
+      
+
+Asai et al. (2024)
+
+Akari Asai, Zeqiu Wu, Yizhong Wang, Avirup Sil, and Hannaneh Hajishirzi. 2024.
+
+
+Self-rag: Learning to retrieve, generate, and critique through self-reflection.
+
+
+(2024).
+
+
+
+
+      
+
+Bai et al. (2023)
+
+Jinze Bai, Shuai Bai, Yunfei Chu, Zeyu Cui, Kai Dang, Xiaodong Deng, Yang Fan, Wenbin Ge, Yu Han, Fei Huang, Binyuan Hui, Luo Ji, Mei Li, Junyang Lin, Runji Lin, Dayiheng Liu, Gao Liu, Chengqiang Lu, Keming Lu, Jianxin Ma, Rui Men, Xingzhang Ren, Xuancheng Ren, Chuanqi Tan, Sinan Tan, Jianhong Tu, Peng Wang, Shijie Wang, Wei Wang, Shengguang Wu, Benfeng Xu, Jin Xu, An Yang, Hao Yang,
+Jian Yang, Shusheng Yang, Yang Yao, Bowen Yu, Hongyi Yuan, Zheng Yuan, Jianwei Zhang, Xingxuan Zhang, Yichang Zhang, Zhenru Zhang, Chang Zhou, Jingren Zhou, Xiaohuan Zhou, and Tianhang Zhu. 2023.
+
+
+Qwen Technical Report.
+
+
+arXiv preprint arXiv:2309.16609 (2023).
+
+
+
+
+      
+
+Cao (2024)
+
+Lang Cao. 2024.
+
+
+GraphReason: Enhancing Reasoning Capabilities of Large Language Models through A Graph-Based Verification Approach. In 2nd Workshop on Natural Language Reasoning and Structured Explanations (@ ACL 2024).
+
+
+
+
+      
+
+Chen et al. (2024)
+
+Jiawei Chen, Hongyu Lin, Xianpei Han, and Le Sun. 2024.
+
+
+Benchmarking large language models in retrieval-augmented generation. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 38. 17754–17762.
+
+
+
+
+      
+
+Chen et al. (2025)
+
+Qiguang Chen, Libo Qin, Jinhao Liu, Dengyun Peng, Jiannan Guan, Peng Wang, Mengkang Hu, Yuhang Zhou, Te Gao, and Wanxiang Che. 2025.
+
+
+Towards reasoning era: A survey of long chain-of-thought for reasoning large language models.
+
+
+arXiv preprint arXiv:2503.09567 (2025).
+
+
+
+
+      
+
+Cheng et al. (2024)
+
+Guangran Cheng, Chuheng Zhang, Wenzhe Cai, Li Zhao, Changyin Sun, and Jiang Bian. 2024.
+
+
+Empowering large language models on robotic manipulation with affordance prompting.
+
+
+arXiv preprint arXiv:2404.11027 (2024).
+
+
+
+
+      
+
+DeepSeek-AI (2024)
+
+DeepSeek-AI. 2024.
+
+
+DeepSeek-V3 Technical Report.
+
+
+
+
+arXiv:2412.19437 [cs.CL]
+
+https://arxiv.org/abs/2412.19437
+
+
+      
+
+Deng et al. (2023)
+
+Xiang Deng, Yu Gu, Boyuan Zheng, Shijie Chen, Samuel Stevens, Boshi Wang, Huan Sun, and Yu Su. 2023.
+
+
+MIND2WEB: towards a generalist agent for the web. In Proceedings of the 37th International Conference on Neural Information Processing Systems (New Orleans, LA, USA) (NIPS ’23). Curran Associates Inc., Red Hook, NY, USA, Article 1220, 24 pages.
+
+
+
+
+      
+
+Fu et al. (2024)
+
+Jinlan Fu, See Kiong Ng, Zhengbao Jiang, and Pengfei Liu. 2024.
+
+
+GPTScore: Evaluate as You Desire. In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers). 6556–6576.
+
+
+
+
+      
+
+Gao et al. (2023)
+
+Yunfan Gao, Yun Xiong, Xinyu Gao, Kangxiang Jia, Jinliu Pan, Yuxi Bi, Yixin Dai, Jiawei Sun, Haofen Wang, and Haofen Wang. 2023.
+
+
+Retrieval-augmented generation for large language models: A survey.
+
+
+arXiv preprint arXiv:2312.10997 2, 1 (2023).
+
+
+
+
+      
+
+Gehring et al. ([n.d.])
+
+Jonas Gehring, Kunhao Zheng, Jade Copet, Vegard Mella, Taco Cohen, and Gabriel Synnaeve. [n.d.].
+
+
+RLEF: Grounding Code LLMs in Execution Feedback with Reinforcement Learning. In Forty-second International Conference on Machine Learning.
+
+
+
+
+      
+
+Guu et al. (2020)
+
+Kelvin Guu, Kenton Lee, Zora Tung, Panupong Pasupat, and Mingwei Chang. 2020.
+
+
+Retrieval augmented language model pre-training. In International conference on machine learning. PMLR, 3929–3938.
+
+
+
+
+      
+
+Hosseini-Asl et al. (2020)
+
+Ehsan Hosseini-Asl, Bryan McCann, Chien-Sheng Wu, Semih Yavuz, and Richard Socher. 2020.
+
+
+A simple language model for task-oriented dialogue.
+
+
+Advances in Neural Information Processing Systems 33 (2020), 20179–20191.
+
+
+
+
+      
+
+Huang and Chang (2023)
+
+Jie Huang and Kevin Chen-Chuan Chang. 2023.
+
+
+Towards Reasoning in Large Language Models: A Survey. In Findings of the Association for Computational Linguistics: ACL 2023. 1049–1065.
+
+
+
+
+      
+
+Huang et al. (2025)
+
+Lei Huang, Weijiang Yu, Weitao Ma, Weihong Zhong, Zhangyin Feng, Haotian Wang, Qianglong Chen, Weihua Peng, Xiaocheng Feng, Bing Qin, et al. 2025.
+
+
+A survey on hallucination in large language models: Principles, taxonomy, challenges, and open questions.
+
+
+ACM Transactions on Information Systems 43, 2 (2025), 1–55.
+
+
+
+
+      
+
+Jiang et al. (2025)
+
+Juyong Jiang, Fan Wang, Jiasi Shen, Sungju Kim, and Sunghun Kim. 2025.
+
+
+A Survey on Large Language Models for Code Generation.
+
+
+ACM Trans. Softw. Eng. Methodol. (July 2025).
+
+
+
+
+https://doi.org/10.1145/3747588
+
+
+      
+
+Jiang et al. (2023)
+
+Jinhao Jiang, Kun Zhou, Zican Dong, Keming Ye, Xin Zhao, and Ji-Rong Wen. 2023.
+
+
+StructGPT: A General Framework for Large Language Model to Reason over Structured Data. In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, Houda Bouamor, Juan Pino, and Kalika Bali (Eds.). Association for Computational Linguistics, Singapore, 9237–9251.
+
+
+
+https://doi.org/10.18653/v1/2023.emnlp-main.574
+
+
+      
+
+Jiang et al. (2024)
+
+Xue Jiang, Yihong Dong, Lecheng Wang, Zheng Fang, Qiwei Shang, Ge Li, Zhi Jin, and Wenpin Jiao. 2024.
+
+
+Self-planning code generation with large language models.
+
+
+ACM Transactions on Software Engineering and Methodology 33, 7 (2024), 1–30.
+
+
+
+
+      
+
+Jin et al. (2024)
+
+Bowen Jin, Chulin Xie, Jiawei Zhang, Kashob Kumar Roy, Yu Zhang, Zheng Li, Ruirui Li, Xianfeng Tang, Suhang Wang, Yu Meng, et al. 2024.
+
+
+Graph Chain-of-Thought: Augmenting Large Language Models by Reasoning on Graphs. In Findings of the 62nd Annual Meeting of the Association for Computational Linguistics, ACL 2024. Association for Computational Linguistics (ACL), 163–184.
+
+
+
+
+      
+
+Johnson et al. (2019)
+
+Jeff Johnson, Matthijs Douze, and Hervé Jégou. 2019.
+
+
+Billion-scale similarity search with GPUs.
+
+
+IEEE Transactions on Big Data 7, 3 (2019), 535–547.
+
+
+
+
+      
+
+Kwon et al. (2023)
+
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph Gonzalez, Hao Zhang, and Ion Stoica. 2023.
+
+
+Efficient memory management for large language model serving with pagedattention. In Proceedings of the 29th Symposium on Operating Systems Principles. 611–626.
+
+
+
+
+      
+
+Lai et al. (2024)
+
+Xin Lai, Zhuotao Tian, Yukang Chen, Yanwei Li, Yuhui Yuan, Shu Liu, and Jiaya Jia. 2024.
+
+
+Lisa: Reasoning segmentation via large language model. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 9579–9589.
+
+
+
+
+      
+
+Lewis et al. (2020a)
+
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, et al. 2020a.
+
+
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+
+
+Advances in neural information processing systems 33 (2020), 9459–9474.
+
+
+
+
+      
+
+Lewis et al. (2020b)
+
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, Sebastian Riedel, and Douwe Kiela. 2020b.
+
+
+Retrieval-augmented generation for knowledge-intensive NLP tasks. In Proceedings of the 34th International Conference on Neural Information Processing Systems (Vancouver, BC, Canada) (NIPS ’20). Curran Associates Inc., Red Hook, NY, USA, Article 793, 16 pages.
+
+
+
+
+
+      
+
+Li et al. (2024)
+
+Shilong Li, Yancheng He, Hangyu Guo, Xingyuan Bu, Ge Bai, Jie Liu, Jiaheng Liu, Xingwei Qu, Yangguang Li, Wanli Ouyang, Wenbo Su, and Bo Zheng. 2024.
+
+
+GraphReader: Building Graph-based Agent to Enhance Long-Context Abilities of Large Language Models. In Findings of the Association for Computational Linguistics: EMNLP 2024, Yaser Al-Onaizan, Mohit Bansal, and Yun-Nung Chen (Eds.). Association for Computational Linguistics, Miami, Florida, USA, 12758–12786.
+
+
+
+https://doi.org/10.18653/v1/2024.findings-emnlp.746
+
+
+      
+
+Lin (2004)
+
+Chin-Yew Lin. 2004.
+
+
+Rouge: A package for automatic evaluation of summaries. In Text summarization branches out. 74–81.
+
+
+
+
+      
+
+Liu et al. (2024)
+
+Haochen Liu, Song Wang, Yaochen Zhu, Yushun Dong, and Jundong Li. 2024.
+
+
+Knowledge Graph-Enhanced Large Language Models via Path Selection. In Findings of the Association for Computational Linguistics ACL 2024. 6311–6321.
+
+
+
+
+      
+
+Liu et al. (2023)
+
+Jiawei Liu, Chunqiu Steven Xia, Yuyao Wang, and Lingming Zhang. 2023.
+
+
+Is your code generated by chatgpt really correct? rigorous evaluation of large language models for code generation.
+
+
+Advances in Neural Information Processing Systems 36 (2023), 21558–21572.
+
+
+
+
+      
+
+Lu et al. (2023)
+
+Pan Lu, Baolin Peng, Hao Cheng, Michel Galley, Kai-Wei Chang, Ying Nian Wu, Song-Chun Zhu, and Jianfeng Gao. 2023.
+
+
+Chameleon: Plug-and-play compositional reasoning with large language models.
+
+
+Advances in Neural Information Processing Systems 36 (2023), 43447–43478.
+
+
+
+
+      
+
+Lyu et al. (2023)
+
+Qing Lyu, Shreya Havaldar, Adam Stein, Li Zhang, Delip Rao, Eric Wong, Marianna Apidianaki, and Chris Callison-Burch. 2023.
+
+
+Faithful chain-of-thought reasoning. In The 13th International Joint Conference on Natural Language Processing and the 3rd Conference of the Asia-Pacific Chapter of the Association for Computational Linguistics (IJCNLP-AACL 2023).
+
+
+
+
+      
+
+OpenAI ([n.d.])
+
+OpenAI. [n.d.].
+
+
+Pricing.
+
+
+https://openai.com/api/pricing/.
+
+
+
+
+Accessed: 2025-07-18.
+
+
+      
+
+Peng et al. (2024)
+
+Boci Peng, Yun Zhu, Yongchao Liu, Xiaohe Bo, Haizhou Shi, Chuntao Hong, Yan Zhang, and Siliang Tang. 2024.
+
+
+Graph retrieval-augmented generation: A survey.
+
+
+arXiv preprint arXiv:2408.08921 (2024).
+
+
+
+
+      
+
+Plaat et al. (2024)
+
+Aske Plaat, Annie Wong, Suzan Verberne, Joost Broekens, Niki van Stein, and Thomas Back. 2024.
+
+
+Reasoning with large language models, a survey.
+
+
+arXiv preprint arXiv:2407.11511 (2024).
+
+
+
+
+      
+
+Sun et al. (2023)
+
+Jiashuo Sun, Chengjin Xu, Lumingyuan Tang, Saizhuo Wang, Chen Lin, Yeyun Gong, Lionel M Ni, Heung-Yeung Shum, and Jian Guo. 2023.
+
+
+Think-on-graph: Deep and responsible reasoning of large language model on knowledge graph.
+
+
+arXiv preprint arXiv:2307.07697 (2023).
+
+
+
+
+      
+
+Team et al. (2023)
+
+Gemini Team, Rohan Anil, Sebastian Borgeaud, Jean-Baptiste Alayrac, Jiahui Yu, Radu Soricut, Johan Schalkwyk, Andrew M Dai, Anja Hauth, Katie Millican, et al. 2023.
+
+
+Gemini: a family of highly capable multimodal models.
+
+
+arXiv preprint arXiv:2312.11805 (2023).
+
+
+
+
+      
+
+Thoppilan et al. (2022)
+
+Romal Thoppilan, Daniel De Freitas, Jamie Hall, Noam Shazeer, Apoorv Kulshreshtha, Heng-Tze Cheng, Alicia Jin, Taylor Bos, Leslie Baker, Yu Du, et al. 2022.
+
+
+Lamda: Language models for dialog applications.
+
+
+arXiv preprint arXiv:2201.08239 (2022).
+
+
+
+
+      
+
+Vendrow et al. (2025)
+
+Joshua Vendrow, Edward Vendrow, Sara Beery, and Aleksander Madry. 2025.
+
+
+Do Large Language Model Benchmarks Test Reliability?
+
+
+
+
+arXiv:2502.03461 [cs.LG]
+
+https://arxiv.org/abs/2502.03461
+
+
+      
+
+Wang and Chen (2023)
+
+Jianxun Wang and Yixiang Chen. 2023.
+
+
+A review on code generation with llms: Application and evaluation. In 2023 IEEE International Conference on Medical Artificial Intelligence (MedAI). IEEE, 284–289.
+
+
+
+
+      
+
+Wang et al. (2024)
+
+Lei Wang, Chen Ma, Xueyang Feng, Zeyu Zhang, Hao Yang, Jingsen Zhang, Zhiyuan Chen, Jiakai Tang, Xu Chen, Yankai Lin, et al. 2024.
+
+
+A survey on large language model based autonomous agents.
+
+
+Frontiers of Computer Science 18, 6 (2024), 186345.
+
+
+
+
+      
+
+Wang et al. (2022)
+
+Xuezhi Wang, Jason Wei, Dale Schuurmans, Quoc Le, Ed Chi, Sharan Narang, Aakanksha Chowdhery, and Denny Zhou. 2022.
+
+
+Self-consistency improves chain of thought reasoning in language models.
+
+
+arXiv preprint arXiv:2203.11171 (2022).
+
+
+
+
+      
+
+Wang et al. (2023)
+
+Xintao Wang, Qianwen Yang, Yongting Qiu, Jiaqing Liang, Qianyu He, Zhouhong Gu, Yanghua Xiao, and Wei Wang. 2023.
+
+
+Knowledgpt: Enhancing large language models with retrieval and storage access on knowledge bases.
+
+
+arXiv preprint arXiv:2308.11761 (2023).
+
+
+
+
+      
+
+Wei et al. (2022)
+
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Fei Xia, Ed Chi, Quoc V Le, Denny Zhou, et al. 2022.
+
+
+Chain-of-thought prompting elicits reasoning in large language models.
+
+
+Advances in neural information processing systems 35 (2022), 24824–24837.
+
+
+
+
+      
+
+Wu et al. (2024)
+
+Xixi Wu, Yifei Shen, Caihua Shan, Kaitao Song, Siwei Wang, Bohang Zhang, Jiarui Feng, Hong Cheng, Wei Chen, Yun Xiong, et al. 2024.
+
+
+Can graph learning improve planning in LLM-based agents?
+
+
+Advances in Neural Information Processing Systems 37 (2024), 5338–5383.
+
+
+
+
+      
+
+Yang et al. (2024)
+
+Songhua Yang, Hanjie Zhao, Senbin Zhu, Guangyu Zhou, Hongfei Xu, Yuxiang Jia, and Hongying Zan. 2024.
+
+
+Zhongjing: Enhancing the chinese medical capabilities of large language model through expert feedback and real-world multi-turn dialogue. In Proceedings of the AAAI conference on artificial intelligence, Vol. 38. 19368–19376.
+
+
+
+
+      
+
+Ye et al. (2024)
+
+Ruosong Ye, Caiqi Zhang, Runhui Wang, Shuyuan Xu, and Yongfeng Zhang. 2024.
+
+
+Language is All a Graph Needs. In Findings of the Association for Computational Linguistics: EACL 2024. 1955–1973.
+
+
+
+
+      
+
+Zawalski et al. (2024)
+
+Michał Zawalski, William Chen, Karl Pertsch, Oier Mees, Chelsea Finn, and Sergey Levine. 2024.
+
+
+Robotic control via embodied chain-of-thought reasoning.
+
+
+arXiv preprint arXiv:2407.08693 (2024).
+
+
+
+
+      
+
+Zhang et al. (2024)
+
+Chen Zhang, Luis Fernando D’Haro, Yiming Chen, Malu Zhang, and Haizhou Li. 2024.
+
+
+A comprehensive analysis of the effectiveness of large language models as automatic dialogue evaluators. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 38. 19515–19524.
+
+
+
+
+      
+
+Zhang et al. (2023)
+
+Shun Zhang, Zhenfang Chen, Yikang Shen, Mingyu Ding, Joshua B Tenenbaum, and Chuang Gan. 2023.
+
+
+Planning with large language models for code generation.
+
+
+arXiv preprint arXiv:2303.05510 (2023).
+
+
+
+
+      
+
+Zhang et al. (2025)
+
+Zeyu Zhang, Quanyu Dai, Xiaohe Bo, Chen Ma, Rui Li, Xu Chen, Jieming Zhu, Zhenhua Dong, and Ji-Rong Wen. 2025.
+
+
+A survey on the memory mechanism of large language model-based agents.
+
+
+ACM Transactions on Information Systems 43, 6 (2025), 1–47.
+
+
+
+
+    
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

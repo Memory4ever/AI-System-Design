@@ -1,0 +1,707 @@
+0001 Diffusion-SDPO: Safeguarded Direct Preference Optimization for Diffusion Models
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub arXiv is now an independent nonprofit! Learn more × Back to arXiv Why HTML? Report Issue Back to Abstract Download PDF
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Related Work.
+
+0009 Diffusion Models for Text-to-Image and Unified Generation.
+
+0010 Preference Optimization for Diffusion Models.
+
+0011 3 Preliminaries
+
+0012 Diffusion Models.
+
+0013 Diffusion Model Alignment via Preference.
+
+0014 Limitations of Standard DPO.
+
+0015 4 Method: Diffusion-SDPO (Safe DPO)
+
+0016 4.1 Safe Update via First-Order Approximation
+
+0017 4.2 Closed-Form Safeguard in Output Space
+
+0018 4.3 Training with Diffusion-SDPO
+
+0019 5 Experiments
+
+0020 5.1 Experimental Setting
+
+0021 Datasets and Models.
+
+0022 Training Details and Baselines.
+
+0023 Evaluation.
+
+0024 5.2 Main Results
+
+0025 5.3 Ablation Study
+
+0026 Modular Ablation.
+
+0027 Why does SDPO generalize across DPO variants?
+
+0028 Sensitivity of Hyperparameters.
+
+0029 6 Conclusions and Limitations
+
+0030 References
+
+0031 A Justification of the near–isometry
+
+0032 Assumption A (branch proximity).
+
+0033 Assumption B (single–branch near–isometry).
+
+0034 A perturbation bound.
+
+0035 Consequence for gradient geometry.
+
+0036 Why Assumption B is plausible for diffusion UNets.
+
+0037 Empirical diagnostics.
+
+0038 B Second-Order Considerations of SDPO
+
+0039 C LLM Usage Disclosure
+
+0040 D Full Experimental Results
+
+0041 License: arXiv.org perpetual non-exclusive license arXiv:2511.03317v1 [cs.CV] 05 Nov 2025
+
+0042 Diffusion-SDPO: Safeguarded Direct Preference Optimization for Diffusion Models
+
+0043 Minghao Fu ††thanks: Work done during the internship at Alibaba International Digital Commerce Group. Affiliation: School of Artificial Intelligence, Nanjing University Affiliation: National Key Laboratory for Novel Software Technology, Nanjing University Affiliation: Alibaba International Digital Commerce Group Email: fumh@lambda.nju.edu.cnwangguohua@alibaba-inc.com Guo-Hua Wang ††thanks: G. Wang is the corresponding author. Affiliation: Alibaba International Digital Commerce Group Tianyu Cui Affiliation: Alibaba International Digital Commerce Group Qing-Guo Chen Affiliation: Alibaba International Digital Commerce Group Zhao Xu Affiliation: Alibaba International Digital Commerce Group Weihua Luo Affiliation: Alibaba International Digital Commerce Group Kaifu Zhang Affiliation: Alibaba International Digital Commerce Group Abstract
+
+0044 Text-to-image diffusion models deliver high-quality images, yet aligning them with human preferences remains challenging. We revisit diffusion-based Direct Preference Optimization (DPO) for these models and identify a critical pathology: enlarging the preference margin does not necessarily improve generation quality. In particular, the standard Diffusion-DPO objective can increase the reconstruction error of both winner and loser branches. Consequently, degradation of the less-preferred outputs can become sufficiently severe that the preferred branch is also adversely affected even as the margin grows. To address this, we introduce Diffusion-SDPO, a safeguarded update rule that preserves the winner by adaptively scaling the loser gradient according to its alignment with the winner gradient. A first-order analysis yields a closed-form scaling coefficient that guarantees the error of the preferred output is non-increasing at each optimization step. Our method is simple, model-agnostic, broadly compatible with existing DPO-style alignment frameworks and adds only marginal computational overhead. Across standard text-to-image benchmarks, Diffusion-SDPO delivers consistent gains over preference-learning baselines on automated preference, aesthetic, and prompt alignment metrics. Code is publicly available at https://github.com/AIDC-AI/Diffusion-SDPO.
+
+0045 1 Introduction
+
+0046 Text-to-image diffusion models Croitoru et al. (2023) have achieved remarkable success in generating diverse and high-quality images Labs (2024); Google (2025). However, aligning these powerful generative models with nuanced human preferences remains a critical challenge. Recent approaches have begun to incorporate human feedback Christiano et al. (2017) into diffusion model training, drawing inspiration from alignment techniques used in large language models. In particular, Direct Preference Optimization (DPO) Rafailov et al. (2023) has emerged as a promising alternative to reinforcement learning for finetuning on human preferences. DPO directly optimizes the model on pairwise human comparisons (winner vs. loser outputs), and has been successfully adapted to text-to-image diffusion models in methods Wallace et al. (2024); Hong et al. (2025); Zhu et al. (2025); Li et al. (2025a); Li et al. (2025b) to improve visual appeal and prompt alignment. Despite these advances, we find that existing DPO-based alignment of diffusion models still faces a fundamental limitation: simply maximizing the preference margin between “winner” and “loser” outputs does not necessarily translate to better absolute generation quality of the finetuned model.
+
+0047 In our empirical analysis, we find that standard Diffusion-DPO Wallace et al. (2024) exhibits unstable training dynamics, and the model’s generative quality can deteriorate as training proceeds. As illustrated in the left part of Fig. 1, we find that both the winner’s and loser’s denoising losses tend to increase over time, even though the preference margin ( [TEX: \mathcal{L}^{w}-\mathcal{L}^{l}] ℒw−ℒl\mathcal{L}^{w}-\mathcal{L}^{l}) becomes more negative in the intended direction. This indicates that the model is widening the relative preference gap by making the less-preferred outputs worse, rather than truly improving the preferred outputs. In other words, relative alignment comes at the expense of absolute quality. The lack of a safeguard on the winner’s loss in existing DPO objectives leads to unstable training and potential collapse, corroborating observations in prior work Pal et al. (2024); Xiao et al. (2024); Shekhar et al. (2025) that overly aggressive preference optimization can harm generative performance. These findings motivate the need for a new approach to preference-based diffusion finetuning that can increase preference alignment while preserving or improving the quality of the preferred outputs.
+
+0048 To address this challenge, we propose Diffusion-SDPO11 1 Throughout the text, “Diffusion-SDPO” is used as a conceptual umbrella for our method and its guiding principles. When referring to concrete instantiations, we write “X+SDPO” to denote the integration of SDPO with a specific base DPO variant [TEX: X] XX (e.g., Diffusion-DPO, DSPO, DMPO), which clarifies the application setting and configuration. – a Safeguarded Direct Preference Optimization method for diffusion models. The key idea in Diffusion-SDPO is to introduce a simple yet effective winner-preserving update rule that controls the influence of the loser sample’s gradient at each training step. In contrast to standard DPO Rafailov et al. (2023); Wallace et al. (2024) which updates the model by contrasting winner and loser equally, we derive an adaptive scaling factor for the loser’s gradient based on the geometry of the winner and loser gradients. Intuitively, our method downweights the loser branch’s contribution whenever its gradient is misaligned with the winner’s gradient. Grounded in a first-order analysis, the safeguard computes a closed-form [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} from the inner product of the winner and loser gradients, guaranteeing that each step does not worsen the preferred output’s reconstruction loss. In practice, Diffusion-SDPO seamlessly modifies the DPO objective with this adaptive loser scaling (see Fig. 1, right), which expands the preference margin while strictly controlling the absolute error of preferred outputs. Notably, our approach is model-agnostic and can be applied on top of various diffusion alignment frameworks Wallace et al. (2024); Hong et al. (2025); Li et al. (2025a); Zhu et al. (2025), acting as a plug-in optimizer that stabilizes training. Our contributions can be summarized as follows:
+
+0049 •
+
+0050 We show that enlarging the winner–loser margin in diffusion preference optimization does not guarantee higher quality and can degrade preferred outputs, revealing a gap between relative alignment and absolute error control.
+
+0051 •
+
+0052 Based on these analysis, we propose Diffusion-SDPO, a winner-preserving training scheme that adaptively scales the loser gradient by its geometric alignment with the winner gradient to first order. Our method is simple to implement and adds negligible overhead.
+
+0053 •
+
+0054 Extensive experiments on SD 1.5 Rombach et al. (2022), SDXL Podell et al. (2024), and the industrial-scale Ovis-U1 Wang et al. (2025a) show that our method consistently improves preference metrics while preserving or enhancing aesthetic quality, stabilizing training, and avoiding collapse. Moreover, the gains hold across text-to-image models, unified generators, and image-editing setups.
+
+0055 Figure 1: Training dynamics of preference losses during DPO finetuning without (left) and with (right) our safe- [TEX: \lambda] λ\lambda mechanism on SD 1.5 Rombach et al. (2022). Images beneath the plots illustrate samples generated at training steps [TEX: \{0,500,1000,1500,2000\}] {0,500,1000,1500,2000}\{0,500,1000,1500,2000\}.
+
+0056 2 Related Work.
+
+0057 Diffusion Models for Text-to-Image and Unified Generation.
+
+0058 Diffusion models have become a leading paradigm for image synthesis, offering strong quality and diversity Croitoru et al. (2023). Denoising diffusion with a variational objective Ho et al. (2020) and continuous-time score-based formulations with SDEs Jo et al. (2022); Song et al. (2022) underpin modern systems. Refinements such as EDM Karras et al. (2022) and rectified flow or flow matching Liu et al. (2023); Lipman et al. (2023) clarify objectives and improve robustness. Guidance-based conditioning Dhariwal and Nichol (2021); Ho and Salimans (2022) enhances controllability. For text-to-image generation, latent diffusion Rombach et al. (2022) enables efficient high-resolution synthesis and supports large systems like SD3 Esser et al. (2024) and FLUX Labs (2024). In parallel, unified generators handle text-to-image and image editing within a single model Wang et al. (2025a). Our method applies to both families and is architecture-agnostic, working with UNet Ronneberger et al. (2015)-style and DiT Peebles and Xie (2023)-style backbones.
+
+0059 Preference Optimization for Diffusion Models.
+
+0060 Direct Preference Optimization Rafailov et al. (2023); Wallace et al. (2024); Gambashidze et al. (2024) has been adapted to diffusion models to align generation with human comparisons while avoiding full reinforcement learning. A broad class of variants Wang et al. (2025b); Hong et al. (2025) calibrates the preference margin or the relative branch influence to improve stability and protect the generation. Other approaches seek to guide the update directions and step magnitudes in LLMs Zhao et al. (2023) by employing subspace projections and modest objective clipping Yang et al. (2024); Cho et al. (2025); Xiao et al. (2024); Chowdhury et al. (2024); Huang et al. (2025). Related work such as DPOP Pal et al. (2024) promotes positivity constraints to mitigate failure modes in preference optimization, and MaPPO Lan et al. (2025) incorporates prior knowledge via a maximum-a-posteriori objective. Diffusion-specific methods further account for the multi-step nature of denoising by reweighting across timesteps or by adding entropy regularization, exemplified by Balanced-DPO Tamboli et al. (2025), DSPO Zhu et al. (2025), and SEE-DPO Shekhar et al. (2025). In contrast, our Diffusion-SDPO introduces a per-step, geometry-aware safe scaling factor based on the inner product between winner and loser output-space gradients, which provides direct control over the winner loss at each step while continuing to expand the preference margin.
+
+0061 3 Preliminaries
+
+0062 Diffusion Models.
+
+0063 Diffusion models Sohl-Dickstein et al. (2015); Ho et al. (2020) construct a Markov chain that gradually corrupts clean data with additive noise and then learn a parametric denoiser to invert this corruption. Let a variance schedule [TEX: \{\beta_{t}\}_{t=1}^{T}] {βt}t=1T\{\beta_{t}\}_{t=1}^{T} be given and define [TEX: \alpha_{t}=1-\beta_{t}] αt=1−βt\alpha_{t}=1-\beta_{t} and [TEX: \bar{\alpha}_{t}=\prod_{s=1}^{t}\alpha_{s}] α¯t=∏s=1tαs\bar{\alpha}_{t}=\prod_{s=1}^{t}\alpha_{s}. The forward process can be defined as:
+
+0064 [TEX: q(x_{t}\mid x_{t-1})\;=\;\mathcal{N}\!\bigl(x_{t};\,\sqrt{\alpha_{t}}\,x_{t-1},\,(1-\alpha_{t})\,\mathbf{I}\bigr),] q⁡(xt∣xt−1)=𝒩⁡(xt,αt​xt−1,(1−αt)​𝐈),q(x_{t}\mid x_{t-1})\;=\;\mathcal{N}\!\bigl(x_{t};\,\sqrt{\alpha_{t}}\,x_{t-1},\,(1-\alpha_{t})\,\mathbf{I}\bigr), (1)
+
+0065 which implies the following closed-form perturbation of a clean sample [TEX: x_{0}] x0x_{0}:
+
+0066 [TEX: x_{t}\;=\;\sqrt{\bar{\alpha}_{t}}\,x_{0}\;+\;\sqrt{1-\bar{\alpha}_{t}}\,\epsilon,\qquad\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I}).] xt=α¯t​x0+1−α¯t​ϵ,ϵ∼𝒩⁡(𝟎,𝐈).x_{t}\;=\;\sqrt{\bar{\alpha}_{t}}\,x_{0}\;+\;\sqrt{1-\bar{\alpha}_{t}}\,\epsilon,\qquad\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I}). (2)
+
+0067 Equivalently, the marginal distribution conditioned on [TEX: x_{0}] x0x_{0} is
+
+0068 [TEX: q(x_{t}\mid x_{0})\;=\;\mathcal{N}\!\bigl(x_{t};\,\sqrt{\bar{\alpha}_{t}}\,x_{0},\,(1-\bar{\alpha}_{t})\,\mathbf{I}\bigr).] q⁡(xt∣x0)=𝒩⁡(xt,α¯t​x0,(1−α¯t)​𝐈).q(x_{t}\mid x_{0})\;=\;\mathcal{N}\!\bigl(x_{t};\,\sqrt{\bar{\alpha}_{t}}\,x_{0},\,(1-\bar{\alpha}_{t})\,\mathbf{I}\bigr). (3)
+
+0069 Learning proceeds by training a network [TEX: \epsilon_{\theta}] ϵθ\epsilon_{\theta} that receives the noised input [TEX: x_{t}] xtx_{t} and the time index [TEX: t] tt to predict the injected noise. Using the reparameterization in Eq. 2, the standard objective minimizes mean squared error between the true noise and the prediction:
+
+0070 [TEX: \mathcal{L}_{\text{diffusion}}\;=\;\mathbb{E}_{\,x_{0}\sim p_{\text{data}},\;\,t\sim\mathrm{Uniform}\{1,\dots,T\},\;\,\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I})}\;\bigl\|\,\epsilon_{\theta}\!\bigl(x_{t},t\bigr)-\epsilon\bigr\|_{2}^{2}.] ℒdiffusion=𝔼x0∼pdata,t∼Uniform⁡{1,…,T},ϵ∼𝒩⁡(𝟎,𝐈)​‖ϵθ​(xt,t)−ϵ‖22.\mathcal{L}_{\text{diffusion}}\;=\;\mathbb{E}_{\,x_{0}\sim p_{\text{data}},\;\,t\sim\mathrm{Uniform}\{1,\dots,T\},\;\,\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I})}\;\bigl\|\,\epsilon_{\theta}\!\bigl(x_{t},t\bigr)-\epsilon\bigr\|_{2}^{2}. (4)
+
+0071 Minimizing [TEX: \mathcal{L}_{\text{diffusion}}] ℒdiffusion\mathcal{L}_{\text{diffusion}} yields a time-aware denoiser that can be applied in reverse order to iteratively remove noise and synthesize new samples from an initial Gaussian latent.
+
+0072 Diffusion Model Alignment via Preference.
+
+0073 Given a prompt [TEX: c] cc and two images [TEX: x^{w}_{0}] x0wx^{w}_{0} (preferred, “winner”) and [TEX: x^{l}_{0}] x0lx^{l}_{0} (less preferred, “loser”), preference alignment for diffusion models seeks parameters [TEX: \theta] θ\theta such that the model assigns higher likelihood to [TEX: x^{w}_{0}] x0wx^{w}_{0} than to [TEX: x^{l}_{0}] x0lx^{l}_{0} Gambashidze et al. (2024); Wallace et al. (2024). A diffusion sampler produces a trajectory [TEX: (x_{T},\ldots,x_{0})] (xT,…,x0)(x_{T},\ldots,x_{0}) and, at each time [TEX: t] tt, a reverse conditional [TEX: p_{\theta}(x_{t}\mid x_{t+1},c)] pθ​(xt∣xt+1,c)p_{\theta}(x_{t}\mid x_{t+1},c) Ho et al. (2020); Sohl-Dickstein et al. (2015); Liu et al. (2023). To instantiate DPO in this setting, we adopt the standard formulation wherein the stepwise preference score is the log-likelihood ratio with respect to a frozen reference model Wallace et al. (2024); Zhu et al. (2025):
+
+0074 [TEX: r_{t}(x_{t},c)\;=\;\beta\,\log\frac{p_{\theta}(x_{t}\mid x_{t+1},c)}{p_{\text{ref}}(x_{t}\mid x_{t+1},c)}\,.] rt​(xt,c)=β​log⁡pθ​(xt∣xt+1,c)pref​(xt∣xt+1,c).r_{t}(x_{t},c)\;=\;\beta\,\log\frac{p_{\theta}(x_{t}\mid x_{t+1},c)}{p_{\text{ref}}(x_{t}\mid x_{t+1},c)}\,. (5)
+
+0075 The Diffusion–DPO Wallace et al. (2024) loss applies Bradley-Terry-style Bradley and Terry (1952) logistic regression to the winner-loser pair at the same [TEX: t] tt:
+
+0076 [TEX: \mathcal{L}_{\text{Diffusion-DPO}}\;=\;-\;\mathbb{E}\Big[\log\sigma\!\Big(r_{t}(x_{t}^{w},c)\;-\;r_{t}(x_{t}^{l},c)\Big)\Big],] ℒDiffusion-DPO=−𝔼⁡[log⁡σ⁡(rt​(xtw,c)−rt​(xtl,c))],\mathcal{L}_{\text{Diffusion-DPO}}\;=\;-\;\mathbb{E}\Big[\log\sigma\!\Big(r_{t}(x_{t}^{w},c)\;-\;r_{t}(x_{t}^{l},c)\Big)\Big], (6)
+
+0077 and averages Eq. 6 over [TEX: t\!\in\!\{0,\ldots,T\!-\!1\}] t∈{0,…,T−1}t\!\in\!\{0,\ldots,T\!-\!1\} (or samples a single [TEX: t] tt per pair for an unbiased stochastic estimator). Equivalently, substituting Eq. 5 into Eq. 6 gives the explicit form
+
+0078 [TEX: \mathcal{L}_{\text{Diffusion-DPO}}=-\;\mathbb{E}\!\left[\log\sigma\!\left(\beta\log\frac{p_{\theta}(x_{t}^{w}\!\mid x_{t+1}^{w},c)}{p_{\text{ref}}(x_{t}^{w}\!\mid x_{t+1}^{w},c)}-\beta\log\frac{p_{\theta}(x_{t}^{l}\!\mid x_{t+1}^{l},c)}{p_{\text{ref}}(x_{t}^{l}\!\mid x_{t+1}^{l},c)}\right)\right].] ℒDiffusion-DPO=−𝔼⁡[log⁡σ⁡(β​log⁡pθ​(xtw∣xt+1w,c)pref​(xtw∣xt+1w,c)−β​log⁡pθ​(xtl∣xt+1l,c)pref​(xtl∣xt+1l,c))].\mathcal{L}_{\text{Diffusion-DPO}}=-\;\mathbb{E}\!\left[\log\sigma\!\left(\beta\log\frac{p_{\theta}(x_{t}^{w}\!\mid x_{t+1}^{w},c)}{p_{\text{ref}}(x_{t}^{w}\!\mid x_{t+1}^{w},c)}-\beta\log\frac{p_{\theta}(x_{t}^{l}\!\mid x_{t+1}^{l},c)}{p_{\text{ref}}(x_{t}^{l}\!\mid x_{t+1}^{l},c)}\right)\right]. (7)
+
+0079 Under common parameterizations, Eq. 5 reduces to simple residual comparisons. For DDPM-style Gaussians Ho et al. (2020); Sohl-Dickstein et al. (2015), writing [TEX: \hat{\epsilon}_{\theta}=\epsilon_{\theta}(x_{t+1},c,t)] ϵ^θ=ϵθ​(xt+1,c,t)\hat{\epsilon}_{\theta}=\epsilon_{\theta}(x_{t+1},c,t) for the predicted noise, [TEX: \hat{\epsilon}_{\text{ref}}=\epsilon_{\text{ref}}(x_{t+1},c,t)] ϵ^ref=ϵref​(xt+1,c,t)\hat{\epsilon}_{\text{ref}}=\epsilon_{\text{ref}}(x_{t+1},c,t) for the reference noise and [TEX: \epsilon] ϵ\epsilon for the ground-truth noise that forms [TEX: x_{t}] xtx_{t}, the log-ratio can be expressed as:
+
+0080 [TEX: \log\frac{p_{\theta}(x_{t}\mid x_{t+1},c)}{p_{\text{ref}}(x_{t}\mid x_{t+1},c)}\propto-\tfrac{1}{2}\big\|\hat{\epsilon}_{\theta}-\epsilon\big\|_{2}^{2}+\tfrac{1}{2}\big\|\hat{\epsilon}_{\text{ref}}-\epsilon\big\|_{2}^{2}+\text{const},] log⁡pθ​(xt∣xt+1,c)pref​(xt∣xt+1,c)∝−12​‖ϵ^θ−ϵ‖22+12​‖ϵ^ref−ϵ‖22+const,\log\frac{p_{\theta}(x_{t}\mid x_{t+1},c)}{p_{\text{ref}}(x_{t}\mid x_{t+1},c)}\propto-\tfrac{1}{2}\big\|\hat{\epsilon}_{\theta}-\epsilon\big\|_{2}^{2}+\tfrac{1}{2}\big\|\hat{\epsilon}_{\text{ref}}-\epsilon\big\|_{2}^{2}+\text{const}, (8)
+
+0081 and an analogous expression holds for velocity or flow-matching parameterizations by replacing the noise residual with the corresponding target Liu et al. (2023). For notational brevity, we write the stepwise contrastive objective as [TEX: \mathcal{L}(x_{t+1},c,t)=\frac{1}{2}\|\epsilon_{\theta}(x_{t+1},c,t)-\epsilon\|_{2}^{2}-\frac{1}{2}\|\epsilon_{\text{ref}}(x_{t+1},c,t)-\epsilon\|_{2}^{2}] ℒ⁡(xt+1,c,t)=12​‖ϵθ​(xt+1,c,t)−ϵ‖22−12​‖ϵref​(xt+1,c,t)−ϵ‖22\mathcal{L}(x_{t+1},c,t)=\frac{1}{2}\|\epsilon_{\theta}(x_{t+1},c,t)-\epsilon\|_{2}^{2}-\frac{1}{2}\|\epsilon_{\text{ref}}(x_{t+1},c,t)-\epsilon\|_{2}^{2}. Hence, the winner and loser margin loss are defined as [TEX: \mathcal{L}^{w}=\mathcal{L}(x_{t+1}^{w},c,t)] ℒw=ℒ⁡(xt+1w,c,t)\mathcal{L}^{w}=\mathcal{L}(x_{t+1}^{w},c,t) and [TEX: \mathcal{L}^{l}=\mathcal{L}(x_{t+1}^{l},c,t)] ℒl=ℒ⁡(xt+1l,c,t)\mathcal{L}^{l}=\mathcal{L}(x_{t+1}^{l},c,t), respectively. Substituting Eq. 8 into Eq. 7 gives the training loss
+
+0082 [TEX: \mathcal{\hat{L}}_{\text{Diffusion-DPO}}=-\,\mathbb{E}_{t\sim\text{Uniform}\{0,\ldots,T-1\},\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I}),(c,x_{0}^{w},x_{0}^{l})\sim\mathcal{D}}\!\left[\log\sigma\!\Big(-\beta\,(\mathcal{L}^{w}-\mathcal{L}^{l})\Big)\right],] ℒ^Diffusion-DPO=−𝔼t∼Uniform​{0,…,T−1},ϵ∼𝒩⁡(𝟎,𝐈),(c,x0w,x0l)∼𝒟​[log⁡σ⁡(−β⁡(ℒw−ℒl))],\mathcal{\hat{L}}_{\text{Diffusion-DPO}}=-\,\mathbb{E}_{t\sim\text{Uniform}\{0,\ldots,T-1\},\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I}),(c,x_{0}^{w},x_{0}^{l})\sim\mathcal{D}}\!\left[\log\sigma\!\Big(-\beta\,(\mathcal{L}^{w}-\mathcal{L}^{l})\Big)\right], (9)
+
+0083 where [TEX: \mathcal{D}=\{(c,x_{0}^{w},x_{0}^{l})\}] 𝒟={(c,x0w,x0l)}\mathcal{D}=\{(c,x_{0}^{w},x_{0}^{l})\} denotes the DPO training dataset.
+
+0084 Limitations of Standard DPO.
+
+0085 Substituting Eq. 8 into Eq. 7 yields an implementable objective whose inner term is the per-step error difference between winner and loser branches. Diffusion–DPO Wallace et al. (2024) thus encourages decreasing the winner’s prediction error while increasing the loser’s at the same timestep. However, this objective does not guarantee a monotonic decrease of the winner loss. Empirically, over-penalizing the loser can also worsen the preferred sample. In the left part of Fig. 1, the margin [TEX: \mathcal{L}^{w}-\mathcal{L}^{l}] ℒw−ℒl\mathcal{L}^{w}-\mathcal{L}^{l} becomes increasingly negative, yet both [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} and [TEX: \mathcal{L}^{l}] ℒl\mathcal{L}^{l} increase, indicating degradation of absolute performance and potential instability or collapse. This exposes a gap between relative alignment (widening the margin) and absolute error control (preserving the preferred sample). The difficulty is that the winner and loser gradients are misaligned and vary across timesteps. We therefore introduce a simple stepwise update that, to first order, guarantees the preferred loss does not increase at each step while still promoting margin expansion.
+
+0086 4 Method: Diffusion-SDPO (Safe DPO)
+
+0087 We propose Diffusion-SDPO, a novel preference optimization scheme that adds a safety guard to the DPO update. The method adaptively scales the influence of the loser branch by a time-dependent factor [TEX: \lambda_{t}] λt\lambda_{t} so that the preferred sample’s loss [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} does not increase after each parameter update. In practice, we follow the standard Diffusion–DPO pipeline: given a prompt [TEX: c] cc and a pair [TEX: (x_{0}^{w},x_{0}^{l})] (x0w,x0l)(x_{0}^{w},x_{0}^{l}), we compute the per-sample losses [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} and [TEX: \mathcal{L}^{l}] ℒl\mathcal{L}^{l} at the same diffusion time [TEX: t] tt, and then modify the backpropagated update by multiplying the loser-branch gradient by the safety factor to enforce a safe update condition. This directly addresses the limitation discussed above, because preventing any increase in the preferred loss ensures that preference-driven updates do not degrade the preferred output while still improving the preference margin.
+
+0088 4.1 Safe Update via First-Order Approximation
+
+0089 Our objective is to ensure that a gradient update driven by the preference loss (cf. Eq. 7) does not increase the winner’s loss. For clarity of exposition, consider a linearized preference objective combining the two branches:22 2 In practice, the actual Diffusion-DPO gradient (Eq. 6) includes a logistic scaling factor [TEX: \sigma(\cdot)] σ⁡(⋅)\sigma(\cdot) that multiplies the winner and loser gradients equally, thus not altering the update direction. We therefore analyze the simpler weighted difference objective that captures the same first-order direction.
+
+0090 [TEX: \mathcal{L}^{\text{pref}}(\theta)=\mathcal{L}^{w}(\theta)-\lambda\cdot\mathcal{L}^{l}(\theta),] ℒpref​(θ)=ℒw​(θ)−λ⋅ℒl​(θ),\mathcal{L}^{\text{pref}}(\theta)=\mathcal{L}^{w}(\theta)-\lambda\cdot\mathcal{L}^{l}(\theta), (10)
+
+0091 where [TEX: \lambda>0] λ>0\lambda>0 is a scalar that adjusts the relative weight on the loser’s loss. Setting [TEX: \lambda=1] λ=1\lambda=1 recovers the intuitive gradient direction of standard DPO (decrease [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w}, increase [TEX: \mathcal{L}^{l}] ℒl\mathcal{L}^{l}), while [TEX: \lambda>1] λ>1\lambda>1 would place even more emphasis on penalizing the loser. Our goal is to find an upper bound on [TEX: \lambda] λ\lambda that guarantees [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} will not increase for an infinitesimal gradient step on [TEX: \mathcal{L}^{\text{pref}}] ℒpref\mathcal{L}^{\text{pref}}.
+
+0092 Let [TEX: \nabla_{\theta}\mathcal{L}^{w}] ∇θℒw\nabla_{\theta}\mathcal{L}^{w} and [TEX: \nabla_{\theta}\mathcal{L}^{l}] ∇θℒl\nabla_{\theta}\mathcal{L}^{l} denote the gradients of the winner and loser losses, respectively. A gradient descent step of size [TEX: \eta] η\eta on Eq. 10 gives the parameter update:
+
+0093 [TEX: \Delta\theta=-\eta\cdot\nabla_{\theta}\mathcal{L}^{\text{pref}}=-\eta\Big(\nabla_{\theta}\mathcal{L}^{w}-\lambda\nabla_{\theta}\mathcal{L}^{l}\Big).] Δθ=−η⋅∇θℒpref=−η(∇θℒw−λ∇θℒl).\Delta\theta=-\eta\cdot\nabla_{\theta}\mathcal{L}^{\text{pref}}=-\eta\Big(\nabla_{\theta}\mathcal{L}^{w}-\lambda\nabla_{\theta}\mathcal{L}^{l}\Big). (11)
+
+0094 The first-order change in the winner’s loss can be approximated by a Taylor expansion:
+
+0095 [TEX: \Delta\mathcal{L}^{w}\approx\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\Delta\theta=-\eta\Big(\|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}-\lambda\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}\Big).] Δ​ℒw≈∇θℒw⊤​Δ​θ=−η⁡(‖∇θℒw‖22−λ​∇θℒw⊤​∇θℒl).\Delta\mathcal{L}^{w}\approx\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\Delta\theta=-\eta\Big(\|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}-\lambda\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}\Big). (12)
+
+0096 To prevent increase in [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w}, we require [TEX: \Delta\mathcal{L}^{w}\leq 0] Δ​ℒw≤0\Delta\mathcal{L}^{w}\leq 0, i.e., [TEX: \nabla_{\theta}{\mathcal{L}^{w}}^{\top}\Delta\theta\leq 0] ∇θℒw⊤​Δ​θ≤0\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\Delta\theta\leq 0. Ignoring the trivial positive factor [TEX: \eta] η\eta, the safety condition becomes:
+
+0097 [TEX: \|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}-\lambda\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}\geq 0.] ‖∇θℒw‖22−λ​∇θℒw⊤​∇θℒl≥0.\|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}-\lambda\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}\geq 0. (13)
+
+0098 Solving for [TEX: \lambda] λ\lambda yields a bound on the allowable loser weight:
+
+0099 [TEX: \lambda\leq\frac{\|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}}{\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}}.] λ≤‖∇θℒw‖22∇θℒw⊤​∇θℒl.\lambda\leq\frac{\|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}}{\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}}. (14)
+
+0100 Notably, if the dot product [TEX: \nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}] ∇θℒw⊤​∇θℒl\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l} is negative or zero, then Eq. 13 is automatically satisfied for any [TEX: \lambda\geq 0] λ≥0\lambda\geq 0. In those cases, the update is intrinsically safe: the loser branch either helps reduce [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} or affects orthogonal parameter directions. The problematic scenario is when [TEX: \nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}>0] ∇θℒw⊤​∇θℒl>0\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}>0, i.e., the loser’s gradient has a component that would raise the winner’s loss. Eq. 14 then yields a finite positive [TEX: \lambda] λ\lambda threshold. Any choice of [TEX: \lambda] λ\lambda above this threshold would violate the safety inequality, leading to [TEX: \Delta\mathcal{L}^{w}>0] Δ​ℒw>0\Delta\mathcal{L}^{w}>0 to first order. Conversely, choosing [TEX: \lambda] λ\lambda at or below this threshold ensures [TEX: \Delta\mathcal{L}^{w}\approx 0] Δ​ℒw≈0\Delta\mathcal{L}^{w}\approx 0 or negative, guaranteeing that the winner’s loss does not increase.
+
+0101 4.2 Closed-Form Safeguard in Output Space
+
+0102 Directly evaluating the parameter-space bound in Eq. 14 is infeasible for a high-dimensional model, since it would require computing and storing the full gradients [TEX: \nabla_{\theta}\mathcal{L}^{w}] ∇θℒw\nabla_{\theta}\mathcal{L}^{w} and [TEX: \nabla_{\theta}\mathcal{L}^{l}] ∇θℒl\nabla_{\theta}\mathcal{L}^{l} just to take their dot product. However, we can derive a convenient proxy by considering gradients in the model’s output space. Modern diffusion models predict a noise or image tensor as output, and the training loss (e.g., a denoising score-matching loss Ho et al. (2020)) is defined on this output. Let [TEX: o^{w}] owo^{w} and [TEX: o^{l}] olo^{l} denote the model’s output activations for the winner and loser branches respectively (for example, [TEX: o] oo could be the predicted noise residual at a certain diffusion step). Using the chain rule, we have [TEX: \nabla_{\theta}\mathcal{L}^{w}={J^{w}}^{\top}\nabla_{o}\mathcal{L}^{w}] ∇θℒw=Jw⊤​∇oℒw\nabla_{\theta}\mathcal{L}^{w}={J^{w}}^{\top}\nabla_{o}\mathcal{L}^{w} and [TEX: \nabla_{\theta}\mathcal{L}^{l}={J^{l}}^{\top}\nabla_{o}\mathcal{L}^{l}] ∇θℒl=Jl⊤​∇oℒl\nabla_{\theta}\mathcal{L}^{l}={J^{l}}^{\top}\nabla_{o}\mathcal{L}^{l}, where [TEX: J] JJ is the Jacobian [TEX: \partial o/\partial\theta] ∂o/∂θ\partial o/\partial\theta and [TEX: \nabla_{o}\mathcal{L}] ∇oℒ\nabla_{o}\mathcal{L} is the gradient of the loss with respect to the model output. The term [TEX: \nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}] ∇θℒw⊤​∇θℒl\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l} can then be written as:
+
+0103 [TEX: \nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}=(\nabla_{o}\mathcal{L}^{w})^{\top}\big(J^{w}{J^{l}}^{\top}\big)(\nabla_{o}\mathcal{L}^{l}).] ∇θℒw⊤​∇θℒl=(∇oℒw)⊤​(Jw​Jl⊤)​(∇oℒl).\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}=(\nabla_{o}\mathcal{L}^{w})^{\top}\big(J^{w}{J^{l}}^{\top}\big)(\nabla_{o}\mathcal{L}^{l}). (15)
+
+0104 If we assume a local near-isometry, namely [TEX: J^{w}{J^{l}}^{\top}\approx I] Jw​Jl⊤≈IJ^{w}{J^{l}}^{\top}\approx I (see Sec. A for more details), then the parameter-space inner product is well approximated by the Euclidean dot product in output space, [TEX: (\nabla_{o}\mathcal{L}^{w})^{\top}(\nabla_{o}\mathcal{L}^{l})] (∇oℒw)⊤​(∇oℒl)(\nabla_{o}\mathcal{L}^{w})^{\top}(\nabla_{o}\mathcal{L}^{l}). Let [TEX: g^{w}=\nabla_{o}\mathcal{L}^{w}] gw=∇oℒwg^{w}=\nabla_{o}\mathcal{L}^{w} and [TEX: g^{l}=\nabla_{o}\mathcal{L}^{l}] gl=∇oℒlg^{l}=\nabla_{o}\mathcal{L}^{l} denote the output-space gradients for the winner and the loser. We then define the safe step-size as:
+
+0105 [TEX: \lambda_{\text{safe}}:=\frac{\|g^{w}\|_{2}^{2}}{{g^{w}}^{\top}g^{l}},] λsafe:=‖gw‖22gw⊤​gl,\lambda_{\text{safe}}:=\frac{\|g^{w}\|_{2}^{2}}{{g^{w}}^{\top}g^{l}}, (16)
+
+0106 if [TEX: {g^{w}}^{\top}g^{l}>0] gw⊤​gl>0{g^{w}}^{\top}g^{l}>0, and we set [TEX: \lambda_{\text{safe}}=+\infty] λsafe=+∞\lambda_{\text{safe}}=+\infty (i.e., impose no cap on [TEX: \lambda] λ\lambda) if [TEX: {g^{w}}^{\top}g^{l}\leq 0] gw⊤​gl≤0{g^{w}}^{\top}g^{l}\leq 0. In words, [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} is a closed-form upper bound on the loser weight based on output-space gradients. It is computed cheaply per batch by taking the dot product of the two model-output error signals. Whenever the loser’s error vector has a positive correlation with the winner’s error vector ( [TEX: {g^{w}}^{\top}g^{l}>0] gw⊤​gl>0{g^{w}}^{\top}g^{l}>0), [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} provides a finite limit to how strongly we can apply the loser’s gradient without risking an increase in the winner’s loss. On the other hand, if the errors are orthogonal or negatively correlated ( [TEX: {g^{w}}^{\top}g^{l}\leq 0] gw⊤​gl≤0{g^{w}}^{\top}g^{l}\leq 0), the winner is not threatened by the loser’s update.
+
+0107 Algorithm 1 Diffusion-SDPO: Winner-preserving scaling for DPO-style diffusion training Input: DPO dataset [TEX: \mathcal{D}=\{(c,x_{0}^{w},x_{0}^{l})\}] 𝒟={(c,x0w,x0l)}\mathcal{D}=\{(c,x_{0}^{w},x_{0}^{l})\}; model [TEX: \epsilon_{\theta}] ϵθ\epsilon_{\theta}; reference [TEX: \epsilon_{\text{ref}}] ϵref\epsilon_{\text{ref}}; safety slack [TEX: \mu\!\in\![0,1]] μ∈[0,1]\mu\!\in\![0,1]; schedule length (timesteps) [TEX: T] TT; learning rate [TEX: \eta] η\eta. while not converged do 1. Sample [TEX: t\sim\mathrm{Uniform}\{0,\dots,T-1\},\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I}),(c,x_{0}^{w},x_{0}^{l})\sim\mathcal{D}] t∼Uniform⁡{0,…,T−1},ϵ∼𝒩⁡(𝟎,𝐈),(c,x0w,x0l)∼𝒟t\sim\mathrm{Uniform}\{0,\dots,T-1\},\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I}),(c,x_{0}^{w},x_{0}^{l})\sim\mathcal{D}. 2. Get [TEX: (x_{t+1}^{w},x_{t+1}^{l})] (xt+1w,xt+1l)(x_{t+1}^{w},x_{t+1}^{l}) from Eq. 2 and compute [TEX: \hat{\epsilon}^{w}_{\theta}=\epsilon_{\theta}(x_{t+1}^{w},c,t),\hat{\epsilon}^{l}_{\theta}=\epsilon_{\theta}(x_{t+1}^{l},c,t),\hat{\epsilon}^{w}_{\text{ref}}=\epsilon_{\text{ref}}(x_{t+1}^{w},c,t),\hat{\epsilon}^{l}_{\text{ref}}=\epsilon_{\text{ref}}(x_{t+1}^{l},c,t)] ϵ^θw=ϵθ​(xt+1w,c,t),ϵ^θl=ϵθ​(xt+1l,c,t),ϵ^refw=ϵref​(xt+1w,c,t),ϵ^refl=ϵref​(xt+1l,c,t)\hat{\epsilon}^{w}_{\theta}=\epsilon_{\theta}(x_{t+1}^{w},c,t),\hat{\epsilon}^{l}_{\theta}=\epsilon_{\theta}(x_{t+1}^{l},c,t),\hat{\epsilon}^{w}_{\text{ref}}=\epsilon_{\text{ref}}(x_{t+1}^{w},c,t),\hat{\epsilon}^{l}_{\text{ref}}=\epsilon_{\text{ref}}(x_{t+1}^{l},c,t). 3. Get per-branch residual objectives:
+
+0108 [TEX: \mathcal{L}^{w}=\tfrac{1}{2}\|\hat{\epsilon}^{w}_{\theta}-\epsilon\|_{2}^{2}-\tfrac{1}{2}\|\hat{\epsilon}^{w}_{\text{ref}}-\epsilon\|_{2}^{2},\quad\mathcal{L}^{l}=\tfrac{1}{2}\|\hat{\epsilon}^{l}_{\theta}-\epsilon\|_{2}^{2}-\tfrac{1}{2}\|\hat{\epsilon}^{l}_{\text{ref}}-\epsilon\|_{2}^{2}.] ℒw=12​‖ϵ^θw−ϵ‖22−12​‖ϵ^refw−ϵ‖22,ℒl=12​‖ϵ^θl−ϵ‖22−12​‖ϵ^refl−ϵ‖22.\mathcal{L}^{w}=\tfrac{1}{2}\|\hat{\epsilon}^{w}_{\theta}-\epsilon\|_{2}^{2}-\tfrac{1}{2}\|\hat{\epsilon}^{w}_{\text{ref}}-\epsilon\|_{2}^{2},\quad\mathcal{L}^{l}=\tfrac{1}{2}\|\hat{\epsilon}^{l}_{\theta}-\epsilon\|_{2}^{2}-\tfrac{1}{2}\|\hat{\epsilon}^{l}_{\text{ref}}-\epsilon\|_{2}^{2}.
+
+0109 4. Compute [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} using Eq. 17: [TEX: \displaystyle\lambda_{\text{safe}}=(1-\mu)\|g^{w}\|_{2}^{2}/{g^{w}}^{\top}g^{l}] λsafe=(1−μ)​‖gw‖22/gw⊤​gl\displaystyle\lambda_{\text{safe}}=(1-\mu)\|g^{w}\|_{2}^{2}/{g^{w}}^{\top}g^{l}. 5. Scale only loser gradients: [TEX: \;\mathcal{L}^{l}_{\text{scaled}}=\mathcal{L}^{l}_{\text{detach}}+\lambda_{\text{safe}}\big(\mathcal{L}^{l}-\mathcal{L}^{l}_{\text{detach}}\big)] ℒscaledl=ℒdetachl+λsafe​(ℒl−ℒdetachl)\;\mathcal{L}^{l}_{\text{scaled}}=\mathcal{L}^{l}_{\text{detach}}+\lambda_{\text{safe}}\big(\mathcal{L}^{l}-\mathcal{L}^{l}_{\text{detach}}\big). 5.Mark: [TEX: \mathcal{L}^{l}_{\text{detach}}] ℒdetachl\mathcal{L}^{l}_{\text{detach}} is a copy of [TEX: \mathcal{L}^{l}] ℒl\mathcal{L}^{l} with gradients detached (no gradient flow). 6. Build loss using Eq. 9: [TEX: \mathcal{L}_{\text{DPO}}=-\log\sigma\left(-\beta(\mathcal{L}^{w}-\mathcal{L}^{l}_{\text{scaled}})\right)] ℒDPO=−log⁡σ⁡(−β⁡(ℒw−ℒscaledl))\mathcal{L}_{\text{DPO}}=-\log\sigma\left(-\beta(\mathcal{L}^{w}-\mathcal{L}^{l}_{\text{scaled}})\right). 7. Update [TEX: \theta\leftarrow\theta-\eta\,\nabla_{\theta}\,\mathcal{L}_{\text{DPO}}] θ←θ−η​∇θℒDPO\theta\leftarrow\theta-\eta\,\nabla_{\theta}\,\mathcal{L}_{\text{DPO}}. Output: Finetuned model [TEX: \epsilon_{\theta}] ϵθ\epsilon_{\theta}.
+
+0110 4.3 Training with Diffusion-SDPO
+
+0111 At each iteration, we use preference pairs with a shared prompt [TEX: c] cc and diffusion step [TEX: t] tt. Two forward passes yield the per-step losses [TEX: (\mathcal{L}^{w},\mathcal{L}^{l})] (ℒw,ℒl)(\mathcal{L}^{w},\mathcal{L}^{l}) and the corresponding output-space gradients [TEX: (g^{w},g^{l})] (gw,gl)(g^{w},g^{l}). We set the safeguard
+
+0112 [TEX: \lambda_{\text{safe}}=\frac{(1-\mu)\,\|g^{w}\|_{2}^{2}}{{g^{w}}^{\top}g^{l}},] λsafe=(1−μ)​‖gw‖22gw⊤​gl,\lambda_{\text{safe}}=\frac{(1-\mu)\,\|g^{w}\|_{2}^{2}}{{g^{w}}^{\top}g^{l}}, (17)
+
+0113 and clip it to [TEX: [0,1]] [0,1][0,1] for stability (if [TEX: {g^{w}}^{\top}g^{l}\leq 0] gw⊤​gl≤0{g^{w}}^{\top}g^{l}\leq 0, we set [TEX: \lambda_{\text{safe}}=1] λsafe=1\lambda_{\text{safe}}=1). Here [TEX: \mu\!\in\![0,1]] μ∈[0,1]\mu\!\in\![0,1] is a safety slack to offset curvature and mini-batch noise in the first-order estimate (see Sec. B for more details). Any [TEX: \lambda<\lambda_{\text{safe}}] λ<λsafe\lambda<\lambda_{\text{safe}} ensures [TEX: \|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}-\lambda\,\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}>0] ‖∇θℒw‖22−λ​∇θℒw⊤​∇θℒl>0\|\nabla_{\theta}\mathcal{L}^{w}\|_{2}^{2}-\lambda\,\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}>0, hence [TEX: \Delta\mathcal{L}^{w}<0] Δ​ℒw<0\Delta\mathcal{L}^{w}<0 and the winner loss strictly decreases. For the logistic DPO objective, we implement this by scaling the backpropagated loser gradient with [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}}. Algorithm 1 summarizes the procedure to integrate SDPO into Diffusion-DPO.
+
+0114 5 Experiments
+
+0115 5.1 Experimental Setting
+
+0116 Datasets and Models.
+
+0117 Following Zhu et al. (2025); Li et al. (2025a), we finetune Stable Diffusion 1.5 (SD1.5) and SDXL on preference pairs from Pick-a-Pic V2 (Pick V2) Kirstain et al. (2023) training set. For evaluation, we use the test prompts from Pick V2, HPS V2 Wu et al. (2023), and PartiPrompts Yu et al. (2022). Beyond SD1.5 and SDXL, we also conduct experiments on Ovis-U1 Wang et al. (2025a) (3.6B), a unified model for text-to-image synthesis and image editing. To enable DPO finetuning on Ovis-U1, we construct a mixed preference corpus that integrates text-to-image and editing pairs, totaling about 33K pairs.
+
+0118 Training Details and Baselines.
+
+0119 We integrate SDPO into Diffusion-DPO Wallace et al. (2024), DSPO Zhu et al. (2025), and DMPO Li et al. (2025a) implementations and keep their official hyperparameters. All models are finetuned for 2000 steps with a global batch size of 2048. The learning rate is [TEX: 1\times 10^{-8}] 1×10−81\times 10^{-8} for SD1.5 and [TEX: 1\times 10^{-9}] 1×10−91\times 10^{-9} for SDXL. For the safeguard coefficient [TEX: \mu] μ\mu, on SD 1.5 we set [TEX: 0.9] 0.90.9 for Diffusion-DPO+SDPO and DMPO+SDPO, [TEX: 0.2] 0.20.2 for DSPO+SDPO. On SDXL, [TEX: \mu] μ\mu is fixed as [TEX: 0.6] 0.60.6 for all variants. We compare against several baselines: the original pretrained SD1.5 and SDXL, supervised finetuning (SFT), Diffusion-KTO Li et al. (2025b), MaPO Hong et al. (2025), DPOP Pal et al. (2024), and original Diffusion-DPO, DSPO, DMPO. For baselines we follow a strict hierarchy. If official checkpoints are publicly available, we evaluate those directly. If checkpoints are unavailable but official code exists, we run the released implementation with the authors’ recommended settings. If neither is available, we reimplement the method from the paper.
+
+0120 Evaluation.
+
+0121 We evaluate models on automatic preference metrics, including PickScore Kirstain et al. (2023), HPS V2 Wu et al. (2023), LAION Aesthetic Classifier Schuhmann et al. (2022), CLIP Radford et al. (2021) and ImageReward Xu et al. (2024) scores. Sampling uses a guidance scale of 7.5 and 50 denoising steps. For Ovis-U1, we additionally evaluate structured text-to-image alignment on GenEval Ghosh et al. (2023) and DPG-Bench Hu et al. (2024), as well as image-editing performance on ImgEdit Ye et al. (2025) and GEdit-EN Liu et al. (2025).
+
+0122 Table 1: Reward score comparison on the HPS V2 with SD 1.5. Rows labeled “+ SDPO” report the performance obtained by applying our SDPO to the corresponding base method in the preceding row. †: results from our implementation due to the lack of official code. Best results are in bold. Owing to space constraints, the full table is provided in the appendix (Table 6).
+
+0123 Method PickScore( [TEX: \uparrow] ↑\uparrow) 0 HPS( [TEX: \uparrow] ↑\uparrow) 0 Aesthetics( [TEX: \uparrow] ↑\uparrow) 0 CLIP( [TEX: \uparrow] ↑\uparrow) 0 Image Reward( [TEX: \uparrow] ↑\uparrow)
+
+0124 SD 1.5 0.2088 0.2697 5.4933 0.3480 -0.0469
+
+0125 SFT 0.2168 0.2838 5.7851 0.3591 0.6619
+
+0126 Diff.-KTO 0.2164 0.2766 5.6288 0.3420 0.5593
+
+0127 MaPO† 0.2124 0.2760 5.6890 0.3528 0.3308
+
+0128 DPOP† 0.2144 0.2780 5.7071 0.3563 0.3735
+
+0129 Diff.-DPO 0.2131 0.2743 5.6639 0.3552 0.1705
+
+0130 + SDPO 0.2174 0.2827 5.8744 0.3600 0.6211
+
+0131 DSPO 0.2168 0.2837 5.8346 0.3598 0.6483
+
+0132 + SDPO 0.2172 0.2847 5.8474 0.3586 0.6578
+
+0133 DMPO† 0.2131 0.2766 5.6538 0.3551 0.3171
+
+0134 + SDPO 0.2182 0.2848 5.8574 0.3612 0.7061
+
+0135 Table 2: Average win rate comparison (%) over the HPS V2 using SD 1.5. Each row reports Model 1 vs. Model 2 on identical prompts. The upper block summarizes SDPO augmentation results (base + SDPO vs. base), and the lower block compares each model against SD 1.5. Values [TEX: >50\%] >50%>50\% indicate that Model 1 generally outperforms Model 2.
+
+0136 Model 1 Model 2 Pick HPS V2 Aesth. CLIP ImageReward Mean
+
+0137 SDPO augmentation effect (base+SDPO vs base)
+
+0138 Diff.-DPO + SDPO Diff.-DPO 66.12 78.62 70.62 52.50 71.62 67.90
+
+0139 DSPO + SDPO DSPO 52.62 53.00 53.25 48.50 52.38 51.95
+
+0140 DMPO + SDPO DMPO 73.50 79.25 67.12 53.12 71.50 68.90
+
+0141 Versus SD 1.5
+
+0142 Diff.-DPO SD 1.5 76.38 69.50 66.88 57.50 63.50 66.75
+
+0143 Diff.-DPO + SDPO SD 1.5 80.75 86.25 83.38 56.88 79.25 77.30
+
+0144 DSPO SD 1.5 78.38 86.00 78.75 58.88 79.75 76.35
+
+0145 DSPO + SDPO SD 1.5 81.75 89.75 79.12 56.75 80.12 77.50
+
+0146 DMPO SD 1.5 68.50 74.50 68.38 53.00 69.88 66.85
+
+0147 DMPO + SDPO SD 1.5 82.25 88.12 79.25 58.38 81.75 77.95
+
+0148 5.2 Main Results
+
+0149 Table 1 shows that augmenting Diffusion-DPO, DSPO, and DMPO with SDPO consistently improves automatic reward metrics under SD 1.5, with DMPO+SDPO typically achieving the best overall scores. Win-rate results on SD 1.5 (Table 2) further confirm that each base method benefits from SDPO and that SDPO variants also outperform the SD 1.5 baseline, indicating stronger preference alignment without quality loss. On SDXL (Table 3), gains are more moderate yet consistent, suggesting reliable scaling to larger backbones. Finally, on the unified Ovis-U1 model (Table 4), SDPO yields clear improvements in preference metrics and editing scores, highlighting effectiveness for large-scale unified generation and editing. Fig. 2 compares SD 1.5 and aligned variants. While naive Diffusion-DPO can enlarge preference margins at the expense of fidelity, our safeguarded integrations preserve details and improve prompt adherence across diverse prompts. The visual evidence aligns with the quantitative trends, indicating that SDPO stabilizes optimization and enhances perceptual quality. See Sec. D for more results.
+
+0150 Table 3: Average win rate comparison (%) over the HPS V2 using SDXL.
+
+0151 Model 1 Model 2 Pick HPS V2 Aesth. CLIP ImageReward Mean
+
+0152 SDPO augmentation effect (base+SDPO vs base)
+
+0153 Diff.-DPO + SDPO Diff.-DPO 64.62 53.37 47.75 57.75 51.88 55.08
+
+0154 DSPO + SDPO DSPO 64.25 62.62 59.75 48.62 58.13 58.67
+
+0155 DMPO + SDPO DMPO 55.88 53.75 52.25 55.50 56.00 54.68
+
+0156 Versus SDXL
+
+0157 Diff.-DPO SDXL 48.25 63.38 52.50 48.38 59.13 54.33
+
+0158 Diff.-DPO + SDPO SDXL 59.25 66.75 49.12 55.00 58.00 57.63
+
+0159 DSPO SDXL 37.88 57.00 40.25 55.63 56.87 49.53
+
+0160 DSPO + SDPO SDXL 54.63 68.00 44.62 55.00 65.12 57.47
+
+0161 DMPO SDXL 58.63 64.88 46.00 53.62 62.00 57.03
+
+0162 DMPO + SDPO SDXL 60.88 68.50 47.63 58.38 68.63 60.80
+
+0163 Table 4: Comparison of Ovis-U1 Wang et al. (2025a) variants on preference, structured alignment, and image editing benchmarks. Higher is better ( [TEX: \uparrow] ↑\uparrow). SDPO is particularly effective for preference alignment in large-scale models.
+
+0164 Model Preference Eval ( [TEX: \uparrow] ↑\uparrow) Structured Alignment Eval ( [TEX: \uparrow] ↑\uparrow) Image Editing ( [TEX: \uparrow] ↑\uparrow)
+
+0165 CLIP HPS V2 GenEval DPG-Bench ImgEdit GEdit-EN
+
+0166 Ovis-U1 0.3188 0.2986 0.89 83.72 4.00 6.42
+
+0167 Ovis-U1 + DPO 0.3192 0.2997 0.88 83.78 4.01 6.43
+
+0168 Ovis-U1 + SDPO 0.3201 0.3082 0.89 84.84 4.11 6.60
+
+0169 Figure 2: Qualitative comparison of different methods using SD 1.5. Prompt: 1) The Little Prince and the fox in a Tim Burton style artwork. 2) A futuristic modern house on a floating rock island surrounded by waterfalls, moons, and stars on an alien planet. See Sec. D for more results.
+
+0170 5.3 Ablation Study
+
+0171 Table 5: Ablation study on winner-preserving rules. Model: SD 1.5. Prompts: HPS V2. [TEX: \ddagger] ‡\ddagger: fixed [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} is used in SDPO.
+
+0172 Method PickScore ( [TEX: \uparrow] ↑\uparrow) HPS V2 ( [TEX: \uparrow] ↑\uparrow)
+
+0173 MaPO 0.2124 0.2760
+
+0174 DPOP 0.2144 0.2780
+
+0175 Diff.-DPO+SDPO‡ 0.2158 0.2803
+
+0176 Diff.-DPO+SDPO 0.2174 0.2827
+
+0177 Figure 3: Training dynamics across three objectives with and without SDPO on SD 1.5.
+
+0178 Modular Ablation.
+
+0179 Table 5 compares winner–preserving strategies embedded in MaPO, DPOP, and our SDPO. MaPO introduces a fixed-weight winner loss but omits the reference model, undermining calibration of absolute error. DPOP protects the winner via thresholded update filtering, but its design for autoregressive LLMs creates a modality gap for diffusion models. SDPO addresses both issues by preserving the winner through a safeguard that rescales the loser update by [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} chosen from the output space based on directional alignment. The fixed– [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} variant already improves over MaPO and DPOP, and the dynamic choice yields further gains. These improvements support the hypothesis that output–space selection of [TEX: \lambda_{\text{safe}}] λsafe\lambda_{\text{safe}} stabilizes the winner while maintaining pressure to enlarge the preference margin.
+
+0180 Why does SDPO generalize across DPO variants?
+
+0181 Fig. 3 contrasts the training dynamics of Diff.-DPO, DSPO, and DMPO with or without SDPO. Without SDPO, [TEX: \mathcal{L}^{w}-\mathcal{L}^{l}] ℒw−ℒl\mathcal{L}^{w}-\mathcal{L}^{l} decreases as expected, whereas [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} remains nondecreasing and drifts upward in Diff.-DPO and DMPO, indicating unstable optimization. With SDPO, [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} drops early and remains low, [TEX: \mathcal{L}^{l}] ℒl\mathcal{L}^{l} declines smoothly without overshoot, and [TEX: \mathcal{L}^{w}-\mathcal{L}^{l}] ℒw−ℒl\mathcal{L}^{w}-\mathcal{L}^{l} decreases steadily to a plateau. We observe a shared qualitative profile across the three SDPO-augmented settings: after basic rescaling, trajectories from different objectives largely overlap. [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} follows a monotone, fast-then-slow descent, [TEX: \mathcal{L}^{l}] ℒl\mathcal{L}^{l} descends smoothly, and their gap grows in a stable manner across timesteps. This empirical regularity suggests that SDPO successfully corrects harmful update directions and magnitudes by acting on gradient geometry rather than on a particular objective form, thereby normalizing training dynamics across DPO variants, preserving the preferred branch, and stabilizing preference alignment.
+
+0182 Sensitivity of Hyperparameters.
+
+0183 Fig. 4 shows that both HPS V2 and PickScore vary smoothly with [TEX: \mu] μ\mu and peak at moderate values, indicating low sensitivity. On SDXL, all SDPO-augmented objectives achieve near-optimal performance around [TEX: \mu\!\approx\!0.6] μ≈0.6\mu\!\approx\!0.6 with flat neighborhoods. On SD 1.5, Diffusion-DPO + SDPO and DMPO + SDPO peak near [TEX: \mu\!\approx\!0.9] μ≈0.9\mu\!\approx\!0.9, while DSPO + SDPO peaks near [TEX: \mu\!\approx\!0.2] μ≈0.2\mu\!\approx\!0.2. This aligns with Fig. 3, where DSPO already shows stable decreases in [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} and [TEX: \mathcal{L}^{l}] ℒl\mathcal{L}^{l}, requiring only a small safeguard. Therefore, by default, [TEX: \mu] μ\mu is set to 0.6 on SDXL for all objectives, while on SD 1.5 it is 0.9 for Diffusion-DPO/DMPO and 0.2 for DSPO.
+
+0184 6 Conclusions and Limitations
+
+0185 In this paper, we presented Diffusion-SDPO, a safeguarded preference optimization scheme that stabilizes DPO-style diffusion finetuning by preserving the preferred branch while improving preference matching. The method scales the loser gradient by its alignment with the winner and guarantees, to first order, that the winner’s reconstruction loss does not increase. Across SD 1.5, SDXL, and Ovis-U1, our method yields consistent improvements on automated preference, aesthetic, and prompt-alignment metrics with negligible computational overhead, while remaining model-agnostic, straightforward to implement, and applicable to multiple DPO variants. However, the guarantee holds only at first order, so strong curvature in the loss landscape degrades it. Future work includes second-order or trust-region safeguards, automatic or data-driven tuning of [TEX: \mu] μ\mu, extensions to autoregressive preference settings.
+
+0186 Reproducibility Statement
+
+0187 All datasets and base models used in this work are publicly available except for a small mixed preference set that we curate from publicly accessible sources and use only for the Ovis-U1 experiments. Sec. 5.1 details the models, datasets, as well as the complete training and evaluation protocols. Sec. 5.3 reports ablations and sensitivity analyses. Core results on SD 1.5 and SDXL rely solely on public data and base models. The unified Ovis-U1 model exhibits empirical trends consistent with results from SD 1.5 and SDXL. With the documented settings, hyperparameters, and evaluation procedures, independent researchers can reproduce the SD 1.5 and SDXL results using public resources.
+
+0188 Ethics Statement
+
+0189 We adhere to the ICLR Code of Ethics. Our experiments rely primarily on public datasets and model releases. For one unified model variant, we curated a small mixed preference set from publicly accessible sources and applied basic filtering for unsafe content where practicable. No human-subjects studies were conducted and, to our knowledge, no personally identifiable information was processed, so institutional review was not required.
+
+0190 References
+
+0191 Bradley and Terry (1952) R. A. Bradley and M. E. Terry Rank analysis of incomplete block designs: i. the method of paired comparisons. Biometrika 39 (3/4), pp. 324–345. Cited by: §3.
+
+0192 Cho et al. (2025) J. H. Cho, J. Oh, M. Kim, and B. Lee Rethinking DPO: the role of rejected responses in preference misalignment. arXiv:2506.12725. Cited by: §2.
+
+0193 Chowdhury et al. (2024) S. R. Chowdhury, A. Kini, and N. Natarajan Provably robust DPO: aligning language models with noisy feedback. In International Conference on Machine Learning, pp. 42258 – 42274. Cited by: §2.
+
+0194 Christiano et al. (2017) P. F. Christiano, J. Leike, T. B. Brown, M. Martic, S. Legg, and D. Amodei Deep reinforcement learning from human preferences. In Advances in Neural Information Processing Systems, pp. 4302–4310. Cited by: §1.
+
+0195 Croitoru et al. (2023) F. Croitoru, V. Hondru, R. T. Ionescu, and M. Shah Diffusion models in vision: a survey. IEEE Transactions on Pattern Analysis and Machine Intelligence 45 (9), pp. 10850–10869. Cited by: §1, §2.
+
+0196 Dhariwal and Nichol (2021) P. Dhariwal and A. Nichol Diffusion models beat GANs on image synthesis. In Advances in Neural Information Processing Systems, pp. 8780–8794. Cited by: §2.
+
+0197 Esser et al. (2024) P. Esser, S. Kulal, A. Blattmann, et al. Scaling rectified flow Transformers for high-resolution image synthesis. In International Conference on Machine Learning, pp. 12606–12633. Cited by: §2.
+
+0198 Gambashidze et al. (2024) A. Gambashidze, A. Kulikov, Y. Sosnin, and I. Makarov Aligning diffusion models with noise-conditioned perception. arXiv:2406.17636. Cited by: §2, §3.
+
+0199 Ghosh et al. (2023) D. Ghosh, H. Hajishirzi, and L. Schmidt GENEVAL: an object-focused framework for evaluating text-to-image alignment. In Advances in Neural Information Processing Systems, Cited by: §5.1.
+
+0200 Google (2025) Google Introducing gemini 2.5 flash image (aka nano-banana). Note: https://developers.googleblog.com/en/introducing-gemini-2-5-flash-image/ Cited by: §1.
+
+0201 Ho et al. (2020) J. Ho, A. Jain, and P. Abbeel Denoising diffusion probabilistic models. In Advances in Neural Information Processing Systems, pp. 6840 – 6851. Cited by: §2, §3, §3, §3, §4.2.
+
+0202 Ho and Salimans (2022) J. Ho and T. Salimans Classifier-free diffusion guidance. arXiv:2207.12598. Cited by: §2.
+
+0203 Hong et al. (2025) J. Hong, S. Paul, N. Lee, K. Rasul, J. Thorne, and J. Jeong Margin-aware preference optimization for aligning diffusion models without reference. In International Conference on Learning Representations Workshop, Cited by: §1, §1, §2, §5.1.
+
+0204 Hu et al. (2024) X. Hu, R. Wang, Y. Fang, B. Fu, P. Cheng, and G. Yu EllA: equip diffusion models with LLM for enhanced semantic alignment. arXiv:2403.05135. Cited by: §5.1.
+
+0205 Huang et al. (2025) A. Huang, W. Zhan, T. Xie, J. D. Lee, W. Sun, A. Krishnamurthy, and D. J. Foster Correcting the mythos of kl-regularization: direct alignment without overparameterization via chi-squared preference optimization. In International Conference on Learning Representations, pp. 1–16. Cited by: §2.
+
+0206 Ioffe and Szegedy (2015) S. Ioffe and C. Szegedy Batch Normalization: accelerating deep network training by reducing internal covariate shift. In International conference on Machine Learning, pp. 448–456. Cited by: Appendix A.
+
+0207 Jo et al. (2022) J. Jo, S. Lee, and S. J. Hwang Score-based generative modeling of graphs via the system of stochastic differential equations. In International Conference on Machine Learning, pp. 10362–10383. Cited by: §2.
+
+0208 Karras et al. (2022) T. Karras, M. Aittala, S. Laine, and T. Aila Elucidating the design space of diffusion-based generative models. In Advances in Neural Information Processing Systems, pp. 26565 – 26577. Cited by: §2.
+
+0209 Kirstain et al. (2023) Y. Kirstain, A. Polyak, U. Singer, S. Matiana, J. Penna, and O. Levy Pick-a-Pic: an open dataset of user preferences for text-to-image generation. In Advances in Neural Information Processing Systems, pp. 36652 – 36663. Cited by: §5.1, §5.1.
+
+0210 Labs (2024) B. F. Labs FLUX.1-dev. Note: https://huggingface.co/black-forest-labs/FLUX.1-dev Cited by: §1, §2.
+
+0211 Lan et al. (2025) G. Lan, S. Zhang, T. Wang, et al. MaPPO: maximum a posteriori preference optimization with prior knowledge. arXiv:2507.21183. Cited by: §2.
+
+0212 Li et al. (2025a) B. Li, M. Xu, M. Dang, and S. Ermon Divergence minimization preference optimization for diffusion model alignment. arXiv:2507.07510. Cited by: §1, §1, §5.1, §5.1.
+
+0213 Li et al. (2025b) S. Li, K. Kallidromitis, A. Gokul, Y. Kato, and K. Kozuka Aligning diffusion models by optimizing human utility. In Advances in Neural Information Processing Systems, pp. 24897 – 24925. Cited by: §1, §5.1.
+
+0214 Lipman et al. (2023) Y. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le Flow matching for generative modeling. In International Conference on Learning Representations, pp. 1–13. Cited by: §2.
+
+0215 Liu et al. (2025) S. Liu, Y. Han, P. Xing, et al. Step1X-Edit: a practical framework for general image editing. arXiv:2504.17761. Cited by: §5.1.
+
+0216 Liu et al. (2023) X. Liu, C. Gong, and Q. Liu Flow straight and fast: learning to generate and transfer data with rectified flow. In International Conference on Learning Representations, pp. 1–15. Cited by: §2, §3, §3.
+
+0217 Pal et al. (2024) A. Pal, D. Karkhanis, S. Dooley, M. Roberts, S. Naidu, and C. White Smaug: fixing failure modes of preference optimisation with dpo-positive. arXiv:2402.13228. Cited by: §1, §2, §5.1.
+
+0218 Peebles and Xie (2023) W. Peebles and S. Xie Scalable diffusion models with Transformers. In IEEE/CVF International Conference on Computer Vision, pp. 4172–4182. Cited by: §2.
+
+0219 Podell et al. (2024) D. Podell, Z. English, K. Lacey, et al. SDXL: improving latent diffusion models for high-resolution image synthesis. In International Conference on Learning Representations, pp. 1–13. Cited by: 3rd item.
+
+0220 Radford et al. (2021) A. Radford, J. W. Kim, C. Hallacy, et al. Learning transferable visual models from natural language supervision. In International Conference on Machine Learning, pp. 8748–8763. Cited by: §5.1.
+
+0221 Rafailov et al. (2023) R. Rafailov, A. Sharma, E. Mitchell, S. Ermon, C. D. Manning, and C. Finn Direct preference optimization: your language model is secretly a reward model. In Advances in Neural Information Processing Systems, pp. 53728–53741. Cited by: §1, §1, §2.
+
+0222 Rombach et al. (2022) R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer High-resolution image synthesis with latent diffusion models. In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 10674–10685. Cited by: Figure 1, 3rd item, §2.
+
+0223 Ronneberger et al. (2015) O. Ronneberger, P. Fischer, and T. Brox U-net: convolutional networks for biomedical image segmentation. In International Conference on Medical Image Computing and Computer-Assisted Intervention, pp. 234–241. Cited by: Appendix A, §2.
+
+0224 Schuhmann et al. (2022) C. Schuhmann, R. Vencu, R. Beaumont, et al. LAION-Aesthetics: predicting the aesthetic quality of images. Note: https://laion.ai/blog/laion-aesthetics/ Cited by: §5.1.
+
+0225 Shekhar et al. (2025) S. Shekhar, S. Singh, and T. Zhang SEE-DPO: self entropy enhanced direct preference optimization. Transactions on Machine Learning Research. External Links: ISSN 2835-8856 Cited by: §1, §2.
+
+0226 Sohl-Dickstein et al. (2015) J. Sohl-Dickstein, E. A. Weiss, N. Maheswaranathan, and S. Ganguli Deep unsupervised learning using nonequilibrium thermodynamics. In International Conference on Machine Learning, pp. 2256–2265. Cited by: §3, §3, §3.
+
+0227 Song et al. (2022) Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole Score-based generative modeling through stochastic differential equations. In International Conference on Learning Representations, pp. 1–12. Cited by: §2.
+
+0228 Tamboli et al. (2025) D. Tamboli, S. Chakraborty, A. Malusare, B. Banerjee, A. S. Bedi, and V. Aggarwal BalancedDPO: adaptive multi-metric alignment. arXiv:2503.12575. Cited by: §2.
+
+0229 Tarnowski et al. (2019) W. Tarnowski, P. Warchoł, S. Jastrzebski, J. Tabor, and M. Nowak Dynamical isometry is achieved in residual networks in a universal way for any activation function. In International Conference on Artificial Intelligence and Statistics, pp. 2221–2230. Cited by: Appendix A.
+
+0230 Wallace et al. (2024) B. Wallace, M. Dang, R. Rafailov, et al. Diffusion model alignment using direct preference optimization. In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 8228–8238. Cited by: §1, §1, §1, §2, §3, §3, §3, §5.1.
+
+0231 Wang et al. (2025a) G. Wang, S. Zhao, X. Zhang, et al. Ovis-U1 technical report. arXiv:2506.23044. Cited by: Figure 5, 3rd item, §2, §5.1, Table 4.
+
+0232 Wang et al. (2025b) R. Wang, Q. Sun, C. Song, J. Wu, T. Chen, Z. Zeng, and Y. Li Linear preference optimization: decoupled gradient control via absolute regularization. arXiv:2508.14947. Cited by: §2.
+
+0233 Wu et al. (2023) X. Wu, Y. Hao, K. Sun, Y. Chen, F. Zhu, R. Zhao, and H. Li Human Preference Score v2: a solid benchmark for evaluating human preferences of text-to-image synthesis. arXiv:2306.09341. Cited by: §5.1, §5.1.
+
+0234 Xiao et al. (2024) T. Xiao, Y. Yuan, H. Zhu, M. Li, and V. G. Honavar Cal-DPO: calibrated direct preference optimization for language model alignment. In Advances in Neural Information Processing Systems, pp. 114289–114320. Cited by: §1, §2.
+
+0235 Xu et al. (2024) J. Xu, X. Liu, Y. Wu, et al. ImageReward: learning and evaluating human preferences for text-to-image generation. In Advances in Neural Information Processing Systems, pp. 15903–15935. Cited by: §5.1.
+
+0236 Yang et al. (2024) C. Yang, R. Jia, N. Gu, et al. Orthogonal finetuning for direct preference optimization. arXiv:2409.14836. Cited by: §2.
+
+0237 Ye et al. (2025) Y. Ye, X. He, Z. Li, et al. Imgedit: a unified image editing dataset and benchmark. arXiv:2505.20275. Cited by: §5.1.
+
+0238 Yu et al. (2022) J. Yu, Y. Xu, J. Y. Koh, et al. Scaling autoregressive models for content-rich text-to-image generation. arXiv:2206.10789. Cited by: §5.1.
+
+0239 Zhao et al. (2023) W. X. Zhao, K. Zhou, J. Li, et al. A survey of large language models. arXiv:2303.18223. Cited by: §2.
+
+0240 Zhu et al. (2025) H. Zhu, T. Xiao, and V. G. Honavar DSPO: direct score preference optimization for diffusion model alignment. In International Conference on Learning Representations, pp. 1–13. Cited by: §1, §1, §2, §3, §5.1, §5.1.
+
+0241 Appendix
+
+0242 Appendix A Justification of the near–isometry
+
+0243 In this section, we provide a detailed justification of the near-isometry property [TEX: J^{w}{J^{l}}^{\top}\approx I] Jw​Jl⊤≈IJ^{w}{J^{l}}^{\top}\approx I. We write the model output at diffusion step [TEX: t] tt as [TEX: o=\epsilon_{\theta}(x_{t},c,t)] o=ϵθ​(xt,c,t)o=\epsilon_{\theta}(x_{t},c,t). For the winner and loser branches we denote
+
+0244 [TEX: o^{w}=\epsilon_{\theta}(x_{t}^{w},c,t),\qquad o^{l}=\epsilon_{\theta}(x_{t}^{l},c,t),\qquad J^{w}=\frac{\partial o^{w}}{\partial\theta},\qquad J^{l}=\frac{\partial o^{l}}{\partial\theta}.] ow=ϵθ​(xtw,c,t),ol=ϵθ​(xtl,c,t),Jw=∂ow∂θ,Jl=∂ol∂θ.o^{w}=\epsilon_{\theta}(x_{t}^{w},c,t),\qquad o^{l}=\epsilon_{\theta}(x_{t}^{l},c,t),\qquad J^{w}=\frac{\partial o^{w}}{\partial\theta},\qquad J^{l}=\frac{\partial o^{l}}{\partial\theta}. (18)
+
+0245 By first–order linearization at the same parameter [TEX: \theta] θ\theta,
+
+0246 [TEX: \nabla_{\theta}\mathcal{L}^{w}={J^{w}}^{\top}\nabla_{o}\mathcal{L}^{w},\qquad\nabla_{\theta}\mathcal{L}^{l}={J^{l}}^{\top}\nabla_{o}\mathcal{L}^{l}.] ∇θℒw=Jw⊤​∇oℒw,∇θℒl=Jl⊤​∇oℒl.\nabla_{\theta}\mathcal{L}^{w}={J^{w}}^{\top}\nabla_{o}\mathcal{L}^{w},\qquad\nabla_{\theta}\mathcal{L}^{l}={J^{l}}^{\top}\nabla_{o}\mathcal{L}^{l}. (19)
+
+0247 Hence the parameter–space inner product factorizes as
+
+0248 [TEX: \nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}=\nabla_{o}{\mathcal{L}^{w}}^{\top}\,\underbrace{(J^{w}{J^{l}}^{\top})}_{\text{geometric term}}\,\nabla_{o}\mathcal{L}^{l}.] ∇θℒw⊤​∇θℒl=∇oℒw⊤​(Jw​Jl⊤)⏟geometric term​∇oℒl.\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}=\nabla_{o}{\mathcal{L}^{w}}^{\top}\,\underbrace{(J^{w}{J^{l}}^{\top})}_{\text{geometric term}}\,\nabla_{o}\mathcal{L}^{l}. (20)
+
+0249 We claim that in our setting [TEX: J^{w}{J^{l}}^{\top}\approx I] Jw​Jl⊤≈IJ^{w}{J^{l}}^{\top}\approx I, which makes the parameter–space geometry well approximated by the Euclidean geometry in output space. Below we state the assumptions and a quantitative bound that together justify this approximation.
+
+0250 Assumption A (branch proximity).
+
+0251 The two branches are evaluated under the same condition [TEX: (c,t)] (c,t)(c,t). For a fixed [TEX: t] tt, the noised latents [TEX: x_{t}^{w}] xtwx_{t}^{w} and [TEX: x_{t}^{l}] xtlx_{t}^{l} lie in a small neighborhood in latent space. The UNet Ronneberger et al. (2015) is Lipschitz in its input around that neighborhood, therefore the Jacobians are close:
+
+0252 [TEX: \|J^{l}-J^{w}\|\leq\varepsilon_{\text{br}},\qquad\varepsilon_{\text{br}}\ll 1.] ‖Jl−Jw‖≤εbr,εbr≪1.\|J^{l}-J^{w}\|\leq\varepsilon_{\text{br}},\qquad\varepsilon_{\text{br}}\ll 1. (21)
+
+0253 This follows from sharing the text condition, the timestep, and the architecture, which produce similar intermediate activations and hence similar sensitivities to parameters.
+
+0254 Assumption B (single–branch near–isometry).
+
+0255 Each branch is locally well conditioned. Empirically, modern diffusion UNets use normalization layers, residual connections, and near unit–gain initializations. Besides, they are trained to predict isotropic Gaussian noise at each step. These design choices constrain the singular values of [TEX: J] JJ to stay close to one. We model this as
+
+0256 [TEX: \|J^{w}{J^{w}}^{\top}-I\|\leq\varepsilon_{\text{iso}},\qquad\|J^{l}{J^{l}}^{\top}-I\|\leq\varepsilon_{\text{iso}},] ‖Jw​Jw⊤−I‖≤εiso,‖Jl​Jl⊤−I‖≤εiso,\|J^{w}{J^{w}}^{\top}-I\|\leq\varepsilon_{\text{iso}},\qquad\|J^{l}{J^{l}}^{\top}-I\|\leq\varepsilon_{\text{iso}}, (22)
+
+0257 with [TEX: \varepsilon_{\text{iso}}\ll 1] εiso≪1\varepsilon_{\text{iso}}\ll 1. In words, the map [TEX: \theta\mapsto o] θ↦o\theta\mapsto o is locally near–isometric.
+
+0258 A perturbation bound.
+
+0259 Let [TEX: E_{\text{br}}:=J^{l}-J^{w}] Ebr:=Jl−JwE_{\text{br}}:=J^{l}-J^{w} and [TEX: E_{\text{iso}}:=J^{w}{J^{w}}^{\top}-I] Eiso:=Jw​Jw⊤−IE_{\text{iso}}:=J^{w}{J^{w}}^{\top}-I. Then
+
+0260 [TEX: J^{w}{J^{l}}^{\top}-I=J^{w}(J^{w}+E_{\text{br}})^{\top}-I=\underbrace{(J^{w}{J^{w}}^{\top}-I)}_{E_{\text{iso}}}+J^{w}E_{\text{br}}^{\top}.] Jw​Jl⊤−I=Jw​(Jw+Ebr)⊤−I=(Jw​Jw⊤−I)⏟Eiso+Jw​Ebr⊤.J^{w}{J^{l}}^{\top}-I=J^{w}(J^{w}+E_{\text{br}})^{\top}-I=\underbrace{(J^{w}{J^{w}}^{\top}-I)}_{E_{\text{iso}}}+J^{w}E_{\text{br}}^{\top}. (23)
+
+0261 Taking operator norms and using [TEX: \|AB\|\leq\|A\|\,\|B\|] ‖A​B‖≤‖A‖​‖B‖\|AB\|\leq\|A\|\,\|B\| gives
+
+0262 [TEX: \|J^{w}{J^{l}}^{\top}-I\|\;\leq\;\|E_{\text{iso}}\|+\|J^{w}\|\,\|E_{\text{br}}\|\;\leq\;\varepsilon_{\text{iso}}+(1+\varepsilon_{\text{gain}})\,\varepsilon_{\text{br}},] ‖Jw​Jl⊤−I‖≤‖Eiso‖+‖Jw‖​‖Ebr‖≤εiso+(1+εgain)​εbr,\|J^{w}{J^{l}}^{\top}-I\|\;\leq\;\|E_{\text{iso}}\|+\|J^{w}\|\,\|E_{\text{br}}\|\;\leq\;\varepsilon_{\text{iso}}+(1+\varepsilon_{\text{gain}})\,\varepsilon_{\text{br}}, (24)
+
+0263 where [TEX: \varepsilon_{\text{gain}}\geq 0] εgain≥0\varepsilon_{\text{gain}}\geq 0 is defined by [TEX: \|J^{w}\|\leq 1+\varepsilon_{\text{gain}}] ‖Jw‖≤1+εgain\|J^{w}\|\leq 1+\varepsilon_{\text{gain}}. If both branches are individually near–isometric and their Jacobians are close, then the cross term [TEX: J^{w}{J^{l}}^{\top}] Jw​Jl⊤J^{w}{J^{l}}^{\top} is close to the identity.
+
+0264 Consequence for gradient geometry.
+
+0265 Combining Eq. 20 and 24 yields
+
+0266 [TEX: \Big\|\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}-\nabla_{o}{\mathcal{L}^{w}}^{\top}\nabla_{o}\mathcal{L}^{l}\Big\|\;\leq\;\|\nabla_{o}\mathcal{L}^{w}\|\,\|\nabla_{o}\mathcal{L}^{l}\|\cdot\|J^{w}{J^{l}}^{\top}-I\|,] ‖∇θℒw⊤​∇θℒl−∇oℒw⊤​∇oℒl‖≤|∇oℒw|‖∇oℒl‖⋅‖Jw​Jl⊤−I‖,\Big\|\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\nabla_{\theta}\mathcal{L}^{l}-\nabla_{o}{\mathcal{L}^{w}}^{\top}\nabla_{o}\mathcal{L}^{l}\Big\|\;\leq\;\|\nabla_{o}\mathcal{L}^{w}\|\,\|\nabla_{o}\mathcal{L}^{l}\|\cdot\|J^{w}{J^{l}}^{\top}-I\|, (25)
+
+0267 so the inner product between parameter–space gradients is close to the inner product between output–space gradients. Intuitively, in the small neighborhood induced by the shared [TEX: (c,t)] (c,t)(c,t), the network behaves almost angle– and length–preserving along the two branches, which justifies replacing the parameter–space inner product by the Euclidean dot product in output space.
+
+0268 Why Assumption B is plausible for diffusion UNets.
+
+0269 At a fixed [TEX: t] tt, the training objective is a mean–squared error between the model output and an isotropic Gaussian target. This induces a whitened curvature in output space. Together with normalization layers and residual pathways, which are known to promote dynamical isometry by controlling singular values Ioffe and Szegedy (2015); Tarnowski et al. (2019), the per–step Jacobian spectrum concentrates around one. This effect is stable under small finetuning steps and within the local region defined by [TEX: x_{t}^{w}] xtwx_{t}^{w} and [TEX: x_{t}^{l}] xtlx_{t}^{l}.
+
+0270 Empirical diagnostics.
+
+0271 We validate the approximation by comparing the cosine between parameter space gradients [TEX: \rho_{\theta}=\cos\!\big(\nabla_{\theta}\mathcal{L}^{w},\nabla_{\theta}\mathcal{L}^{l}\big)] ρθ=cos⁡(∇θℒw,∇θℒl)\rho_{\theta}=\cos\!\big(\nabla_{\theta}\mathcal{L}^{w},\nabla_{\theta}\mathcal{L}^{l}\big) with the cosine between output space gradients [TEX: \rho_{o}=\cos\!\big(\nabla_{o}\mathcal{L}^{w},\nabla_{o}\mathcal{L}^{l}\big)] ρo=cos⁡(∇oℒw,∇oℒl)\rho_{o}=\cos\!\big(\nabla_{o}\mathcal{L}^{w},\nabla_{o}\mathcal{L}^{l}\big) across timesteps and prompts. Steps with near zero norms are filtered to avoid numerical artifacts. We summarize the absolute gap [TEX: \Delta\rho_{t}=\big|\rho_{\theta}(t)-\rho_{o}(t)\big|] Δ​ρt=|ρθ​(t)−ρo​(t)|\Delta\rho_{t}=\big|\rho_{\theta}(t)-\rho_{o}(t)\big| and observe small values of [TEX: \Delta\rho_{t}] Δ​ρt\Delta\rho_{t} for the majority of steps, which supports Eq. 20 with [TEX: J^{w}{J^{l}}^{\top}\approx I] Jw​Jl⊤≈IJ^{w}{J^{l}}^{\top}\approx I.
+
+0272 Appendix B Second-Order Considerations of SDPO
+
+0273 It is important to note that our guarantee is based on a first-order (linear) approximation of the loss landscape. In reality, the true change in [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} after an update includes higher-order terms: [TEX: \Delta\mathcal{L}^{w}=\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\Delta\theta+\tfrac{1}{2}\Delta\theta^{\top}H^{w}\Delta\theta+\mathcal{O}(|\Delta\theta|^{3})] Δ​ℒw=∇θℒw⊤​Δ​θ+12​Δ​θ⊤​Hw​Δ​θ+𝒪⁡(|Δ​θ|3)\Delta\mathcal{L}^{w}=\nabla_{\theta}{\mathcal{L}^{w}}^{\top}\Delta\theta+\tfrac{1}{2}\Delta\theta^{\top}H^{w}\Delta\theta+\mathcal{O}(|\Delta\theta|^{3}), where [TEX: H^{w}] HwH^{w} is the Hessian of [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w}. Diffusion-SDPO does not explicitly account for the [TEX: \frac{1}{2}\Delta\theta^{\top}H^{w}\Delta\theta] 12​Δ​θ⊤​Hw​Δ​θ\frac{1}{2}\Delta\theta^{\top}H^{w}\Delta\theta term. If the curvature (eigenvalues of [TEX: H^{w}] HwH^{w}) is large or the step [TEX: \Delta\theta] Δ​θ\Delta\theta is not infinitesimally small, it is conceivable that [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} could increase slightly even when the first-order term is zero or negative.
+
+0274 To hedge against curvature, we adopt a margin parameter [TEX: \mu\!\in\![0,1]] μ∈[0,1]\mu\!\in\![0,1] and set [TEX: \lambda_{\text{safe}}\leftarrow(1-\mu)\,\lambda_{\text{safe}}] λsafe←(1−μ)​λsafe\lambda_{\text{safe}}\leftarrow(1-\mu)\,\lambda_{\text{safe}} (e.g., [TEX: \mu=0.1] μ=0.1\mu=0.1 gives [TEX: 0.9\,\lambda_{\text{safe}}] 0.9​λsafe0.9\,\lambda_{\text{safe}}). This adjustment helps ensure [TEX: \Delta\mathcal{L}^{w}] Δ​ℒw\Delta\mathcal{L}^{w} stays negative even when small second-order effects are present. Empirically, we found that the first-order proxy combined with this margin was adequate for stability since the second-order error term remained small relative to the linear term in our experiments.
+
+0275 Another related source of approximation error is the assumption that [TEX: J^{w}{J^{l}}^{\top}\approx I] Jw​Jl⊤≈IJ^{w}{J^{l}}^{\top}\approx I in Eq. 15. In pathological cases where the model’s parameterization leads to very different Jacobians for [TEX: x^{w}_{0}] x0wx^{w}_{0} and [TEX: x^{l}_{0}] x0lx^{l}_{0}, the output-space dot product [TEX: {g^{w}}^{\top}g^{l}] gw⊤​gl{g^{w}}^{\top}g^{l} might not perfectly predict the sign of the parameter-space dot product. In practice, however, we expect [TEX: {g^{w}}^{\top}g^{l}] gw⊤​gl{g^{w}}^{\top}g^{l} to be a reliable indicator of gradient alignment, since [TEX: g^{w}] gwg^{w} and [TEX: g^{l}] glg^{l} live in the same output vector space and capture intuitive per-pixel error correlations between the two samples (see Sec. A for more evidence on this assumption). Our safe update rule can thus be viewed as a principled, efficient heuristic that steers the optimization to avoid obvious “bad” directions that would hurt the preferred outcome. By explicitly safeguarding [TEX: \mathcal{L}^{w}] ℒw\mathcal{L}^{w} from increases, Diffusion-SDPO favors a more conservative yet effective alignment, in contrast to methods that risk overshooting in pursuit of preference satisfaction. Generally, our approach leads to a more stable training process that maintains or even improves the quality of winner outputs while still driving down the relative loss of loser outputs, ultimately yielding a well-aligned diffusion model.
+
+0276 Appendix C LLM Usage Disclosure
+
+0277 We used the large language model (LLM) only to aid English writing quality, including grammar correction, style polishing, and minor rephrasing at the sentence or paragraph level. The LLM did not generate research ideas, algorithms, proofs, datasets, code, experimental designs, figures, tables, statistical analyses, or results. All technical content, claims, and conclusions were created and verified by the authors. To reduce risk of factual errors, every LLM-suggested edit was reviewed by at least one author and cross-checked against our methods, experiments, and citations. No undisclosed prompts, hidden instructions, or external links intended to influence the review process were included in the submission. The authors take full responsibility for all content in this paper, including any text edited with LLM assistance, and the LLM is not an author or contributor.
+
+0278 Appendix D Full Experimental Results
+
+0279 We report the full reward score comparisons on Pick-a-Pic V2, HPS V2, and PartiPrompts in Tables 6 and 7. Figure 4 analyzes the sensitivity of [TEX: \mu] μ\mu, the only hyperparameter introduced by our method, by plotting HPS V2 and PickScore as functions of [TEX: \mu] μ\mu. We also provide additional qualitative results in Fig. 5 and 6. Taken together, these quantitative and qualitative results indicate that SDPO consistently improves preference alignment while maintaining, and in many cases enhancing, visual quality.
+
+0280 Table 6: Full results of reward score comparison on Pick-a-Pic V2, HPS V2, and PartiPrompts using SD 1.5. †: results from our implementation due to the lack of official code.
+
+0281 Dataset Method PickScore( [TEX: \uparrow] ↑\uparrow) 0 HPS( [TEX: \uparrow] ↑\uparrow) 0 Aesthetics( [TEX: \uparrow] ↑\uparrow) 0 CLIP( [TEX: \uparrow] ↑\uparrow) 0 Image Reward( [TEX: \uparrow] ↑\uparrow)
+
+0282 Pick V2 SD 1.5 0.2073 0.2651 5.3907 0.3299 -0.1376
+
+0283 SFT 0.2128 0.2765 5.6888 0.3408 0.5767
+
+0284 Diff.-KTO 0.2126 0.2766 5.6288 0.3420 0.5593
+
+0285 MaPO† 0.2097 0.2702 5.5572 0.3365 0.2435
+
+0286 DPOP† 0.2119 0.2726 5.5688 0.3389 0.3259
+
+0287 Diff.-DPO 0.2109 0.2690 5.4958 0.3357 0.1020
+
+0288 + SDPO 0.2143 0.2772 5.7172 0.3458 0.5546
+
+0289 DSPO 0.2131 0.2769 5.6825 0.3428 0.5642
+
+0290 + SDPO 0.2135 0.2777 5.6917 0.3441 0.5916
+
+0291 DMPO† 0.2110 0.2710 5.5434 0.3382 0.2813
+
+0292 + SDPO 0.2144 0.2784 5.7312 0.3469 0.6369
+
+0293 HPS V2 SD 1.5 0.2088 0.2697 5.4933 0.3480 -0.0469
+
+0294 SFT 0.2168 0.2838 5.7851 0.3591 0.6619
+
+0295 Diff.-KTO 0.2164 0.2766 5.6288 0.3420 0.5593
+
+0296 MaPO† 0.2124 0.2760 5.6890 0.3528 0.3308
+
+0297 DPOP† 0.2144 0.2780 5.7071 0.3563 0.3735
+
+0298 Diff.-DPO 0.2131 0.2743 5.6639 0.3552 0.1705
+
+0299 + SDPO 0.2174 0.2827 5.8744 0.3600 0.6211
+
+0300 DSPO 0.2168 0.2837 5.8346 0.3598 0.6483
+
+0301 + SDPO 0.2172 0.2847 5.8474 0.3586 0.6578
+
+0302 DMPO† 0.2131 0.2766 5.6538 0.3551 0.3171
+
+0303 + SDPO 0.2182 0.2848 5.8574 0.3612 0.7061
+
+0304 PartiPrompts SD 1.5 0.2144 0.2724 5.3466 0.3343 0.0637
+
+0305 SFT 0.2181 0.2821 5.5981 0.3389 0.5830
+
+0306 Diff.-KTO 0.2178 0.2820 5.5630 0.3416 0.5697
+
+0307 MaPO† 0.2152 0.2754 5.4754 0.3366 0.3358
+
+0308 DPOP† 0.2169 0.2782 5.4894 0.3383 0.3644
+
+0309 Diff.-DPO 0.2167 0.2755 5.4045 0.3391 0.2560
+
+0310 + SDPO 0.2187 0.2815 5.5880 0.3423 0.5425
+
+0311 DSPO 0.2178 0.2819 5.5997 0.3385 0.5640
+
+0312 + SDPO 0.2185 0.2832 5.5975 0.3405 0.5955
+
+0313 DMPO† 0.2163 0.2775 5.4724 0.3388 0.3653
+
+0314 + SDPO 0.2190 0.2831 5.5956 0.3430 0.6381
+
+0315 Table 7: Full results of reward score comparison on Pick-a-Pic V2, HPS V2, and PartiPrompts using SDXL. †: results from our implementation due to the lack of official code.
+
+0316 Dataset Method PickScore( [TEX: \uparrow] ↑\uparrow) 0 HPS( [TEX: \uparrow] ↑\uparrow) 0 Aesthetics( [TEX: \uparrow] ↑\uparrow) 0 CLIP( [TEX: \uparrow] ↑\uparrow) 0 Image Reward( [TEX: \uparrow] ↑\uparrow)
+
+0317 Pick V2 SDXL 0.2242 0.2846 5.9970 0.3684 0.7382
+
+0318 SFT 0.2183 0.2809 5.7922 0.3658 0.5974
+
+0319 MaPO 0.2242 0.2871 6.0979 0.3684 0.8359
+
+0320 Diff.-DPO 0.2251 0.2868 6.0115 0.3732 0.8357
+
+0321 + SDPO 0.2257 0.2876 5.9812 0.3746 0.8840
+
+0322 DSPO 0.2228 0.2834 5.8797 0.3756 0.8818
+
+0323 + SDPO 0.2240 0.2871 5.9529 0.3761 0.9238
+
+0324 DMPO† 0.2253 0.2869 6.0119 0.3716 0.8555
+
+0325 + SDPO 0.2263 0.2882 5.9990 0.3770 0.9548
+
+0326 HPS V2 SDXL 0.2290 0.2900 6.1271 0.3847 0.9047
+
+0327 SFT 0.2228 0.2883 5.9689 0.3806 0.8528
+
+0328 MaPO 0.2293 0.2934 6.1882 0.3840 0.9703
+
+0329 Diff.-DPO 0.2288 0.2927 6.1380 0.3840 1.0159
+
+0330 + SDPO 0.2308 0.2938 6.1284 0.3879 1.0326
+
+0331 DSPO 0.2273 0.2916 6.0424 0.3894 1.0054
+
+0332 + SDPO 0.2293 0.2944 6.1040 0.3889 1.0745
+
+0333 DMPO† 0.2302 0.2921 6.1101 0.3875 1.0154
+
+0334 + SDPO 0.2308 0.2933 6.1113 0.3897 1.0521
+
+0335 PartiPrompts SDXL 0.2277 0.2880 5.7901 0.3591 0.8573
+
+0336 SFT 0.2221 0.2834 5.6496 0.3559 0.7515
+
+0337 MaPO 0.2278 0.2902 5.8921 0.3580 0.9324
+
+0338 Diff.-DPO 0.2279 0.2900 5.8294 0.3629 1.0638
+
+0339 + SDPO 0.2290 0.2907 5.7882 0.3645 1.0654
+
+0340 DSPO 0.2261 0.2871 5.6947 0.3664 1.0514
+
+0341 + SDPO 0.2268 0.2897 5.7931 0.3664 1.1012
+
+0342 DMPO† 0.2286 0.2904 5.8273 0.3610 0.9558
+
+0343 + SDPO 0.2296 0.2913 5.8103 0.3649 1.0623
+
+0344 Figure 4: Sensitivity of SDPO to the hyperparameter [TEX: \mu] μ\mu measured by HPS V2 and PickScore across SD 1.5 and SDXL on HPS V2 prompt set.
+
+0345 Figure 5: Qualitative comparison of images generated by Ovis-U1 Wang et al. (2025a) and its finetuned variants. Results are reported for three variants: the base, finetuned with DPO, and finetuned with our SDPO.
+
+0346 Figure 6: Qualitative comparison of images generated by different methods using SD 1.5. Prompt: 1) A hyper-realistic landscape from a Neil Blomkamp film featuring a crashed spaceship, detailed grass, and a photorealistic sky. 2) A landscape featuring mountains, a valley, sunset light, wildlife and a gorilla, reminiscent of Bob Ross’s artwork. 3) A stylized portrait featuring sliced coconut, electronics, and AI in a cartoonish cute setting with a dramatic atmosphere. 4) A tonalist painting of a bipedal pony creature soldier. 5) A praying mantis nun in a grassy field during sunset. 6) A comic book cover featuring a superhero named ”Eagle Man” with an eagle mask and wing logo, resembling a traditional comic book cover. 7) Two motorcycles sit on the side of a secluded road. 8) Yoko Ono flying on a broomstick with lightning in the skies.
+
+0347 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0348 Instructions for reporting errors
+
+0349 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0350 Click the "Report Issue" ( ) button, located in the page header.
+
+0351 Tip: You can select the relevant text first, to include it in your report.
+
+0352 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0353 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0354 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab) Major funding support from

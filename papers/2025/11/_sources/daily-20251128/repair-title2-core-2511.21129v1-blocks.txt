@@ -1,0 +1,407 @@
+CtrlVDiff: Controllable Video Generation via Unified Multimodal Video Diffusion Skip to main content
+Report GitHub Issue
+× Title:
+Content selection saved. Describe the issue below:
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+Abstract
+1 Introduction
+2 Related Works
+2.1 Multimodal Video Generation
+2.2 Multimodal Video Understanding
+2.3 Unified Multimodal Video Model.
+3 Method
+3.1 Hypid Modality Control Strategy
+3.2 Data Annotation Pipeline
+3.3 Training Paradigm
+4 Experiments
+4.1 Video Understanding
+4.2 Controllable Video Generation
+4.3 Ablation study
+4.4 Applications
+5 Conclusion
+References
+6 Implementation Details
+6.1 Train Details
+6.2 Modality Specific Projection Layer.
+6.3 Details of Train Data
+Synthetic Data in MMVideo .
+Real Data in MMVideo .
+Refine Data Selection in Stage 3.
+6.4 Details of Application
+7 Evaluation Protocol
+7.1 Depth Evaluation Protocol
+7.2 Segment Evaluation Protocol
+7.3 Normal Evaluation Protocol
+7.4 Material Evaluation Protocol
+7.5 Video Generation Evaluation Protocol
+8 Additional Experiments
+8.1 Material Estimation
+8.2 Analysis of Video Generation under Selected Condition Combinations
+8.3 Single Condition Video Generation
+9 More Video Generation Results
+9.1 Text to Multimodal Video Generation
+9.2 Single Condition to Multimodal Video Generation
+9.3 Multi Conditions to Multimodal Video Generation
+9.4 All Conditions to Multimodal Video Generation
+License: CC BY-NC-ND 4.0 arXiv:2511.21129v1 [cs.CV] 26 Nov 2025
+CtrlVDiff : Controllable Video Generation via Unified Multimodal Video Diffusion
+Dianbing Xi, Jiepeng Wang, Yuanzhi Liang, Xi Qiu, Jialun Liu, Hao Pan Yuchi Huo Affiliation: State Key Laboratory of CAD&CG, Zhejiang University Affiliation: Institute of Artificial Intelligence, China Telecom (TeleAI) Affiliation: Tsinghua University https://tele-ai.github.io/CtrlVDiff/ Rui Wang, Haibin Huang, Chi Zhang, Xuelong Li Affiliation: State Key Laboratory of CAD&CG, Zhejiang University Affiliation: Institute of Artificial Intelligence, China Telecom (TeleAI) Abstract
+We tackle the dual challenges of video understanding and controllable video generation within a unified diffusion framework. Our key insights are two-fold: geometry-only cues (e.g., depth, edges) are insufficient: they specify layout but under-constrain appearance, materials, and illumination, limiting physically meaningful edits such as relighting or material swaps and often causing temporal drift. Enriching the model with additional graphics-based modalities (intrinsics and semantics) provides complementary constraints that both disambiguate understanding and enable precise, predictable control during generation.
+However, building a single model that uses many heterogeneous cues introduces two core difficulties. Architecturally, the model must accept any subset of modalities, remain robust to missing inputs, and inject control signals without sacrificing temporal consistency. Data-wise, training demands large-scale, temporally aligned supervision that ties real videos to per-pixel multimodal annotations.
+We then propose CtrlVDiff , a unified diffusion model trained with a Hybrid Modality Control Strategy (HMCS) that routes and fuses features from depth, normals, segmentation, edges, and graphics-based intrinsics (albedo, roughness, metallic), and re-renders videos from any chosen subset with strong temporal coherence. To enable this, we build MMVideo, a hybrid real-and-synthetic dataset aligned across modalities and captions. Across understanding and generation benchmarks, CtrlVDiff delivers superior controllability and fidelity, enabling layer-wise edits (relighting, material adjustment, object insertion) and surpassing state-of-the-art baselines while remaining robust when some modalities are unavailable.
+Figure 1 : We present CtrlVDiff , a controllable video generation framework via unified multimodal video diffusion. (a) Video Understanding: By leveraging the input video and a text prompt, our model accurately estimates diverse modality representations simultaneously, including depth, normal, segmentation, and canny maps. For material-related modalities, it produces clean and physically plausible albedo , roughness , and metallic outputs. (b) Controllable Video Generation: Using the decomposed multimodal signals and the original prompt as conditions, our model reconstructs temporally consistent videos faithful to the input sequence. (c) Prompt-based Relighting: By altering textual descriptions, our model directly manipulates scene illumination to achieve controllable lighting variations. (d) Material Editing: Adjusting the decomposed albedo modality allows re-rendering with corresponding material property changes. (e) Object Insertion: By editing the decomposed albedo and normal modalities, our framework enables object insertion.
+1 1 footnotetext: Equal contribution, † Corresponding author, ‡ Project lead.
+1 Introduction
+The pursuit of generative models that can synthesize temporally coherent, semantically meaningful, and user-controllable video content represents a critical frontier in artificial intelligence [ 3 , 55 , 35 , 51 , 54 ] . Controllable video generation bridges the gap between high-level intent—expressed through text, sketches, trajectories, or structural priors—and dynamic visual realization, enabling precise manipulation of motion, appearance, and scene composition over time. Multimodal video models aim to learn structured, predictive scene representations that support downstream reasoning, planning, and control [ 12 , 58 , 26 , 3 , 41 ] . By integrating diverse signals—depth, semantics, and actions—into a unified generative framework, they can simulate plausible futures, infer missing information, and make decisions under uncertainty.
+However, most existing methods still offer limited controllability. As illustrated in Fig. 2 (a), conditioning solely on depth constrains layout but leaves appearance under-specified, so prompts alone cannot enforce fine facial attributes or material details, leading to uncontrolled generation. Even systems with “multimodal” control, such as COSMOS [ 3 ] , largely emphasize geometry/layout cues (e.g., depth , segmentation , canny ) and often rely on external expert estimators to obtain control signals. As shown in Fig. 2 (b), this focus omits appearance-related priors (color, texture, material), yielding variations in color, text, and pattern and, ultimately, uncontrolled video appearance . Moreover, dependence on external experts introduces domain shift, latency, and error propagation.
+Parallel progress on intrinsic-guided diffusion has shown that conditioning on graphics-grounded layers— albedo , normal , roughness , metallic —enables photorealistic synthesis with faithful illumination and materials [ 28 , 42 , 15 , 67 ] . Such conditioning lets models reason about underlying physical properties rather than reproducing only coarse structure (see Fig. 2 (c): albedo provides precise control over color and fine texture). However, most AI renderers treat forward rendering (video generation) and inverse rendering (video understanding) as separate problems, with distinct architectures and training pipelines. Inverse pipelines typically recover multiple intrinsic layers (e.g., depth , normals , albedo , roughness , metallic , segmentation ), but many predict only one layer per pass; obtaining a full stack requires multiple passes, which is computationally costly and prone to cross-layer and temporal inconsistencies. A unified framework that jointly learns these layers and supports any-subset control would improve efficiency, coherence, and generalization.
+Towards this end, we propose CtrlVDiff , a controllable video generation framework built on unified multimodal video diffusion and supports both video generation (forward rendering) and video understanding (inverse rendering) within a single model (Fig. 3 ). CtrlVDiff accepts an arbitrary subset of modalities for conditioning and predicts a temporally consistent stack of outputs, enabling re-rendering with precise, predictable control as well as intrinsic/semantic estimation from rgb. Two key components make this possible. First, we design a Hybrid Modality Control Strategy (HMCS) , which stochastically selects conditioning and target modalities, enabling fine-grained controllability while alleviating the optimization difficulty that arises when training across many modalities. Under this strategy, the modalities are randomly sampled and categorized as condition , none , or noisy according to predefined probabilities, thus improving the robustness of the training and allowing flexible controllable video generation under combinations of arbitrary modality. Second, to overcome the data scarcity inherent in unified multimodal training, we construct a large-scale unified multimodal dataset, MMVideo , covering caption and eight visual modalities: rgb , depth , normal , albedo , roughness , metallic , segmentation , and canny . The dataset combines real and synthetic sources, featuring diverse scenarios like indoor/outdoor scenes, human-centric videos, and object-level captures. This multimodal mix significantly boosts model generalization and cross-domain alignment.
+To comprehensively evaluate the effectiveness of our method, we conduct experiments across five key dimensions — depth estimation , segmentation estimation , normal estimation , material estimation , and video generation . Our method achieves state-of-the-art performance in all these aspects. In addition, it supports a variety of high-quality applications, including scene relighting (Figure 1 (c)), material editing (Figure 1 (d)), and object insertion (Figure 1 (e)).
+In summary, our main contributions are as follows:
+1.
+We propose CtrlVDiff , a controllable video generation framework based on unified multimodal diffusion, which, to our knowledge, is the first to jointly support both video generation (forward rendering) and video understanding (inverse rendering) in a single model.
+2.
+We introduce a Hybrid Modality Control Strategy (HMCS) , which enables flexible and controllable video generation with arbitrary mode combinations, improving stability of training and convergence speed.
+3.
+We build a large-scale dataset, MMVideo , covering diverse visual modalities from real and synthetic sources, alleviating data scarcity in multimodal learning and enhancing cross-modality generalization.
+4.
+Extensive experiments show that CtrlVDiff outperforms existing approaches in both quantitative and qualitative evaluations. For video understanding, it achieves comparable or superior performance to expert models trained for single-modality estimation.
+Figure 2 : Impact of different modality combinations on video generation. Visualization of CtrlVDiff multimodal generation results. (a) Using only depth fails to control facial details and text regions described in the prompt. (b) Combining depth and canny enables control over facial features ( → \rightarrow ) and partial text regions ( → \rightarrow ). (c) Adding albedo further refines color and texture control, especially for the background mural ( → \rightarrow ).
+2 Related Works
+2.1 Multimodal Video Generation
+Video diffusion models (VDMs) [ 8 , 75 , 33 , 74 , 44 , 50 ] achieve realistic and temporally consistent video synthesis. Recent studies on controllable video generation aim for fine-grained control over synthesized content. To enhance controllability, many approaches incorporate multimodal signals (e.g., depth , edges , segmentation , 3D cues ) as conditions [ 69 , 18 , 68 , 12 ] . ControlNet [ 69 ] augments pre-trained diffusion models with lightweight zero-initialized control branches, while Gen-1 [ 18 ] decouples structure from content. Recent works further unify multimodal generation, such as IDOL [ 68 ] , which jointly generates rgb and depth, and VideoJAM [ 12 ] , which extends this to rgb and motion.
+Despite recent progress, existing methods suffer from two critical drawbacks: (1) Lack of modality-agnostic control: Each new control signal often demands dedicated fine-tuning of the generative model, leading to fragmented workflows and limited cross-modal transferability; (2) External dependency: most methods depend on conditioning signals extracted by specialized models, limiting flexibility and generalization.
+2.2 Multimodal Video Understanding
+Video understanding, traditionally centered on discriminative tasks such as classification, detection, and segmentation, is being redefined by generative modeling. A central goal of generative visual understanding is to model fundamental geometric modalities from 2D images and videos, including depth , normals , and segmentation maps . Recent studies reformulate classical perception tasks as conditional generation problems, leveraging priors learned by large-scale diffusion models [ 30 , 65 , 31 , 6 ] . NormalCrafter [ 6 ] extends this idea by adapting video diffusion architectures to generate temporally consistent sequences of normals.
+Building on single-modality generation, an emerging trend is the joint synthesis of multiple coupled 3D and spatio-temporal modalities to build holistic and coherent scene representations [ 20 , 23 , 61 , 29 , 72 , 34 , 10 ] . Among these approaches, JointDiT [ 10 ] leverages a diffusion transformer to model the joint distribution of RGB and depth signals. It enables unconditional image synthesis, depth estimation, and depth-conditioned generation through adaptive weighting strategies and unbalanced timestep sampling. This line of research underscores the importance of multimodal integration for advancing scene understanding. However, most existing methods focus on a limited set of modality pairs. Extending to broader modalities and enabling flexible conditioning remain key yet underexplored challenges.
+2.3 Unified Multimodal Video Model.
+In recent years, unified multimodal video modeling has emerged as a prominent trend, aiming to integrate diverse vision tasks within a single end-to-end framework. In the image domain, many studies have explored generation and understanding using unified diffusion frameworks [ 39 , 52 , 10 , 57 ] . For example, MMGen [ 52 ] unifies multimodal generation and understanding within a single transformer, supporting category-conditioned generation and controllable synthesis. Building on these advances, recent efforts have extended such ideas to the video domain to capture temporal dynamics and maintain cross-modal consistency [ 12 , 48 , 58 , 63 , 41 ] . AETHER [ 48 ] post-trains a video diffusion model on synthetic 4D RGB-D data and camera trajectories, enabling zero-shot 4D reconstruction and goal-driven visual planning. OmniVDiff [ 58 ] models the joint distribution of rgb, depth, segmentation, and edges via a shared 3D-VAE with adaptive modality embeddings, supporting video generation and video understanding.
+These works highlight the value of controllable video representations. Although unified multimodal video models have made initial progress, they mainly focus on architectural unification for efficiency. However, these approaches still lack fine-grained controllability in video generation, and precise control remains challenging. In this paper, we address these problems through unified multimodal video diffusion, which preserves model efficiency while achieving high controllability in video generation, thus overcoming the limitations of previous methods.
+3 Method
+Figure 3 : Framework overview of CtrlVDiff . Given a video with eight paired modalities, we first encode all modalities into latent representations using a pretrained shared 3D-VAE encoder. For each sample within a batch, its latent features are concatenated along the channel dimension. Subsequently, we apply the HMCS to each batch (as illustrated in the box on the right), which enables robust handling of all possible modality combinations. The outputs of the Diffusion Transformer are then processed through modality specific projection layers, where each modality is assigned an independent projection head to encourage effective modality disentanglement.
+In this section, we present CtrlVDiff , a controllable video generation framework that jointly models four categories of scene properties— geometry (depth, normal), appearance (albedo, roughness, metallic), semantics (segmentation), and structure (canny)—to achieve precise and interpretable control over video generation. We first introduce the Hybrid Modality Control Strategy (HMCS) (Section 3.1 ), which enables arbitrary modality combinations while maintaining training stability. Next, we describe our data annotation pipeline (Section 3.2 ) for large-scale, fine-grained supervision across diverse video modalities. Finally, we outline the overall training paradigm in Section 3.3 . An overview of the framework is shown in Figure 3 .
+3.1 Hypid Modality Control Strategy
+OmniVDiff [ 58 ] demonstrates the capability to synthesize and comprehend diverse video modalities within a unified diffusion framework by representing all modalities in a shared color space and learning their joint distribution. Following this foundation, we adopt CogVideoX [ 64 ] as our base video model. We propose Hybrid Modality Control Strategy (HMCS) , which supports flexible modality combinations and enhances training robustness across a broader set of modalities.
+Our strategy dynamically determines which modalities serve as conditions or generation targets, improving generalization and preventing overfitting to fixed configurations. Formally, given N N modalities { M 1 , M 2 , … , M N } \{M_{1},M_{2},\dots,M_{N}\} , HMCS operates in four stages:
+1.
+Conditional Sampling. Randomly select k ∈ [ 1 , N − 1 ] k\in[1,N-1] modalities as the conditional set 𝒞 \mathcal{C} ( condition ), with the remaining used for generation.
+2.
+Modality Dropout. Randomly drop d ∈ [ 1 , N − 1 ] d\in[1,N-1] modalities from ℳ \mathcal{M} as the drop set 𝒟 \mathcal{D} , marking them as none to simulate missing modalities.
+3.
+Text-only Condition. For a subset of samples, replace 𝒞 \mathcal{C} with { text } \{\text{text}\} to ensure text-driven generation capability, and mark the corresponding ℳ \mathcal{M} as noise .
+4.
+Generation Target Selection. We define 𝒢 = ℳ ∖ ( 𝒞 ∪ 𝒟 ) \mathcal{G}=\mathcal{M}\setminus(\mathcal{C}\cup\mathcal{D}) . For each M i ∈ 𝒢 M_{i}\in\mathcal{G} , we apply a Gaussian perturbation (denoted as noise ).
+x ~ i = α t ​ x i + 1 − α t ​ ϵ , ϵ ∼ 𝒩 ⁡ ( 0 , 𝐈 ) . \tilde{x}_{i}=\sqrt{\alpha_{t}}x_{i}+\sqrt{1-\alpha_{t}}\,\epsilon,\quad\epsilon\sim\mathcal{N}(0,\mathbf{I}). (1)
+This stochastic control mechanism encourages modality-agnostic representations and flexible adaptation to varying modality configurations during training and inference. The detailed algorithm is presented in Algorithm 1 .
+Algorithm 1 Hybrid Modality Control Strategy (HMCS)
+Input : Modality set ℳ = { M 1 , … , M N } \mathcal{M}=\{M_{1},\dots,M_{N}\} ; text prompt T T Output : Conditional set 𝒞 \mathcal{C} ; generation set 𝒢 \mathcal{G} Initialize 𝒟 ← ∅ \mathcal{D}\leftarrow\varnothing ; ⊳ \triangleright dropped (missing) modalities, mark as none Conditional sampling: sample k ∼ 𝒰 ​ { 1 , … , N − 1 } k\sim\mathcal{U}\{1,\dots,N-1\} ; ; 𝒞 ← Sample ​ ( ℳ , k ) \mathcal{C}\leftarrow\textsf{Sample}(\mathcal{M},k) ; mark each M i ∈ 𝒞 M_{i}\in\mathcal{C} as condition ;; Modality dropout: sample d ∼ 𝒰 ​ { 1 , … , N − 1 } d\sim\mathcal{U}\{1,\dots,N-1\} ; ; 𝒟 ← Sample ​ ( ℳ , d ) \mathcal{D}\leftarrow\textsf{Sample}(\mathcal{M},d) ; mark each M i ∈ 𝒟 M_{i}\in\mathcal{D} as None ;; Text-only conditioning (optional): With probability p t p_{t} , we set 𝒞 ← { T } \mathcal{C}\leftarrow\{T\} , and mark all non- None modalities as noise . Generation target selection: 𝒢 ← ℳ ∖ ( 𝒞 ∪ 𝒟 ) \mathcal{G}\leftarrow\mathcal{M}\setminus(\mathcal{C}\cup\mathcal{D}) ;; foreach M i ∈ 𝒢 M_{i}\in\mathcal{G} do Add Gaussian noise for diffusion training: x ~ i ← α t ​ x i + 1 − α t ​ ϵ , ϵ ∼ 𝒩 ⁡ ( 0 , 𝐈 ) \tilde{x}_{i}\leftarrow\sqrt{\alpha_{t}}\,x_{i}+\sqrt{1-\alpha_{t}}\,\epsilon,\ \epsilon\sim\mathcal{N}(0,\mathbf{I}) ; ; mark M i M_{i} as noisy ; ; return 𝒞 , 𝒢 \mathcal{C},\ \mathcal{G} ; ;
+3.2 Data Annotation Pipeline
+Table 1 : Comparison of interior scene datasets across multiple modalities. Each data channel is categorized as “available” ( ✓ ), “unavailable” ( ✗ ), or “available but unreliable” ( ✓ ).
+Size Depth Normal Albedo Roughness Metallic Segment Smooth
+HyperSim 50k ✓ ✓ ✓ ✗ ✗ ✓ ✗
+InteriorVerse 73k ✓ ✓ ✓ ✓ ✓ ✗ ✗
+InteriorNet 20M ✓ ✓ ✓ ✗ ✗ ✓ ✓
+MMVideo(Ours) 350k ✓ ✓ ✓ ✓ ✓ ✓ ✓
+Open-source datasets [ 77 , 46 , 38 , 40 ] provide images of indoor and outdoor scenes accompanied by corresponding multimodal data. As shown in Table 1 , these datasets face key challenges: inaccurate intrinsic signals, unsmooth camera motions, and exclusive reliance on synthetic content, all of which limit their utility in realistic video applications.
+To address these limitations, we present MMVideo , a novel video dataset that provides a comprehensive and reliable suite of multimodal annotations, covering both real-world and synthetic environments.
+Synthetic data. We adopt two primary generation pipelines. The first pipeline uses 3D-Front [ 19 ] indoor layouts as geometric foundations. Since 3D-Front lacks physically based rendering (PBR) materials, we randomly assign 1,824 high-quality PBR materials from ambientCG [ 4 ] according to object semantic labels. The second pipeline builds indoor scenes from the ABO [ 16 ] dataset, which already provides native PBR materials. In total, we generate approximately 100K synthetic video clips.
+Real data. The real portion of MMVideo comprises 200K video clips from Koala-36M [ 53 ] , augmented with multimodal annotations inferred by expert models and supplemented by open-source datasets that originally lacked certain modalities.
+Overall, MMVideo contains 350K video clips at 16 fps with 49 frames each. It spans a broad spectrum of real-world and synthetic scenarios—covering indoor and outdoor environments, dynamic and static scenes, and diverse subjects such as humans, animals, and complex objects—demonstrating strong diversity and generalization potential.
+3.3 Training Paradigm
+Our overall training framework is designed as a three-stage process, enabling progressive optimization and refinement.
+Stage I. We first train the model for text-conditioned video generation, enabling direct synthesis of multimodal videos from textual prompts. Stage II. We incorporate the HMCS module to achieve controllable video generation. This strategy dynamically assigns each modality as either a conditioning input or a generation target, supporting controllable synthesis under arbitrary modality combinations.
+Through these two stages, the model learns unified generation and understanding capabilities. However, due to the domain gap between synthetic and real data, its understanding ability on real videos remains limited. Inspired by SAM2 [ 45 ] , we introduce a self-augmentation phase as the Stage III to enhance performance on real-world data.
+Specifically, we first train a model on a small synthetic subset to improve understanding accuracy, then use it to annotate 40K real video samples. After automatic validation and manual refinement, we curate 20K high-quality samples. Finally, we jointly fine-tune on synthetic and curated real data under the HMCS framework for 1K iterations, further improving video generation and understanding.
+To jointly train video generation and understanding across modalities, we adopt a modality-wise diffusion objective that maintains sample quality while being agnostic to conditioning configuration. Each modality is optimized independently with a denoising loss; labeled as condition or none , they are excluded from reconstruction. Let Cond \mathrm{Cond} denote condition modalities and m m index a modality with embedding e m e_{m} . The overall objective is:
+ℒ = ∑ m 𝟏 [ m ∉ Cond ] 𝔼 𝐱 ~ m , t , t , ϵ [ ∥ ϵ − ϵ θ ( 𝐱 ~ m , t , t , e m ) ∥ 2 2 ] , \mathcal{L}=\sum_{m}\mathbf{1}[m\notin\mathrm{Cond}]\mathbb{E}_{\tilde{\mathbf{x}}_{m,t},t,\epsilon}\Big[\|\epsilon-\epsilon_{\theta}(\tilde{\mathbf{x}}_{m,t},t,e_{m})\|_{2}^{2}\Big], (2)
+where ϵ θ \epsilon_{\theta} is the noise-prediction network and ϵ \epsilon the Gaussian noise. This masked supervision allows dynamic role reassignment among modalities, enabling seamless transitions between conditioning and generation without retraining.
+4 Experiments
+To comprehensively evaluate both video generation and understanding, we follow the evaluation protocol of [ 58 ] and report video generation results on VBench [ 27 ] . Detailed evaluation protocols for each video understanding modality are provided in the Appendix.
+4.1 Video Understanding
+We comprehensively evaluate the video understanding component to assess how accurately the model predicts each modality serving as a conditioning signal for generation. For material estimation, please refer to the Appendix.
+Depth Estimation. As shown in Table 2 and Figure 4 (a), CtrlVDiff achieves state-of-the-art performance among all baselines, delivering results comparable to the expert model VDA-S. Notably, VDA-S serves as our expert model and is trained with high-quality ground-truth depth supervision. Under our proposed train strategy and the MMVideo dataset, CtrlVDiff demonstrates superior capability in estimating the depth of thin and fine-grained structures compared with related baselines.
+Segment Estimation. As shown in Table 3 and Figure 4 (b), CtrlVDiff achieves performance comparable to expert models. In particular, our method effectively avoids incorrect segmentation into multiple classes caused by object occlusion and mitigates ambiguous regions where segmentation granularity is inconsistent. More importantly, we observe that CtrlVDiff produces more accurate segmentation for thin structures and yields smoother results overall, which can be attributed to our Stage III refinement.
+Table 2 : Quantitative comparison: Zero-shot video depth estimation results. Comparison of performance across representative single-image and video-based depth estimation models. “VDA-S(e)” denotes the expert model with a ViT-Small backbone. The best and second-best results are emphasized for clarity.
+Method AbsRel ↓ \downarrow δ 1 \delta_{1} ↑ \uparrow
+DAv2-L [ 62 ] 0.150 0.768
+NVDS [ 56 ] 0.207 0.628
+NVDS + DAv2-L 0.194 0.658
+ChoronDepth [ 47 ] 0.199 0.665
+DepthCrafter [ 25 ] 0.169 0.730
+VDA-S (e) [ 13 ] 0.110 0.876
+OmniVDiff [ 58 ] 0.125 0.852
+CtrlVDiff (Ours) 0.105 0.889
+Table 3 : Comparison with prior methods on point-based interactions, evaluated on COCO Val2017. “Max” selects the prediction with the highest confidence score, while “Oracle” uses the one with highest IoU against the target mask. The best and second-best results are emphasized for clarity.
+Method COCO Val 2017 [ 43 ]
+Point (Max) 1-IoU ↑ \uparrow Point (Oracle) 1-IoU ↑ \uparrow
+SAM (B) [ 32 ] 52.1 68.2
+SAM (L) [ 32 ] 55.7 70.5
+Semantic-SAM (T) [ 36 ] 54.5 73.8
+Semantic-SAM (L)(e) [ 36 ] 57.0 74.2
+OmniVDiff [ 58 ] 56.0 73.9
+CtrlVDiff (Ours) 57.0 74.1
+Figure 4 : Qualitative comparison of video depth and segmentation estimation. (a) Video Depth Estimation: VDA-S denotes the Video Depth Anything expert model with a ViT-Small backbone. The → \rightarrow highlight that CtrlVDiff consistently predicts accurate depth for fine structures such as thin wires. (b) Video Segmentation Estimation: The → \rightarrow indicate regions that are incorrectly segmented into multiple classes due to object occlusion, while the → \rightarrow mark ambiguous regions where the segmentation granularity is inconsistent. CtrlVDiff achieves the best performance across both tasks.
+Normal Estimation. As shown in Table 4 and Figure 5 , CtrlVDiff achieves performance comparable to the expert model DiffusionRenderer (Cosmos) and demonstrates even stronger performance on the ScanNet dataset. We attribute this primarily to inheriting the performance of our expert model. Additionally, through the design of Stage 3, our model surpasses the expert model in terms of overall performance. Compared with single-modality normal estimation methods such as NormalCrafter [ 6 ] , CtrlVDiff also demonstrates competitive performance, especially on the Sintel dataset. As illustrated in Figure 5 , NormalCrafter tends to produce overly smooth results in motion-heavy scenes involving human–object interactions, whereas our method preserves richer structural details and yields more realistic surface geometry. This advantage primarily stems from our model being trained on a broader range of data, which endows it with stronger generalization capability.
+Figure 5 : Qualitative comparison of video normal estimation. NormalCrafter is denoted as NC, and DiffusionRenderer as DR. Both CtrlVDiff and DR (Cosmos) demonstrate superior performance in preserving fine details and surface consistency( → \rightarrow ).
+Table 4 : Quantitative evaluation on ScanNet and Sintel video benchmarks (angles in degrees). Higher is better for thresholds; lower is better for mean, median, and rank. The best and second-best results are emphasized for clarity.
+ScanNet [ 17 ] (Video Benchmark) Sintel [ 9 ] (Video Benchmark)
+Method mean ↓ \downarrow med ↓ \downarrow 11.25 ∘ 11.25^{\circ} ↑ \uparrow 22.5 ∘ 22.5^{\circ} ↑ \uparrow 30 ∘ 30^{\circ} ↑ \uparrow Rank ↓ \downarrow mean ↓ \downarrow med ↓ \downarrow 11.25 ∘ 11.25^{\circ} ↑ \uparrow 22.5 ∘ 22.5^{\circ} ↑ \uparrow 30 ∘ 30^{\circ} ↑ \uparrow Rank ↓ \downarrow
+DSINE [ 5 ] 15.5 8.0 62.4 79.5 84.9 6.4 34.9 28.1 21.5 41.5 52.7 6.4
+GeoWizard [ 21 ] 18.9 13.1 41.7 57.1 83.0 9.0 37.6 32.0 11.7 32.8 46.8 8.6
+GenPercept [ 60 ] 14.5 7.2 66.0 81.8 86.7 3.8 34.6 26.2 18.4 43.8 55.8 5.6
+StableNormal [ 66 ] 15.9 10.0 57.0 81.0 87.4 6.0 34.8 32.7 17.9 36.1 46.6 8.2
+Lotus-D [ 24 ] 14.3 7.1 65.6 81.4 86.5 4.2 33.2 25.5 22.4 44.9 57.0 3.6
+Marigold-E2E-FT [ 22 ] 14.1 6.3 67.6 81.7 86.4 3.0 33.5 27.0 21.5 43.0 54.3 5.2
+NormalCrafter [ 6 ] 13.3 6.8 67.4 82.9 87.9 1.6 30.7 23.9 23.5 47.5 60.1 2.4
+DiffusionRenderer(SVD) 19.7 11.8 49.6 72.5 79.7 8.4 39.1 34.6 11.2 31.3 43.1 10
+DiffusionRenderer(cosmos) 22.2 13.8 43.2 68.8 76.9 9.6 31.0 23.8 25.2 49.8 60.9 2.6
+CtrlVDiff (Ours) 15.4 7.5 67.7 82.7 87.5 3 30.6 23.5 20.8 49.9 61.7 1.8
+4.2 Controllable Video Generation
+In this section, we conduct a comprehensive evaluation of our framework through both quantitative and qualitative analyses on single-condition and multi-condition video generation tasks. The comparative results for the multi-condition setting are presented in the main paper, while those for the single-condition case are included in the appendix for completeness.
+We compare our approach with the most relevant state-of-the-art methods, including RGBX [ 67 ] and DiffusionRenderer [ 41 ] (both svd and cosmos variants). During multi-condition generation experiments, all methods are provided with the full set of conditioning modalities to ensure a fair comparison. As each method utilizes all available conditions, this setting is equivalent to a video reconstruction task.
+As shown in Figure 6 and Table 5 , our approach achieves the most faithful reconstruction results compared to the input videos. We attribute this improvement primarily to the more accurate estimation of modality representations, which enables better disentanglement and consistency across visual factors. Moreover, thanks to our large-scale MMVideo , the reconstructed videos exhibit higher realism and smoother motion, demonstrating the robustness and generalization ability of our framework.
+Figure 6 : Qualitative comparison of multi-condition video generation(video reconstruction). Compared with our baseline, RGBX shows temporal flickering and inconsistencies ( → \rightarrow ). DiffusionRenderer (DR, svd) exhibits compositing artifacts, especially on faces ( → \rightarrow ). DR (cosmos) produces incorrect re-synthesis, such as inaccurate object colors (e.g., the bag; ( → \rightarrow )). In contrast, our method achieves the most faithful reconstruction using self-decomposed parameters.
+Table 5 : VBench Evaluation Metrics for Multi Condition Video Generation (Video Reconstruction). For each method, the top-performing result is emphasized in bold , and the second-best performance is marked with an underline .
+Model subject consistency b.g. consistency motion smoothness dynamic degree aesthetic quality imaging quality weighted average
+RGBX [ 67 ] 88.12 85.49 92.51 39.21 34.79 40.04 60.09
+DR(svd) [ 41 ] 97.77 98.16 99.23 53.75 48.73 64.63 72.56
+DR(cosmos) [ 41 ] 98.24 98.49 99.45 53.92 52.41 70.91 74.41
+CtrlVDiff (Ours) 98.73 98.46 99.49 54.25 58.72 71.63 75.69
+4.3 Ablation study
+We conduct an ablation study to evaluate the contribution of a key design component—the self-augmentation phase (denoted as refine ). Both qualitative and quantitative analyses are performed across four modalities: depth , normal , segmentation , and material ( albedo ). As shown in Table 6 and Figure 7 , incorporating the refine stage enables the model to leverage high-quality supervision signals, which improves the overall data quality and enhances both decomposition accuracy and generative capability. The estimations of depth , normal , and segmentation become more accurate, while the albedo predictions are more physically plausible after refinement.
+Table 6 : Ablation study on the effect of the refine stage. We evaluate model performance with and without the self-augmentation ( refine ) module across four modalities: depth , normal , segmentation , and material ( albedo ). The best results are highlighted.
+Depth Normal Segmentation Material(Albedo)
+Method AbsRel ↓ \downarrow δ 1 \delta_{1} ↑ \uparrow Mean ↓ \downarrow Med ↓ \downarrow M 1-IoU ↑ \uparrow O 1-IoU ↑ \uparrow PSNR ↑ \uparrow SSIM ↑ \uparrow LPIPS ↓ \downarrow
+w/o refine stage 0.112 0.875 15.7 7.6 52.5 68.9 22.1 0.83 0.27
+Full model 0.105 0.889 15.4 7.5 57.0 74.1 23.0 0.88 0.18
+Figure 7 : Qualitative ablation on the refine stage. With the same input, we evaluate (a) depth , (b) normal , (c) segmentation , and (d) material (albedo) with and without refine stage.( → \rightarrow and → \rightarrow indicate the improvements brought by our refine stage.)
+4.4 Applications
+As illustrated in Figure 1 (c)–(e), our framework supports a variety of downstream applications, including prompt-based relighting, material editing, and object insertion.
+In the relighting scenario, the lighting description in the original text prompt is modified—such as increasing the backlight intensity—while all other modalities remain fixed during generation. Benefiting from our multimodal control mechanism, the framework preserves the original scene content and structure throughout the editing process.
+For material editing (Figure 1 (d)), we modify local albedo values, such as regions on the hands, shoes, and text areas (“com”). Meanwhile, all other modalities remain unchanged, resulting in precise localized edits, while unedited regions stay consistent with original input video.
+Meanwhile, object insertion (Figure 1 (e)) leverages mask regions from the generated segmentation modality. By editing the albedo and normal maps and using them as conditions, a bottle and a bowl are seamlessly inserted into the scene. These examples demonstrate the flexibility and fine-grained controllability of our unified framework across video understanding and generation tasks.
+5 Conclusion
+In this work, we introduced CtrlVDiff , a unified diffusion framework that simultaneously tackles video understanding and controllable video generation. By leveraging HMCS and training on the multimodal MMVideo dataset, our model integrates geometric, appearance, structure, and semantic cues and allows precise and interpretable video control. The framework supports diverse physically meaningful edits and achieves promising results in both understanding and generation.
+For future work, we aim to pursue finer-grained control over appearance and geometry, enable explicit light-source manipulation for relighting, and incorporate stronger pre-trained diffusion models such as WAN [ 50 ] to further improve fidelity and controllability.
+References
+[1] Attila T. Áfra. Intel ® Open Image Denoise, 2025. https://www.openimagedenoise.org .
+[2] aigc-apps. VideoX-Fun: A video generation pipeline for ai images and videos. https://github.com/aigc-apps/VideoX-Fun , 2024. GitHub repository, accessed 2025-07-21.
+[3] Hassan Abu Alhaija, Jose Alvarez, Maciej Bala, Tiffany Cai, Tianshi Cao, Liz Cha, Joshua Chen, Mike Chen, Francesco Ferroni, Sanja Fidler, et al. Cosmos-transfer1: Conditional world generation with adaptive multimodal control. arXiv preprint arXiv:2503.14492 , 2025.
+[4] Polyhaven / ambientCG. ambientcg — public domain pbr materials. https://ambientcg.com/ , 2025. formerly CC0Textures.com, licensed under CC0 1.0.
+[5] Gwangbin Bae and Andrew J. Davison. Rethinking inductive biases for surface normal estimation, 2024.
+[6] Yanrui Bin, Wenbo Hu, Haoyuan Wang, Xinya Chen, and Bing Wang. Normalcrafter: Learning temporally consistent normals from video diffusion priors, 2025.
+[7] Blender Online Community. Blender – a 3d modelling and rendering package. https://www.blender.org/ , 2025. Version 4.x, Free and Open Source Software.
+[8] Tim Brooks, Bill Peebles, Connor Holmes, Will DePue, Yufei Guo, Li Jing, David Schnurr, Joe Taylor, Troy Luhman, Eric Luhman, et al. Video generation models as world simulators. 2024. URL https://openai. com/research/video-generation-models-as-world-simulators , 3:1, 2024.
+[9] Daniel J. Butler, Jonas Wulff, Garrett B. Stanley, and Michael J. Black. A naturalistic open source movie for optical flow evaluation. In Proceedings of the 12th European Conference on Computer Vision - Volume Part VI , page 611–625, Berlin, Heidelberg, 2012. Springer-Verlag.
+[10] Kwon Byung-Ki, Qi Dai, Lee Hyoseok, Chong Luo, and Tae-Hyun Oh. Jointdit: Enhancing rgb-depth joint modeling with diffusion transformers. arXiv preprint arXiv:2505.00482 , 2025.
+[11] John Canny. A computational approach to edge detection. IEEE Transactions on pattern analysis and machine intelligence , (6):679–698, 1986.
+[12] Hila Chefer, Uriel Singer, Amit Zohar, Yuval Kirstain, Adam Polyak, Yaniv Taigman, Lior Wolf, and Shelly Sheynin. Videojam: Joint appearance-motion representations for enhanced motion generation in video models, 2025.
+[13] Sili Chen, Hengkai Guo, Shengnan Zhu, Feihu Zhang, Zilong Huang, Jiashi Feng, and Bingyi Kang. Video depth anything: Consistent depth estimation for super-long videos. arXiv:2501.12375 , 2025a.
+[14] Weifeng Chen, Yatai Ji, Jie Wu, Hefeng Wu, Pan Xie, Jiashi Li, Xin Xia, Xuefeng Xiao, and Liang Lin. Control-a-video: Controllable text-to-video diffusion models with motion prior and reward feedback learning. arXiv preprint arXiv:2305.13840 , 2023.
+[15] Zhifei Chen, Tianshuo Xu, Wenhang Ge, Leyi Wu, Dongyu Yan, Jing He, Luozhou Wang, Lu Zeng, Shunsi Zhang, and Yingcong Chen. Uni-renderer: Unifying rendering and inverse rendering via dual stream diffusion, 2025b.
+[16] Jasmine Collins, Shubham Goel, Kenan Deng, Achleshwar Luthra, Leon Xu, Erhan Gundogdu, Xi Zhang, Tomas F. Yago Vicente, Thomas Dideriksen, Himanshu Arora, Matthieu Guillaumin, and Jitendra Malik. Abo: Dataset and benchmarks for real-world 3d object understanding, 2022.
+[17] Angela Dai, Angel X. Chang, Manolis Savva, Maciej Halber, Thomas Funkhouser, and Matthias Nießner. Scannet: Richly-annotated 3d reconstructions of indoor scenes, 2017.
+[18] Patrick Esser, Johnathan Chiu, Parmida Atighehchian, Jonathan Granskog, and Anastasis Germanidis. Structure and content-guided video synthesis with diffusion models. In Proceedings of the IEEE/CVF international conference on computer vision , pages 7346–7356, 2023.
+[19] Huan Fu, Bowen Cai, Lin Gao, Lingxiao Zhang, Jiaming Wang Cao Li, Zengqi Xun, Chengyue Sun, Rongfei Jia, Binqiang Zhao, and Hao Zhang. 3d-front: 3d furnished rooms with layouts and semantics, 2021.
+[20] Xiao Fu, Wei Yin, Mu Hu, Kaixuan Wang, Yuexin Ma, Ping Tan, Shaojie Shen, Dahua Lin, and Xiaoxiao Long. Geowizard: Unleashing the diffusion priors for 3d geometry estimation from a single image. In ECCV , 2024a.
+[21] Xiao Fu, Wei Yin, Mu Hu, Kaixuan Wang, Yuexin Ma, Ping Tan, Shaojie Shen, Dahua Lin, and Xiaoxiao Long. Geowizard: Unleashing the diffusion priors for 3d geometry estimation from a single image, 2024b.
+[22] Gonzalo Martin Garcia, Karim Abou Zeid, Christian Schmidt, Daan de Geus, Alexander Hermans, and Bastian Leibe. Fine-tuning image-conditional diffusion models is easier than you think, 2025.
+[23] Jing He, Haodong Li, Wei Yin, Yixun Liang, Leheng Li, Kaiqiang Zhou, Hongbo Liu, Bingbing Liu, and Ying-Cong Chen. Lotus: Diffusion-based visual foundation model for high-quality dense prediction. arXiv preprint arXiv:2409.18124 , 2024.
+[24] Jing He, Haodong Li, Wei Yin, Yixun Liang, Leheng Li, Kaiqiang Zhou, Hongbo Zhang, Bingbing Liu, and Ying-Cong Chen. Lotus: Diffusion-based visual foundation model for high-quality dense prediction, 2025.
+[25] Wenbo Hu, Xiangjun Gao, Xiaoyu Li, Sijie Zhao, Xiaodong Cun, Yong Zhang, Long Quan, and Ying Shan. Depthcrafter: Generating consistent long depth sequences for open-world videos, 2024.
+[26] Tianyu Huang, Wangguandong Zheng, Tengfei Wang, Yuhao Liu, Zhenwei Wang, Junta Wu, Jie Jiang, Hui Li, Rynson W. H. Lau, Wangmeng Zuo, and Chunchao Guo. Voyager: Long-range and world-consistent video diffusion for explorable 3d scene generation, 2025a.
+[27] Ziqi Huang, Yinan He, Jiashuo Yu, Fan Zhang, Chenyang Si, Yuming Jiang, Yuanhan Zhang, Tianxing Wu, Qingyang Jin, Nattapol Chanpaisit, Yaohui Wang, Xinyuan Chen, Limin Wang, Dahua Lin, Yu Qiao, and Ziwei Liu. VBench: Comprehensive benchmark suite for video generative models. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2024.
+[28] Zhitong Huang, Mohan Zhang, Renhan Wang, Rui Tang, Hao Zhu, and Jing Liao. X2video: Adapting diffusion models for multimodal controllable neural video rendering, 2025b.
+[29] Zeren Jiang, Chuanxia Zheng, Iro Laina, Diane Larlus, and Andrea Vedaldi. Geo4d: Leveraging video generators for geometric 4d scene reconstruction, 2025.
+[30] Bingxin Ke, Anton Obukhov, Shengyu Huang, Nando Metzger, Rodrigo Caye Daudt, and Konrad Schindler. Repurposing diffusion-based image generators for monocular depth estimation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , 2024.
+[31] Bingxin Ke, Kevin Qu, Tianfu Wang, Nando Metzger, Shengyu Huang, Bo Li, Anton Obukhov, and Konrad Schindler. Marigold: Affordable adaptation of diffusion-based image generators for image analysis, 2025.
+[32] Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao, Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer Whitehead, Alexander C. Berg, Wan-Yen Lo, Piotr Dollár, and Ross Girshick. Segment anything, 2023.
+[33] Weijie Kong, Qi Tian, Zijian Zhang, Rox Min, Zuozhuo Dai, Jin Zhou, Jiangfeng Xiong, Xin Li, Bo Wu, Jianwei Zhang, et al. Hunyuanvideo: A systematic framework for large video generative models. arXiv preprint arXiv:2412.03603 , 2024.
+[34] Akshay Krishnan, Xinchen Yan, Vincent Casser, and Abhijit Kundu. Orchid: Image latent diffusion for joint appearance and geometry generation. arXiv preprint arXiv:2501.13087 , 2025.
+[35] Vincent Leroy, Yohann Cabon, and Jérôme Revaud. Grounding image matching in 3d with mast3r, 2024.
+[36] Feng Li, Hao Zhang, Peize Sun, Xueyan Zou, Shilong Liu, Jianwei Yang, Chunyuan Li, Lei Zhang, and Jianfeng Gao. Semantic-sam: Segment and recognize anything at any granularity. arXiv preprint arXiv:2307.04767 , 2023a.
+[37] Feng Li, Hao Zhang, Peize Sun, Xueyan Zou, Shilong Liu, Jianwei Yang, Chunyuan Li, Lei Zhang, and Jianfeng Gao. Semantic-sam: Segment and recognize anything at any granularity. arXiv preprint arXiv:2307.04767 , 2023b.
+[38] Wenbin Li, Sajad Saeedi, John McCormac, Ronald Clark, Dimos Tzoumanikas, Qing Ye, Yuzhong Huang, Rui Tang, and Stefan Leutenegger. Interiornet: Mega-scale multi-sensor photo-realistic indoor scenes dataset, 2018.
+[39] Xirui Li, Charles Herrmann, Kelvin CK Chan, Yinxiao Li, Deqing Sun, and Ming-Hsuan Yang. A simple approach to unifying diffusion-based conditional generation. In The Thirteenth International Conference on Learning Representations , 2025.
+[40] Yixuan Li, Lihan Jiang, Linning Xu, Yuanbo Xiangli, Zhenzhi Wang, Dahua Lin, and Bo Dai. Matrixcity: A large-scale city dataset for city-scale neural rendering and beyond. In Proceedings of the IEEE/CVF International Conference on Computer Vision , pages 3205–3215, 2023c.
+[41] Ruofan Liang, Zan Gojcic, Huan Ling, Jacob Munkberg, Jon Hasselgren, Zhi-Hao Lin, Jun Gao, Alexander Keller, Nandita Vijaykumar, Sanja Fidler, and Zian Wang. Diffusionrenderer: Neural inverse and forward rendering with video diffusion models. In The IEEE Conference on Computer Vision and Pattern Recognition (CVPR) , 2025a.
+[42] Ruofan Liang, Zan Gojcic, Huan Ling, Jacob Munkberg, Jon Hasselgren, Zhi-Hao Lin, Jun Gao, Alexander Keller, Nandita Vijaykumar, Sanja Fidler, et al. Diffusionrenderer: Neural inverse and forward rendering with video diffusion models. arXiv preprint arXiv:2501.18590 , 2025b.
+[43] Tsung-Yi Lin, Michael Maire, Serge Belongie, Lubomir Bourdev, Ross Girshick, James Hays, Pietro Perona, Deva Ramanan, C. Lawrence Zitnick, and Piotr Dollár. Microsoft coco: Common objects in context, 2015.
+[44] Adam Polyak, Amit Zohar, Andrew Brown, Andros Tjandra, Animesh Sinha, Ann Lee, Apoorv Vyas, Bowen Shi, Chih-Yao Ma, Ching-Yao Chuang, David Yan, Dhruv Choudhary, Dingkang Wang, Geet Sethi, Guan Pang, Haoyu Ma, Ishan Misra, Ji Hou, Jialiang Wang, Kiran Jagadeesh, Kunpeng Li, Luxin Zhang, Mannat Singh, Mary Williamson, Matt Le, Matthew Yu, Mitesh Kumar Singh, Peizhao Zhang, Peter Vajda, Quentin Duval, Rohit Girdhar, Roshan Sumbaly, Sai Saketh Rambhatla, Sam Tsai, Samaneh Azadi, Samyak Datta, Sanyuan Chen, Sean Bell, Sharadh Ramaswamy, Shelly Sheynin, Siddharth Bhattacharya, Simran Motwani, Tao Xu, Tianhe Li, Tingbo Hou, Wei-Ning Hsu, Xi Yin, Xiaoliang Dai, Yaniv Taigman, Yaqiao Luo, Yen-Cheng Liu, Yi-Chiao Wu, Yue Zhao, Yuval Kirstain, Zecheng He, Zijian He, Albert Pumarola, Ali Thabet, Artsiom Sanakoyeu, Arun Mallya, Baishan Guo, Boris Araya, Breena Kerr, Carleigh Wood, Ce Liu, Cen Peng, Dimitry Vengertsev, Edgar Schonfeld, Elliot Blanchard, Felix Juefei-Xu, Fraylie Nord, Jeff Liang, John Hoffman, Jonas Kohler, Kaolin Fire, Karthik Sivakumar, Lawrence Chen, Licheng Yu, Luya Gao, Markos Georgopoulos, Rashel Moritz, Sara K. Sampson, Shikai Li, Simone Parmeggiani, Steve Fine, Tara Fowler, Vladan Petrovic, and Yuming Du. Movie gen: A cast of media foundation models, 2025.
+[45] Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman Rädle, Chloe Rolland, Laura Gustafson, et al. Sam 2: Segment anything in images and videos. arXiv preprint arXiv:2408.00714 , 2024.
+[46] Mike Roberts, Jason Ramapuram, Anurag Ranjan, Atulit Kumar, Miguel Angel Bautista, Nathan Paczan, Russ Webb, and Joshua M. Susskind. Hypersim: A photorealistic synthetic dataset for holistic indoor scene understanding, 2021.
+[47] Jiahao Shao, Yuanbo Yang, Hongyu Zhou, Youmin Zhang, Yujun Shen, Vitor Guizilini, Yue Wang, Matteo Poggi, and Yiyi Liao. Learning temporally consistent video depth from video diffusion priors, 2024.
+[48] Aether Team, Haoyi Zhu, Yifan Wang, Jianjun Zhou, Wenzheng Chang, Yang Zhou, Zizun Li, Junyi Chen, Chunhua Shen, Jiangmiao Pang, and Tong He. Aether: Geometric-aware unified world modeling, 2025.
+[49] TheDenk. cogvideox-controlnet: Controlnet extensions for cogvideox. https://github.com/TheDenk/cogvideox-controlnet , 2024. GitHub repository, commit <YOUR-COMMIT-HASH> , accessed 2025-07-21.
+[50] Team Wan, Ang Wang, Baole Ai, Bin Wen, Chaojie Mao, Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianxiao Yang, Jianyuan Zeng, Jiayu Wang, Jingfeng Zhang, Jingren Zhou, Jinkai Wang, Jixuan Chen, Kai Zhu, Kang Zhao, Keyu Yan, Lianghua Huang, Mengyang Feng, Ningyi Zhang, Pandeng Li, Pingyu Wu, Ruihang Chu, Ruili Feng, Shiwei Zhang, Siyang Sun, Tao Fang, Tianxing Wang, Tianyi Gui, Tingyu Weng, Tong Shen, Wei Lin, Wei Wang, Wei Wang, Wenmeng Zhou, Wente Wang, Wenting Shen, Wenyuan Yu, Xianzhong Shi, Xiaoming Huang, Xin Xu, Yan Kou, Yangyu Lv, Yifei Li, Yijing Liu, Yiming Wang, Yingya Zhang, Yitong Huang, Yong Li, You Wu, Yu Liu, Yulin Pan, Yun Zheng, Yuntao Hong, Yupeng Shi, Yutong Feng, Zeyinzi Jiang, Zhen Han, Zhi-Fan Wu, and Ziyu Liu. Wan: Open and advanced large-scale video generative models. arXiv preprint arXiv:2503.20314 , 2025.
+[51] Hengyi Wang and Lourdes Agapito. 3d reconstruction with spatial memory, 2024.
+[52] Jiepeng Wang, Zhaoqing Wang, Hao Pan, Yuan Liu, Dongdong Yu, Changhu Wang, and Wenping Wang. Mmgen: Unified multi-modal image generation and understanding in one go. arXiv preprint arXiv:2503.20644 , 2025a.
+[53] Qiuheng Wang, Yukai Shi, Jiarong Ou, Rui Chen, Ke Lin, Jiahao Wang, Boyuan Jiang, Haotian Yang, Mingwu Zheng, Xin Tao, et al. Koala-36m: A large-scale video dataset improving consistency between fine-grained conditions and video content. arXiv preprint arXiv:2410.08260 , 2024a.
+[54] Qianqian Wang, Yifei Zhang, Aleksander Holynski, Alexei A. Efros, and Angjoo Kanazawa. Continuous 3d perception model with persistent state, 2025b.
+[55] Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris Chidlovskii, and Jerome Revaud. Dust3r: Geometric 3d vision made easy, 2024b.
+[56] Yiran Wang, Min Shi, Jiaqi Li, Zihao Huang, Zhiguo Cao, Jianming Zhang, Ke Xian, and Guosheng Lin. Neural video depth stabilizer. In Proceedings of the IEEE/CVF International Conference on Computer Vision , pages 9466–9476, 2023.
+[57] Chenyuan Wu, Pengfei Zheng, Ruiran Yan, Shitao Xiao, Xin Luo, Yueze Wang, Wanli Li, Xiyan Jiang, Yexin Liu, Junjie Zhou, Ze Liu, Ziyi Xia, Chaofan Li, Haoge Deng, Jiahao Wang, Kun Luo, Bo Zhang, Defu Lian, Xinlong Wang, Zhongyuan Wang, Tiejun Huang, and Zheng Liu. Omnigen2: Exploration to advanced multimodal generation. arXiv preprint arXiv:2506.18871 , 2025.
+[58] Dianbing Xi, Jiepeng Wang, Yuanzhi Liang, Xi Qi, Yuchi Huo, Rui Wang, Chi Zhang, and Xuelong Li. Omnivdiff: Omni controllable video diffusion for generation and understanding. arXiv preprint arXiv:2504.10825 , 2025.
+[59] Jinbo Xing, Menghan Xia, Yuxin Liu, Yuechen Zhang, Yong Zhang, Yingqing He, Hanyuan Liu, Haoxin Chen, Xiaodong Cun, Xintao Wang, et al. Make-your-video: Customized video generation using textual and structural guidance. IEEE Transactions on Visualization and Computer Graphics , 2024.
+[60] Guangkai Xu, Yongtao Ge, Mingyu Liu, Chengxiang Fan, Kangyang Xie, Zhiyue Zhao, Hao Chen, and Chunhua Shen. What matters when repurposing diffusion models for general dense perception tasks?, 2024.
+[61] Tian-Xing Xu, Xiangjun Gao, Wenbo Hu, Xiaoyu Li, Song-Hai Zhang, and Ying Shan. Geometrycrafter: Consistent geometry estimation for open-world videos with diffusion priors. arXiv preprint arXiv:2504.01016 , 2025.
+[62] Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao, Xiaogang Xu, Jiashi Feng, and Hengshuang Zhao. Depth anything v2, 2024a.
+[63] Xiaoda Yang, Jiayang Xu, Kaixuan Luan, Xinyu Zhan, Hongshun Qiu, Shijun Shi, Hao Li, Shuai Yang, Li Zhang, Checheng Yu, Cewu Lu, and Lixin Yang. Omnicam: Unified multimodal video generation via camera control, 2025.
+[64] Zhuoyi Yang, Jiayan Teng, Wendi Zheng, Ming Ding, Shiyu Huang, Jiazheng Xu, Yuanming Yang, Wenyi Hong, Xiaohan Zhang, Guanyu Feng, et al. Cogvideox: Text-to-video diffusion models with an expert transformer. arXiv preprint arXiv:2408.06072 , 2024b.
+[65] Chongjie Ye, Lingteng Qiu, Xiaodong Gu, Qi Zuo, Yushuang Wu, Zilong Dong, Liefeng Bo, Yuliang Xiu, and Xiaoguang Han. Stablenormal: Reducing diffusion variance for stable and sharp normal. ACM Transactions on Graphics (TOG) , 2024a.
+[66] Chongjie Ye, Lingteng Qiu, Xiaodong Gu, Qi Zuo, Yushuang Wu, Zilong Dong, Liefeng Bo, Yuliang Xiu, and Xiaoguang Han. Stablenormal: Reducing diffusion variance for stable and sharp normal, 2024b.
+[67] Zheng Zeng, Valentin Deschaintre, Iliyan Georgiev, Yannick Hold-Geoffroy, Yiwei Hu, Fujun Luan, Ling-Qi Yan, and Miloš Hašan. Rgbx: Image decomposition and synthesis using material- and lighting-aware diffusion models. In Special Interest Group on Computer Graphics and Interactive Techniques Conference Conference Papers , page 1–11. ACM, 2024.
+[68] Yuanhao Zhai, Kevin Lin, Linjie Li, Chung-Ching Lin, Jianfeng Wang, Zhengyuan Yang, David Doermann, Junsong Yuan, Zicheng Liu, and Lijuan Wang. Idol: Unified dual-modal latent diffusion for human-centric joint video-depth generation. In European Conference on Computer Vision , pages 134–152. Springer, 2024.
+[69] Lvmin Zhang, Anyi Rao, and Maneesh Agrawala. Adding conditional control to text-to-image diffusion models, 2023a.
+[70] Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shechtman, and Oliver Wang. The unreasonable effectiveness of deep features as a perceptual metric, 2018.
+[71] Yabo Zhang, Yuxiang Wei, Dongsheng Jiang, Xiaopeng Zhang, Wangmeng Zuo, and Qi Tian. Controlvideo: Training-free controllable text-to-video generation. arXiv preprint arXiv:2305.13077 , 2023b.
+[72] Canyu Zhao, Mingyu Liu, Huanyi Zheng, Muzhi Zhu, Zhiyue Zhao, Hao Chen, Tong He, and Chunhua Shen. Diception: A generalist diffusion model for visual perceptual tasks. arXiv preprint arXiv:2502.17157 , 2025a.
+[73] Canyu Zhao, Mingyu Liu, Huanyi Zheng, Muzhi Zhu, Zhiyue Zhao, Hao Chen, Tong He, and Chunhua Shen. Diception: A generalist diffusion model for visual perceptual tasks, 2025b.
+[74] Zangwei Zheng, Xiangyu Peng, Tianji Yang, Chenhui Shen, Shenggui Li, Hongxin Liu, Yukun Zhou, Tianyi Li, and Yang You. Open-sora: Democratizing efficient video production for all. arXiv preprint arXiv:2412.20404 , 2024.
+[75] Hanxin Zhu, Tianyu He, Anni Tang, Junliang Guo, Zhibo Chen, and Jiang Bian. Compositional 3d-aware video generation with llm director. arXiv preprint arXiv:2409.00558 , 2024.
+[76] Jingsen Zhu, Fujun Luan, Yuchi Huo, Zihao Lin, Zhihua Zhong, Dianbing Xi, Rui Wang, Hujun Bao, Jiaxiang Zheng, and Rui Tang. Learning-based inverse rendering of complex indoor scenes with differentiable monte carlo raytracing. In SIGGRAPH Asia 2022 Conference Papers . ACM, 2022a.
+[77] Jingsen Zhu, Fujun Luan, Yuchi Huo, Zihao Lin, Zhihua Zhong, Dianbing Xi, Jiaxiang Zheng, Rui Tang, Hujun Bao, and Rui Wang. Learning-based inverse rendering of complex indoor scenes with differentiable monte carlo raytracing, 2022b.
+\thetitle
+Supplementary Material
+6 Implementation Details
+6.1 Train Details
+We base our work on CogVideoX [ 64 ] , a T2V diffusion framework, and adopt CogVideoX1.5-5B as the foundation for model adaptation. Training is performed for a total of 101K iterations with a lr of 2 × 10 − 5 2\times 10^{-5} , using 8 NVIDIA H100 GPUs and a batch size of 8 . The first and second stages are each trained for 50K steps, followed by an additional 1K refinement steps in the third stage. To achieve efficient large-scale optimization and reduce memory overhead, we employ the DeepSpeed ZeRO-2 configuration for distributed data-parallel training.
+6.2 Modality Specific Projection Layer.
+To address the heterogeneity among different visual modalities, we introduce a set of modality-specific projection layers, each independently parameterized to project modality-specific features into a shared latent space. As shown in Figure 3 , each modality is assigned an individual projection head (indicated in different colors), implemented as a lightweight linear layer followed by a normalization module. During training, these projection layers are re-initialized based on the number of modalities, using the rgb modality’s parameters as initialization, enabling adaptive feature alignment across modalities while maintaining a unified latent representation and capturing diverse visual characteristics.
+6.3 Details of Train Data
+Synthetic Data in MMVideo .
+For the synthetic portion of MMVideo , we render all videos as follows. We employ area lights randomly distributed within the scene center region of [ − 4 , 4 ] [-4,4] , with an interval of 0.5 0.5 between adjacent light sources. This setup creates diverse illumination conditions with varying brightness and shadow patterns, while maintaining consistent lighting intensity across frames to ensure temporal coherence. To diversify motion and viewpoint variation, we design four distinct camera trajectory patterns: (1) an arc rotation trajectory from a randomly sampled point A to point B; (2) a linear translation between A and B; (3) a zoom-in/zoom-out motion centered at a sampled point; and (4) an object-centric rotation, where the camera orbits around a randomly chosen object within a [0°, 180°] range. The camera height is uniformly sampled within [0.5 m, 2.0 m], and 49 poses are captured per trajectory at 16 FPS. All synthetic videos are rendered using the Cycles Path Tracing engine in Blender [ 7 ] with 128 samples per pixel (SPP). To further improve the visual fidelity of rendered RGB sequences, we apply Intel Open Image Denoise (OIDN) [ 1 ] for post-processing. In total, we render 100K synthetic video clips following the above configurations, each containing 49 frames at 16 FPS. These rendered sequences provide rich geometric and appearance diversity, forming the core of the synthetic subset in MMVideo .
+Real Data in MMVideo .
+For the real-world portion, we generate pseudo-labels for each visual modality as follows. Depth are estimated using Video Depth Anything [ 13 ] , ensuring temporally consistent depth across video frames. For segmentation , we apply Semantic-SAM [ 37 ] to the first frame for instance segmentation and propagate the masks to subsequent frames with SAM2 [ 45 ] , maintaining both semantic and temporal coherence. Canny are extracted using the OpenCV implementation of the Canny algorithm [ 11 ] . The remaining appearance-related modalities— normal , albedo , roughness , and metallic —are generated via DiffusionRenderer [ 41 ] , which provides physically consistent intrinsic appearance parameters. In addition, we extend the InteriorVerse Image Dataset by enriching it with segmentation and Canny modalities, and employ CogVLM [ 64 ] to produce textual captions for each frame, resulting in an additional 50K single-frame video clips.
+Refine Data Selection in Stage 3.
+For the data refinement process in Stage 3, we adopt a two-step filtering strategy over the processed 40K video clips. We first employ an aesthetic score to select videos with a higher-quality rgb appearance. Subsequently, we manually filter the samples to ensure that their albedo , roughness , and metallic modalities exhibit physically plausible properties. Through this process, we obtain a refined dataset consisting of 20K high-quality video clips.
+6.4 Details of Application
+As illustrated in Figure 8 , our application implements object insertion through a physically grounded reconstruction process. We first decompose the input video into intrinsic components, focusing on the albedo and normal modalities, which respectively provide illumination-invariant appearance information and geometric surface structure. The target object is then inserted directly into these decomposed modalities, ensuring that its appearance, shading, and geometry remain consistent with the scene’s intrinsic properties. After insertion, the modified modalities are recomposed to synthesize the final output. This pipeline enables realistic integration of inserted objects into the scene, with the improvement most clearly demonstrated in the generated depth modality, where structural alignment and geometric coherence are significantly confirmed.
+Figure 8 : Implementation details of the object insertion in our application. We insert objects into the decomposed albedo and normal modalities and then recompose them to achieve realistic insertion effects, which are particularly evident in the generated depth modality.
+7 Evaluation Protocol
+7.1 Depth Evaluation Protocol
+For the depth estimation task, we adopt the evaluation protocol introduced in Video Depth Anything [ 13 ] . To evaluate the geometric precision of our model, we report the Absolute Relative Error (AbsRel, where lower values indicate better performance) and the accuracy threshold δ 1 \delta_{1} (where higher values are preferred), consistent with previous works [ 25 , 62 ] . Furthermore, to examine the model’s zero-shot generalization capability, we conduct experiments on the ScanNet dataset [ 17 ] , which offers diverse real-world indoor scenes for assessing 3D geometric understanding.
+7.2 Segment Evaluation Protocol
+Our segmentation process begins by estimating the first-frame mask using SemanticSAM [ 37 ] , which is then propagated across the video sequence using SAM2 [ 45 ] to ensure consistent object tracking. For the initial segmentation, we set the granularity level to 2, making the quality of the first-frame mask crucial for the overall segmentation accuracy. Given this data generation procedure, our comparison experiments focus primarily on the first frame. Following the Semantic-SAM protocol, we adopt the Single-Granularity Interactive Segmentation setting throughout all evaluations.
+To process the segmentation outputs, we follow the method proposed in DICEPTION [ 73 ] , where K-Means clustering is applied to generate class-specific masks. For each predicted mask, we compute the Intersection over Union (IoU) with the corresponding ground-truth mask from the COCO 2017 Val dataset [ 43 ] .
+7.3 Normal Evaluation Protocol
+Following the evaluation setup of NormalCrafter [ 6 ] , we perform an extensive analysis of CtrlVDiff using two well-established benchmarks. For the Sintel dataset, we leverage the temporally contiguous frames split protocol proposed by DSINE [ 5 ] . On the ScanNet dataset, we select 20 unique scenes, each containing 50 sequential frames, allowing a balanced assessment of both frame-wise stability and detailed normal prediction accuracy. Adhering strictly to the DSINE evaluation protocol, we compute the angular deviation (measured in degrees) between the predicted surface normals and the corresponding ground truth. We report the mean and median angular errors (lower is better), along with the percentage of pixels whose angular errors fall below thresholds of 11.25°, 22.5°, and 30° (higher is better).
+7.4 Material Evaluation Protocol
+Following DiffusionRenderer [ 41 ] and RGBX [ 67 ] , we evaluate material estimation using PSNR, SSIM, and LPIPS [ 70 ] . We conduct quantitative comparisons with baseline methods on the indoor scene benchmark InteriorVerse [ 76 ] .
+7.5 Video Generation Evaluation Protocol
+In alignment with the evaluation framework proposed in OmniVDiff [ 58 ] , we adopt VBench as the principal benchmark to systematically assess the quality of our video generation results. We evaluate the generated videos along six fundamental dimensions:
+1.
+Background Consistency: Evaluates the spatial steadiness and structural coherence of background regions.
+2.
+Dynamic Degree: Measures the magnitude and richness of dynamic movement throughout the video sequence.
+3.
+Aesthetic Quality: Examines the visual composition, artistic impression, and overall aesthetic appeal.
+4.
+Motion Smoothness: Assesses the naturalness, continuity, and perceptual realism of both object and camera motions.
+5.
+Imaging Quality: Determines the sharpness, clarity, and rendering fidelity of individual video frames.
+6.
+Subject Consistency: Quantifies the temporal alignment and identity preservation of major subjects across frames.
+The final VBench score is computed as a weighted combination of these six criteria, following the official weighting policy:
+•
+Background Consistency: 1.0
+•
+Dynamic Degree: 0.5
+•
+Aesthetic Quality: 1.0
+•
+Motion Smoothness: 1.0
+•
+Imaging Quality: 1.0
+•
+Subject Consistency: 1.0
+For quantitative assessment, we randomly select 2,048 samples from the validation set to compute each sub-metric independently.
+8 Additional Experiments
+8.1 Material Estimation
+As shown in Table 7 and Figure 9 , RGBX [ 67 ] struggles with albedo estimation on specular surfaces and exhibits inaccuracies in predicting roughness and metallic properties. DiffusionRenderer (Cosmos) [ 41 ] provides generally reasonable estimations, but the results suffer from noticeable noise , particularly in regions such as curtains and floors, and display imprecision in the roughness and metallic channels. DiffusionRenderer (SVD) [ 41 ] produces smoother results but deviates from ground truth, introducing substantial noise in the roughness and metallic maps, which degrades overall accuracy.
+Although DiffusionRenderer (Cosmos) serves as our expert model, the Stage 3 training strategy effectively mitigates the noise and bias introduced by pseudo-labels, enabling CtrlVDiff to achieve the best estimation performance across all three material channels. In particular, our method shows a significant improvement in predicting roughness and metallic properties, outperforming all existing baselines by a clear margin.
+Figure 9 : Qualitative comparison of material estimation. We evaluate all methods on the InteriorVerse test dataset. DiffusionRenderer is denoted as DR. All four approaches are designed for indoor scenes. Benefiting from our carefully constructed dataset, CtrlVDiff achieves more accurate albedo estimation (as indicated by the → \rightarrow in the figure) and demonstrates significantly higher accuracy in predicting roughness and metallic properties compared with existing methods.
+Albedo Metallic Roughness
+Method PSNR ↑ \uparrow SSIM ↑ \uparrow LPIPS ↓ \downarrow PSNR ↑ \uparrow SSIM ↑ \uparrow LPIPS ↓ \downarrow PSNR ↑ \uparrow SSIM ↑ \uparrow LPIPS ↓ \downarrow
+RGB+X [ 67 ] 16.4 0.78 0.19 12.8 0.51 0.54 10.6 0.46 0.64
+DR(cosmos) [ 41 ] 18.4 0.80 0.32 12.2 0.46 0.50 11.9 0.47 0.60
+DR(svd) [ 41 ] 22.4 0.87 0.19 13.5 0.55 0.37 14.8 0.51 0.52
+CtrlVDiff (Ours) 23.0 0.88 0.18 14.8 0.62 0.31 15.9 0.65 0.31
+Table 7 : Quantitative Results for Material Property Estimation. We evaluate the prediction accuracy of albedo , metallic , and roughness on the InteriorVerse benchmark, reporting PSNR, SSIM, and LPIPS scores as evaluation metrics. Our approach consistently outperforms prior works, yielding notable gains in estimating the roughness and metallic components compared with RGBX [ 67 ] and DiffusionRenderer [ 41 ] . The top-performing and second-best results are indicated for clarity.
+8.2 Analysis of Video Generation under Selected Condition Combinations
+Our framework supports a wide range of condition combinations for video generation. To better analyze the performance differences among multiple combinations, we explicitly group the decomposed modalities into four categories based on their inherent characteristics: geometry ( depth + normal ), appearance ( albedo + roughness + metallic ), semantic ( segmentation ), and structure ( Canny ). Since segmentation captures the categorical composition of objects in the scene, and Canny primarily encodes the structural layout, these two modalities together describe the overall scene configuration. Therefore, we further merge them into a unified layout category.
+Consequently, the eight modalities are grouped into three major sets: geometry , appearance , and layout . We systematically combine these sets and conduct both qualitative and quantitative analyses to assess their respective impacts on video generation quality.
+As presented in Table 8 and Figure 10 , all combinations yield visually coherent and high-quality results, demonstrating the strong adaptability of our model to various condition configurations. Overall, we observe that combinations involving appearance modalities tend to produce superior visual realism, as reflected in Figure 10 (g), (f), (b), and (d). In contrast, as shown in Table 8 and Figure 10 (e) and (f), when compared with (a) and (b), the inclusion of layout -related modalities (as in cases (e) and (f)) yields only modest improvements, indicating that spatial guidance alone provides limited enhancement to perceptual quality.
+Model subject consistency b.g. consistency motion smoothness dynamic degree aesthetic quality imaging quality weighted average
+text+geometry
+CtrlVDiff (Ours) 97.83 97.14 98.92 51.85 53.60 68.11 73.59
+text+appearance
+CtrlVDiff (Ours) 97.46 97.28 99.21 50.69 57.61 70.08 74.50
+text+layout
+CtrlVDiff (Ours) 97.52 95.74 99.17 52.75 53.17 66.96 73.16
+text+geometry+appearance
+CtrlVDiff (Ours) 97.64 97.49 99.41 53.48 57.82 70.87 75.00
+text+geometry+layout
+CtrlVDiff (Ours) 97.31 96.66 98.77 53.91 53.89 68.29 73.65
+text+layout+apparance
+CtrlVDiff (Ours) 97.62 97.28 99.08 53.39 57.62 70.55 74.81
+text+all
+CtrlVDiff (Ours) 98.73 98.46 99.49 54.25 58.72 71.63 75.69
+Table 8 : Evaluation of Video Generation Across Selected Condition Combinations. For clarity, the bold values represent the best performance, while the underlined ones indicate the second-best results.
+Figure 10 : Qualitative Analysis of Video Generation under Selected Condition Combinations. Visualization of CtrlVDiff generating videos conditioned on various modality combinations: (a) geometry, (b) appearance, (c) layout, (d) geometry + appearance, (e) geometry + layout, (f) layout + appearance, and (g) geometry + appearance + layout. The results demonstrate that CtrlVDiff effectively adapts to different condition combinations for diverse video generation scenarios.
+8.3 Single Condition Video Generation
+We evaluate our framework in the single-condition video generation setting and compare it against task-specific baselines that leverage visual priors such as depth and canny . As presented in Table 9 , Figure 11 , and Figure 12 , our method delivers strong performance even under single-modality conditioning, demonstrating clear advantages in maintaining structural integrity and temporal smoothness. The quantitative results in Table 9 further show that our framework performs comparably to or surpasses existing approaches under both depth - and canny -guided settings. Empowered by the unified diffusion backbone, CtrlVDiff enables controllable and flexible video generation across diverse modalities within a single generative system.
+As reported in Table 9 , the performance under the metallic condition appears relatively weaker compared to other modalities. We attribute this to the inherently sparse spatial distribution of metallic information, which provides less effective conditional guidance during the generative process.
+In contrast, normal -, roughness -, and albedo -conditioned generations exhibit highly competitive results, with the albedo -guided setup consistently outperforming all baselines across most quantitative and qualitative metrics. This superiority can be primarily attributed to the strong appearance-controlling capability of the albedo modality, which enhances overall visual quality, particularly in terms of aesthetic quality and imaging quality .
+Figure 11 : Qualitative results of depth-conditioned video synthesis. Regions outlined in yellow indicate areas where our approach preserves depth consistency more effectively than competing methods. The pink arrows denote temporal discontinuities across frames, and the cyan boxes point to visible distortions in the RGB sequences. Overall, our method exhibits enhanced temporal coherence and improved visual fidelity.
+Figure 12 : Qualitative results of Canny-conditioned video generation. Regions highlighted with yellow boxes reveal visual artifacts in the baseline RGB outputs. Unlike these baselines, our model produces results that better conform to the provided Canny edge conditions, achieving improved structural precision and enhanced overall visual realism.
+Model subject consistency b.g. consistency motion smoothness dynamic degree aesthetic quality imaging quality weighted average
+text+depth
+Control-A-Video [ 14 ] 89.99 91.63 91.90 40.62 48.67 68.69 68.53
+ControlVideo [ 71 ] 95.50 94.17 97.80 18.35 57.56 70.09 70.71
+Make-your-video [ 59 ] 90.04 92.48 97.64 51.95 44.67 70.26 70.17
+VideoX-Fun [ 2 ] 96.25 95.73 98.90 50.43 55.81 55.38 72.85
+OmniVDiff [ 58 ] 97.96 96.66 99.18 53.32 52.95 67.26 73.45
+CtrlVDiff (Ours) 97.56 96.36 99.30 52.80 52.73 67.56 73.32
+text+canny
+CogVideoX+CTRL [ 49 ] 96.26 94.53 98.42 53.44 49.34 55.56 70.13
+Control-A-Video [ 14 ] 89.81 91.27 97.86 41.79 47.23 68.77 69.31
+ControlVideo [ 71 ] 95.23 94.00 97.12 17.58 55.81 55.38 67.72
+VideoX-Fun [ 2 ] 96.69 95.41 99.15 50.78 52.99 66.76 72.73
+OmniVDiff [ 58 ] 97.84 95.55 99.23 53.53 52.34 67.14 73.14
+CtrlVDiff (Ours) 97.61 95.37 99.11 53.23 51.89 67.20 72.97
+text+segment
+OmniVDiff [ 58 ] 97.97 95.81 99.31 53.18 53.37 67.51 73.42
+CtrlVDiff (Ours) 97.52 95.74 99.21 52.75 53.17 66.96 73.16
+text+normal
+CtrlVDiff (Ours) 97.72 95.87 99.19 52.19 51.9 67.45 73.04
+text+albedo
+CtrlVDiff (Ours) 97.34 97.17 98.86 50.90 56.69 69.50 74.17
+text+rogheness
+CtrlVDiff (Ours) 97.79 97.52 97.53 50.37 50.99 67.48 72.75
+text+metallic
+CtrlVDiff (Ours) 96.58 94.91 97.01 48.82 50.18 65.19 71.38
+Table 9 : VBench metrics for single conditioned video generation. For each condition type, the best performance is shown in bold , and the second-best is marked with an underline .
+9 More Video Generation Results
+9.1 Text to Multimodal Video Generation
+Figure 13 : Additional examples of text-to-multi-modality video generation. Visualization of text-conditioned synchronous multi-modality video outputs generated by CtrlVDiff , demonstrating its ability to produce coherent and semantically aligned visual modalities from textual prompts.
+Figure 13 shows the case where our method generates all modalities conditioned solely on text. The results demonstrate that our approach can produce high-quality rgb videos while simultaneously ensuring the correctness and plausibility of other modalities.
+9.2 Single Condition to Multimodal Video Generation
+Figure 14 : Additional qualitative results for single-condition ( albedo ) video generation. Visual examples of CtrlVDiff generating videos conditioned solely on the albedo modality, showcasing precise color reproduction and faithful texture consistency driven by surface reflectance cues.
+Figure 15 : Additional qualitative examples for single-condition ( normal ) video generation. Visualizations of CtrlVDiff producing videos conditioned exclusively on the normal modality, illustrating accurate geometric reconstruction and consistent shading behavior across frames.
+We select albedo and normal as conditioning inputs for single-condition video generation. Figure 14 shows the results of multimodal generation conditioned on albedo , while Figure 15 presents the corresponding results using normal . These results demonstrate that our method produces stable and consistent outputs under both conditions.
+9.3 Multi Conditions to Multimodal Video Generation
+Figure 16 : Additional qualitative examples of multi-condition ( segmentation + canny ) to multi-modality video generation. Visualizations of CtrlVDiff generating synchronous multi-modality videos under combined segmentation and canny conditions. Incorporating the canny modality alongside segmentation provides finer structural constraints, resulting in more precise facial geometry and improved temporal coherence across frames.
+We present multimodal video generation results conditioned on the combination of segmentation and canny edges. As shown in Figure 16 , the generated videos faithfully adhere to these conditioning signals: the segmentation map guides the layout of semantic regions such as the person, walls, and pillows, while the canny edges effectively control the structural details of facial contours and pillow shapes.
+9.4 All Conditions to Multimodal Video Generation
+Figure 17 : Additional qualitative results of video generation. Visualizations of CtrlVDiff demonstrating its multimodal video generation capability across all modality prediction tasks.
+Figure 18 : Additional qualitative results on anime-style video generation. Visualizations of CtrlVDiff demonstrating its multimodal video generation capability across all modality prediction tasks. Our framework maintains stable performance and visual coherence across diverse anime-style scenarios. Metallic appears completely black in this visualization, indicating a metallic value close to 0.
+Figure 17 shows our generation results when all modalities are used as conditioning inputs. The outputs exhibit high photorealism, as evidenced by physically accurate effects such as reflections on the watch glass. Moreover, we find that our method generalizes well to anime-style scenes, as demonstrated in Figure 18 .
+Experimental support, please view the build logs for errors. Generated by L A T E xml .
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+Click the "Report Issue" ( ) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders , member institutions , , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

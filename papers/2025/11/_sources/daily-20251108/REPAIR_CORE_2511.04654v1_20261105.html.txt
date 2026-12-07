@@ -1,0 +1,419 @@
+Logit–Entropy Adaptive Stopping Heuristic for Efficient Chain-of-Thought Reasoning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 LEASH: Training-Free Stopping for Chain of Thought
+Windowed trends.
+Adaptive Stopping Criterion.
+Implementation Details.
+Relation to Baselines.
+3 Experimental Setup
+Language models.
+Tasks and datasets.
+Baselines.
+Decoding settings.
+Metrics.
+4 Experimental Results
+Accuracy and Trade-offs.
+Efficiency Gains.
+5 Conclusion
+Limitations and future work.
+References
+[infobox]
+License: arXiv.org perpetual non-exclusive license
+[watermark-tr]
+arXiv:2511.04654v1 [cs.CL] 06 Nov 2025
+[p1] \workshoptitle
+Efficient Reasoning
+Logit–Entropy Adaptive Stopping Heuristic for Efficient Chain-of-Thought Reasoning
+Mohammad Atif Quamar
+Affiliation: Independent Researcher
+Email: atif7102@gmail.com
+Mohammad Areeb
+Affiliation: Purdue University
+Email: mareeb@purdue.edu
+[abstract1] Abstract
+Chain-of-Thought (CoT) prompting is a key technique for enabling complex reasoning in large language models. However, generating full, fixed-length rationales is computationally wasteful, inflating both token usage and latency. We introduce
+LEASH: Logit-Entropy Adaptive Stopping Heuristic, a training-free decoding algorithm that adaptively halts rationale generation.
+LEASH monitors two intrinsic signals: the slope of token-level entropy and the improvement in the top-logit margin. It terminates the generation once both signals plateau, indicating the model has reached a stable reasoning state. Across four instruction-tuned models on the GSM8K and AQuA-RAT benchmarks,
+LEASH reduces average token generation by ≈\approx 30–35% and latency by ≈\approx 27%, while incurring a ≈\approx 10 p.p. accuracy drop relative to CoT.
+LEASH is model-agnostic and requires no additional training or supervision, offering a simple and efficient alternative to CoT decoding.
+[S1]
+1 Introduction
+[S1.p1]
+Large language models solve many reasoning problems more reliably when prompted to “think out loud” using chain-of-thought (CoT) decoding [1]. Yet those rationales are costly: Vanilla CoT and vote-heavy schemes inflate token usage and tail latency, which limits deployment under tight budgets and interactive constraints. The core challenge is to decide, online and per question, when enough reasoning has been generated, early enough to save tokens, but not so early that accuracy suffers.
+[S1.p2]
+Existing approaches offer unsatisfying trade-offs. Fixed budgets ignore instance difficulty and routinely over-generate [2]. Heuristic triggers (e.g., stopping on “Therefore,” or punctuation patterns) are brittle and prompt-dependent [3]. Multi-sample reranking improves quality but wastes compute on full sequences that were already off-trajectory [4]. What is missing is a training-free, model-agnostic criterion that uses signals already available at decoding time to adaptively halt reasoning without extra models, supervision, or architectural changes.
+[S1.p3]
+We introduce Logit–Entropy Adaptive Stopping Heuristic (
+LEASH), a simple decoding-time algorithm that monitors two intrinsic indicators of reasoning convergence: the local slope of token-level entropy and the improvement in the top-logit margin.
+LEASH generates a brief rationale and halts when both signals plateau within a short sliding window after a small minimum length, then elicits a concise final answer. Because
+LEASH relies only on logits already produced by the base model, it is gradient-free, drop-in, and compatible with greedy or sampled decoding, quantized or full-precision inference, and common toolchains.
+[S1.p4]
+Prior efforts to curb over-generation in CoT either truncate at a fixed depth, add auxiliary heads or verifiers, or stop on a level signal such as an absolute entropy threshold over an explicit answer set [5]. In contrast, we use intrinsic token-level signals available under standard top-pp sampling: the windowed slope of next-token entropy and the trend in the top-logit margin, together with a pmaxp_{\max} saturation guard, to detect convergence. As our approach operates on logits already computed during decoding, it integrates with existing APIs, supports quantized inference, and extends to free-form numeric reasoning without additional scaffolding. Empirically, this instance-wise token-granular rule yields large reductions in generated tokens and latency while maintaining competitive accuracy, offering a training-free alternative to answer-entropy halting.
+[S1.p5]
+Our empirical study focuses on grade-school math, where CoT is standard. On GSM8K [6] with four instruction-tuned models,
+LEASH retains ≈85%\approx 85\% of vanilla CoT accuracy, while using ∼30−35%\sim 30-35\% fewer tokens and cutting end-to-end latency by ∼25−30%\sim 25-30\%.
+[S1.p6]
+To probe the generality of our findings, we report results on the test split of the AQuA-RAT dataset [7]. On this benchmark,
+LEASH closely tracks the accuracy of vanilla-CoT while reducing compute. We also examine robustness across sampling temperatures and decoding settings, finding that
+LEASH maintains performance without per-task retuning. Taken together, these results position
+LEASH as a practical, training-free alternative to vanilla CoT: it adapts rationale length to item difficulty, preserves accuracy under tight budgets, and delivers immediate token and latency savings for real-world deployments.
+[S2]
+2 LEASH: Training-Free Stopping for Chain of Thought
+[S2.p1]
+We consider an instruction-tuned language model that first generates a chain-of-thought (CoT) rationale and then a short final answer. For a prompt xx, let y1:ty_{1:t} denote the partial rationale at step tt, and let zt∈ℝVz_{t}\in\mathbb{R}^{V} be the next-token logits over a vocabulary of size VV.
+[S2.p2]
+During rationale generation, end-of-sequence termination is disabled and halting is governed by the rule in (7). After halting, a second prompt requests a short final answer.
+[S2.p3]
+For Numerical stability, we upcast logits to fp32, replace non-finite entries with zero, and clip componentwise logits to a fixed band [−B,B][-B,B], i.e., z~t=clip⁡(finite⁡(zt),−B,B)\tilde{z}_{t}\;=\;\mathrm{clip}\!\left(\mathrm{finite}(z_{t}),\,-B,\,B\right).
+[S2.p4]
+Let pt=softmax⁡(z~t)p_{t}=\mathrm{softmax}(\tilde{z}_{t}) denote the token probabilities and ℓt=logsoftmax⁡(z~t)\ell_{t}=\mathrm{logsoftmax}(\tilde{z}_{t}) be the log-probabilities at step tt. We monitor two primary intrinsic signals: the token-level entropy HtH_{t} and the top-two log-probability margin MtM_{t}. Entropy measures the models uncertainty, while the margin measures its confidence in the top choice.
+[S2.E1]
+Ht=−∑v=1Vpt(v)logpt(v)H_{t}\;=\;-\sum_{v=1}^{V}p_{t}(v)\,\log p_{t}(v)
+(1)
+[S2.E2]
+Mt=ℓt(1)−ℓt(2)M_{t}\;=\;\ell_{t}^{(1)}-\ell_{t}^{(2)}
+(2)
+where ℓt(1)\ell_{t}^{(1)} and ℓt(2)\ell_{t}^{(2)} are the log-probabilities of the top-two tokens. While MtM_{t} is algebraically equivalent to the logit-space margin zt(1)−zt(2)z_{t}^{(1)}-z_{t}^{(2)}, we compute it using log-probabilities for numerical stability.
+Highly confident steps, where the peak probability pmax​(t)=maxv⁡pt​(v)p_{\max}(t)=\max_{v}p_{t}(v) exceeds a threshold τp\tau_{p}, are treated as "saturated" and are excluded from our trend analysis. We use an indicator Σt\Sigma_{t} to mark these steps:
+[S2.E3]
+Σt=𝕀[pmax(t)≥τp]\Sigma_{t}\;=\;\mathbb{I}\!\left[p_{\max}(t)\ \geq\ \tau_{p}\right]
+(3)
+[S2.SS0.SSS0.Px1]
+Windowed trends.
+[S2.SS0.SSS0.Px1.p1]
+Given a window size k≥1k\geq 1, we compute the kk-step entropy slope sHs_{H} and the kk-step margin improvement Δ​M\Delta M for all non-saturated steps.
+[S2.SS0.SSS0.Px1.p2]
+[S2.E4]
+sH​(t,k)=Ht−Ht−kks_{H}(t;k)\;=\;\frac{H_{t}-H_{t-k}}{k}
+(4)
+[S2.E5]
+Δ​M​(t,k)=Mt−Mt−k\Delta M(t;k)\;=\;M_{t}-M_{t-k}
+(5)
+[S2.SS0.SSS0.Px2]
+Adaptive Stopping Criterion.
+[S2.SS0.SSS0.Px2.p1]
+Our stopping rule is determined by a per-step plateau test, Πt\Pi_{t}, which is active only for non-saturated steps (Σt=0\Sigma_{t}=0). The test passes if the entropy slope has flattened and the margin improvement has stalled, given small tolerances εH>0\varepsilon_{H}>0 and δM>0\delta_{M}>0:
+[S2.SS0.SSS0.Px2.p2]
+[S2.E6]
+Πt=𝕀[sH(t;k)≥−εH]⋅𝕀[ΔM(t;k)≤δM]⋅𝕀[Σt=0]\Pi_{t}\;=\;\mathbb{I}\!\big[\,s_{H}(t;k)\ \geq\ -\varepsilon_{H}\,\big]\ \cdot\ \mathbb{I}\!\big[\,\Delta M(t;k)\ \leq\ \delta_{M}\,\big]\ \cdot\ \mathbb{I}\!\big[\,\Sigma_{t}=0\,\big]
+(6)
+[S2.SS0.SSS0.Px2.p3]
+The final stopping time τ\tau is the first step tt that satisfies three conditions:
+(i) It is past a minimum warm-up period, tmin=max⁡(m+w,k+L)t_{\min}=\max(m+w,k+L).
+(ii) A majority of the last LL non-saturated steps (indexed by 𝒥L​(t)\mathcal{J}_{L}(t)) have passed the plateau test.
+(iii) An entropy-drop gate, Href−Ht≥γH_{\mathrm{ref}}-H_{t}\geq\gamma, is satisfied, preventing premature stops. Href=median⁡(H1,…,Hk)H_{\mathrm{ref}}=\mathrm{median}(H_{1},\dots,H_{k}) is a reference entropy computed over the first kk steps.
+The full stopping criterion, capped at a maximum length MM, is:
+[S2.SS0.SSS0.Px2.p4]
+[S2.E7]
+τ=min⁡{t≥tmin:∑j∈𝒥L​(t)Πj≥⌈|𝒥L​(t)|2⌉∧(Href−Ht≥γ)}∧M\tau\;=\;\min\!\left\{\,t\ \geq\ t_{\min}\ :\ \sum_{j\in\mathcal{J}_{L}(t)}\Pi_{j}\ \geq\ \left\lceil\frac{|\mathcal{J}_{L}(t)|}{2}\right\rceil\ \land\ \big(H_{\mathrm{ref}}-H_{t}\geq\gamma\big)\right\}\ \wedge\ M
+(7)
+[S2.SS0.SSS0.Px2.p5]
+The rationale stage disables EOS, so halting is governed by (7). After stopping at τ\tau, the model is prompted again to emit only the short final answer. Our complete method is given in Algorithm 1.
+[S2.SS0.SSS0.Px3]
+Implementation Details.
+[S2.SS0.SSS0.Px3.p1]
+The signals in (1)–(2) reuse logits already computed by the base model. We maintain ring buffers for the last kk values of HtH_{t} and MtM_{t}, which yields O⁡(1)O(1) overhead per token in time and memory; runtime remains dominated by forward passes. The method exposes several hyperparameters (e.g., k,L,εH,δM,γk,L,\varepsilon_{H},\delta_{M},\gamma), and concrete settings are reported in the experiments section.
+[S2.SS0.SSS0.Px4]
+Relation to Baselines.
+[S2.SS0.SSS0.Px4.p1]
+Vanilla CoT omits the adaptive stopping logic and sets τ=M\tau=M. Multi-sample reranking expands full-length sequences per sample.
+LEASH instead makes a per-instance sequential decision from local convergence signals, adapting the rationale length to the problem.
+Algorithm 1 Logit–Entropy Adaptive Stopping Heuristic (
+LEASH)
+[alg1.6]
+[alg1.l1]
+1:
+Inputs: window kk, vote span LL, slacks (εH,δM)(\varepsilon_{H},\delta_{M}), min/max (m,M)(m,M), warmup ww, saturation threshold τp\tau_{p}, entropy drop γ\gamma
+[alg1.l2]
+2:
+Initialize state and histories; disable EOS during rationale generation
+[alg1.l3]
+3:
+for t=1t=1 to MM do
+[alg1.l4]
+4:
+Decode next token to get the logits ztz_{t}; compute ℓt\ell_{t} and ptp_{t}
+[alg1.l5]
+5:
+Compute entropy HtH_{t} by Eq.(1), margin MtM_{t} by Eq.(2), and the peak probability pmax​(t)p_{\max}(t)
+[alg1.l6]
+6:
+If first kk steps completed, compute the reference entropy HrefH_{\mathrm{ref}}
+[alg1.l7]
+7:
+If t≥tmint\geq t_{\min} and the Href−Ht≥γH_{\mathrm{ref}}-H_{t}\geq\gamma:
+[alg1.l8]
+8:
+Compute plateau votes: v​o​t​e​s←∑j∈𝒥L​(t)Πjvotes\leftarrow\sum_{j\in\mathcal{J}_{L}(t)}\Pi_{j}
+[alg1.l9]
+9:
+If v​o​t​e​s≥⌈|𝒥L​(t)|/2⌉votes\geq\lceil|\mathcal{J}_{L}(t)|/2\rceil, break
+[alg1.l10]
+10:
+end for
+[alg1.l11]
+11:
+Query the model for the short final answer conditioned on the generated rationale
+[S3]
+3 Experimental Setup
+[S3.SS0.SSS0.Px1]
+Language models.
+[S3.SS0.SSS0.Px1.p1]
+We evaluate
+LEASH on four instruction-tuned LLMs spanning different families and sizes:
+Llama-3.1-8B-Instruct[8],
+Mistral-7B-v0.1[9],
+Phi-3-Mini-128k-Instruct[10],
+and Qwen2.5-7B-Instruct[11].
+All experiments use HuggingFace transformers with the models native tokenizers.
+[S3.SS0.SSS0.Px2]
+Tasks and datasets.
+[S3.SS0.SSS0.Px2.p1]
+We focus on math reasoning with short numeric answers.
+Our primary benchmark is GSM8K; we evaluate on a randomly sampled subset of
+n=300n{=}300 test problems with a fixed seed.
+We also report results on the test split of AQuA-RAT, an algebraic word problem dataset.
+[S3.SS0.SSS0.Px3]
+Baselines.
+[S3.SS0.SSS0.Px3.p1]
+We compare
+LEASH against two decoding schemes:
+(i) Vanilla-CoT, which generates its answer using the chain-of-thought reasoning process, then a short final answer
+(ii) No-CoT, which directly predicts the final numeric answer with no rationale.
+All methods have prompts according to the task they need to perform.
+[S3.SS0.SSS0.Px4]
+Decoding settings.
+[S3.SS0.SSS0.Px4.p1]
+For the rationale phase we use nucleus sampling with p=0.95p{=}0.95 and temperature 0.70.7
+(do_sample=True); for the final answer, we decode with temperature 0.00.0.
+LEASH hyperparameters are held fixed across models unless otherwise noted:
+window k=8k{=}8, consistency L=5L{=}5, entropy slack εH=0.005\varepsilon_{H}{=}0.005, margin slack δM=0.05\delta_{M}{=}0.05,
+minimum/maximum rationale lengths m=64m{=}64, M=320M{=}320.
+[S3.SS0.SSS0.Px5]
+Metrics.
+[S3.SS0.SSS0.Px5.p1]
+We evaluate all methods on three primary metrics.
+(i) Accuracy is the exact-match percentage on the final numeric answer after normalization.
+(ii) Token Reduction (%) and (iii) Latency Reduction (%)
+measure the efficiency gains of
+LEASH relative to the standard CoT baseline.
+Token reduction is based on the count of all generated tokens (rationale ++ answer),
+and latency reduction is based on the end-to-end time (s) per example.
+Table 1:
+Accuracy Results (↑\uparrow).
+We report accuracy (%) on the GSM8K and AQuA-RAT datasets for our method (
+LEASH), standard Chain-of-Thought (CoT), and vanilla decoding (No-CoT).
+[S3.T1.10]
+Model
+GSM8K
+AQuA-RAT
+LEASH
+CoT
+No-CoT
+LEASH
+CoT
+No-CoT
+Llama-3.1-8B-Instruct
+62.32
+74.33
+14.00
+54.68
+63.20
+27.56
+Mistral-7B
+38.67
+47.20
+6.33
+19.25
+26.38
+13.78
+Phi-3-Mini-128k-Instruct
+69.87
+82.67
+8.00
+50.24
+61.67
+23.23
+Qwen2.5-7B-Instruct
+54.85
+65.33
+21.33
+68.15
+77.35
+37.80
+Table 2:
+Efficiency Savings of
+LEASH vs. CoT (↑\uparrow).
+We report the percent reduction in generated tokens and end-to-end latency for
+LEASH relative to standard CoT on GSM8K and AQuA-RAT.
+[S3.T2.10]
+Model
+GSM8K
+AQuA-RAT
+Token Red.
+Latency Red.
+Token Red.
+Latency Red.
+Llama-3.1-8B-Instruct
+30.97
+29.74
+28.60
+26.10
+Mistral-7B-v0.1
+35.12
+27.80
+34.20
+27.50
+Phi-3-Mini-128k-Instruct
+41.50
+25.15
+28.30
+28.75
+Qwen2.5-7B-Instruct
+33.45
+24.90
+28.15
+28.10
+[S4]
+4 Experimental Results
+[S4.p1]
+We present our main results in Table 1 (Accuracy) and Table 2 (Efficiency). We analyze the accuracy trade-offs of our method, followed by its significant efficiency gains.
+[S4.SS0.SSS0.Px1]
+Accuracy and Trade-offs.
+[S4.SS0.SSS0.Px1.p1]
+We first report the accuracy of
+LEASH, standard Chain-of-Thought (CoT), and direct-answer (No-CoT) in Table 1. As an early-stopping method,
+LEASH introduces an accuracy trade-off compared to CoT. We observe a manageable cost, with an average accuracy drop of ≈\approx 10.9 percentage points on GSM8K and ≈\approx 9.1 percentage points on AQuA-RAT. However,
+LEASH substantially outperforms No-CoT in all cases. This demonstrates that it successfully preserves the core reasoning structure of the CoT process. For instance, on GSM8K,
+LEASH accuracy on Llama-3.1-8B (62.32%) and Mistral-7B (38.67%) is 4.4×\times and 6.1×\times higher, respectively, than their No-CoT counterparts (14.00% and 6.33%).
+[S4.SS0.SSS0.Px2]
+Efficiency Gains.
+[S4.SS0.SSS0.Px2.p1]
+The benefits of this trade-off are the significant efficiency gains detailed in Table 2.
+LEASH achieves substantial reductions in both compute and latency across all models. On average,
+LEASH reduces the number of generated tokens by 35.3% and end-to-end latency by 26.9% on GSM8K. The savings are similarly strong on AQuA-RAT, with average reductions of 29.8% in tokens and 27.6% in latency. We observe that token savings are most pronounced on GSM8K, with Phi-3-Mini showing the largest reduction at 41.5%. In contrast, latency savings are highly consistent, particularly on AQuA-RAT, where all models cluster in a 26–29% reduction range. For example,
+LEASH reduced the latency for Llama-3.1-8B-Instruct from 4.04s (CoT) to 2.84s, achieving a 29.7% speed-up while generating 31.0% fewer tokens. These results confirm that
+LEASH is highly effective at reducing the computational and latency costs of CoT reasoning.
+[S5]
+5 Conclusion
+[S5.p1]
+We presented the Logit–Entropy Adaptive Stopping Heuristic (
+LEASH), a training-free decoding-time criterion for adaptively halting chain-of-thought generation using only intrinsic signals produced by the language model.
+LEASH monitors the windowed slope of token entropy together with the improvement in the top-logit margin and stops when both trends plateau. Across models and datasets,
+LEASH consistently reduces generated tokens and lowers end-to-end latency, with a modest reduction in accuracy. The method is model-agnostic, requires no additional training or reward models, and integrates seamlessly with standard decoding APIs, including quantized inference.
+[S5.SS0.SSS0.Px1]
+Limitations and future work.
+[S5.SS0.SSS0.Px1.p1]
+LEASH assumes access to token-level logits and is evaluated on short-answer math tasks; extending to long-form, non-numeric targets and tool-augmented settings is a promising direction. Analyzing theoretical stopping guarantees in Chain-of-Thought reasoning is also a crucial research direction.
+[bib]
+References
+[1]
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, B. Ichter, F. Xia, E. Chi, Q. Le, and D. Zhou (2023)
+Chain-of-thought prompting elicits reasoning in large language models.
+External Links: 2201.11903,
+Link
+Cited by: §1.
+[2]
+T. Han, Z. Wang, C. Fang, S. Zhao, S. Ma, and Z. Chen (2024)
+Token-budget-aware llm reasoning.
+arXiv preprint arXiv:2412.18547.
+Cited by: §1.
+[3]
+T. Kojima, S. S. Gu, M. Reid, Y. Matsuo, and Y. Iwasawa (2022)
+Large language models are zero-shot reasoners.
+arXiv:2205.11916.
+External Links: Link
+Cited by: §1.
+[4]
+X. Wang, J. Wei, D. Schuurmans, Q. Le, E. Chi, S. Narang, A. Chowdhery, and D. Zhou (2022)
+Self-consistency improves chain of thought reasoning in language models.
+arXiv:2203.11171.
+External Links: Link
+Cited by: §1.
+[5]
+Y. Laaouach (2025)
+HALT-cot: model-agnostic early stopping for chain-of-thought reasoning via answer entropy.
+ICML 2025.
+External Links: Link
+Cited by: §1.
+[6]
+K. Cobbe and et al. (2021)
+Training verifiers to solve math word problems.
+In NeurIPS,
+Cited by: §1.
+[7]
+W. Ling, D. Yogatama, C. Dyer, and P. Blunsom (2017)
+Program induction by rationale generation.
+In ACL,
+Cited by: §1.
+[8]
+A. @. Meta (2024)
+The llama 3 herd of models.
+External Links: 2404.11225
+Cited by: §3.
+[9]
+A. Q. Jiang, A. Sablayrolles, A. Mensch, C. Bamford, D. S. Chaplot, D. de las Casas, F. Bressand, G. Lengyel, G. Lample, L. Saulnier, et al. (2023)
+Mistral 7b.
+arXiv preprint arXiv:2310.06825.
+Cited by: §3.
+[10]
+Microsoft (2024)
+Phi-3: redefining what’s possible with slms.
+External Links: Link,
+2404.14219
+Cited by: §3.
+[11]
+A. Yang et al. (2024)
+Qwen2.5 technical report.
+arXiv preprint arXiv:2412.15115.
+Cited by: §3.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

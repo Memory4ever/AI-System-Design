@@ -1,0 +1,743 @@
+
+
+
+Attention Saturation and Gradient Suppression at Inflection Layers:Diagnosing and Mitigating Bottlenecks in Transformer Adaptation
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+
+Contributions
+
+
+2 Related Work
+
+3 Problem Setting and Theoretical Analysis
+
+
+High-level composition vs. low-level reconstruction
+
+
+4 Layer-wise Diagnostic Metrics
+
+5 Diagnostic-Driven Selective LoRA Injection
+
+
+Automatic inflection-layer localization
+
+LoRA injection
+
+
+6 Experimental Setup
+
+7 Results
+
+
+7.1 UNDER vs. OVER Baselines: Inflection Layer Detection
+
+7.2 Selective LoRA Injection at Inflection Layers
+
+7.3 Representation Change and Task Separability
+
+
+8 Discussion
+
+9 Limitations
+
+10 Future Directions
+
+11 Conclusion
+
+
+Reproducibility
+
+
+References
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.00797v1 [cs.LG] 02 Nov 2025
+
+
+
+Attention Saturation and Gradient Suppression at Inflection Layers:
+Diagnosing and Mitigating Bottlenecks in Transformer Adaptation
+
+
+Wang Zixian
+
+Email: wangzixian@sd.chinamobile.com
+
+
+Abstract
+    
+
+Pre-trained Transformers often exhibit over-confidence in source patterns and difficulty in establishing new target-domain patterns during fine-tuning. We formalize the “output saturation ⇒\Rightarrow gradient suppression” chain via standard cross-entropy+softmax derivations, revealing a fundamental mechanism: gradient suppression at inflection layers confines adaptation to high-level composition of existing features, preventing low-level reconstruction. We propose a suite of layer-wise diagnostic metrics: attention entropy (saturation proxy), activation gradient norm (‖∂L/∂h(l)‖\|\partial L/\partial h^{(l)}\|), parameter gradient norm (‖∇θ(l)L‖\|\nabla_{\theta^{(l)}}L\|), and Δ\DeltaCKA under shared PCA basis (representation change magnitude). These metrics consistently identify inflection layers—depth ranges exhibiting simultaneous low attention entropy and steep gradient decay. Based on this, we propose a diagnose-first, inject-light parameter-efficient fine-tuning strategy: selectively injecting LoRA adapters at inflection layers to restore suppressed backward signals with minimal parameter overhead. We conduct controlled experiments on BERT-base transfer from SST-2 to Rotten Tomatoes under UNDER/OVER source-training regimes. Key findings: (i) OVER initialization benefits from inflection-layer LoRA injection while UNDER shows degradation; (ii) when base features are strong (OVER), unblocking inflection layers enables high-level composition; when base features are weak (UNDER), low-level reconstruction requires full pathway unblocking, evidenced by joint analysis of layer-wise activation gradients and Δ\DeltaCKA.
+  
+
+
+
+
+1 Introduction
+
+
+
+Pre-training followed by fine-tuning has become standard practice in NLP, yet stable adaptation remains challenging: fine-tuning is sensitive to hyperparameters and random seeds, and easily falls into “source-domain structural lock-in”, making it difficult to establish new target-domain patterns. We argue that this lock-in phenomenon stems from a fundamental mechanism: when gradient signals are suppressed in lower/middle layers due to output saturation, the model is forced to solve new tasks by recombining existing high-level representations, rather than reconstructing low-level feature patterns.
+
+
+
+This “high-level composition bias” explains why pre-trained models often perform well on similar tasks but struggle when target domains require fundamentally different feature abstractions. Standard gradient optimizers tend to be conservative: making local adjustments around existing minima rather than “tearing down and rebuilding”.
+
+
+
+To capture this mechanism, we ground the intuition of “output saturation ⇒\Rightarrow gradient suppression” in layer-wise observables: attention entropy (low entropy = sharper/more saturated), activation gradients (measuring backward flow), parameter gradients (whether trainable layers receive updates), and Δ\DeltaCKA (representation reshaping magnitude). These quantities exhibit resonance at certain depth ranges, which we call inflection layers. Based on this, we propose diagnostic-driven LoRA injection: injecting low-rank adapters only near inflection layers, maintaining stability while prioritizing the restoration of backward pathways suppressed by saturation.
+
+
+
+
+Contributions
+
+
+
+
+• 
+
+
+Theory to metrics: We derive “saturation suppresses gradients” from cross-entropy+softmax, and establish layer-wise diagnostics via attention entropy, activation/parameter gradients, and Δ\DeltaCKA.
+
+
+• 
+
+
+Diagnostic-driven PEFT: We propose automatic inflection-layer localization (via low entropy + steep gradient decay) and selective LoRA injection in that band, avoiding blind “inject-everywhere” strategies.
+
+
+• 
+
+
+UNDER vs. OVER transfer dynamics: On BERT-base transfer from SST-2 to Rotten Tomatoes, OVER+LoRA outperforms shallow unfreezing; UNDER+LoRA shows limited gains, revealing that gradient suppression at inflection layers forces models to adapt via high-level composition rather than low-level reconstruction—selective LoRA can unblock this pathway in OVER models but cannot compensate for weak base representations in UNDER.
+
+
+
+
+
+
+
+
+2 Related Work
+
+
+
+Fine-tuning stability and representation change: Fine-tuning instability and vanishing gradients have been systematically studied [2]; layer-wise representations in BERT are primarily reshaped in upper layers during fine-tuning [3]. Our work extends these observations by quantifying where gradient suppression occurs and how to intervene.
+Parameter-efficient fine-tuning (PEFT): Adapters [5, 6], BitFit [7], Prefix/Prompt-tuning, and LoRA [1] significantly reduce trainable parameters. Most prior work applies PEFT uniformly across layers or uses task-specific heuristics; in contrast, we propose automated, diagnostic-driven layer selection based on saturation signals. Recent work on adapter placement and layer-wise learning rates shares our motivation but lacks our gradient-entropy coupling framework.
+Attention interpretability and pruning: Studies on head importance [9], attention distribution sparsity (low entropy) [8], and structured pruning provide evidence of “saturation”. Our contribution is integrating attention entropy, activation/parameter gradients, and representation change (Δ\DeltaCKA) into a unified diagnostic framework that directly informs intervention strategies.
+Gradient analysis in deep learning: Gradient starvation [10] and vanishing gradients are well-known phenomena; we contribute a layer-wise quantification in the context of transfer learning, showing that gradient suppression is not uniform but concentrated at inflection layers.
+
+
+
+
+
+3 Problem Setting and Theoretical Analysis
+
+
+
+Let fθ:𝒳→ℝNf_{\theta}:\mathcal{X}\to\mathbb{R}^{N}, z=fθ​(x)z=f_{\theta}(x), p=softmax⁡(z)p=\mathrm{softmax}(z), cross-entropy L(θ;x,y)=−∑jyjlogpjL(\theta;x,y)=-\sum_{j}y_{j}\log p_{j}. Standard derivation yields
+
+
+
+
+
+∂L∂zj=pj−yj.\frac{\partial L}{\partial z_{j}}=p_{j}-y_{j}.
+
+(1)
+
+
+Suppose the source domain induces over-confidence: ∃k\exists k such that zk≫zj≠kz_{k}\!\gg\!z_{j\neq k}, then pk→1p_{k}\!\to\!1, pj≠k→0p_{j\neq k}\!\to\!0. If the target domain’s true class is i≠ki\!\neq\!k, then
+∂L∂zi≈−1\frac{\partial L}{\partial z_{i}}\!\approx\!-1, ∂L∂zk≈+1\frac{\partial L}{\partial z_{k}}\!\approx\!+1. For any layer parameter θ(l)\theta^{(l)},
+
+
+
+
+
+∂L∂θ(l)=∑j∂L∂zj​∂zj∂θ(l)≈−∂zi∂θ(l)+∂zk∂θ(l).\frac{\partial L}{\partial\theta^{(l)}}=\sum_{j}\frac{\partial L}{\partial z_{j}}\frac{\partial z_{j}}{\partial\theta^{(l)}}\approx-\frac{\partial z_{i}}{\partial\theta^{(l)}}+\frac{\partial z_{k}}{\partial\theta^{(l)}}.
+
+(2)
+
+
+The key lies in the effective magnitude of ∂zj/∂θ(l)\partial z_{j}/\partial\theta^{(l)}: if many pathways are in activation saturation regions (sigmoid/tanh tails, ReLU negative half), then g′​(⋅)≈0g^{\prime}(\cdot)\!\approx\!0, causing rapid gradient decay in deep layers. Attention follows the same logic: if a layer’s attention distribution is extremely sharp (low entropy), the backward pathways for alternative patterns are “crowded out” by a few high-weight edges, causing gradient starvation [10].
+
+
+
+
+High-level composition vs. low-level reconstruction
+
+
+
+When gradients decay rapidly in lower/middle layers (inflection layers), parameter updates are effectively confined to upper layers. This architectural constraint forces the model into a high-level composition regime: solving new tasks by linearly recombining existing high-level features (h(L)≈combine​(h(L−1),h(L−2))h^{(L)}\!\approx\!\text{combine}(h^{(L-1)},h^{(L-2)})) rather than rebuilding the low-level feature extractors (h(1),h(2),…h^{(1)},h^{(2)},\ldots). This explains why fine-tuning often succeeds on similar tasks (where high-level composition suffices) but struggles when target domains require fundamentally different abstractions (demanding low-level reconstruction). Our diagnostic framework directly measures this phenomenon: low activation gradients at inflection layers indicate “locked” representations, while high Δ\DeltaCKA only in upper layers confirms adaptation is confined to composition, not reconstruction.
+
+
+
+
+
+
+4 Layer-wise Diagnostic Metrics
+
+
+
+(i) Attention entropy: For each layer, head, and row distribution aa, H(a)=−∑saslogasH(a)=-\sum_{s}a_{s}\log a_{s}; averaged over batch/head/token. Lower values indicate higher saturation.
+(ii) Activation gradient norm: Record block output h(l)h^{(l)} gradient norm ‖∂L/∂h(l)‖2\|\partial L/\partial h^{(l)}\|_{2} to observe whether backward flow exhibits a “cliff” at certain layers.
+(iii) Parameter gradient norm: ‖∇θ(l)L‖2\|\nabla_{\theta^{(l)}}L\|_{2}, verifying whether trainable layers actually receive updates.
+(iv) Δ\DeltaCKA (shared PCA): For “before/after fine-tuning” representations at the same layer, concatenate and apply PCA with a shared projection basis, then compute linear CKA; Δ\DeltaCKA=1−CKA=1-\mathrm{CKA}, with higher values indicating greater “reshaping” [4].
+
+
+
+
+
+5 Diagnostic-Driven Selective LoRA Injection
+
+
+
+
+Automatic inflection-layer localization
+
+
+
+Let the normalized quantities for layer ll be H~(l)=1−H(l)maxj⁡H(j)\tilde{H}^{(l)}=1-\frac{H^{(l)}}{\max_{j}H^{(j)}} (low entropy ⇒\Rightarrow high score),
+G~(l)=1−‖∂L/∂h(l)‖maxj⁡‖∂L/∂h(j)‖\tilde{G}^{(l)}=1-\frac{\|\partial L/\partial h^{(l)}\|}{\max_{j}\|\partial L/\partial h^{(j)}\|} (low gradient ⇒\Rightarrow high score).
+Define
+
+
+
+
+
+SKI(l)=α​H~(l)+(1−α)​G~(l),α∈[0,1].\mathrm{SKI}^{(l)}=\alpha\,\tilde{H}^{(l)}+(1-\alpha)\,\tilde{G}^{(l)},\quad\alpha\!\in\![0,1].
+
+(3)
+
+
+Identify local maxima of SKI\mathrm{SKI} as inflection-layer candidates, then expand ±s\pm s layers on both sides (default s=1s\!=\!1) to form the injection band. Implementation note: In practice, we use a simplified greedy approach that identifies the layer with minimum entropy lH=arg⁡minj⁡H(j)l_{H}\!=\!\arg\min_{j}H^{(j)} and the first layer where normalized activation gradient drops below 0.25, then expands both by ±s\pm s; this is equivalent to the SKI formulation with appropriate α\alpha weighting. In our experiments with s=1s\!=\!1, the algorithm consistently identifies Layer 5 as the entropy minimum (1.055–1.196 across settings), and expands to layers {0,1,4,5,6}\{0,1,4,5,6\} for LoRA injection. Notably, Layer 0 (nearest to embeddings) and Layers 4–6 (middle-depth) are selected, bypassing upper layers (7–11) where task-specific rewriting naturally occurs.
+
+
+
+
+
+LoRA injection
+
+
+
+Within the injection band, add low-rank updates Δ​W=B​A\Delta W\!=\!BA (rank r=4r\!=\!4, scaling α=16\alpha\!=\!16, dropout 0.05) to Query, Key, and Value projection matrices in attention sub-layers, freeze the backbone, and train only the low-rank parameters (∼\sim0.3M) and classification head; this strategy can be merged at inference without added latency.
+
+
+
+
+
+
+6 Experimental Setup
+
+
+
+Model and data: BERT-base-uncased (12 layers, 110M parameters); source domain SST-2 (Stanford Sentiment Treebank v2, binary sentiment), target domain Rotten Tomatoes (movie reviews, similar but distinct distribution).
+UNDER/OVER initialization: UNDER is trained for 1 epoch on source domain (simulating early-stopping/under-fitting); OVER is trained for 8 epochs (simulating over-confident convergence). Both use learning rate ×10−52\!\times\!10^{-5}, batch size 32.
+Fine-tuning strategies: (i) Shallow unfreezing: only top-2 layers + classifier trainable (∼\sim7M params); (ii) Full unfreezing: all 12 encoder layers trainable (∼\sim110M params); (iii) Selective LoRA: freeze backbone, inject LoRA adapters (rank r=4r\!=\!4, α=16\alpha\!=\!16) at inflection layers automatically identified via SKI, resulting in layers {0,1,4,5,6}\{0,1,4,5,6\} (∼\sim0.3M params); (iv) LoRA Everywhere: inject LoRA adapters (same hyperparameters) at all 12 layers as a control to test whether selective injection outperforms uniform application (∼\sim0.9M params).
+Target-domain fine-tuning: 300 training steps, learning rate ×10−52\!\times\!10^{-5}, batch size 16.
+Metrics collection: During training, we record layer-wise attention entropy, activation gradients (via backward hooks on layer outputs), and parameter gradients at each step and average over all steps. Note: Activation gradients ‖∂L/∂h(l)‖\|\partial L/\partial h^{(l)}\| are measured on all layers (including frozen ones in shallow unfreezing) to diagnose gradient flow bottlenecks—they reflect the gradient signal that would reach each layer if it were trainable, thus revealing inflection-layer patterns independent of freezing decisions. Parameter gradients ‖∇θ(l)L‖\|\nabla_{\theta^{(l)}}L\| are only non-zero for trainable layers. On the validation set (2000 samples), we cache representations under shared PCA projection (dim=256) to compute Δ\DeltaCKA; for each layer’s [CLS] token, we train Linear (single-layer) and MLP (2-layer, 768 hidden units, 0.1 dropout) probes using AdamW (lr=×10−33\!\times\!10^{-3}, weight decay=10−410^{-4}, 20 epochs, batch size 128) on 4000 training samples and evaluate on 2000 validation samples.
+Multi-seed validation: All experiments are repeated across three random seeds (42, 43, 44) to ensure robustness. Results are reported as mean±\pmstd.
+
+
+
+
+
+7 Results
+
+
+
+Table 1 summarizes validation accuracy across all experimental conditions (mean±\pmstd over 3 seeds). Key observations: (i) OVER consistently outperforms UNDER by ∼\sim1% across all settings; (ii) Selective LoRA achieves the highest accuracy (91.59±\pm0.15%) with only 0.3M parameters, outperforming both shallow unfreezing (91.46±\pm0.23%, 7M params) and full unfreezing (91.26±\pm0.17%, 110M params); (iii) LoRA Everywhere (0.9M params) performs identically to shallow unfreezing, demonstrating that selective layer targeting is critical—uniform LoRA injection does not improve over naive strategies; (iv) UNDER shows consistent degradation with selective intervention, confirming that unblocking inflection layers alone cannot compensate for weak base features.
+
+
+Table 1: Multi-seed experimental results (mean±\pmstd across 3 seeds) on transfer from SST-2 to Rotten Tomatoes. Selective LoRA achieves the best accuracy with 99.7% fewer parameters than full unfreezing.
+
+
+
+
+Method
+Trainable Params
+UNDER Acc (%)
+OVER Acc (%)
+
+
+
+
+Shallow Unfreezing (top-2)
+∼\sim7M
+90.81±\pm0.23
+91.46±\pm0.23
+
+
+Full Unfreezing (all 12)
+∼\sim110M
+90.47±\pm0.55
+91.26±\pm0.17
+
+
+Selective LoRA (layers {0,1,4,5,6})
+∼\sim0.3M
+90.96±\pm0.24
+91.59±\pm0.15
+
+
+LoRA Everywhere (all 12)
+∼\sim0.9M
+90.81±\pm0.23
+91.46±\pm0.23
+
+
+
+
+
+Figure 1 visualizes the performance–parameter trade-off and confirms that selective LoRA achieves superior parameter efficiency: it matches or exceeds all baselines while updating only 0.27% of the model.
+
+
+
+
+
+(a) Validation accuracy comparison
+
+
+(b) Parameter efficiency (log scale)
+
+Figure 1: Multi-seed results: Selective LoRA achieves the highest accuracy with minimal parameters, outperforming uniform LoRA (Everywhere) and traditional unfreezing strategies.
+
+
+
+
+7.1 UNDER vs. OVER Baselines: Inflection Layer Detection
+
+
+
+Figure 2 shows layer-wise diagnostics for shallow unfreezing (top-2 layers trainable) under UNDER and OVER source-training regimes. OVER initialization exhibits lower attention entropy (sharper distributions) and earlier activation gradient decay in middle layers, revealing the presence of inflection layers. When only high layers are trainable, UNDER models adapt more slowly due to less pronounced gradient suppression—the source model has not yet “locked in” strong patterns.
+
+
+
+
+
+(a) Attention Entropy (UNDER vs. OVER)
+
+
+(b) Activation Gradient Norm (UNDER vs. OVER)
+
+
+(c) Parameter Gradient Norm (Trainable Layers)
+
+
+(d) Δ\DeltaCKA (OVER model)
+
+Figure 2: Shallow unfreezing (top-2 layers): UNDER vs. OVER diagnostics. OVER shows clear inflection layers around layer 5-7 with low entropy and a steep gradient cliff.
+
+
+
+Figure 3 presents results for full unfreezing, where all encoder layers are trainable. While the gradient suppression is still present, the higher training capacity allows UNDER to adapt more effectively than in shallow unfreezing. However, OVER still exhibits stronger saturation signals in middle layers.
+
+
+
+
+
+(a) Attention Entropy (UNDER vs. OVER)
+
+
+(b) Activation Gradient Norm (UNDER vs. OVER)
+
+
+(c) Parameter Gradient Norm (All Layers)
+
+
+(d) Δ\DeltaCKA (OVER model)
+
+Figure 3: Full unfreezing: layer-wise diagnostics show persistent inflection patterns even with all layers trainable.
+
+
+
+
+
+7.2 Selective LoRA Injection at Inflection Layers
+
+
+
+We apply our SKI metric (Section 5) to automatically identify inflection layers. The algorithm identifies layers {0,1,4,5,6}\{0,1,4,5,6\} for LoRA injection (rank 4, α=16\alpha\!=\!16). Figure 4 shows attention entropy and activation gradients for LoRA-based fine-tuning. Key observations:
+
+
+
+
+• 
+
+
+Selective beats uniform: Selective LoRA (91.59±\pm0.15%) outperforms LoRA Everywhere (91.46±\pm0.23%) despite using 3×\times fewer parameters (0.3M vs. 0.9M). This validates our diagnostic-driven strategy: injecting at inflection layers is more effective than uniform application.
+
+
+• 
+
+
+OVER+LoRA: Achieves the highest accuracy across all methods with 99.7% fewer parameters than full unfreezing. The injected low-rank pathways in inflection layers (notably Layer 5 with lowest entropy) successfully restore backward flow without requiring full layer training. This demonstrates that when strong low-level features are already present, unblocking inflection layers enables upper layers to adapt via high-level composition—the model needs only pathway restoration, not feature reconstruction.
+
+
+• 
+
+
+UNDER+LoRA: Shows slight degradation (90.96±\pm0.24% vs. 90.81±\pm0.23% shallow baseline), revealing the fundamental limitation of selective intervention: when base features are weak, unblocking gradients alone is insufficient. The target task requires low-level feature reconstruction, which demands full gradient penetration from output to embedding layers—a structural capability that low-rank adapters at inflection layers cannot provide. This confirms that gradient suppression confines adaptation to high-level composition; low-level reconstruction requires unblocking the entire pathway.
+
+
+• 
+
+
+Layer selection consistency: Both UNDER and OVER identify the same inflection-layer band via SKI across all three random seeds, suggesting that the structural bottleneck (attention saturation + gradient cliff) is architecture-driven rather than purely training-regime-dependent.
+
+
+
+
+
+
+
+(a) Attention Entropy (UNDER vs. OVER)
+
+
+(b) Activation Gradient Norm (UNDER vs. OVER)
+
+
+(c) UNDER Model: Base vs. LoRA Entropy
+
+
+(d) OVER Model: Base vs. LoRA Entropy
+
+Figure 4: Selective LoRA injection: OVER benefits from inflection-layer LoRA while UNDER shows degradation, demonstrating that gradient suppression confines models to high-level composition; enabling low-level reconstruction requires full pathway unblocking.
+
+
+
+
+
+7.3 Representation Change and Task Separability
+
+
+
+Figure 5 shows layer-wise Linear and MLP probe accuracy on [CLS] representations. Task separability primarily improves in upper layers, but with a critical difference: UNDER achieves peak probe accuracy at Layer 10 (77.2%), while OVER peaks at Layer 11 (86.7%)—a 9.5% gap. This indicates that (i) OVER builds stronger task-relevant representations in the final layer, consistent with over-confident source-domain training; (ii) the representation quality gap emerges in the uppermost layers, not at inflection layers (Layer 5). In full-unfreezing experiments, Δ\DeltaCKA measurements show that representation change is most pronounced in upper layers (0.02–0.04 for OVER, 0.03–0.04 for UNDER), while shallow unfreezing exhibits minimal change in frozen layers (near 0) and modest change only in the trainable top-2 layers (∼\sim0.005). Notably, MLP probes show flat accuracy (∼\sim46.3
+
+
+
+
+
+(a) Probe Accuracy (UNDER, Shallow Unfreeze)
+
+
+(b) Probe Accuracy (OVER, Shallow Unfreeze)
+
+
+(c) Probe Accuracy (UNDER, with LoRA)
+
+
+(d) Probe Accuracy (OVER, with LoRA)
+
+Figure 5: Layer-wise probe accuracy: task separability concentrates in upper layers across all settings.
+
+
+
+
+
+
+8 Discussion
+
+
+
+Quantitative gradient suppression: Our diagnostics reveal stark differences between UNDER and OVER. In shallow unfreezing, OVER exhibits activation gradients ∼\sim20×\times smaller than UNDER (mean: ×10−61.9\!\times\!10^{-6} vs. ×10−53.5\!\times\!10^{-5}), while in full unfreezing, the gap narrows to ∼\sim20×\times (mean: ×10−53.1\!\times\!10^{-5} vs. ×10−46.5\!\times\!10^{-4}). Parameter gradients also differ: OVER’s mean parameter gradient is ∼\sim6×\times smaller in shallow unfreezing (0.24 vs. 1.50) but comparable in full unfreezing (1.32 vs. 1.67), suggesting that gradient suppression is most severe when high layers alone must compensate.
+
+
+
+High-level composition is the default adaptation mode: When inflection layers exhibit gradient suppression, models are structurally constrained to adapt in upper layers only—effectively solving new tasks by recombining existing high-level representations. OVER models have strong base features locked in lower layers: small interventions (LoRA, ∼\sim0.3M params) at inflection layers can unblock backward flow, enabling upper layers to compose these features for the target task—OVER+LoRA achieves 91.59±\pm0.15% accuracy, the highest across all methods. In contrast, UNDER models lack strong base features: unblocking gradient pathways alone is insufficient without comprehensive low-level reconstruction, which requires full gradient penetration and larger structural freedom—UNDER+LoRA achieves only 90.96±\pm0.24%. This asymmetry reveals that gradient suppression forces high-level composition; overcoming it requires enabling low-level reconstruction.
+
+
+
+Selective injection outperforms uniform LoRA: The LoRA Everywhere baseline (91.46±\pm0.23%) demonstrates that simply adding low-rank pathways to all layers does not improve over shallow unfreezing, despite using 0.9M parameters. In contrast, selective injection at inflection layers achieves higher accuracy (91.59±\pm0.15%) with 3×\times fewer parameters (0.3M). This validates our core hypothesis: diagnostic-driven intervention is more effective than blind uniform application.
+
+
+
+Layer positioning is critical: Injecting adapters uniformly across all layers is not robust; diagnose-first narrow-band injection (here, layers {0,1,4,5,6}\{0,1,4,5,6\} centered on the entropy minimum at Layer 5) excels in stability, sample efficiency, and interpretability. The consistency of inflection-layer identification across UNDER/OVER suggests architectural universality.
+
+
+
+Why not inject into upper layers? One might expect upper layers (9–11), which show highest probe accuracy and largest Δ\DeltaCKA in baseline experiments, to benefit most from LoRA. However, these layers are already being updated effectively (high parameter gradients, no gradient cliff). Our hypothesis is that the bottleneck lies in middle layers where saturation blocks information flow; once unblocked, upper layers can adapt naturally. This is supported by OVER+LoRA maintaining performance despite not injecting into layers 7–11.
+
+
+
+
+
+9 Limitations
+
+
+
+(i) Attention entropy as proxy: Entropy is a correlational proxy for saturation, not a causal mechanism; interventional studies (e.g., temperature-scaled attention) are needed to establish causality.
+(ii) Limited scope: Results hold under BERT-base on English sentiment/review transfer—cross-lingual, cross-domain (e.g., NER, QA), and larger-scale models (RoBERTa, GPT-style decoders, LLaMA) require separate validation.
+(iii) Heuristic layer selection: SKI is heuristic with greedy implementation; learnable weighting α\alpha, multi-metric fusion, or gradient-based layer-importance scoring may improve robustness.
+(iv) Lack of PEFT baselines: Beyond LoRA Everywhere, comparisons with Adapters, Prefix-tuning, BitFit, and IA3 would strengthen claims about “diagnose-first” strategies.
+
+
+
+
+
+10 Future Directions
+
+
+
+Two-stage “debiasing–relearning”: Before target-domain fine-tuning, introduce a short debiasing phase (e.g., increasing attention temperature, maximizing source-class logit entropy, or mild gradient ascent on source patterns), then switch to standard/LoRA fine-tuning. We expect to observe validation loss rise-then-fall and synchronized recovery of activation gradients and Δ\DeltaCKA at inflection layers.
+Zero/near-zero-parameter plasticity injection: At entropy-valley layers, perform head dropout/re-initialization, selective FFN layer reset, or apply attention temperature annealing (T:→1.0)(T:1.5\!\rightarrow\!1.0) and entropy regularization (minimal weight, short-duration) during early training. These operations can be directly evaluated within our metric framework.
+Controlled pattern-rebuilding validation: Construct pattern-specific test subsets (e.g., semantically distinct triggers in target domain), and monitor whether low/middle-layer Δ\DeltaCKA and MLP probe accuracy significantly improve, validating whether “new pattern rebuilding” truly occurs.
+Extension to other modalities and architectures: Apply the diagnostic framework to vision Transformers (ViT), multimodal models (CLIP, Flamingo), and sequence-to-sequence models (T5, BART), examining whether inflection layers exhibit similar saturation–gradient coupling.
+
+
+
+
+
+11 Conclusion
+
+
+
+We ground the intuition of “output saturation ⇒\Rightarrow gradient suppression” in layer-wise observable metrics, revealing a fundamental mechanism: gradient suppression at inflection layers confines models to high-level composition of existing features, blocking low-level reconstruction. We propose selective LoRA injection based on inflection layers to restore suppressed backward pathways. Experiments demonstrate: when strong base features exist (OVER), unblocking inflection layers enables effective high-level adaptation with minimal parameters; when base features are weak (UNDER), low-level reconstruction requires full gradient penetration beyond what selective adapters can provide. This explains why pre-trained models excel at similar tasks (composition suffices) but struggle when target domains demand fundamentally different abstractions (reconstruction required). We envision this “diagnose–intervene” pipeline as a general-purpose tool for transfer learning practitioners, enabling measurable, actionable, and reproducible adaptation strategies across diverse domains.
+
+
+
+
+Reproducibility
+
+
+
+All experiments are repeated across three random seeds (42, 43, 44) with results reported as mean±\pmstd. Detailed experimental configurations and hyperparameters are provided in Section 6. Code and data will be made available upon acceptance.
+
+
+
+
+
+
+References
+
+
+      
+
+[1]
+ E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen. LoRA: Low-Rank Adaptation of Large Language Models. arXiv:2106.09685, 2021.
+
+
+      
+
+[2]
+ M. Mosbach, M. Andriushchenko, D. Klakow. On the Stability of Fine-tuning BERT. ICLR 2021.
+
+
+      
+
+[3]
+ A. Merchant, E. Rahimtoroghi, A. Warstadt, S. Bhooshan, A. Rush. What Happens to BERT Embeddings During Fine-tuning? arXiv:2004.14448, 2020.
+
+
+      
+
+[4]
+ S. Kornblith, M. Norouzi, H. Lee, G. Hinton. Similarity of Neural Network Representations Revisited. ICML 2019.
+
+
+      
+
+[5]
+ N. Houlsby et al. Parameter-Efficient Transfer Learning for NLP. arXiv:1902.00751, 2019.
+
+
+      
+
+[6]
+ J. Pfeiffer et al. AdapterFusion: Non-Destructive Task Composition for Transfer Learning. EACL 2021.
+
+
+      
+
+[7]
+ E. Ben-Zaken, S. Ravfogel, Y. Goldberg. BitFit: Simple Parameter-efficient Fine-tuning. ACL 2022.
+
+
+      
+
+[8]
+ O. Kovaleva, A. Romanov, A. Rogers, A. Rumshisky. Revealing the Dark Secrets of BERT. EMNLP 2019.
+
+
+      
+
+[9]
+ P. Michel, O. Levy, G. Neubig. Are Sixteen Heads Really Better Than One? NeurIPS 2019.
+
+
+      
+
+[10]
+ S. Liu, L. P. Fridman, et al. Gradient Starvation: A Learning Proclivity in Neural Networks. NeurIPS 2021.
+
+
+    
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+    
+      Major funding support from
+      
+        
+           (opens in new tab)
+        
+        
+           (opens in new tab)
+        
+        
+           (opens in new tab)
+        
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

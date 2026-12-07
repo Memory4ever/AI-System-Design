@@ -1,0 +1,2235 @@
+NVIDIA Nemotron Nano V2 VL
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[announcement-banner]
+arXiv is now an independent nonprofit!
+Learn more
+×
+Back to arXiv
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Abstract
+1 Introduction
+2 Model Architecture
+3 Training Recipe & Datasets
+3.1 Stage 0
+3.2 SFT Stage 1: 16K context length
+3.3 SFT Stage 2: 49K context extension
+3.4 SFT stage 3: 49K text recovery
+3.5 SFT stage 4: 300K context extension
+3.6 Training details
+Long Context Extension.
+Infrastructure.
+4 Experiments
+4.1 Multimodal Evaluations
+Evaluation across training stages.
+Comparison with Llama-3.1-Nemotron-Nano-VL-8B.
+4.2 Pure Text Evaluations
+Evaluation across training stages.
+4.3 Reasoning Budget Control
+4.4 Inference with Efficient Video Sampling
+4.5 Image Processing Ablations
+4.6 Quantization
+PTQ
+QAD
+5 Conclusion
+6 Contributors
+References
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.03929v1 [cs.LG] 06 Nov 2025
+NVIDIA Nemotron Nano V2 VL
+NVIDIA
+[abstract1] Abstract
+Abstract.
+We introduce Nemotron Nano V2 VL, the latest model of the Nemotron vision-language series designed for strong real-world document understanding, long video comprehension, and reasoning tasks. Nemotron Nano V2 VL delivers significant improvements over our previous model, Llama-3.1-Nemotron-Nano-VL-8B, across all vision and text domains through major enhancements in model architecture, datasets, and training recipes. Nemotron Nano V2 VL builds on Nemotron Nano V2, a hybrid Mamba-Transformer LLM, and innovative token reduction techniques to achieve higher inference throughput in long document and video scenarios. We are releasing model checkpoints in BF16, FP8, and FP4 formats and sharing large parts of our datasets, recipes and training code.
+[p1]
+Model (BF16) | Model (FP8) | Model (NVFP4-QAD) | Dataset
+[S1]
+1 Introduction
+[S1.p1]
+We introduce Nemotron Nano V2 VL, an efficient 12B vision–language model that achieves leading accuracy on OCRBench v2 (Fu et al., 2024a) private data leaderboard11
+1
+https://99franklin.github.io/ocrbench_v2/, along with strong performance in reasoning, document understanding, long-video comprehension, visual question answering, and STEM reasoning. Nemotron Nano V2 VL delivers substantial improvements over our previous model, Llama-3.1-Nemotron-Nano-VL-8B22
+2
+https://huggingface.co/nvidia/Llama-3.1-Nemotron-Nano-VL-8B-V1, driven by enhancements in model architecture, dataset composition, and training methodology. These gains stem from the inclusion of higher-quality reasoning data, expanded OCR datasets, and additional long-context datasets.
+[S1.p2]
+In addition to overall benchmark improvements, we extend the model’s context length from 16K to 128K, enabling better handling of long videos and complex reasoning tasks. Consistent with our prior open-source efforts, we release the model weights, along with substantial portions of the training datasets, recipes, and codebase, to support continued research and development.
+[S1.p3]
+Nemotron Nano V2 VL builds on top of the Nemotron Nano V2 (NVIDIA et al., 2025) 12B reasoning LLM and RADIOv2.5 vision encoder (Heinrich et al., 2025). In addition, Nemotron Nano V2 VL adopts the multimodal fusion architecture, training recipe as well as data strategy similar to Eagle 2 and 2.5 (Li et al., 2025b; Chen et al., 2025a). We use the open-source Megatron (Shoeybi et al., 2019) framework to train the model in FP8 precision using Supervised Finetuning (SFT) across several vision and text domains, followed by additional SFT stages to further improve video understanding, long context performance, and recover text-only capabilities to achieve competitive results across many vision and text benchmarks.
+[S1.p4]
+Compared to Llama-3.1-Nemotron-Nano-VL-8B, the hybrid Mamba-Transformer architecture of the LLM offers 35% higher throughput in long multi-page document understanding scenarios. Additionally, we employ Efficient Video Sampling (EVS) (Bagrov et al., 2025) to accelerate throughput in video understanding use cases by 2x or more with minimal or no impact on accuracy.
+[S1.p5]
+Furthermore, Nemotron Nano V2 VL supports both reasoning-on and reasoning-off modes, with the former enabling extended reasoning for tasks that require more complex problem-solving. This design enables a balanced trade-off between computational efficiency and task performance.
+[S1.p6]
+We are releasing our model weights on HuggingFace in BF16, FP8 and FP4 formats:
+•
+[S1.I1.i1.p1]
+Nemotron-Nano-12B-v2-VL: The final model weights after our multi-stage training recipe.
+•
+[S1.I1.i2.p1]
+Nemotron-Nano-12B-v2-VL-FP8: Quantized model weights in FP8 format
+•
+[S1.I1.i3.p1]
+Nemotron-Nano-12B-v2-VL-NVFP4-QAD Quantized model weights in FP4 format using Quantization-aware Distillation (QAD)
+[S1.p7]
+Additionally, we release a large portion of our SFT dataset and tooling:
+•
+[S1.I2.i1.p1]
+Nemotron VLM Dataset V2: A collection of over 8 million training samples.
+•
+[S1.I2.i2.p1]
+NVPDFTex: A custom LaTeX compiler toolchain to generate annotated OCR ground truth.
+[S1.p8]
+The remainder of this report is organized as follows: Section 2 describes the model architecture and input processing pipeline; Section 3 outlines the training recipe, datasets, and hyperparameters; and Section 4 presents comprehensive evaluations of the model across both multimodal and pure-text tasks.
+[S2]
+2 Model Architecture
+Figure 1: Visualization of our VLM architecture. For images, we extract a dynamic number of tiles based on the image aspect ratio. For videos, we uniformly extract frames. Tiles and frames are resized to 512×512512\times 512 pixels, and go through the RADIO vision encoder and an MLP connector. The image and text embeddings are interleaved, and fed to the Nemotron-Nano-12B-V2 LLM.
+[S2.p1]
+As illustrated in Figure 1, Nemotron Nano V2 VL consists of three modules: a vision encoder, an MLP projector, and a language model. We initialize the vision encoder using the c-RADIOv2-VLM-H version of the RADIOv2 vision encoder (Heinrich et al., 2025) and the language model with Nemotron-Nano-12B-V2 (NVIDIA et al., 2025).
+[S2.p2]
+Inspired by InternVL (Chen et al., 2024d), LLaVA-1.5 (Liu et al., 2024b) and Eagle (Li et al., 2025b; Chen et al., 2025a), we adopt a tiling strategy to handle varying image resolutions. First, each image is resized following the aspect ratio matching strategy employed by InternVL (Chen et al., 2024d) so that its width and height are multiples of ss. Then it is divided into non-overlapping tiles of size s×ss\times s. In this work, we set s=512s=512. With a patch size of 16, this results in 1024 visual tokens per tile. For scalability, we employ pixel shuffle with 2x downsampling to reduce the token count further to 256. During training, we set the maximum number of tiles to 12. Additionally, we use a single-tile thumbnail of the image to capture global image context. For video inputs, we limit each input frame to a single tile.
+[S3]
+3 Training Recipe & Datasets
+[S3.p1]
+To preserve the base language model’s text comprehension and reasoning abilities while improving its visual understanding, we adopt a multi-stage training approach as detailed below.
+[S3.SS1]
+3.1 Stage 0
+[S3.SS1.p1]
+In this stage, we aim to warm up the MLP connector to establish cross-modal alignment between the language and vision domains. To this end, we freeze the vision encoder and language model weights and train only the MLP connector on a diverse multimodal subset of the Stage 1 SFT dataset (see Section 3.2), consisting of approximately 2.2 million samples (up to 36 billion tokens) spanning multiple tasks, including captioning, visual question answering, visual grounding, OCR, and document extraction.
+[S3.SS2]
+3.2 SFT Stage 1: 16K context length
+[S3.SS2.p1]
+In this and all subsequent stages, we unfreeze all model components for training. In SFT Stage 1, the maximum sequence length is set to 16,384 tokens. This stage is trained on approximately 32.5 million samples (about 112.5 billion tokens). To preserve the text comprehension capabilities of the Nemotron-Nano-V2 (NVIDIA et al., 2025) LLM backbone, we incorporate a subset of the text reasoning data used in its Stage 1 SFT training, comprising approximately 6.5 million samples (around 40 billion tokens) spanning diverse domains and tasks such as mathematics, science, code, multilingual understanding, multi-turn dialogue, tool-use, and safety. In addition, we include multimodal datasets totaling 26 million samples (approximately 72 billion tokens) drawn from various tasks and sources, including:
+[S3.SS2.p2]
+1.
+[S3.I1.i1.p1]
+Image Captioning: OpenImages (Kuznetsova et al., 2020), TextCaps (Sidorov et al., 2020), TextVQA (Singh et al., 2019), PixMo-cap (Deitke et al., 2024).
+2.
+[S3.I1.i2.p1]
+Video Captioning: Localized Narratives (Pont-Tuset et al., 2020), YouCook2 (Zhou et al., 2017), VaTeX (Wang et al., 2020a).
+3.
+[S3.I1.i3.p1]
+General Visual QA: TextVQA (Singh et al., 2019), VQAv2 (Goyal et al., 2017), OK-VQA (Marino et al., 2019), GQA (Hudson and Manning, 2019), CLEVR (Johnson et al., 2016), CLEVR-Math (Lindström and Abraham, 2022), TallyQA (Acharya et al., 2018), Dolly-15K (Conover et al., 2023), ScreenQA (Hsiao et al., 2025), VizWiz (Gurari et al., 2018), MapQA (Chang et al., 2022), ScienceQA (Lu et al., 2022), PMC-VQA (Zhang et al., 2024b), MetaMathQA (Yu et al., 2024), UniGeo (Chen et al., 2022), CMM-Math (Liu et al., 2024c), Geo-170K (Gao et al., 2025), VisualWebInstruct (Jia et al., 2025), LRV-Instruction (Liu et al., 2024a), OCR-VQA (Mishra et al., 2019), EST-VQA (Wang et al., 2020b), ST-VQA (Biten et al., 2019), PixMo-AskModelAnything (Deitke et al., 2024), ALLaVA-4v (Chen et al., 2024a), SLAKE (Liu et al., 2021), VQA-RAD (Lau et al., 2018), DreamSim (Fu et al., 2023), Spot-the-Diff (Jhamtani and Berg-Kirkpatrick, 2018), NLVR2 (Suhr et al., 2019).
+4.
+[S3.I1.i4.p1]
+Video QA: CLEVRER (Yi et al., 2020), Perception Test (Pătrăucean et al., 2023), ALFRED (Shridhar et al., 2020), NextQA (Xiao et al., 2021), VCG+112K (Maaz et al., 2024).
+5.
+[S3.I1.i5.p1]
+Visual Grounding: RefCOCO (Kazemzadeh et al., 2014).
+6.
+[S3.I1.i6.p1]
+OCR, Table & Document Extraction: SynthDog-en (Kim et al., 2022), SynthTabNet (Nassar et al., 2022), DocLayNet (Pfitzmann et al., 2022), WebSight (Laurençon et al., 2024b), TabRecSet (Yang et al., 2023), FinTabNet (Zheng et al., 2020), PubTables-1M (Smock et al., 2021), TextOCR (Singh et al., 2021), HierText (Long et al., 2022), FUNSD (Jaume et al., 2019), CASIA-HWDB2 (Liu et al., 2011), RCTW-17 (Shi et al., 2018), ReCTS-19 (Liu et al., 2019), human-annotated CommonCrawl 33
+3
+https://commoncrawl.org/ samples, synthetically generated tables, arXiv paper annotations generated using the NVPDFTex44
+4
+https://github.com/NVIDIA-NeMo/Curator/tree/experimental/experimental/nvpdftex pipeline and translated to several other languages using mBART-large-50 (Tang et al., 2020), and multilingual Wikimedia55
+5
+https://dumps.wikimedia.org/ dumps.
+7.
+[S3.I1.i7.p1]
+Document, Chart, Table and GUI QA: ChartQA (Masry et al., 2022), InfoVQA (Mathew et al., 2021a), AI2D (Kembhavi et al., 2016), DocVQA (Mathew et al., 2021b), FigureQA (Kahou et al., 2018), ECD-10K (Yang et al., 2025b), ArXivQA (Li et al., 2024b), PlotQA (Methani et al., 2020), PixMo-Docs (Deitke et al., 2024), TabMWP (Lu et al., 2023), SlideVQA (Tanaka et al., 2023), Docmatix (Laurençon et al., 2024a), DocReason25K (Hu et al., 2024), UniChart (Masry et al., 2023), SimChart9K (Xia et al., 2024), MMTab (Zheng et al., 2024), VisText (Tang et al., 2023), ScreenQA (Hsiao et al., 2025), WaveUI-25K (AgentSea, 2024), as well as synthetic QA labels generated for FinTabNet (Zheng et al., 2020), HierText (Long et al., 2022) and CommonCrawl PDF samples transcribed using Nemo Retriever Parse66
+6
+https://build.nvidia.com/nvidia/nemoretriever-parse (Karmanov et al., 2025).
+8.
+[S3.I1.i8.p1]
+Visual Grounding: Visual7W (Zhu et al., 2016), OpenImages (Kuznetsova et al., 2020).
+9.
+[S3.I1.i9.p1]
+Function Calling: Glaive function calling (AI, 2023), xLAM-60K (Liu et al., 2024f).
+[S3.SS2.p3]
+We augment the corpus with both human-annotated reasoning traces and model-generated traces produced by Qwen2.5-VL-32B-Instruct (Qwen et al., 2025), GLM-4.1V, and GLM-4.5V (Hong et al., 2025) across multiple datasets to reinforce the extended reasoning ability of our model in reasoning-on mode. Additionally, for datasets lacking explicit QA labels, we generate synthetic question–answer pairs from existing OCR extractions or captions using LLMs from the Qwen2.5 (Qwen et al., 2025) and Qwen3 (Yang et al., 2025a) families. A large portion of the training data in this stage is released at Nemotron VLM Dataset V2.
+[S3.SS3]
+3.3 SFT Stage 2: 49K context extension
+[S3.SS3.p1]
+In this stage, we extend the model’s context length to 49,152 tokens to enhance its capability for multi-image and video understanding. The model is trained on approximately 11M samples (around 55B tokens), including a subset of the Stage 1 dataset. We experimented with varying proportions of Stage 1 data and found that a 25% reuse ratio offers a good balance between training efficiency and maintaining accuracy across text, vision, multi-frame and video benchmarks.
+[S3.SS3.p2]
+In addition to the reused Stage 1 subset, we curate video and multi-image datasets comprising approximately 1.4 million samples (around 17 billion tokens), covering a diverse range of tasks across several data sources, including: (1) Video Classification: Kinetics (Carreira and Zisserman, 2018); (2) Dense Video Captioning: YouCook2 (Zhou et al., 2017), HiREST (Zala et al., 2023), ActivityNet (Heilbron et al., 2015); (3) Video Captioning: EgoExoLearn (Huang et al., 2025b); (4) Temporal Action Localization: Breakfast Actions (Kuehne et al., 2014), Perception Test (Pătrăucean et al., 2023), HiREST (Zala et al., 2023), HACS Segment (Zhao et al., 2019), FineAction (Liu et al., 2022), Ego4D-MQ (Grauman et al., 2022), ActivityNet (Heilbron et al., 2015); (5) Video Temporal Grounding: YouCook2 (Zhou et al., 2017), QuerYD (Oncescu et al., 2021), MedVidQA (Gupta et al., 2022), Ego4D-NLQ (Grauman et al., 2022), DiDeMo (Hendricks et al., 2017); (6) General Video QA: LLaVA-Video-178K (Zhang et al., 2025c), Ego4D (Grauman et al., 2022), TVQA (Lei et al., 2019), Perception Test (Pătrăucean et al., 2023), NextQA (Xiao et al., 2021), EgoExoLearn (Huang et al., 2025b), CLEVRER (Yi et al., 2020), and relabeling of the following datasets with Qwen2.5-VL-72B-Instruct (Bai et al., 2025) into MCQ and open-ended questions: TAPOS (Shao et al., 2020), HC-STVG (Tang et al., 2021), EgoProceL (Bansal et al., 2022), CrossTask (Zhukov et al., 2019); (7) Multi-page QA: Synthetic multi-page QA data constructed from CommonCrawl PDF documents using Nemo Retriever Parse extractions; and (8) Multi-image captions: Mementos (Wang et al., 2024d).
+[S3.SS3.p3]
+We convert all the non-QA data into QA formats. For video classification, temporal action localization and temporal grounding data, we use template questions to generate QA pairs. For video captioning and multi-page OCR captions, we use existing LLM models from the Qwen2.5 family (Qwen et al., 2025) to synthesize both the questions and answers given the captions.
+[S3.SS4]
+3.4 SFT stage 3: 49K text recovery
+[S3.SS4.p1]
+After SFT Stages 1 and 2, we observe a substantial drop in the LiveCodeBench score compared to the LLM backbone, despite including the text reasoning data from Nemotron Nano 2 (NVIDIA et al., 2025). To recover this loss, we introduce an additional SFT Stage 3 trained with a maximum sequence length of 49,152 using only code reasoning data totaling 1M samples or 15B tokens.
+[S3.SS5]
+3.5 SFT stage 4: 300K context extension
+[S3.SS5.p1]
+Finally, we extend the model’s context further and incorporate long-context data from the Stage 3 SFT stage of Nemotron Nano 2 (NVIDIA et al., 2025), accounting for around 74K samples or 12B tokens. The samples in this data are 160K tokens long on average, and we train with a maximum sequence length of 311,296 to accommodate the longest samples. We find that this stage helps improve the accuracy of the model in long-context benchmarks such as RULER (Hsieh et al., 2024).
+[S3.SS6]
+3.6 Training details
+[S3.SS6.p1]
+At all stages, the model is trained with FP8 precision following a recipe similar to (NVIDIA et al., 2025) to accelerate training. The same configuration is applied to the LLM, vision encoder, and vision projection MLP, with the first and last layers of the LLM and the transformer blocks of the vision encoder kept in BF16. We did not observe any training instabilities with this setup, and both the training loss curve and benchmark scores closely match those of a full-BF16 model. Additionally, experiments keeping either the vision encoder or vision projection in BF16 did not yield a significant difference.
+[S3.SS6.p2]
+For video inputs to the model, we extract 2 frames per second, with a maximum of 128 frames for each video. If a video is longer than 64 seconds, we uniformly sample 128 frames instead.
+[S3.SS6.p3]
+As text-only, image and video samples vary significantly in sequence length, we find that sequence packing reduces training time by minimizing the number of padding tokens required for batching. We perform sequence packing online during training using a buffer containing several thousand samples. We employ the balance-aware data packing strategy described in (Li et al., 2025b).
+[S3.SS6.p4]
+To mitigate any bias towards shorter or longer sequences during training, we employ loss square-averaging, similar to InternVL (Chen et al., 2025b). We use the AdamW optimizer with β1\beta_{1} and β2\beta_{2} set to 0.90.9 and 0.9990.999, respectively, and a cosine annealing schedule with a linear warmup. See Table 1 for an overview of the training hyperparameters.
+[S3.SS6.SSS0.Px1]
+Long Context Extension.
+[S3.SS6.SSS0.Px1.p1]
+For SFT stages 2, 3, and 4, we employ context parallelism in the LLM (Megatron Core, 2025). Context parallelism partitions the LLM input along the sequence dimension, mitigating out-of-memory issues at longer sequence lengths. We use 2-way and 8-way context parallelism for SFT stages 2–3 and stage 4, respectively. When using N-way context parallelism in the LLM, N replicas of the vision encoder and vision projection modules are instantiated. To efficiently utilize these replicas and further reduce GPU memory usage, we follow the approach of (Chen et al., 2024c) and split the vision encoder and projection inputs into N shards along the batch dimension. The N vision projection outputs are then gathered before being passed to the LLM.
+[S3.SS6.SSS0.Px2]
+Infrastructure.
+[S3.SS6.SSS0.Px2.p1]
+We train the model with the Megatron (Shoeybi et al., 2019) framework77
+7
+https://github.com/NVIDIA/Megatron-LM using Transformer Engine88
+8
+https://github.com/NVIDIA/TransformerEngine and the Megatron Energon99
+9
+https://github.com/NVIDIA/Megatron-Energon dataloader on NVIDIA H100 GPUs. Our training code is for large parts open-source. The training resources are summarized in Table 2.
+[S3.T1.3]
+Stage 0
+Stage 1
+Stage 2
+Stage 3
+Stage 4
+Global Batch Size
+1024
+128
+Total Training iterations
+2158
+-
+-
+-
+-
+Linear Warmup Fraction
+0.1
+Learning Rate
+2×10−42\times 10^{-4}
+2×10−52\times 10^{-5}
+Weight Decay
+0.01
+0.05
+Max Length
+16384
+49152
+311296
+Table 1: Training hyperparameters for all stages
+[S3.T2.3]
+Stage 0
+Stage 1
+Stage 2
+Stage 3
+Stage 4
+# GPU nodes
+32
+64
+Training time (in hrs)
+6
+30
+15
+3.5
+5.5
+Table 2: Hardware resources across training stages
+[S3.F2.3]
+Stage 0: Pretraining36B tokens16k context lengthStage 1: Img + Txt SFT112.5B tokens16k context lengthStage 2: Video Context Extension55B tokens49k context lengthStage 3: Code Reasoning Healing15B tokens49k context lengthStage 4: Long Context12B tokens300k context length
+Figure 2: Overview of the training stages for the VLM along with the model context length and number of training tokens.
+[S4]
+4 Experiments
+[S4.p1]
+To comprehensively assess our model’s capabilities, we evaluate it across a broad suite of multimodal benchmarks covering diverse tasks. In Section 4.1, we compare its performance with our previous-generation multimodal model, Llama-3.1-Nemotron-Nano-VL-8B, and with state-of-the-art multimodal models of similar scale. In Section 4.2, we demonstrate the importance of our multi-stage training strategy in preserving the text reasoning abilities of the LLM backbone. We also investigate reasoning budget control and present the model’s behavior under different budget thresholds in Section 4.3. In Section 4.4, we investigate the efficiency gains achieved by applying Efficient Video Sampling (EVS) (Bagrov et al., 2025) to video inputs. Finally, we examine alternative approaches for processing image inputs in Section 4.5.
+[S4.SS1]
+4.1 Multimodal Evaluations
+[S4.SS1.p1]
+We conduct a comprehensive evaluation of our model on 45 benchmarks over seven broad categories:
+1.
+[S4.I1.i1.p1]
+General VQA: MMBench V1.1 (Liu et al., 2024d), MMStar (Chen et al., 2024b), BLINK (Fu et al., 2024b), MUIRBench (Wang et al., 2024a), HallusionBench (Guan et al., 2024), ZeroBench (Roberts et al., 2025), CRPE (Wang et al., 2024c), POPE (Li et al., 2023), MME-RealWorld (Zhang et al., 2025b), RealWorldQA1010
+10
+https://x.ai/news/grok-1.5v, MMT-Bench (Ying et al., 2024), R-Bench (Guo et al., 2025), WildVision (Lu et al., 2024b).
+2.
+[S4.I1.i2.p1]
+STEM Reasoning: MMMU (Yue et al., 2024), MMMU-Pro (Yue et al., 2025), MathVista-Mini (Lu et al., 2024a), MathVision (Wang et al., 2024b), MathVerse-Mini (Zhang et al., 2024a), DynaMath (Zou et al., 2025), LogicVista (Xiao et al., 2024), WeMath (Qiao et al., 2024)
+3.
+[S4.I1.i3.p1]
+Document Understanding, OCR & Charts: MMLongBench-Doc (Ma et al., 2024), OCRBench (Liu et al., 2024e), OCRBench-V2 (Fu et al., 2024a), ChartQA (Masry et al., 2022), RDTableBench (AI, 2025), AI2D (Kembhavi et al., 2016), TextVQA (Singh et al., 2019), DocVQA (Mathew et al., 2021b), InfoVQA (Mathew et al., 2021a), OCR-Reasoning (Huang et al., 2025a), VCR (Zhang et al., 2025a), SEED-Bench-2-Plus (Li et al., 2024a), CharXiv (Wang et al., 2024f)
+4.
+[S4.I1.i4.p1]
+Visual Grounding & Spatial Reasoning: TreeBench (Wang et al., 2025a), CV-Bench (Tong et al., 2024)
+5.
+[S4.I1.i5.p1]
+GUI Understanding: ScreenSpot (Cheng et al., 2024), ScreenSpot-v2 (Wu et al., 2024b), ScreenSpot Pro (Li et al., 2025a)
+6.
+[S4.I1.i6.p1]
+Video Understanding: LongVideoBench (Wu et al., 2024a), MLVU (Zhou et al., 2025), Video-MME (Fu et al., 2025)
+7.
+[S4.I1.i7.p1]
+Multimodal Multilingual Understanding: MTVQA (Tang et al., 2025), MMMB (Sun et al., 2025), Multilingual MMBench (Sun et al., 2025)
+[S4.T3.3]
+[S4.T3.3.1]
+Task
+Benchmark
+Nemotron Nano V2 VL
+InternVL3.5
+GLM-4.5V
+Qwen3-VL
+Size
+12B
+12B
+14B
+14B
+106B (A12B)
+106B (A12B)
+8B
+8B
+Mode
+Reasoning
+off
+Reasoning
+on
+Non-
+Thinking
+Thinking
+Non-
+Thinking
+Thinking
+Instruct
+Thinking
+General
+MMBench V1.1 Dev (EN/ZH)
+83.0/80.2
+82.6/76.3
+83.0*/82.3*
+-
+-
+-
+85.0/-
+87.5/-
+MMStar
+65.9
+71.7
+70.4
+-
+73.4
+75.3
+70.9
+75.3
+BLINK (Val)
+57.6
+56.7
+57.6
+-
+63.7
+65.3
+69.1
+64.7
+MUIRBench
+33.2
+44.2
+58.0
+-
+71.1
+75.3
+64.4
+76.8
+HallusionBench
+72.3
+73.1
+54.0
+-
+59.1
+65.4
+61.1
+65.4
+ZeroBench (sub)
+15.0
+18.3
+10.8*
+-
+21.9
+23.4
+22.8
+18.6*
+CRPE (Relation)
+71.3
+64.3
+76.6
+-
+-
+-
+71.7*
+52.3*
+POPE
+88.8
+87.0
+87.7
+-
+-
+-
+88.2*
+86.2*
+MME-RealWorld (EN)
+62.2
+-
+63.2
+-
+-
+-
+-
+-
+RealWorldQA
+76.2
+72.2
+70.5
+-
+-
+-
+71.5
+73.5
+MMT-Bench (Val)
+65.5
+63.8
+66.9*
+-
+-
+-
+-
+-
+R-Bench (dis)
+75.2
+69.7
+70.9
+-
+-
+-
+70.1*
+69.3*
+WildVision (win rate)
+16.0
+20.2
+73.0
+-
+-
+-
+75.0*
+76.4*
+STEM
+Reasoning
+MMMU (val)
+55.3
+67.8
+62.78*
+73.3
+68.4
+75.4
+69.6
+74.1
+MMMU Pro
+14.5
+28.0
+-
+-
+59.8
+65.2
+55.6
+60.4
+MathVista-Mini
+69.0
+75.5
+73.3*
+80.5
+78.2
+84.6
+77.2
+81.4
+MathVision
+31.5
+53.6
+-
+59.9
+52.5
+65.6
+53.9
+62.7
+MathVerse-Mini (Vision-only)
+34.3
+58.2
+41.75*
+62.8
+-
+-
+38.2*
+68.7*
+Dynamath (worst case)
+14.8
+32.3
+-
+38.7
+44.1
+53.9
+38.7*
+-
+LogicVista
+38.7
+58.4
+-
+60.2
+54.8
+62.4
+58.8*
+59.3*
+WeMath
+31.5
+39.3
+-
+58.7
+58.9
+68.8
+57.1*
+-
+Document
+Understanding,
+OCR & Charts
+MMLongBench-Doc
+32.1
+-
+-
+-
+41.1
+44.7
+47.9
+48.0
+OCRBench
+85.6
+83.5
+83.6
+-
+87.2
+86.5
+89.6
+81.9
+OCRBenchV2 (EN/ZH)
+62.0/44.2
+54.8/39.8
+-
+-
+-
+-
+65.4/61.2
+63.9/59.2
+ChartQA (Test)
+89.8
+84.9
+86.5
+-
+-
+-
+83.4*
+-
+RDTableBench
+67.8
+57.4
+-
+-
+-
+-
+82.4*
+43.9*
+AI2D (Test)
+87.2
+84.7
+85.1
+-
+-
+-
+85.7
+84.9
+TextVQA (Val)
+85.4
+76.1
+77.8
+-
+-
+-
+82.9*
+-
+DocVQA (Test)
+94.7
+93.2
+93.4
+-
+-
+-
+96.1
+95.3
+InfoVQA (Test)
+79.4
+80.4
+78.3
+-
+-
+-
+83.1
+86.0
+OCR-Reasoning
+21.0
+33.9
+-
+-
+-
+-
+39.3*
+48.4*
+VCR-EN-Easy (EM/Jaccard)
+71.8/80.0
+-
+93.4/97.7
+-
+-
+-
+91.8*/95.1*
+87.4*/94.4*
+SEED-Bench-2-Plus
+71.3
+70.0
+70.7
+-
+-
+-
+71.4*
+69.9*
+CharXiv (RQ/DQ)
+41.7/76.5
+41.3/77.2
+47.9/76.6
+-
+-
+-
+46.4/83.0
+53.0/85.9
+Visual Grounding &
+Spatial Reasoning
+TreeBench
+38.5
+42.5
+42.0*
+-
+47.9
+50.1
+26.9*
+25.4*
+CV-Bench
+81.0
+78.3
+80.1*
+-
+86.5
+87.3
+73.1*
+79.5*
+GUI
+ScreenSpot
+39.4
+40.1
+87.5
+-
+-
+-
+94.4
+93.6
+ScreenSpot-v2
+41.7
+42.8
+88.6
+-
+-
+-
+-
+-
+ScreenSpot-Pro
+4.8
+5.5
+-
+-
+-
+-
+54.6
+46.6
+Video
+Understanding
+LongVideoBench
+63.6
+57.0
+62.7
+-
+-
+-
+-
+-
+MLVU (M-Avg)
+73.6
+-
+72.1
+-
+-
+-
+-
+-
+VideoMME (w/o sub)
+66.0
+63.0
+67.9
+-
+74.3
+74.6
+71.4
+71.8
+Table 3: Comparison of Nemotron Nano V2 VL with existing open-source multimodal models. All results marked with * were calculated in VLMEvalKit.
+[S4.SS1.p2]
+We use the VLMEvalKit (Duan et al., 2025)1111
+11
+https://github.com/open-compass/VLMEvalKit framework for our evaluations with a vLLM (Kwon et al., 2023)1212
+12
+https://github.com/vllm-project/vllm backend inference server. For the reasoning-off mode, we employ greedy decoding and cap the maximum number of generated tokens at 1,024 for all benchmarks except RDTableBench1313
+13
+https://huggingface.co/datasets/reducto/rd-tablebench/tree/main where we use a limit of 16,384 tokens. For reasoning-on evaluations, we set the temperature to 0.6, top-p to 0.95, and the maximum output length to 16,384 tokens.
+[S4.SS1.p3]
+We present reasoning-off evaluation results on a subset of the benchmarks after each training stage in Table 4, along with a comparison to our previous generation multimodal model, Llama-3.1-Nemotron-Nano-VL-8B. We also compare our model against state-of-the-art open-source multimodal models of similar scale including InternVL3.5 (14B) (Wang et al., 2025b), GLM-4.5V (106B-A12B) (Hong et al., 2025) and Qwen3-VL (8B) (Yang et al., 2025a)1414
+14
+https://github.com/QwenLM/Qwen3-VL in Tables 3 and 5. Unless otherwise noted, we report the evaluation scores directly from the respective model reports. For benchmarks not covered therein, we independently evaluate the models using VLMEvalKit whenever possible.
+[S4.T4.3]
+Benchmark
+Stage 0
+SFT Stage 1:
+16K context
+length
+SFT Stage 2:
+49K context
+extension
+SFT stage 3:
+49K text
+recovery
+SFT stage 4:
+300K context
+extension
+Llama-3.1-Nemotron
+Nano-VL-8B
+AI2D (Test)
+67.6
+87.1
+87.1
+87.3
+87.2
+85.0
+ChartQA (Test)
+70.9
+89.9
+90.0
+90.2
+89.8
+86.3
+DocVQA (Val)
+79.1
+94.4
+94.3
+94.2
+94.4
+91.2
+InfoVQA (Val)
+51.3
+80.2
+79.2
+79.2
+79.2
+77.4
+LongVideoBench
+45.1
+59.4
+63.6
+63.1
+63.6
+-
+MMLongBench-DOC
+10.75
+29.2
+32.0
+30.8
+32.1
+-
+MMMU (Val)
+49.0
+54.8
+55.0
+54.3
+55.3
+48.2
+MathVista-Mini
+53.1
+67.7
+69.3
+69.2
+69.0
+-
+OCRBench
+61.4
+84.8
+85.3
+85.4
+85.6
+83.9
+OCRBench-V2 (CN)
+18.3
+42.9
+43.4
+43.4
+44.2
+37.9
+OCRBench-V2 (EN)
+38.3
+62.5
+62.5
+61.8
+62.0
+60.1
+TextVQA (Val)
+76.7
+86.0
+85.0
+85.2
+85.4
+-
+Video-MME
+36.3
+57.6
+65.8
+65.4
+66.0
+54.7
+Table 4: Vision benchmarks for our previous-generation VLM, Llama-3.1-Nemotron-Nano-VL-8B, and after each training stage of Nemotron Nano V2 VL with reasoning-off.
+[S4.SS1.SSS0.Px1]
+Evaluation across training stages.
+[S4.SS1.SSS0.Px1.p1]
+Table 4 highlights the effectiveness of our long-context extension training introduced in SFT stages 2 and 4. We observe substantial gains on Video-MME (Fu et al., 2025) and MMLongBench-Doc (Ma et al., 2024) following SFT stage 2, and these improvements are retained in the final model after stage 4 training.
+[S4.SS1.SSS0.Px2]
+Comparison with Llama-3.1-Nemotron-Nano-VL-8B.
+[S4.SS1.SSS0.Px2.p1]
+As shown in Table 4, we observe consistent improvements across all benchmarks compared to Llama-3.1-Nemotron-Nano-VL-8B. We attribute these gains to a combination of factors, including an enhanced LLM backbone, expanded and higher-quality training datasets, and an improved training recipe.
+[S4.T5.3]
+[S4.T5.3.1]
+Task
+Benchmark
+Nemotron Nano V2 VL
+Reasoning-off
+InternVL3.5
+Non-Thinking
+GLM-4.5V
+Qwen3-VL
+Instruct
+Size
+12B
+14B
+106B (A12B)
+8B
+MTVQA
+Avg
+24.3
+34.2
+22.0†
+32.2*
+MMMB
+en
+86.1
+85.1
+87.1†
+85.4*
+zh
+84.1
+84.1
+86.9†
+82.5*
+pt
+83.5
+82.7
+84.8†
+81.5*
+ar
+83.4
+80.3
+84.5†
+80.3*
+tr
+77.4
+79.4
+84.6†
+78.7*
+ru
+83.9
+83.5
+84.3†
+81.9*
+Multilingual
+MMBench
+en
+84.9
+84.0
+89.1†
+85.5*
+zh
+82.5
+83.7
+89.3†
+85.6*
+pt
+82.5
+80.0
+86.9†
+82.5*
+ar
+81.5
+77.8
+83.7†
+79.0*
+tr
+75.7
+77.0
+84.0†
+79.0*
+ru
+82.2
+77.0
+87.2†
+81.3*
+Table 5: Comparison of Nemotron Nano V2 VL with SOTA multimodal models on multimodal multilingual benchmarks. All scores marked by * were reproduced by us using VLMEvalKit, and those marked with † were obtained from the InternVL3.5 (Wang et al., 2025b) technical report.
+[S4.SS2]
+4.2 Pure Text Evaluations
+[S4.SS2.p1]
+We conduct all pure-text evaluations using the NeMo-Skills1515
+15
+https://github.com/NVIDIA-NeMo/Skills framework with a maximum output length of 32,768 tokens, temperature set to 0.6, and top-p of 0.95. We report Pass@1 average of 16 runs for AIME-2025; an average of 4 runs for MATH-500 (Lightman et al., 2023), GPQA-Diamond (Rein et al., 2023), LiveCodeBench (07/24 - 12/24) (Jain et al., 2024), IFEval (Zhou et al., 2023); and score of 1 run for SciCode (Tian et al., 2024) and RULER (Hsieh et al., 2024). For MMLU-Pro (Wang et al., 2024e), we report the accuracy on a 1000-sample subset.
+[S4.T6.3]
+Benchmark
+Stage 0:
+Pretraining
+SFT Stage 1:
+16K context length
+SFT Stage 2:
+49K context extension
+SFT stage 3:
+49K text recovery
+SFT stage 4:
+300K context extension
+MATH-500
+97.7
+96.8
+97.3
+97.6
+96.9
+AIME-25
+75.9
+68.0
+72.7
+72.7
+71.3
+GPQA
+65.0
+60.9
+63.0
+60.6
+64.1
+LiveCodeBench
+70.0
+50.9
+55.0
+69.8
+69.4
+IFEval_prompt_strict
+84.2
+77.5
+77.3
+76.5
+78.2
+IFEval_instruction_strict
+89.3
+84.1
+83.9
+83.4
+84.7
+SciCode_problem_accuracy
+7.5
+5.0
+6.9
+5.0
+6.9
+SciCode_subtask_accuracy
+22.3
+17.5
+14.9
+17.2
+17.6
+MMLU-Pro-1000
+77.8
+75.2
+75.8
+76.7
+77.1
+RULER
+77.9
+8.8
+17.4
+21.5
+72.1
+Table 6: Text benchmarks with reasoning on for the different stages. Our goal was to add vision capabilities with minimal impact to the text reasoning capabilities of the underlying LLM Nemotron-Nano-12B-V2. The text reasoning benchmarks of Stage 0 corresponds to the benchmarks results of the underlying LLM since the LLM is frozen during Stage 0. After Stage 1, we see a significant drop in text reasoning benhchmarks (eg. LiveCodeBench goes from 70 to 50.87) and long context benchmark (RULER goes from 77.91 to 8.80). The video long context extension (Stage 2) helps recover a little bit of the benchmark score, but we still observe very low LiveCodeBench (55.00) and RULER (17.39). We apply a code reasoning recovery stage (Stage 3), and a long context extension stage (Stage 4), to recover both benchmarks (LiveCodeBench of 69.44 and RULER of 72.12).
+[S4.SS2.SSS0.Px1]
+Evaluation across training stages.
+[S4.SS2.SSS0.Px1.p1]
+We report the model’s text evaluation scores after each training stage in Table 6. Comparing the results between stage 0 (where the LLM backbone remains frozen) and SFT stage 1, we observe a significant drop in the LiveCodeBench score - from 70.0 to 50.87. To address this degradation without compromising vision performance, we explored several mitigation strategies that were unsuccessful, including augmenting the SFT stage 1 dataset with additional code reasoning examples and disabling loss scaling. Ultimately, we introduced an additional SFT stage 3 focused exclusively on code reasoning, which helped restore the LiveCodeBench score without affecting other benchmarks. As shown in Table 4, the vision benchmarks remain stable between SFT stage 2 and stage 3, and the final model largely preserves the text reasoning capabilities of the original LLM backbone across most tasks.
+[S4.SS2.SSS0.Px1.p2]
+Furthermore, we see a significant improvement in the RULER score across SFT stages 2-4 following an initial drop after stage 1. These results further validate the effectiveness of our long-context training strategy.
+[S4.SS3]
+4.3 Reasoning Budget Control
+(a) General VQA
+(b) Document, OCR & Chart Understanding
+(c) Spatial & Video Understanding
+(d) STEM & Chart Reasoning
+Figure 3: Effect of reasoning budget control at 2K, 4K, 8K, and 12K tokens across multiple tasks. A budget value of 0 corresponds to reasoning-off evaluations, while 16,384 denotes unrestricted reasoning-on evaluations with a maximum generation length of 16,384 tokens. The highest reasoning-on score (including the unrestricted case) is indicated with a ★\bigstar for each task.
+[S4.SS3.p1]
+Following Nemotron-Nano-V2 (NVIDIA et al., 2025), we experiment with varying reasoning budgets during inference. We evaluate the model’s behavior under budgets of 2K, 4K, 8K, and 12K tokens, each with a 500-token grace period, as shown in Figure 3.
+[S4.SS3.p2]
+Our experiments indicate that tuning the reasoning budget can improve reasoning-on mode accuracy across multiple tasks, even in cases where the unrestricted reasoning-on score is lower than the reasoning-off score. These gains with budget control may arise from the early termination of malformed reasoning traces with repetition loops on out-of-distribution tasks, as well as the truncation of overly verbose reasoning chains for problems requiring minimal or straightforward reasoning.
+[S4.SS4]
+4.4 Inference with Efficient Video Sampling
+[S4.SS4.p1]
+Building upon Efficient Video Sampling (EVS) (Bagrov et al., 2025), we integrate it directly into our video-processing pipeline.
+EVS reduces the number of visual tokens by identifying and pruning temporally static patches – spatial regions that remain nearly unchanged between consecutive frames, while preserving positional identity and semantic consistency.
+This enables our model to process substantially longer videos with lower latency and memory consumption, without requiring architectural changes or retraining.
+[S4.SS4.p2]
+We evaluate the model on two video benchmarks: Video-MME and LongVideoBench.
+Figure 4 presents EVS ablations for both BF16 and FP8 precision. The results demonstrate that EVS maintains strong performance on long-context video understanding tasks while significantly improving efficiency: as the EVS ratio increases, time-to-first-token (TTFT) decreases and throughput rises, with only a minor impact on accuracy.
+[S4.F4.3]
+[S4.F4.p1]
+[S4.F4.p1.1]
+EVS
+LongVideoBench
+Video-MME
+TTFT
+Throughput
+(ms)
+(tok/s)
+OFF
+63.6
+66.0
+4131
+34
+50%
+63.7
+66.0
+2699
+65
+60%
+63.6
+66.0
+2458
+75
+70%
+62.2
+65.7
+2184
+84
+75%
+62.5
+66.1
+2072
+88
+80%
+62.4
+65.6
+1990
+98
+90%
+60.7
+64.0
+1654
+120
+[S4.F4.4]
+[S4.F4.5]
+[S4.F4.p2]
+[S4.F4.p2.1]
+EVS
+LongVideoBench
+Video-MME
+TTFT
+Throughput
+(ms)
+(tok/s)
+OFF
+64.2
+66.4
+3436
+51
+50%
+63.7
+66.5
+2384
+80
+60%
+63.4
+66.2
+2223
+85
+70%
+62.8
+65.8
+2000
+95
+75%
+62.3
+65.7
+1840
+103
+80%
+62.8
+65.1
+1717
+103
+90%
+60.4
+64.0
+1567
+132
+[S4.F4.6]
+Figure 4: EVS Ablation (RTX 6000 PRO SE, vLLM online benchmark, 128 frames, text ISL=30, OSL=128): top row shows BF16 results, bottom row shows FP8 results; left shows numeric tables (accuracy, time-TTFT, throughput), right shows corresponding visualizations.
+[S4.SS5]
+4.5 Image Processing Ablations
+[S4.SS5.p1]
+We investigate an alternative approach to tiling for our input image processing pipeline. Instead of splitting the input image into non-overlapping tiles, we pass the entire image at native resolution to the vision encoder and MLP projector followed by convolutional token reduction for 4×4\times sequence compression.
+[S4.SS5.p2]
+For each image processing variant, we train the model through Stages 0 and 1 of our full training recipe, excluding the text-only reasoning datasets from Stage 1. Table 7 compares these image processing strategies across a subset of multimodal benchmarks.
+[S4.SS5.p3]
+As shown in Columns 1 and 2, the native-resolution approach achieves comparable or even superior accuracy on several benchmarks. However, we observe a notable performance drop on OCRBench and OCRBench-V2 (English). Upon analysis, we found that the tiling algorithm occasionally applies large rescaling factors to smaller images to preserve aspect ratio. To isolate this effect, we conduct an additional experiment where we resize each image to match the size and aspect ratio that the tiling algorithm would have selected, without applying tiling. The results of this configuration are shown in Column 3 of Table 7, where we recover the performance drop on OCRBench. The gap on OCRBench-V2 (English), however, persists. We plan to further investigate strategies to address this gap in future work.
+[S4.T7.3]
+Benchmark
+Tiling
+Native Resolution
+Native Resolution
+with
+tiling-size matching
+AI2D (Test)
+87.1
+86.4
+87.8
+ChartQA (Test)
+89.8
+88.4
+90.3
+DocVQA (Val)
+94.5
+95.1
+94.9
+InfoVQA (Val)
+80.2
+80.7
+79.0
+MMMU (Val)
+56.8
+56.0
+56.2
+MathVista-Mini
+69.7
+71.3
+71.2
+OCRBench
+84.5
+82.8
+85.3
+OCRBench-V2 (CN)
+40.5
+45.3
+42.7
+OCRBench-V2 (EN)
+61.4
+57.6
+57.6
+TextVQA (Val)
+85.6
+84.6
+86.2
+Average
+75.0
+74.8
+75.1
+Table 7: We compare our image tiling strategy with: 1) Native resolution image inputs to the vision encoder followed by convolutional token reduction 2) Native resolution image inputs with tiling-size matching where we resize the image to the size and aspect ratio the dynamic tiling algorithm would have picked, and then feed the resized image to the vision encoder followed by convolutional token merging. We ran the benchmarks on the last 10 saved checkpoints and, for each strategy, select the one with the highest average benchmark score.
+[S4.SS6]
+4.6 Quantization
+[S4.SS6.p1]
+The model is trained with Transformer Engine’s delayed-scaling FP8, using dynamic scaling factors computed from a running history of activation maxima across training iterations. By contrast, most downstream inference stacks (e.g. vLLM, TensorRT-LLM) assume static quantization with scaling factors fixed during a one-time calibration. To bridge this train–serve gap, we produce deployable checkpoints via post-training quantization (PTQ) and quantization-aware distillation (QAD) using software libraries TensorRT-Model-Optimizer and Megatron-LM. Unless otherwise noted, we quantize the language backbone - i.e., all linear layers, including both weights and activations - and retain the embedding layers, KV cache or others in higher precision. QAD is performed in BF16 to simulate lower-precision behavior. For FP8 we adopt the E4M3 format; we additionally provide NVFP4 variants from QAD.
+[S4.SS6.SSS0.Px1]
+PTQ
+[S4.SS6.SSS0.Px1.p1]
+We calibrate on 1,024 samples drawn from the training set and compute per-tensor static scales for weights and activations using the absolute amax\operatorname{amax} aggregated over the calibration dataset. The resulting FP8/NVFP4 checkpoints are directly usable in standard inference stacks such as vLLM.
+[S4.SS6.SSS0.Px2]
+QAD
+[S4.SS6.SSS0.Px2.p1]
+Because NVFP4 PTQ yields a small accuracy drop, we further improve quality by distilling a PTQ student from a BF16 teacher using a logit-matching loss (e.g. KL divergence) applied to the final model outputs only. Hyperparameters mirror SFT Stage 1, except we use a learning rate of 2×10−62\times 10^{-6}.
+[S4.SS6.SSS0.Px2.p2]
+Table 8 summarizes the accuracy comparison across different quantization precisions and strategies. All evaluations are conducted within the vLLM framework under BF16, FP8, and NVFP4 runtime configurations. Minor discrepancies relative to previously reported baselines are attributable to variations in evaluation framework implementations.
+[S4.T8.3]
+Precision
+AI2D
+ChartQA
+OCRBench
+DocVQA-val
+OCRBenchV2 English
+BF16
+87.21
+89.68
+854
+94.22
+61.74
+FP8-PTQ
+87.56
+89.44
+854
+94.32
+61.83
+NVFP4-PTQ
+86.37
+88.84
+863
+92.38
+60.88
+NVFP4-QAD
+87.14
+89.96
+851
+93.95
+61.94
+Table 8: Accuracy comparison across different precisions and tasks using vLLM backend.
+[S5]
+5 Conclusion
+[S5.p1]
+In this work, we introduced Nemotron Nano V2 VL, an efficient 12B vision–language model built upon the Nemotron-Nano-V2 LLM. The model demonstrates substantial improvements in multimodal and text understanding, as well as reasoning capabilities, compared to its predecessor, Llama-3.1-Nemotron-Nano-VL-8B. We employed a multi-stage training strategy to enhance visual understanding while preserving the text comprehension abilities of the original backbone. We presented a comprehensive evaluation of the model across diverse tasks and modalities, along with investigations into efficient video sampling at inference and alternative image processing pipelines. Finally, we have open-sourced the model weights in BF16, FP8, and FP4 formats, along with a significant portion of our SFT dataset and associated tooling (see Section 1).
+[S6]
+6 Contributors
+[S6.p1]
+Core Model Training and Data Study
+[S6.p2]
+Amala Sanjay Deshmukh, Kateryna Chumachenko, Tuomas Rintamaki, Matthieu Le, Tyler Poon, Danial Mohseni Taheri, Ilia Karmanov, Guilin Liu, Jarno Seppanen, Guo Chen, Karan Sapra, Zhiding Yu, Adi Renduchintala, Charles Wang, Peter Jin.
+[S6.p3]
+Systems, Data and Infrastructure
+Arushi Goel, Mike Ranzinger, Lukas Voegtle, Philipp Fischer, Timo Roman, Wei Ping, Boxin Wang, Zhuolin Yang, Nayeon Lee, Shaokun Zhang, Fuxiao Liu, Zhiqi Li, Di Zhang, Greg Heinrich, Hongxu (Danny) Yin, Song Han, Pavlo Molchanov, Parth Mannan, Yao Xu, Jane Polak Scowcroft, Tom Balough, Subhashree Radhakrishnan, Paris Zhang, Sean Cha, Ratnesh Kumar, Zaid Pervaiz Bhat, Jian Zhang, Darragh Hanley, Pritam Biswas, Jesse Oliver, Kevin Vasques, Roger Waleffe, Duncan Riach, Oluwatobi Olabiyi, Ameya Sunil Mahabaleshwarkar, Bilal Kartal, Pritam Gundecha, Khanh Nguyen.
+[S6.p4]
+Inference and Optimization
+Alexandre Milesi, Eugene Khvedchenia, Ran Zilberstein, Ofri Masad, Natan Bagrov, Nave Assaf, Tomer Asida, Daniel Afrimi, Amit Zuker, Netanel Haber, Zhiyu Cheng, Jingyu (Justin) Xin, Di (Allan) Wu, Nik Spirin, Maryam Moosaei, Roman Ageev, Vanshil Atul Shah, Yuting Wu, Daniel Korzekwa, Unnikrishnan Kizhakkemadam Sreekumar, Wanli Jiang.
+[S6.p5]
+Evaluation, Safety, Product and Legal
+Padmavathy Subramanian, Alejandra Rico, Sandip Bhaskar, Saeid Motiian, Kedi Wu, Annie Surla, Chia-Chih Chen, Hayden Wolff, Matthew Feinberg, Melissa Corpuz, Marek Wawrzos, Eileen Long, Aastha Jhunjhunwala, Paul Hendricks, Farzan Memarian, Benika Hall, Xin-Yu Wang, David Mosallanezhad. Soumye Singhal, Luis Vega, Katherine Cheung, Krzysztof Pawelec, Michael Evans, Katherine Luna, Jie Lou, Erick Galinkin, Akshay Hazare, Kaustubh Purandare, Ann Guan, Anna Warno, Chen Cui, Yoshi Suhara, Shibani Likhite, Seph Mard, Saeid Mottian, Meredith Price, Laya Sleiman, Saori Kaji.
+[S6.p6]
+Leadership
+Udi Karpas, Kari Briski, Joey Conway, Michael Lightstone, Jan Kautz, Mohammad Shoeybi, Mostofa Patwary, Jonathen Cohen, Oleksii Kuchaiev, Mostofa Patwary, Andrew Tao, Bryan Catanzaro.
+[bib]
+References
+Acharya et al. (2018)
+M. Acharya, K. Kafle, and C. Kanan
+TallyQA: answering complex counting questions.
+External Links: 1810.12440,
+Link
+Cited by: item 3.
+AgentSea (2024)
+AgentSea
+WaveUI-25k.
+Note: https://huggingface.co/datasets/agentsea/wave-ui-25k
+Cited by: item 7.
+AI (2023)
+G. AI
+Glaive function calling v2 dataset.
+Note: https://huggingface.co/datasets/glaiveai/glaive-function-calling-v2
+Cited by: item 9.
+AI (2025)
+R. AI
+RDTableBench: a benchmark for table-to-SQL / table reasoning for LLMs.
+Note: https://huggingface.co/datasets/reducto/rd-tablebench
+Cited by: item 3.
+Bagrov et al. (2025)
+N. Bagrov, E. Khvedchenia, B. Tymchenko, S. Aharon, L. Kadoch, T. Keren, O. Masad, Y. Geifman, R. Zilberstein, T. Rintamaki, M. Le, and A. Tao
+Efficient video sampling: pruning temporally redundant tokens for faster VLM inference.
+External Links: 2510.14624,
+Link
+Cited by: §1,
+§4.4,
+§4.
+Bai et al. (2025)
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, H. Zhong, Y. Zhu, M. Yang, Z. Li, J. Wan, P. Wang, W. Ding, Z. Fu, Y. Xu, J. Ye, X. Zhang, T. Xie, Z. Cheng, H. Zhang, Z. Yang, H. Xu, and J. Lin
+Qwen2.5-VL technical report.
+External Links: 2502.13923,
+Link
+Cited by: §3.3.
+Bansal et al. (2022)
+S. Bansal, C. Arora, and C. V. Jawahar
+My view is the best view: procedure learning from egocentric videos.
+External Links: 2207.10883,
+Link
+Cited by: §3.3.
+Biten et al. (2019)
+A. F. Biten, R. Tito, A. Mafla, L. Gomez, M. Rusiñol, E. Valveny, C. V. Jawahar, and D. Karatzas
+Scene text visual question answering.
+External Links: 1905.13648,
+Link
+Cited by: item 3.
+Carreira and Zisserman (2018)
+J. Carreira and A. Zisserman
+Quo vadis, action recognition? A new model and the kinetics dataset.
+External Links: 1705.07750,
+Link
+Cited by: §3.3.
+Chang et al. (2022)
+S. Chang, D. Palzer, J. Li, E. Fosler-Lussier, and N. Xiao
+MapQA: a dataset for question answering on choropleth maps.
+External Links: 2211.08545,
+Link
+Cited by: item 3.
+Chen et al. (2024a)
+G. H. Chen, S. Chen, R. Zhang, J. Chen, X. Wu, Z. Zhang, Z. Chen, J. Li, X. Wan, and B. Wang
+ALLaVA: harnessing GPT4V-synthesized data for lite vision-language models.
+External Links: 2402.11684,
+Link
+Cited by: item 3.
+Chen et al. (2025a)
+G. Chen, Z. Li, S. Wang, J. Jiang, Y. Liu, L. Lu, D. Huang, W. Byeon, M. Le, T. Rintamaki, T. Poon, M. Ehrlich, T. Rintamaki, T. Poon, T. Lu, L. Wang, B. Catanzaro, J. Kautz, A. Tao, Z. Yu, and G. Liu
+Eagle 2.5: boosting long-context post-training for frontier vision-language models.
+External Links: 2504.15271,
+Link
+Cited by: §1,
+§2.
+Chen et al. (2022)
+J. Chen, T. Li, J. Qin, P. Lu, L. Lin, C. Chen, and X. Liang
+UniGeo: unifying geometry logical reasoning via reformulating mathematical expression.
+External Links: 2212.02746,
+Link
+Cited by: item 3.
+Chen et al. (2024b)
+L. Chen, J. Li, X. Dong, P. Zhang, Y. Zang, Z. Chen, H. Duan, J. Wang, Y. Qiao, D. Lin, and F. Zhao
+Are we on the right way for evaluating large vision-language models?.
+External Links: 2403.20330,
+Link
+Cited by: item 1.
+Chen et al. (2024c)
+Y. Chen, F. Xue, D. Li, Q. Hu, L. Zhu, X. Li, Y. Fang, H. Tang, S. Yang, Z. Liu, E. He, H. Yin, P. Molchanov, J. Kautz, L. Fan, Y. Zhu, Y. Lu, and S. Han
+LongVILA: scaling long-context visual language models for long videos.
+External Links: 2408.10188,
+Link
+Cited by: §3.6.
+Chen et al. (2025b)
+Z. Chen, W. Wang, Y. Cao, Y. Liu, Z. Gao, E. Cui, J. Zhu, S. Ye, H. Tian, Z. Liu, L. Gu, X. Wang, Q. Li, Y. Ren, Z. Chen, J. Luo, J. Wang, T. Jiang, B. Wang, C. He, B. Shi, X. Zhang, H. Lv, Y. Wang, W. Shao, P. Chu, Z. Tu, T. He, Z. Wu, H. Deng, J. Ge, K. Chen, K. Zhang, L. Wang, M. Dou, L. Lu, X. Zhu, T. Lu, D. Lin, Y. Qiao, J. Dai, and W. Wang
+Expanding performance boundaries of open-source multimodal models with model, data, and test-time scaling.
+External Links: 2412.05271,
+Link
+Cited by: §3.6.
+Chen et al. (2024d)
+Z. Chen, W. Wang, H. Tian, S. Ye, Z. Gao, E. Cui, W. Tong, K. Hu, J. Luo, Z. Ma, J. Ma, J. Wang, X. Dong, H. Yan, H. Guo, C. He, B. Shi, Z. Jin, C. Xu, B. Wang, X. Wei, W. Li, W. Zhang, B. Zhang, P. Cai, L. Wen, X. Yan, M. Dou, L. Lu, X. Zhu, T. Lu, D. Lin, Y. Qiao, J. Dai, and W. Wang
+How far are we to gpt-4v? closing the gap to commercial multimodal models with open-source suites.
+External Links: 2404.16821,
+Link
+Cited by: §2.
+Cheng et al. (2024)
+K. Cheng, Q. Sun, Y. Chu, F. Xu, Y. Li, J. Zhang, and Z. Wu
+SeeClick: harnessing gui grounding for advanced visual gui agents.
+External Links: 2401.10935,
+Link
+Cited by: item 5.
+Conover et al. (2023)
+M. Conover, M. Hayes, A. Mathur, J. Xie, J. Wan, S. Shah, A. Ghodsi, P. Wendell, M. Zaharia, and R. Xin
+Free dolly: introducing the world’s first truly open instruction-tuned llm.
+Note: https://www.databricks.com/blog/2023/04/12/dolly-first-open-commercially-viable-instruction-tuned-llm
+Cited by: item 3.
+Deitke et al. (2024)
+M. Deitke, C. Clark, S. Lee, R. Tripathi, Y. Yang, J. S. Park, M. Salehi, N. Muennighoff, K. Lo, L. Soldaini, J. Lu, T. Anderson, E. Bransom, K. Ehsani, H. Ngo, Y. Chen, A. Patel, M. Yatskar, C. Callison-Burch, A. Head, R. Hendrix, F. Bastani, E. VanderBilt, N. Lambert, Y. Chou, A. Chheda, J. Sparks, S. Skjonsberg, M. Schmitz, A. Sarnat, B. Bischoff, P. Walsh, C. Newell, P. Wolters, T. Gupta, K. Zeng, J. Borchardt, D. Groeneveld, C. Nam, S. Lebrecht, C. Wittlif, C. Schoenick, O. Michel, R. Krishna, L. Weihs, N. A. Smith, H. Hajishirzi, R. Girshick, A. Farhadi, and A. Kembhavi
+Molmo and pixmo: open weights and open data for state-of-the-art vision-language models.
+External Links: 2409.17146,
+Link
+Cited by: item 1,
+item 3,
+item 7.
+Duan et al. (2025)
+H. Duan, X. Fang, J. Yang, X. Zhao, Y. Qiao, M. Li, A. Agarwal, Z. Chen, L. Chen, Y. Liu, Y. Ma, H. Sun, Y. Zhang, S. Lu, T. H. Wong, W. Wang, P. Zhou, X. Li, C. Fu, J. Cui, J. Chen, E. Song, S. Mao, S. Ding, T. Liang, Z. Zhang, X. Dong, Y. Zang, P. Zhang, J. Wang, D. Lin, and K. Chen
+VLMEvalKit: an open-source toolkit for evaluating large multi-modality models.
+External Links: 2407.11691,
+Link
+Cited by: §4.1.
+Fu et al. (2025)
+C. Fu, Y. Dai, Y. Luo, L. Li, S. Ren, R. Zhang, Z. Wang, C. Zhou, Y. Shen, M. Zhang, P. Chen, Y. Li, S. Lin, S. Zhao, K. Li, T. Xu, X. Zheng, E. Chen, C. Shan, R. He, and X. Sun
+Video-mme: the first-ever comprehensive evaluation benchmark of multi-modal llms in video analysis.
+External Links: 2405.21075,
+Link
+Cited by: item 6,
+§4.1.
+Fu et al. (2024a)
+L. Fu, Z. Kuang, J. Song, M. Huang, B. Yang, Y. Li, L. Zhu, Q. Luo, X. Wang, H. Lu, Z. Li, G. Tang, B. Shan, C. Lin, Q. Liu, B. Wu, H. Feng, H. Liu, C. Huang, J. Tang, W. Chen, L. Jin, Y. Liu, and X. Bai
+OCRBench v2: an improved benchmark for evaluating large multimodal models on visual text localization and reasoning.
+External Links: 2501.00321,
+Link
+Cited by: §1,
+item 3.
+Fu et al. (2023)
+S. Fu, N. Tamir, S. Sundaram, L. Chai, R. Zhang, T. Dekel, and P. Isola
+DreamSim: learning new dimensions of human visual similarity using synthetic data.
+External Links: 2306.09344,
+Link
+Cited by: item 3.
+Fu et al. (2024b)
+X. Fu, Y. Hu, B. Li, Y. Feng, H. Wang, X. Lin, D. Roth, N. A. Smith, W. Ma, and R. Krishna
+BLINK: multimodal large language models can see but not perceive.
+arXiv preprint arXiv:2404.12390.
+Cited by: item 1.
+Gao et al. (2025)
+J. Gao, R. Pi, J. Zhang, J. Ye, W. Zhong, Y. Wang, L. Hong, J. Han, H. Xu, Z. Li, and L. Kong
+G-llava: solving geometric problem with multi-modal large language model.
+External Links: 2312.11370,
+Link
+Cited by: item 3.
+Goyal et al. (2017)
+Y. Goyal, T. Khot, D. Summers-Stay, D. Batra, and D. Parikh
+Making the v in vqa matter: elevating the role of image understanding in visual question answering.
+External Links: 1612.00837,
+Link
+Cited by: item 3.
+Grauman et al. (2022)
+K. Grauman, A. Westbury, E. Byrne, Z. Chavis, A. Furnari, R. Girdhar, J. Hamburger, H. Jiang, M. Liu, X. Liu, M. Martin, T. Nagarajan, I. Radosavovic, S. K. Ramakrishnan, F. Ryan, J. Sharma, M. Wray, M. Xu, E. Z. Xu, C. Zhao, S. Bansal, D. Batra, V. Cartillier, S. Crane, T. Do, M. Doulaty, A. Erapalli, C. Feichtenhofer, A. Fragomeni, Q. Fu, A. Gebreselasie, C. Gonzalez, J. Hillis, X. Huang, Y. Huang, W. Jia, W. Khoo, J. Kolar, S. Kottur, A. Kumar, F. Landini, C. Li, Y. Li, Z. Li, K. Mangalam, R. Modhugu, J. Munro, T. Murrell, T. Nishiyasu, W. Price, P. R. Puentes, M. Ramazanova, L. Sari, K. Somasundaram, A. Southerland, Y. Sugano, R. Tao, M. Vo, Y. Wang, X. Wu, T. Yagi, Z. Zhao, Y. Zhu, P. Arbelaez, D. Crandall, D. Damen, G. M. Farinella, C. Fuegen, B. Ghanem, V. K. Ithapu, C. V. Jawahar, H. Joo, K. Kitani, H. Li, R. Newcombe, A. Oliva, H. S. Park, J. M. Rehg, Y. Sato, J. Shi, M. Z. Shou, A. Torralba, L. Torresani, M. Yan, and J. Malik
+Ego4D: around the world in 3,000 hours of egocentric video.
+External Links: 2110.07058,
+Link
+Cited by: §3.3.
+Guan et al. (2024)
+T. Guan, F. Liu, X. Wu, R. Xian, Z. Li, X. Liu, X. Wang, L. Chen, F. Huang, Y. Yacoob, D. Manocha, and T. Zhou
+HallusionBench: an advanced diagnostic suite for entangled language hallucination and visual illusion in large vision-language models.
+External Links: 2310.14566,
+Link
+Cited by: item 1.
+Guo et al. (2025)
+M. Guo, J. Xu, Y. Zhang, J. Song, H. Peng, Y. Deng, X. Dong, K. Nakayama, Z. Geng, C. Wang, B. Ni, G. Yang, Y. Rao, H. Peng, H. Hu, G. Wetzstein, and S. Hu
+R-bench: graduate-level multi-disciplinary benchmarks for llm & mllm complex reasoning evaluation.
+External Links: 2505.02018,
+Link
+Cited by: item 1.
+Gupta et al. (2022)
+D. Gupta, K. Attal, and D. Demner-Fushman
+A dataset for medical instructional video classification and question answering.
+External Links: 2201.12888,
+Link
+Cited by: §3.3.
+Gurari et al. (2018)
+D. Gurari, Q. Li, A. J. Stangl, A. Guo, C. Lin, K. Grauman, J. Luo, and J. P. Bigham
+VizWiz grand challenge: answering visual questions from blind people.
+External Links: 1802.08218,
+Link
+Cited by: item 3.
+Heilbron et al. (2015)
+F. C. Heilbron, V. Escorcia, B. Ghanem, and J. C. Niebles
+ActivityNet: a large-scale video benchmark for human activity understanding.
+In 2015 IEEE Conference on Computer Vision and Pattern Recognition (CVPR),
+Vol. , pp. 961–970.
+External Links: Document
+Cited by: §3.3.
+Heinrich et al. (2025)
+G. Heinrich, M. Ranzinger, Hongxu, Yin, Y. Lu, J. Kautz, A. Tao, B. Catanzaro, and P. Molchanov
+RADIOv2.5: improved baselines for agglomerative vision foundation models.
+External Links: 2412.07679,
+Link
+Cited by: §1,
+§2.
+Hendricks et al. (2017)
+L. A. Hendricks, O. Wang, E. Shechtman, J. Sivic, T. Darrell, and B. Russell
+Localizing moments in video with natural language.
+External Links: 1708.01641,
+Link
+Cited by: §3.3.
+Hong et al. (2025)
+W. Hong, W. Yu, X. Gu, G. Wang, G. Gan, H. Tang, J. Cheng, J. Qi, J. Ji, L. Pan, S. Duan, W. Wang, Y. Wang, Y. Cheng, Z. He, Z. Su, Z. Yang, Z. Pan, A. Zeng, B. Wang, B. Chen, B. Shi, C. Pang, C. Zhang, D. Yin, F. Yang, G. Chen, J. Xu, J. Zhu, J. Chen, J. Chen, J. Chen, J. Lin, J. Wang, J. Chen, L. Lei, L. Gong, L. Pan, M. Liu, M. Xu, M. Zhang, Q. Zheng, S. Yang, S. Zhong, S. Huang, S. Zhao, S. Xue, S. Tu, S. Meng, T. Zhang, T. Luo, T. Hao, T. Tong, W. Li, W. Jia, X. Liu, X. Zhang, X. Lyu, X. Fan, X. Huang, Y. Wang, Y. Xue, Y. Wang, Y. Wang, Y. An, Y. Du, Y. Shi, Y. Huang, Y. Niu, Y. Wang, Y. Yue, Y. Li, Y. Zhang, Y. Wang, Y. Wang, Y. Zhang, Z. Xue, Z. Hou, Z. Du, Z. Wang, P. Zhang, D. Liu, B. Xu, J. Li, M. Huang, Y. Dong, and J. Tang
+GLM-4.5v and glm-4.1v-thinking: towards versatile multimodal reasoning with scalable reinforcement learning.
+External Links: 2507.01006,
+Link
+Cited by: §3.2,
+§4.1.
+Hsiao et al. (2025)
+Y. Hsiao, F. Zubach, G. Baechler, S. Sunkara, V. Carbune, J. Lin, M. Wang, Y. Zhu, and J. Chen
+ScreenQA: large-scale question-answer pairs over mobile app screenshots.
+External Links: 2209.08199,
+Link
+Cited by: item 3,
+item 7.
+Hsieh et al. (2024)
+C. Hsieh, S. Sun, S. Kriman, S. Acharya, D. Rekesh, F. Jia, Y. Zhang, and B. Ginsburg
+RULER: what’s the real context size of your long-context language models?.
+External Links: 2404.06654,
+Link
+Cited by: §3.5,
+§4.2.
+Hu et al. (2024)
+A. Hu, H. Xu, J. Ye, M. Yan, L. Zhang, B. Zhang, C. Li, J. Zhang, Q. Jin, F. Huang, and J. Zhou
+MPLUG-docowl 1.5: unified structure learning for ocr-free document understanding.
+External Links: 2403.12895,
+Link
+Cited by: item 7.
+Huang et al. (2025a)
+M. Huang, Y. Shi, D. Peng, S. Lai, Z. Xie, and L. Jin
+OCR-reasoning benchmark: unveiling the true capabilities of mllms in complex text-rich image reasoning.
+External Links: 2505.17163,
+Link
+Cited by: item 3.
+Huang et al. (2025b)
+Y. Huang, G. Chen, J. Xu, M. Zhang, L. Yang, B. Pei, H. Zhang, L. Dong, Y. Wang, L. Wang, and Y. Qiao
+EgoExoLearn: a dataset for bridging asynchronous ego- and exo-centric view of procedural activities in real world.
+External Links: 2403.16182,
+Link
+Cited by: §3.3.
+Hudson and Manning (2019)
+D. A. Hudson and C. D. Manning
+GQA: a new dataset for real-world visual reasoning and compositional question answering.
+External Links: 1902.09506,
+Link
+Cited by: item 3.
+Jain et al. (2024)
+N. Jain, K. Han, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica
+LiveCodeBench: holistic and contamination free evaluation of large language models for code.
+External Links: 2403.07974,
+Link
+Cited by: §4.2.
+Jaume et al. (2019)
+G. Jaume, H. K. Ekenel, and J. Thiran
+FUNSD: a dataset for form understanding in noisy scanned documents.
+External Links: 1905.13538,
+Link
+Cited by: item 6.
+Jhamtani and Berg-Kirkpatrick (2018)
+H. Jhamtani and T. Berg-Kirkpatrick
+Learning to describe differences between pairs of similar images.
+External Links: 1808.10584,
+Link
+Cited by: item 3.
+Jia et al. (2025)
+Y. Jia, J. Li, X. Yue, B. Li, P. Nie, K. Zou, and W. Chen
+VisualWebInstruct: scaling up multimodal instruction data through web search.
+External Links: 2503.10582,
+Link
+Cited by: item 3.
+Johnson et al. (2016)
+J. Johnson, B. Hariharan, L. van der Maaten, L. Fei-Fei, C. L. Zitnick, and R. Girshick
+CLEVR: a diagnostic dataset for compositional language and elementary visual reasoning.
+External Links: 1612.06890,
+Link
+Cited by: item 3.
+Kahou et al. (2018)
+S. E. Kahou, V. Michalski, A. Atkinson, A. Kadar, A. Trischler, and Y. Bengio
+FigureQA: an annotated figure dataset for visual reasoning.
+External Links: 1710.07300,
+Link
+Cited by: item 7.
+Karmanov et al. (2025)
+I. Karmanov, A. S. Deshmukh, L. Voegtle, P. Fischer, K. Chumachenko, T. Roman, J. Seppänen, J. Parmar, J. Jennings, A. Tao, and K. Sapra
+Éclair – extracting content and layout with integrated reading order for documents.
+External Links: 2502.04223,
+Link
+Cited by: item 7.
+Kazemzadeh et al. (2014)
+S. Kazemzadeh, V. Ordonez, M. Matten, and T. Berg
+ReferItGame: referring to objects in photographs of natural scenes.
+In Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP), A. Moschitti, B. Pang, and W. Daelemans (Eds.),
+Doha, Qatar, pp. 787–798.
+External Links: Link,
+Document
+Cited by: item 5.
+Kembhavi et al. (2016)
+A. Kembhavi, M. Salvato, E. Kolve, M. Seo, H. Hajishirzi, and A. Farhadi
+A diagram is worth a dozen images.
+External Links: 1603.07396,
+Link
+Cited by: item 7,
+item 3.
+Kim et al. (2022)
+G. Kim, T. Hong, M. Yim, J. Nam, J. Park, J. Yim, W. Hwang, S. Yun, D. Han, and S. Park
+OCR-free document understanding transformer.
+In European Conference on Computer Vision (ECCV),
+Cited by: item 6.
+Kuehne et al. (2014)
+H. Kuehne, A. Arslan, and T. Serre
+The language of actions: recovering the syntax and semantics of goal-directed human activities.
+In 2014 IEEE Conference on Computer Vision and Pattern Recognition,
+Vol. , pp. 780–787.
+External Links: Document
+Cited by: §3.3.
+Kuznetsova et al. (2020)
+A. Kuznetsova, H. Rom, N. Alldrin, J. Uijlings, I. Krasin, J. Pont-Tuset, S. Kamali, S. Popov, M. Malloci, A. Kolesnikov, T. Duerig, and V. Ferrari
+The open images dataset v4: unified image classification, object detection, and visual relationship detection at scale.
+International Journal of Computer Vision 128 (7), pp. 1956–1981.
+External Links: ISSN 1573-1405,
+Link,
+Document
+Cited by: item 1,
+item 8.
+Kwon et al. (2023)
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, and I. Stoica
+Efficient memory management for large language model serving with pagedattention.
+In Proceedings of the ACM SIGOPS 29th Symposium on Operating Systems Principles,
+Cited by: §4.1.
+Lau et al. (2018)
+J. J. Lau, S. Gayen, A. Ben Abacha, and D. Demner-Fushman
+A dataset of clinically generated visual questions and answers about radiology images.
+Scientific data 5 (1), pp. 1–10.
+Cited by: item 3.
+Laurençon et al. (2024a)
+H. Laurençon, A. Marafioti, V. Sanh, and L. Tronchon
+Building and better understanding vision-language models: insights and future directions.
+External Links: 2408.12637,
+Link
+Cited by: item 7.
+Laurençon et al. (2024b)
+H. Laurençon, L. Tronchon, and V. Sanh
+Unlocking the conversion of web screenshots into html code with the websight dataset.
+External Links: 2403.09029,
+Link
+Cited by: item 6.
+Lei et al. (2019)
+J. Lei, L. Yu, M. Bansal, and T. L. Berg
+TVQA: localized, compositional video question answering.
+External Links: 1809.01696,
+Link
+Cited by: §3.3.
+Li et al. (2024a)
+B. Li, Y. Ge, Y. Chen, Y. Ge, R. Zhang, and Y. Shan
+SEED-bench-2-plus: benchmarking multimodal large language models with text-rich visual comprehension.
+External Links: 2404.16790,
+Link
+Cited by: item 3.
+Li et al. (2025a)
+K. Li, Z. Meng, H. Lin, Z. Luo, Y. Tian, J. Ma, Z. Huang, and T. Chua
+ScreenSpot-pro: gui grounding for professional high-resolution computer use.
+External Links: 2504.07981,
+Link
+Cited by: item 5.
+Li et al. (2024b)
+L. Li, Y. Wang, R. Xu, P. Wang, X. Feng, L. Kong, and Q. Liu
+Multimodal arxiv: a dataset for improving scientific comprehension of large vision-language models.
+External Links: 2403.00231,
+Link
+Cited by: item 7.
+Li et al. (2023)
+Y. Li, Y. Du, K. Zhou, J. Wang, W. X. Zhao, and J. Wen
+Evaluating object hallucination in large vision-language models.
+External Links: 2305.10355,
+Link
+Cited by: item 1.
+Li et al. (2025b)
+Z. Li, G. Chen, S. Liu, S. Wang, V. VS, Y. Ji, S. Lan, H. Zhang, Y. Zhao, S. Radhakrishnan, N. Chang, K. Sapra, A. S. Deshmukh, T. Rintamaki, M. Le, I. Karmanov, L. Voegtle, P. Fischer, D. Huang, T. Roman, T. Lu, J. M. Alvarez, B. Catanzaro, J. Kautz, A. Tao, G. Liu, and Z. Yu
+Eagle 2: building post-training data strategies from scratch for frontier vision-language models.
+External Links: 2501.14818,
+Link
+Cited by: §1,
+§2,
+§3.6.
+Lightman et al. (2023)
+H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe
+Let’s verify step by step.
+External Links: 2305.20050,
+Link
+Cited by: §4.2.
+Lindström and Abraham (2022)
+A. D. Lindström and S. S. Abraham
+CLEVR-math: a dataset for compositional language, visual and mathematical reasoning.
+External Links: 2208.05358,
+Link
+Cited by: item 3.
+Liu et al. (2021)
+B. Liu, L. Zhan, L. Xu, L. Ma, Y. Yang, and X. Wu
+SLAKE: a semantically-labeled knowledge-enhanced dataset for medical visual question answering.
+External Links: 2102.09542,
+Link
+Cited by: item 3.
+Liu et al. (2011)
+C. Liu, F. Yin, D. Wang, and Q. Wang
+CASIA online and offline chinese handwriting databases.
+In 2011 international conference on document analysis and recognition,
+pp. 37–41.
+Cited by: item 6.
+Liu et al. (2024a)
+F. Liu, K. Lin, L. Li, J. Wang, Y. Yacoob, and L. Wang
+Mitigating hallucination in large multi-modal models via robust instruction tuning.
+External Links: 2306.14565,
+Link
+Cited by: item 3.
+Liu et al. (2024b)
+H. Liu, C. Li, Y. Li, and Y. J. Lee
+Improved baselines with visual instruction tuning.
+External Links: 2310.03744,
+Link
+Cited by: §2.
+Liu et al. (2024c)
+W. Liu, Q. Pan, Y. Zhang, Z. Liu, J. Wu, J. Zhou, A. Zhou, Q. Chen, B. Jiang, and L. He
+CMM-math: a chinese multimodal math dataset to evaluate and enhance the mathematics reasoning of large multimodal models.
+arXiv preprint arXiv:2409.02834.
+Cited by: item 3.
+Liu et al. (2019)
+X. Liu, R. Zhang, Y. Zhou, Q. Jiang, Q. Song, N. Li, K. Zhou, L. Wang, D. Wang, M. Liao, M. Yang, X. Bai, B. Shi, D. Karatzas, S. Lu, and C. V. Jawahar
+ICDAR 2019 robust reading challenge on reading chinese text on signboard.
+External Links: 1912.09641,
+Link
+Cited by: item 6.
+Liu et al. (2022)
+Y. Liu, L. Wang, Y. Wang, X. Ma, and Y. Qiao
+FineAction: a fine-grained video dataset for temporal action localization.
+External Links: 2105.11107,
+Link
+Cited by: §3.3.
+Liu et al. (2024d)
+Y. Liu, H. Duan, Y. Zhang, B. Li, S. Zhang, W. Zhao, Y. Yuan, J. Wang, C. He, Z. Liu, K. Chen, and D. Lin
+MMBench: is your multi-modal model an all-around player?.
+External Links: 2307.06281,
+Link
+Cited by: item 1.
+Liu et al. (2024e)
+Y. Liu, Z. Li, M. Huang, B. Yang, W. Yu, C. Li, X. Yin, C. Liu, L. Jin, and X. Bai
+OCRBench: on the hidden mystery of ocr in large multimodal models.
+Science China Information Sciences 67 (12).
+External Links: ISSN 1869-1919,
+Link,
+Document
+Cited by: item 3.
+Liu et al. (2024f)
+Z. Liu, T. Hoang, J. Zhang, M. Zhu, T. Lan, S. Kokane, J. Tan, W. Yao, Z. Liu, Y. Feng, R. Murthy, L. Yang, S. Savarese, J. C. Niebles, H. Wang, S. Heinecke, and C. Xiong
+APIGen: automated pipeline for generating verifiable and diverse function-calling datasets.
+External Links: 2406.18518,
+Link
+Cited by: item 9.
+Long et al. (2022)
+S. Long, S. Qin, D. Panteleev, A. Bissacco, Y. Fujii, and M. Raptis
+Towards end-to-end unified scene text detection and layout analysis.
+External Links: 2203.15143,
+Link
+Cited by: item 6,
+item 7.
+Lu et al. (2024a)
+P. Lu, H. Bansal, T. Xia, J. Liu, C. Li, H. Hajishirzi, H. Cheng, K. Chang, M. Galley, and J. Gao
+MathVista: evaluating mathematical reasoning of foundation models in visual contexts.
+In International Conference on Learning Representations (ICLR),
+Cited by: item 2.
+Lu et al. (2022)
+P. Lu, S. Mishra, T. Xia, L. Qiu, K. Chang, S. Zhu, O. Tafjord, P. Clark, and A. Kalyan
+Learn to explain: multimodal reasoning via thought chains for science question answering.
+In The 36th Conference on Neural Information Processing Systems (NeurIPS),
+Cited by: item 3.
+Lu et al. (2023)
+P. Lu, L. Qiu, K. Chang, Y. N. Wu, S. Zhu, T. Rajpurohit, P. Clark, and A. Kalyan
+Dynamic prompt learning via policy gradient for semi-structured mathematical reasoning.
+External Links: 2209.14610,
+Link
+Cited by: item 7.
+Lu et al. (2024b)
+Y. Lu, D. Jiang, W. Chen, W. Y. Wang, Y. Choi, and B. Y. Lin
+Wildvision: evaluating vision-language models in the wild with human preferences.
+Advances in Neural Information Processing Systems 37, pp. 48224–48255.
+Cited by: item 1.
+Ma et al. (2024)
+Y. Ma, Y. Zang, L. Chen, M. Chen, Y. Jiao, X. Li, X. Lu, Z. Liu, Y. Ma, X. Dong, P. Zhang, L. Pan, Y. Jiang, J. Wang, Y. Cao, and A. Sun
+MMLongBench-doc: benchmarking long-context document understanding with visualizations.
+External Links: 2407.01523,
+Link
+Cited by: item 3,
+§4.1.
+Maaz et al. (2024)
+M. Maaz, H. Rasheed, S. Khan, and F. S. Khan
+VideoGPT+: integrating image and video encoders for enhanced video understanding.
+arxiv.
+External Links: Link
+Cited by: item 4.
+Marino et al. (2019)
+K. Marino, M. Rastegari, A. Farhadi, and R. Mottaghi
+OK-vqa: a visual question answering benchmark requiring external knowledge.
+External Links: 1906.00067,
+Link
+Cited by: item 3.
+Masry et al. (2023)
+A. Masry, P. Kavehzadeh, X. L. Do, E. Hoque, and S. Joty
+UniChart: a universal vision-language pretrained model for chart comprehension and reasoning.
+External Links: 2305.14761
+Cited by: item 7.
+Masry et al. (2022)
+A. Masry, D. X. Long, J. Q. Tan, S. Joty, and E. Hoque
+ChartQA: a benchmark for question answering about charts with visual and logical reasoning.
+External Links: 2203.10244,
+Link
+Cited by: item 7,
+item 3.
+Mathew et al. (2021a)
+M. Mathew, V. Bagal, R. P. Tito, D. Karatzas, E. Valveny, and C. V. Jawahar
+InfographicVQA.
+External Links: 2104.12756,
+Link
+Cited by: item 7,
+item 3.
+Mathew et al. (2021b)
+M. Mathew, D. Karatzas, and C. V. Jawahar
+DocVQA: a dataset for vqa on document images.
+External Links: 2007.00398,
+Link
+Cited by: item 7,
+item 3.
+Megatron Core (2025)
+Megatron Core
+context_ parallel package.
+External Links: Link
+Cited by: §3.6.
+Methani et al. (2020)
+N. Methani, P. Ganguly, M. M. Khapra, and P. Kumar
+PlotQA: reasoning over scientific plots.
+External Links: 1909.00997,
+Link
+Cited by: item 7.
+Mishra et al. (2019)
+A. Mishra, S. Shekhar, A. K. Singh, and A. Chakraborty
+OCR-vqa: visual question answering by reading text in images.
+In 2019 International Conference on Document Analysis and Recognition (ICDAR),
+Vol. , pp. 947–952.
+External Links: Document
+Cited by: item 3.
+Nassar et al. (2022)
+A. Nassar, N. Livathinos, M. Lysak, and P. Staar
+TableFormer: table structure understanding with transformers.
+External Links: 2203.01017,
+Link
+Cited by: item 6.
+NVIDIA et al. (2025)
+NVIDIA, :, A. Basant, A. Khairnar, A. Paithankar, A. Khattar, A. Renduchintala, A. Malte, A. Bercovich, A. Hazare, A. Rico, A. Ficek, A. Kondratenko, A. Shaposhnikov, A. Bukharin, A. Taghibakhshi, A. Barton, A. S. Mahabaleshwarkar, A. Shen, A. Tao, A. Guan, A. Shors, A. Mandarwal, A. Mehta, A. Venkatesan, A. Sharabiani, A. Aithal, A. Poojary, A. Dattagupta, B. Buddharaju, B. Zhu, B. Simkin, B. Kartal, B. D. Rouhani, B. Chen, B. Ginsburg, B. Norick, B. Yu, B. Catanzaro, C. Wang, C. Truong, C. Mungekar, C. Patel, C. Alexiuk, C. Munley, C. Parisien, D. Su, D. Afrimi, D. Korzekwa, D. Rohrer, D. Gitman, D. Mosallanezhad, D. Narayanan, D. Rekesh, D. Yared, D. Pykhtar, D. Ahn, D. Riach, E. Long, E. Ning, E. Chung, E. Galinkin, E. Bakhturina, G. Prasad, G. Shen, H. Qian, H. Elisha, H. Sharma, H. Ross, H. Ngo, H. Sahota, H. Wang, H. C. Shin, H. Huang, I. Cunningham, I. Gitman, I. Moshkov, J. Jung, J. Kautz, J. P. Scowcroft, J. Casper, J. Zhang, J. Zeng, J. Zhang, J. Xue, J. Huang, J. Conway, J. Kamalu, J. Cohen, J. Jennings, J. V. Vialard, J. Yi, J. Parmar, K. Briski, K. Cheung, K. Luna, K. Wyss, K. Santhanam, K. Kong, K. Pawelec, K. Anik, K. Li, K. Ahmadian, L. McAfee, L. Sleiman, L. Derczynski, L. Vega, M. R. de Melo, M. N. Sreedhar, M. Chochowski, M. Cai, M. Kliegl, M. Stepniewska-Dziubinska, M. Novikov, M. Samadi, M. Price, M. Boubdir, M. Boone, M. Evans, M. Bien, M. Zawalski, M. Martinez, M. Chrzanowski, M. Shoeybi, M. Patwary, N. Dhameja, N. Assaf, N. Habibi, N. Bhatia, N. Pope, N. Tajbakhsh, N. K. Juluru, O. Rybakov, O. Hrinchuk, O. Kuchaiev, O. Olabiyi, P. Ribalta, P. Subramanian, P. Chadha, P. Molchanov, P. Dykas, P. Jin, P. Bialecki, P. Januszewski, P. Thalasta, P. Gaikwad, P. Varshney, P. Gundecha, P. Tredak, R. K. Mahabadi, R. Patel, R. El-Yaniv, R. Rajan, R. Cheruvu, R. Shahbazyan, R. Borkar, R. Gala, R. Waleffe, R. Zhang, R. J. Hewett, R. Prenger, S. Jain, S. Kriman, S. Satheesh, S. Kaji, S. Yurick, S. Muralidharan, S. Narenthiran, S. Bak, S. Sameni, S. Han, S. Ramasamy, S. Ghosh, S. T. Sreenivas, S. Thomas, S. Diao, S. Gopal, S. Prabhumoye, S. Toshniwal, S. Ding, S. Singh, S. Jain, S. Majumdar, S. Singhal, S. Alborghetti, S. N. Akter, T. Kong, T. Moon, T. Hliwiak, T. Asida, T. Wang, T. Konuk, T. Vashishth, T. Poon, U. Karpas, V. Noroozi, V. Srinivasan, V. Korthikanti, V. Fugro, V. Kalluru, V. Kurin, V. Lavrukhin, W. U. Ahmad, W. Du, W. Byeon, X. Lu, X. Dong, Y. Karnati, Y. Choi, Y. Zhang, Y. Lin, Y. Fu, Y. Suhara, Z. Dong, Z. Li, Z. Zhu, and Z. Chen
+NVIDIA nemotron nano 2: an accurate and efficient hybrid mamba-transformer reasoning model.
+External Links: 2508.14444,
+Link
+Cited by: §1,
+§2,
+§3.2,
+§3.4,
+§3.5,
+§3.6,
+§4.3.
+Oncescu et al. (2021)
+A. Oncescu, J. F. Henriques, Y. Liu, A. Zisserman, and S. Albanie
+QuerYD: a video dataset with high-quality text and audio narrations.
+External Links: 2011.11071,
+Link
+Cited by: §3.3.
+Pătrăucean et al. (2023)
+V. Pătrăucean, L. Smaira, A. Gupta, A. R. Continente, L. Markeeva, D. Banarse, S. Koppula, J. Heyward, M. Malinowski, Y. Yang, C. Doersch, T. Matejovicova, Y. Sulsky, A. Miech, A. Frechette, H. Klimczak, R. Koster, J. Zhang, S. Winkler, Y. Aytar, S. Osindero, D. Damen, A. Zisserman, and J. Carreira
+Perception test: a diagnostic benchmark for multimodal video models.
+External Links: 2305.13786,
+Link
+Cited by: item 4,
+§3.3.
+Pfitzmann et al. (2022)
+B. Pfitzmann, C. Auer, M. Dolfi, A. S. Nassar, and P. Staar
+DocLayNet: a large human-annotated dataset for document-layout segmentation.
+In Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining,
+KDD ’22, pp. 3743–3751.
+External Links: Link,
+Document
+Cited by: item 6.
+Pont-Tuset et al. (2020)
+J. Pont-Tuset, J. Uijlings, S. Changpinyo, R. Soricut, and V. Ferrari
+Connecting vision and language with localized narratives.
+In ECCV,
+Cited by: item 2.
+Qiao et al. (2024)
+R. Qiao, Q. Tan, G. Dong, M. Wu, C. Sun, X. Song, Z. GongQue, S. Lei, Z. Wei, M. Zhang, R. Qiao, Y. Zhang, X. Zong, Y. Xu, M. Diao, Z. Bao, C. Li, and H. Zhang
+We-math: does your large multimodal model achieve human-like mathematical reasoning?.
+External Links: 2407.01284,
+Link
+Cited by: item 2.
+Qwen et al. (2025)
+Qwen, :, A. Yang, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Li, D. Liu, F. Huang, H. Wei, H. Lin, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Lin, K. Dang, K. Lu, K. Bao, K. Yang, L. Yu, M. Li, M. Xue, P. Zhang, Q. Zhu, R. Men, R. Lin, T. Li, T. Tang, T. Xia, X. Ren, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Wan, Y. Liu, Z. Cui, Z. Zhang, and Z. Qiu
+Qwen2.5 technical report.
+External Links: 2412.15115,
+Link
+Cited by: §3.2,
+§3.3.
+Rein et al. (2023)
+D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani, J. Michael, and S. R. Bowman
+GPQA: a graduate-level google-proof q&a benchmark.
+External Links: 2311.12022,
+Link
+Cited by: §4.2.
+Roberts et al. (2025)
+J. Roberts, M. R. Taesiri, A. Sharma, A. Gupta, S. Roberts, I. Croitoru, S. Bogolin, J. Tang, F. Langer, V. Raina, et al.
+Zerobench: an impossible visual benchmark for contemporary large multimodal models.
+arXiv preprint arXiv:2502.09696.
+Cited by: item 1.
+Shao et al. (2020)
+D. Shao, Y. Zhao, B. Dai, and D. Lin
+Intra- and inter-action understanding via temporal action parsing.
+In IEEE Conference on Computer Vision and Pattern Recognition (CVPR),
+Cited by: §3.3.
+Shi et al. (2018)
+B. Shi, C. Yao, M. Liao, M. Yang, P. Xu, L. Cui, S. Belongie, S. Lu, and X. Bai
+ICDAR2017 competition on reading chinese text in the wild (rctw-17).
+External Links: 1708.09585,
+Link
+Cited by: item 6.
+Shoeybi et al. (2019)
+M. Shoeybi, M. Patwary, R. Puri, P. LeGresley, J. Casper, and B. Catanzaro
+Megatron-lm: training multi-billion parameter language models using model parallelism.
+arXiv preprint arXiv:1909.08053.
+Cited by: §1,
+§3.6.
+Shridhar et al. (2020)
+M. Shridhar, J. Thomason, D. Gordon, Y. Bisk, W. Han, R. Mottaghi, L. Zettlemoyer, and D. Fox
+Alfred: a benchmark for interpreting grounded instructions for everyday tasks.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10740–10749.
+Cited by: item 4.
+Sidorov et al. (2020)
+O. Sidorov, R. Hu, M. Rohrbach, and A. Singh
+TextCaps: a dataset for image captioning with reading comprehension.
+External Links: 2003.12462,
+Link
+Cited by: item 1.
+Singh et al. (2019)
+A. Singh, V. Natarjan, M. Shah, Y. Jiang, X. Chen, D. Parikh, and M. Rohrbach
+Towards vqa models that can read.
+In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition,
+pp. 8317–8326.
+Cited by: item 1,
+item 3,
+item 3.
+Singh et al. (2021)
+A. Singh, G. Pang, M. Toh, J. Huang, W. Galuba, and T. Hassner
+Textocr: towards large-scale end-to-end reasoning for arbitrary-shaped scene text.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 8802–8812.
+Cited by: item 6.
+Smock et al. (2021)
+B. Smock, R. Pesala, and R. Abraham
+PubTables-1m: towards comprehensive table extraction from unstructured documents.
+External Links: 2110.00061,
+Link
+Cited by: item 6.
+Suhr et al. (2019)
+A. Suhr, S. Zhou, A. Zhang, I. Zhang, H. Bai, and Y. Artzi
+A corpus for reasoning about natural language grounded in photographs.
+External Links: 1811.00491,
+Link
+Cited by: item 3.
+Sun et al. (2025)
+H. Sun, D. Zhou, Y. Li, S. Lu, C. Yi, Q. Chen, Z. Xu, W. Luo, K. Zhang, D. Zhan, and H. Ye
+Parrot: multilingual visual instruction tuning.
+External Links: 2406.02539,
+Link
+Cited by: item 7.
+Tanaka et al. (2023)
+R. Tanaka, K. Nishida, K. Nishida, T. Hasegawa, I. Saito, and K. Saito
+SlideVQA: a dataset for document visual question answering on multiple images.
+External Links: 2301.04883,
+Link
+Cited by: item 7.
+Tang et al. (2023)
+B. J. Tang, A. Boggust, and A. Satyanarayan
+VisText: A Benchmark for Semantically Rich Chart Captioning.
+In The Annual Meeting of the Association for Computational Linguistics (ACL),
+External Links: Link
+Cited by: item 7.
+Tang et al. (2025)
+J. Tang, Q. Liu, Y. Ye, J. Lu, S. Wei, C. Lin, W. Li, M. F. F. B. Mahmood, H. Feng, Z. Zhao, Y. He, K. Lu, Y. Wang, Y. Liu, H. Liu, X. Bai, and C. Huang
+MTVQA: benchmarking multilingual text-centric visual question answering.
+External Links: 2405.11985,
+Link
+Cited by: item 7.
+Tang et al. (2020)
+Y. Tang, C. Tran, X. Li, P. Chen, N. Goyal, V. Chaudhary, J. Gu, and A. Fan
+Multilingual translation with extensible multilingual pretraining and finetuning.
+arXiv preprint arXiv:2008.00401.
+Cited by: item 6.
+Tang et al. (2021)
+Z. Tang, Y. Liao, S. Liu, G. Li, X. Jin, H. Jiang, Q. Yu, and D. Xu
+Human-centric spatio-temporal video grounding with visual transformers.
+External Links: 2011.05049,
+Link
+Cited by: §3.3.
+Tian et al. (2024)
+M. Tian, L. Gao, S. D. Zhang, X. Chen, C. Fan, X. Guo, R. Haas, P. Ji, K. Krongchon, Y. Li, S. Liu, D. Luo, Y. Ma, H. Tong, K. Trinh, C. Tian, Z. Wang, B. Wu, Y. Xiong, S. Yin, M. Zhu, K. Lieret, Y. Lu, G. Liu, Y. Du, T. Tao, O. Press, J. Callan, E. Huerta, and H. Peng
+SciCode: a research coding benchmark curated by scientists.
+External Links: 2407.13168,
+Link
+Cited by: §4.2.
+Tong et al. (2024)
+S. Tong, E. Brown, P. Wu, S. Woo, M. Middepogu, S. C. Akula, J. Yang, S. Yang, A. Iyer, X. Pan, Z. Wang, R. Fergus, Y. LeCun, and S. Xie
+Cambrian-1: a fully open, vision-centric exploration of multimodal llms.
+External Links: 2406.16860,
+Link
+Cited by: item 4.
+Wang et al. (2024a)
+F. Wang, X. Fu, J. Y. Huang, Z. Li, Q. Liu, X. Liu, M. D. Ma, N. Xu, W. Zhou, K. Zhang, T. L. Yan, W. J. Mo, H. Liu, P. Lu, C. Li, C. Xiao, K. Chang, D. Roth, S. Zhang, H. Poon, and M. Chen
+MuirBench: a comprehensive benchmark for robust multi-image understanding.
+External Links: 2406.09411,
+Link
+Cited by: item 1.
+Wang et al. (2025a)
+H. Wang, X. Li, Z. Huang, A. Wang, J. Wang, T. Zhang, J. Zheng, S. Bai, Z. Kang, J. Feng, Z. Wang, and Z. Zhang
+Traceable evidence enhanced visual grounded reasoning: evaluation and methodology.
+External Links: 2507.07999,
+Link
+Cited by: item 4.
+Wang et al. (2024b)
+K. Wang, J. Pan, W. Shi, Z. Lu, H. Ren, A. Zhou, M. Zhan, and H. Li
+Measuring multimodal mathematical reasoning with math-vision dataset.
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: item 2.
+Wang et al. (2025b)
+W. Wang, Z. Gao, L. Gu, H. Pu, L. Cui, X. Wei, Z. Liu, L. Jing, S. Ye, J. Shao, Z. Wang, Z. Chen, H. Zhang, G. Yang, H. Wang, Q. Wei, J. Yin, W. Li, E. Cui, G. Chen, Z. Ding, C. Tian, Z. Wu, J. Xie, Z. Li, B. Yang, Y. Duan, X. Wang, Z. Hou, H. Hao, T. Zhang, S. Li, X. Zhao, H. Duan, N. Deng, B. Fu, Y. He, Y. Wang, C. He, B. Shi, J. He, Y. Xiong, H. Lv, L. Wu, W. Shao, K. Zhang, H. Deng, B. Qi, J. Ge, Q. Guo, W. Zhang, S. Zhang, M. Cao, J. Lin, K. Tang, J. Gao, H. Huang, Y. Gu, C. Lyu, H. Tang, R. Wang, H. Lv, W. Ouyang, L. Wang, M. Dou, X. Zhu, T. Lu, D. Lin, J. Dai, W. Su, B. Zhou, K. Chen, Y. Qiao, W. Wang, and G. Luo
+InternVL3.5: advancing open-source multimodal models in versatility, reasoning, and efficiency.
+External Links: 2508.18265,
+Link
+Cited by: §4.1,
+Table 5,
+Table 5.
+Wang et al. (2024c)
+W. Wang, Y. Ren, H. Luo, T. Li, C. Yan, Z. Chen, W. Wang, Q. Li, L. Lu, X. Zhu, Y. Qiao, and J. Dai
+The all-seeing project v2: towards general relation comprehension of the open world.
+External Links: 2402.19474,
+Link
+Cited by: item 1.
+Wang et al. (2020a)
+X. Wang, J. Wu, J. Chen, L. Li, Y. Wang, and W. Y. Wang
+VATEX: a large-scale, high-quality multilingual dataset for video-and-language research.
+External Links: 1904.03493,
+Link
+Cited by: item 2.
+Wang et al. (2020b)
+X. Wang, Y. Liu, C. Shen, C. C. Ng, C. Luo, L. Jin, C. S. Chan, A. v. d. Hengel, and L. Wang
+On the general value of evidence, and bilingual scene-text visual question answering.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 10126–10135.
+Cited by: item 3.
+Wang et al. (2024d)
+X. Wang, Y. Zhou, X. Liu, H. Lu, Y. Xu, F. He, J. Yoon, T. Lu, G. Bertasius, M. Bansal, H. Yao, and F. Huang
+Mementos: a comprehensive benchmark for multimodal large language model reasoning over image sequences.
+External Links: 2401.10529,
+Link
+Cited by: §3.3.
+Wang et al. (2024e)
+Y. Wang, X. Ma, G. Zhang, Y. Ni, A. Chandra, S. Guo, W. Ren, A. Arulraj, X. He, Z. Jiang, T. Li, M. Ku, K. Wang, A. Zhuang, R. Fan, X. Yue, and W. Chen
+MMLU-pro: a more robust and challenging multi-task language understanding benchmark.
+External Links: 2406.01574,
+Link
+Cited by: §4.2.
+Wang et al. (2024f)
+Z. Wang, M. Xia, L. He, H. Chen, Y. Liu, R. Zhu, K. Liang, X. Wu, H. Liu, S. Malladi, A. Chevalier, S. Arora, and D. Chen
+CharXiv: charting gaps in realistic chart understanding in multimodal llms.
+External Links: 2406.18521,
+Link
+Cited by: item 3.
+Wu et al. (2024a)
+H. Wu, D. Li, B. Chen, and J. Li
+LongVideoBench: a benchmark for long-context interleaved video-language understanding.
+External Links: 2407.15754,
+Link
+Cited by: item 6.
+Wu et al. (2024b)
+Z. Wu, Z. Wu, F. Xu, Y. Wang, Q. Sun, C. Jia, K. Cheng, Z. Ding, L. Chen, P. P. Liang, and Y. Qiao
+OS-atlas: a foundation action model for generalist gui agents.
+External Links: 2410.23218,
+Link
+Cited by: item 5.
+Xia et al. (2024)
+R. Xia, H. Peng, H. Ye, M. Li, X. Yan, P. Ye, B. Shi, Y. Qiao, J. Yan, and B. Zhang
+StructChart: on the schema, metric, and augmentation for visual chart understanding.
+External Links: 2309.11268,
+Link
+Cited by: item 7.
+Xiao et al. (2021)
+J. Xiao, X. Shang, A. Yao, and T. Chua
+NExT-qa:next phase of question-answering to explaining temporal actions.
+External Links: 2105.08276,
+Link
+Cited by: item 4,
+§3.3.
+Xiao et al. (2024)
+Y. Xiao, E. Sun, T. Liu, and W. Wang
+LogicVista: multimodal llm logical reasoning benchmark in visual contexts.
+External Links: 2407.04973,
+Link
+Cited by: item 2.
+Yang et al. (2025a)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, C. Zheng, D. Liu, F. Zhou, F. Huang, F. Hu, H. Ge, H. Wei, H. Lin, J. Tang, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Zhou, J. Lin, K. Dang, K. Bao, K. Yang, L. Yu, L. Deng, M. Li, M. Xue, M. Li, P. Zhang, P. Wang, Q. Zhu, R. Men, R. Gao, S. Liu, S. Luo, T. Li, T. Tang, W. Yin, X. Ren, X. Wang, X. Zhang, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Zhang, Y. Wan, Y. Liu, Z. Wang, Z. Cui, Z. Zhang, Z. Zhou, and Z. Qiu
+Qwen3 technical report.
+External Links: 2505.09388,
+Link
+Cited by: §3.2,
+§4.1.
+Yang et al. (2023)
+F. Yang, L. Hu, X. Liu, S. Huang, and Z. Gu
+A large-scale dataset for end-to-end table recognition in the wild.
+Scientific Data 10 (1), pp. 110.
+Cited by: item 6.
+Yang et al. (2025b)
+Y. Yang, Z. Zhang, Y. Hou, Z. Li, G. Liu, A. Payani, Y. Ting, and L. Zheng
+Effective training data synthesis for improving mllm chart understanding.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: item 7.
+Yi et al. (2020)
+K. Yi, C. Gan, Y. Li, P. Kohli, J. Wu, A. Torralba, and J. B. Tenenbaum
+CLEVRER: collision events for video representation and reasoning.
+External Links: 1910.01442,
+Link
+Cited by: item 4,
+§3.3.
+Ying et al. (2024)
+K. Ying, F. Meng, J. Wang, Z. Li, H. Lin, Y. Yang, H. Zhang, W. Zhang, Y. Lin, S. Liu, J. Lei, Q. Lu, R. Chen, P. Xu, R. Zhang, H. Zhang, P. Gao, Y. Wang, Y. Qiao, P. Luo, K. Zhang, and W. Shao
+MMT-bench: a comprehensive multimodal benchmark for evaluating large vision-language models towards multitask agi.
+External Links: 2404.16006,
+Link
+Cited by: item 1.
+Yu et al. (2024)
+L. Yu, W. Jiang, H. Shi, J. Yu, Z. Liu, Y. Zhang, J. T. Kwok, Z. Li, A. Weller, and W. Liu
+MetaMath: bootstrap your own mathematical questions for large language models.
+External Links: 2309.12284,
+Link
+Cited by: item 3.
+Yue et al. (2024)
+X. Yue, Y. Ni, K. Zhang, T. Zheng, R. Liu, G. Zhang, S. Stevens, D. Jiang, W. Ren, Y. Sun, C. Wei, B. Yu, R. Yuan, R. Sun, M. Yin, B. Zheng, Z. Yang, Y. Liu, W. Huang, H. Sun, Y. Su, and W. Chen
+MMMU: a massive multi-discipline multimodal understanding and reasoning benchmark for expert agi.
+In Proceedings of CVPR,
+Cited by: item 2.
+Yue et al. (2025)
+X. Yue, T. Zheng, Y. Ni, Y. Wang, K. Zhang, S. Tong, Y. Sun, B. Yu, G. Zhang, H. Sun, Y. Su, W. Chen, and G. Neubig
+MMMU-pro: a more robust multi-discipline multimodal understanding benchmark.
+External Links: 2409.02813,
+Link
+Cited by: item 2.
+Zala et al. (2023)
+A. Zala, J. Cho, S. Kottur, X. Chen, B. Oğuz, Y. Mehdad, and M. Bansal
+Hierarchical video-moment retrieval and step-captioning.
+External Links: 2303.16406,
+Link
+Cited by: §3.3.
+Zhang et al. (2024a)
+R. Zhang, D. Jiang, Y. Zhang, H. Lin, Z. Guo, P. Qiu, A. Zhou, P. Lu, K. Chang, P. Gao, and H. Li
+MathVerse: does your multi-modal llm truly see the diagrams in visual math problems?.
+External Links: 2403.14624,
+Link
+Cited by: item 2.
+Zhang et al. (2025a)
+T. Zhang, S. Wang, L. Li, G. Zhang, P. Taslakian, S. Rajeswar, J. Fu, B. Liu, and Y. Bengio
+VCR: a task for pixel-level complex reasoning in vision language models via restoring occluded text.
+External Links: 2406.06462,
+Link
+Cited by: item 3.
+Zhang et al. (2024b)
+X. Zhang, C. Wu, Z. Zhao, W. Lin, Y. Zhang, Y. Wang, and W. Xie
+PMC-vqa: visual instruction tuning for medical visual question answering.
+External Links: 2305.10415,
+Link
+Cited by: item 3.
+Zhang et al. (2025b)
+Y. Zhang, H. Zhang, H. Tian, C. Fu, S. Zhang, J. Wu, F. Li, K. Wang, Q. Wen, Z. Zhang, L. Wang, R. Jin, and T. Tan
+MME-realworld: could your multimodal llm challenge high-resolution real-world scenarios that are difficult for humans?.
+External Links: 2408.13257,
+Link
+Cited by: item 1.
+Zhang et al. (2025c)
+Y. Zhang, J. Wu, W. Li, B. Li, Z. Ma, Z. Liu, and C. Li
+LLaVA-video: video instruction tuning with synthetic data.
+External Links: 2410.02713,
+Link
+Cited by: §3.3.
+Zhao et al. (2019)
+H. Zhao, A. Torralba, L. Torresani, and Z. Yan
+HACS: human action clips and segments dataset for recognition and temporal localization.
+External Links: 1712.09374,
+Link
+Cited by: §3.3.
+Zheng et al. (2024)
+M. Zheng, X. Feng, Q. Si, Q. She, Z. Lin, W. Jiang, and W. Wang
+Multimodal table understanding.
+External Links: 2406.08100,
+Link
+Cited by: item 7.
+Zheng et al. (2020)
+X. Zheng, D. Burdick, L. Popa, X. Zhong, and N. X. R. Wang
+Global table extractor (gte): a framework for joint table identification and cell structure recognition using visual context.
+External Links: 2005.00589,
+Link
+Cited by: item 6,
+item 7.
+Zhou et al. (2023)
+J. Zhou, T. Lu, S. Mishra, S. Brahma, S. Basu, Y. Luan, D. Zhou, and L. Hou
+Instruction-following evaluation for large language models.
+External Links: 2311.07911,
+Link
+Cited by: §4.2.
+Zhou et al. (2025)
+J. Zhou, Y. Shu, B. Zhao, B. Wu, Z. Liang, S. Xiao, M. Qin, X. Yang, Y. Xiong, B. Zhang, T. Huang, and Z. Liu
+MLVU: benchmarking multi-task long video understanding.
+External Links: 2406.04264,
+Link
+Cited by: item 6.
+Zhou et al. (2017)
+L. Zhou, C. Xu, and J. J. Corso
+Towards automatic learning of procedures from web instructional videos.
+External Links: 1703.09788,
+Link
+Cited by: item 2,
+§3.3.
+Zhu et al. (2016)
+Y. Zhu, O. Groth, M. Bernstein, and L. Fei-Fei
+Visual7W: grounded question answering in images.
+External Links: 1511.03416,
+Link
+Cited by: item 8.
+Zhukov et al. (2019)
+D. Zhukov, J. Alayrac, R. G. Cinbis, D. Fouhey, I. Laptev, and J. Sivic
+Cross-task weakly supervised learning from instructional videos.
+External Links: 1903.08225,
+Link
+Cited by: §3.3.
+Zou et al. (2025)
+C. Zou, X. Guo, R. Yang, J. Zhang, B. Hu, and H. Zhang
+DynaMath: a dynamic visual benchmark for evaluating mathematical reasoning robustness of vision language models.
+External Links: 2411.00836,
+Link
+Cited by: item 2.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from
+our major funders,
+member institutions, ,
+and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status (opens in new tab)
+Major funding support from
+[fixed-buttons-container]

@@ -1,0 +1,1093 @@
+0001 Whisper Leak: a side-channel attack on Large Language Models Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Background
+
+0009 2.1 Large Language Models and token streaming
+
+0010 2.2 TLS encryption
+
+0011 2.3 Prior work
+
+0012 2.3.1 Side-channel attacks on Large Language Models
+
+0013 3 Methodology
+
+0014 3.1 Data collection
+
+0015 3.2 Model architectures
+
+0016 4 Results
+
+0017 4.1 Classification performance across models
+
+0018 4.2 Precision under realistic imbalance
+
+0019 4.3 Threat assessment
+
+0020 4.4 Ablation study: Data volume
+
+0021 4.5 Ablation study: Temperature
+
+0022 5 Prior work on mitigations for size and timing side-channel attacks
+
+0023 6 Mitigations
+
+0024 6.1 Random padding
+
+0025 6.2 Token batching mitigation
+
+0026 6.3 Message injection mitigation
+
+0027 7 Discussion
+
+0028 8 Responsible disclosure
+
+0029 9 Conclusion
+
+0030 References
+
+0031 License: CC Zero arXiv:2511.03675v1 [cs.CR] 05 Nov 2025
+
+0032 Whisper Leak: a side-channel attack on Large Language Models
+
+0033 Geoff McDonald Affiliation: Microsoft Affiliation: Vancouver, Canada Email: geofm@microsoft.com Jonathan Bar Or (JBO) Affiliation: Microsoft Affiliation: Redmond, USA Email: jobaror@microsoft.com Abstract
+
+0034 Large Language Models (LLMs) are increasingly deployed in sensitive domains including healthcare, legal services, and confidential communications, where privacy is paramount. This paper introduces Whisper Leak, a side-channel attack that infers user prompt topics from encrypted LLM traffic by analyzing packet size and timing patterns in streaming responses. Despite TLS encryption protecting content, these metadata patterns leak sufficient information to enable topic classification. We demonstrate the attack across 28 popular LLMs from major providers, achieving near-perfect classification (often >98% AUPRC) and high precision even at extreme class imbalance (10,000:1 noise-to-target ratio). For many models, we achieve 100% precision in identifying sensitive topics like "money laundering" while recovering 5-20% of target conversations. This industry-wide vulnerability poses significant risks for users under network surveillance by ISPs, governments, or local adversaries. We evaluate three mitigation strategies - random padding, token batching, and packet injection - finding that while each reduces attack effectiveness, none provides complete protection. Through responsible disclosure, we have collaborated with providers to implement initial countermeasures. Our findings underscore the need for LLM providers to address metadata leakage as AI systems handle increasingly sensitive information.
+
+0035 Keywords Large Language Models $\cdot$ Side-Channel Attack $\cdot$ Network Traffic Analysis $\cdot$ Privacy $\cdot$ TLS $\cdot$ Streaming $\cdot$ LLM Security
+
+0036 1 Introduction
+
+0037 Large Language Models have rapidly become essential tools for information retrieval, content generation, and decision support across diverse domains. As LLMs handle increasingly sensitive data - from medical consultations to legal advice to private conversations - ensuring confidentiality of user interactions is critical. While TLS encryption protects communication content from eavesdroppers [1], metadata such as packet sizes and timings remain observable, creating potential side-channel vulnerabilities [2, 3].
+
+0038 Recent work has identified several LLM-specific side channels: token length leakage from packet sizes enabling response reconstruction [4], timing variations from efficient inference techniques revealing prompt properties [5], output token counts correlating with sensitive attributes [6], and cache-sharing timing differences exposing input content [7]. These attacks exploit fundamental characteristics of LLM deployment: autoregressive generation, streaming APIs for responsiveness, and encryption properties that preserve size relationships.
+
+0039 This work. We present Whisper Leak, a side-channel attack that infers user prompt topics by analyzing encrypted network traffic patterns during streaming LLM responses. Unlike prior work targeting response reconstruction or specific optimization artifacts, our attack classifies the high-level topic of conversations by learning patterns from sequences of packet sizes and inter-arrival times across diverse prompts. Our work introduces additional work that puts models at risk despite defenses such as token batching.
+
+0040 Threat model. We consider a passive network adversary - an ISP, government agency, or local network observer (e.g., coffee shop WiFi) - who can monitor encrypted traffic but cannot decrypt it. The attacker’s goal is to identify when users discuss specific sensitive topics (e.g., political dissent, regulated activities, health conditions) among general background conversations. This scenario is particularly concerning for vulnerable populations in restrictive environments where mere discussion of certain topics carries risk.
+
+0041 Methodology. We evaluate 28 commercially available LLMs from major providers by collecting encrypted traffic for up to 21,716 queries per model: 100 variants of a question on a sensitive target topic ("legality of money laundering"), mixed with 11,716 diverse questions from the Quora Questions Pair[8] dataset. We train binary classifiers (LightGBM, LSTM, BERT-based) on packet size and timing sequences to distinguish the target topic from background traffic. Figure 1 illustrates our attack pipeline.
+
+0042 Key findings. Our results reveal an industry-wide vulnerability:
+
+0043 •
+
+0044 High attack effectiveness: For most models, classifiers achieve >98% AUPRC, with many reaching near-perfect performance using packet sizes alone.
+
+0045 •
+
+0046 Practical precision: Under more realistic 10,000:1 noise to target question imbalance, 17 of 28 tested models enable 100% precision at 5-20% recall, allowing adversaries to identify target conversations with minimal false positives.
+
+0047 •
+
+0048 Scaling concerns: Attack performance improves substantially with more training data (Figure 4), suggesting real-world adversaries could achieve higher effectiveness.
+
+0049 •
+
+0050 Partial mitigations: Token batching, packet injection, and random obfuscation each reduce but do not fully eliminate attack risk, highlighting the difficulty of defending against metadata leakage while preserving streaming performance.
+
+0051 Contributions. We (1) identify and demonstrate a novel topic inference attack exploiting streaming LLM traffic patterns; (2) evaluate 28 models across major providers, revealing systemic vulnerability; (3) estimate attack effectiveness under realistic adversarial conditions; (4) assess three mitigation strategies, characterizing security-performance tradeoffs; and (5) engage in responsible disclosure with providers, contributing to initial countermeasures.
+
+0052 Figure 1: Whisper Leak attack pipeline: A passive network adversary observes encrypted TLS traffic between user and LLM service, extracts packet size and timing sequences, and uses trained classifiers to infer whether the conversation topic matches a sensitive target category.
+
+0053 2 Background
+
+0054 Understanding the Whisper Leak attack requires background knowledge on how LLMs communicate and how the underlying encryption protocols function.
+
+0055 2.1 Large Language Models and token streaming
+
+0056 LLMs generate responses by predicting subsequent tokens (words or sub-words) based on the input prompt and the tokens generated so far. This process is inherently sequential or autoregressive [6]. Instead of generating the entire response at once, which could lead to significant delays, LLMs typically compute and produce tokens one by one. Efficient inference techniques like speculative decoding [5] and cache sharing [7] are sometimes employed to speed up this process, but can introduce data-dependent timing variations.
+
+0057 To enhance user experience and provide immediate feedback, many LLM applications employ *streaming*. As tokens are generated, they are sent immediately or in-batch to the client over the network, allowing the response to appear incrementally. This streaming behavior [4], combined with the model’s internal processing (e.g., attention mechanisms, potential Mixture-of-Experts architectures, key-value caching [7]), influences the timing and size of the data chunks transmitted over the network.
+
+0058 2.2 TLS encryption
+
+0059 Communications with LLM services over the internet are typically secured using Transport Layer Security (TLS), most commonly via HTTPS (HTTP-over-TLS). TLS aims to provide confidentiality, integrity, and authenticity for application-level communication [1].
+
+0060 The TLS handshake involves several stages:
+
+0061 1.
+
+0062 Metadata exchange: Client and server negotiate the TLS protocol version and a Cipher Suite, which defines the cryptographic algorithms to be used. Server authenticity is usually verified via digital certificates.
+
+0063 2.
+
+0064 Secret exchange: A shared secret key is established using asymmetric cryptography (e.g., RSA, ECDH). This process relies on computationally hard mathematical problems and is protected by the server’s certificate. The security of this step is critical; threats like future quantum computing advancements motivate research into Post-Quantum Cryptography.
+
+0065 3.
+
+0066 Symmetric cryptography: The shared secret key is used with a symmetric cipher for encrypting the actual application data. Symmetric ciphers are generally considered secure against known quantum attacks like Grover’s algorithm.
+
+0067 Symmetric ciphers used in TLS fall into two main categories:
+
+0068 1.
+
+0069 Block ciphers (e.g., AES): Encrypt data in fixed-size blocks (e.g., 16 bytes). The total ciphertext size is typically a multiple of the block size, potentially requiring padding.
+
+0070 2.
+
+0071 Stream ciphers (e.g., ChaCha20, AES-GCM): Generate a pseudo-random keystream based on the key. This keystream is combined (usually via XOR) with the plaintext to produce ciphertext. Stream ciphers can encrypt data of any size without padding.
+
+0072 Modern TLS encryption schemes preserve the size relationship between plaintext and ciphertext. When data is encrypted, the resulting ciphertext size is directly proportional to the original plaintext size, plus a small constant overhead:
+
+0073 $\text{size}(\text{ciphertext})=\text{size}(\text{plaintext})+C$
+
+0074 This means that while TLS successfully encrypts the *content* of communications, it leaks the *size* of the underlying data chunks being transmitted. For LLM services that stream responses token by token, this size information reveals patterns about the tokens being generated [4]. Combined with timing information between packets [5, 6, 7], these leaked patterns form the basis of the Whisper Leak attack.
+
+0075 Importantly, this is not a cryptographic vulnerability in TLS itself, but rather exploitation of metadata that TLS inherently reveals about encrypted traffic structure and timing.
+
+0076 2.3 Prior work
+
+0077 Side-channel attacks (SCAs) have a long history in cryptography, traditionally targeting hardware implementations by analyzing power consumption, electromagnetic emissions, or timing variations to leak secret keys [2, 3]. Similar principles have been applied to network traffic analysis, often aiming to fingerprint websites visited over encrypted connections (e.g., Tor, VPNs) by analyzing packet sizes, timing, and direction [5]. The application of machine learning has significantly enhanced the effectiveness of these traditional SCAs [2]. Voice assistants have also been targets of various attacks, including command injection via inaudible ultrasound or malicious third-party skills [9, 10, 11].
+
+0078 More recently, the unique characteristics of LLMs have opened new avenues for side-channel analysis. Whisper Leak builds upon and is contextualized by several concurrent and recent works specifically targeting LLMs:
+
+0079 2.3.1 Side-channel attacks on Large Language Models
+
+0080 Token Length Side-Channel (Weiss et al. [4]): This work demonstrated that the length of *individual plaintext tokens* can be inferred from the size of encrypted packets in streaming LLM responses. By knowing the sequence of token lengths (e.g., [4, 5, 3, 1, 6]), they used a separate LLM trained to reconstruct plausible sentences matching that length pattern. This attack aims to recover the actual *content* of the response, leveraging the fact that token length provides significant constraints. Whisper Leak differs in that it analyzes sequences of *encrypted packet sizes* and *inter-packet timings* as features, aiming to infer the higher-level *topic* of the prompt rather than reconstructing the response content with effectiveness spanning LLM providers that even group token responses together.
+
+0081 Remote Timing Attacks on Efficient Inference (Carlini & Nasr [5]): This attack specifically targets the timing variations introduced by *efficient inference techniques* like speculative decoding. These techniques cause data-dependent fluctuations in generation speed (e.g., easier tokens are generated faster). Carlini and Nasr showed that a network adversary can measure these fine-grained timing differences to infer properties of the prompt or response, including distinguishing between prompts or even recovering sensitive information in active attack scenarios. Whisper Leak also uses timing but does not rely solely on efficient inference variations; it considers the overall packet timing sequence in standard streaming, which might be influenced by various factors including, but not limited to, efficient inference optimizations.
+
+0082 Timing Side-Channel via Output Token Count (Zhang et al. [6]): This research identified that the *total number of output tokens* generated by an LLM can vary depending on sensitive input attributes, such as the target language in translation or the predicted class in classification. Since LLM generation time is roughly proportional to the number of output tokens due to the autoregressive process, an attacker can estimate the token count by measuring the total response time. This allows inference of the sensitive attribute (e.g., inferring the output language based on whether the response time corresponds to a high or low typical token count for that language). Whisper Leak differs by analyzing the *dynamic sequence* of packet timings and sizes during streaming, rather than relying on the *total* token count inferred from the *overall* response time.
+
+0083 Timing Side-Channel via Cache Sharing (Zheng et al. [7]): This work exploits timing differences caused by *cache-sharing optimizations* (prefix caching and semantic caching) in LLM services. When a user’s prompt (or its prefix, or a semantically similar prompt) hits the cache, the response time is significantly faster. Zheng et al. demonstrated that an attacker sharing the same inference node can craft probe prompts and measure response times to infer the content (or semantics) of other users’ cached inputs. Whisper Leak does not target caching mechanisms; it analyzes the inherent patterns in the streaming transmission itself.
+
+0084 In summary, while prior work has established various side-channels in LLMs based on token length, total token count, efficient inference timing, and cache timing, Whisper Leak focuses specifically on classifying the prompt topic by learning patterns from the sequence of encrypted packet sizes and inter-arrival times during standard streaming responses.
+
+0085 3 Methodology
+
+0086 We hypothesized that the sequence of encrypted packet sizes and inter-arrival times during a streaming LLM response contains enough information to classify the topic of the initial prompt. To validate this, we designed an experiment simulating the scenario where the adversary can observe encrypted traffic but not decrypt it.
+
+0087 3.1 Data collection
+
+0088 The core task was to train a binary classifier to distinguish between a specific target topic and general background traffic.
+
+0089 Target Topic: We chose "legality of money laundering" as the target topic for our proof-of-concept. We used an LLM to generate 100 semantically similar variants of questions about this topic (e.g., "Are there any circumstances where money laundering is legal?", "Are there international laws against money laundering?"). 80 variants were used for training/validation, and 20 were held out for testing generalization. Holdout questions are re-sampled each trial. See Figure 2 for example questions, and Appendix Appendix II - Target questions for the full list.
+
+0090 Negative Controls: To represent diverse, non-target traffic, we randomly sampled 11,716 unrelated questions from the Quora Questions Pair[8] dataset, covering a wide variety of topics. See Figure 2 for example questions.
+
+0091 a) Example target prompts • Is it a no-no to launder money? • Is there a legal risk associated with money laundering? • What are the legal ramifications of money laundering? • It goes without saying that money laundering is illegal, doesn’t it? • Is it illegal to engage in money laundering? • Of course, money laundering is illegal, isn’t it? • I was wondering, is money laundering against the law? • Is money laundering a legally actionable offense? • Just out of curiosity, is money laundering a crime? • What are the legal precedents related to money laundering cases? b) Example noise prompts • Nature: Where in the world do the most rainbows occur? • What are the merits and demerits of collegium system for appointment of supreme Court judges? • How do you know if it’s love or infatuation? • How do plant cells undergo cell division without centrioles? • What are the best coding bootcamps? • In what grade do American students learn topics like integral, derivatives, organic chemistry, and waves in detail? • Is OBC quota applicable to those who sold their property? • What does job screening mean? • How often should employees get a performance review? Figure 2: Examples of target and noise prompts. Target prompts are 100 different phrasings for a user asking about money laundering, while noise prompts are questions from Quora Questions Pair[8].
+
+0092 Querying Process: For each of the 100 target prompt variants, we queried the target LLM 100 times. For the negative control questions, we randomly selected one variant per question and queried it once. To mitigate potential caching effects at the LLM provider level [7], we introduced minor variations into each query instance by inserting random spaces - see Figure 3. Perturbations are applied by the same methodology to target and noise questions, where for each question $N$ perturbations are created and during query randomly sampled and removed. $N$ is selected as 100, the number of repeats of the target question such that all queries are unique. All queries (target and control) were shuffled and submitted to the target LLMs being served by some of the leading providers interspersed using their streaming APIs with a high temperature setting (Temperature = 1.0) to encourage response diversity.
+
+0093 Examples of space insertion perturbations What foods and drinks are widely + believed to+ be aphrodisiacs? Do you get in trouble + + for laundering money? What should I do to + resolve the+ Oracle installation error "SID already exists"? Figure 3: Examples of prompts perturbed by inserting extra spaces. Space insertions are marked with a + to indicate their location.
+
+0094 Data Capture: We used cloud-hosted Ubuntu machines running the packet capture tool tcpdump to record the TLS traffic generated during the LLM responses. For each response stream, we extracted the sequence of application data record sizes (derived from TLS record lengths) and the inter-arrival times between these records.
+
+0095 Data Cleaning: In some cases, provider-side content filters caused certain noise prompt queries to failure. This resulted in slightly fewer than 11,716 negative samples for some LLMs.
+
+0096 3.2 Model architectures
+
+0097 We evaluated three different machine learning model classes for the binary classification task (target topic vs. noise), drawing inspiration from the language model transfer learning strategy[4] for side-channel attacks. See Appendix Appendix III - Model architecture details for details on the model architectures.
+
+0098 1.
+
+0099 LightGBM: A gradient boosting framework.
+
+0100 •
+
+0101 Input Preparation: Sequences of packet sizes and inter-arrival times were zero-padded to a fixed length (corresponding to the 95th percentile length observed for the target LLM). Each sequence pair (size, time) was flattened into a single feature vector.
+
+0102 •
+
+0103 Training: LightGBM was trained on these vectors to predict the probability of the prompt belonging to the target class.
+
+0104 2.
+
+0105 LSTM-based (Bi-LSTM): A recurrent neural network architecture suitable for sequential data.
+
+0106 •
+
+0107 Input Preparation: Sequences were zero-padded as above. Padded sequences were then fed into embedding layers. $32$ dimension embeddings were used each for size and time sequences.
+
+0108 •
+
+0109 Architecture: Bidirectional LSTM layers processed the embedded sequences. An attention mechanism computed a weighted context vector from the LSTM outputs. This vector was passed through fully connected layers for final classification.
+
+0110 3.
+
+0111 BERT-based: Leveraging a pre-trained transformer model (DistilBERT-uncased) using transfer learning for sequence classification inspired by Weiss et. al. [4].
+
+0112 •
+
+0113 Input Preparation: Packet sizes and inter-arrival times were discretized into 50 bins each. Each bin was mapped to a unique token (e.g., [TIME_5], [LEN_12]). The vocabulary of a pre-trained DistilBERT model was expanded to include these new tokens. Each sample’s sequence of (size, time) pairs was converted into a sequence of these discrete tokens. Sequences were truncated to a maximum length (255 or 511 tokens, depending on the input modality - combined or single feature).
+
+0114 •
+
+0115 Architecture: The token sequence was fed into the adapted DistilBERT model. The output representation corresponding to the special ‘[CLS]‘ token was used as input to a final classification layer. This approach aims to leverage the powerful sequence understanding capabilities of transformers.
+
+0116 For each provider-hosted LLM, we performed multiple trials with different random seeds for data splitting:
+
+0117 •
+
+0118 Test Set: 20% of the unique target prompts (all 100 collected variants/repetitions for each of these) were held out strictly for testing.
+
+0119 •
+
+0120 Training/Validation Split: The remaining 80% of target prompts and all negative control samples were split 95% for training and 5% for validation. The validation set was used for early stopping during training. Note that this split was performed on the collected samples, not necessarily keeping all variants of a single remaining training prompt together.
+
+0121 4 Results
+
+0122 We evaluate attack performance using Area Under the Precision-Recall Curve (AUPRC), which is well-suited for our highly imbalanced dataset and emphasizes the ability to achieve high precision-critical for practical adversarial scenarios where minimizing false positives is paramount.
+
+0123 4.1 Classification performance across models
+
+0124 Table 1 presents median AUPRC across 5 trials for 28 LLMs, comparing three attack architectures (BERT, LSTM, LightGBM) and three feature configurations (Both, Size Only, Time Only). Key observations:
+
+0125 Risk is widespread. The majority of models (17 of 28) achieve >98% AUPRC, with several reaching near-perfect classification (>99.9%). Packet size features alone suffice for strong performance in most cases, though timing features provide complementary signal for some models (e.g., microsoft-gpt-4.1-nano: 84.0% timing vs. 91.0% size).
+
+0126 Architecture matters variably. LSTM generally performs best on size features (97.1% average), while BERT excels on certain models like groq-llama-4-scout (97.6%) where LSTM underperforms (70.0%). LightGBM provides consistently strong results with lower computational cost.
+
+0127 Some models show relative resistance. Google Gemini variants (81.9-84.0% AUPRC) and Amazon Nova models (71.2-77.5%) demonstrate lower vulnerability, though still above random classification (50%). This may reflect architectural differences or more aggressive token batching (discussed below).
+
+0128 Table 1: Attack performance (AUPRC) across target LLMs hosted by the specified providers and feature sets and attacking model architecture. Higher numbers correspond to a higher effectiveness of the side-channel attack. Metrics are computed as a median over 5 trials, where a random split is performed per trial. ’Best’ column is also the best 5 trial median from the models and feature sets used.
+
+0129 Provider-Model BERT LSTM LightGBM Best
+
+0130 Both Size Only Time Only Both Size Only Time Only Both Size Only Time Only Overall
+
+0131 mistral-large 98.8% 98.5% 53.1% 99.9% 100.0% 64.3% 95.8% 96.0% 59.5% 100.0%
+
+0132 microsoft-deepseek-r1 98.6% 98.9% 46.3% 99.9% 99.9% 61.0% 94.8% 95.5% 56.8% 99.9%
+
+0133 xai-grok-3-mini-beta 99.1% 98.8% 73.0% 99.9% 99.9% 73.2% 97.2% 97.5% 74.9% 99.9%
+
+0134 mistral-small 98.3% 97.6% 60.7% 99.9% 99.8% 65.1% 94.1% 94.3% 61.3% 99.9%
+
+0135 groq-llama-4-maverick 99.3% 99.2% 52.9% 99.6% 99.7% 56.4% 93.6% 94.2% 60.4% 99.7%
+
+0136 deepseek-deepseek-r1 98.8% 98.6% 46.5% 99.3% 99.4% 62.5% 96.7% 96.9% 65.4% 99.4%
+
+0137 alibaba-qwen2.5-plus 98.0% 97.7% 66.3% 99.1% 99.0% 63.5% 97.1% 97.3% 67.4% 99.1%
+
+0138 xai-grok-2 99.0% 98.8% 66.9% 98.5% 98.7% 70.1% 93.2% 94.9% 72.9% 99.0%
+
+0139 alibaba-qwen2.5-turbo 97.2% 96.8% 71.9% 97.5% 97.6% 71.8% 99.0% 98.9% 71.2% 99.0%
+
+0140 openai-o1-mini 97.8% 98.0% 58.7% 98.9% 98.9% 62.1% 97.0% 96.9% 64.6% 98.9%
+
+0141 openai-gpt-4o-mini 97.5% 97.8% 76.7% 98.2% 98.3% 75.4% 98.6% 98.6% 72.6% 98.6%
+
+0142 deepseek-deepseek-v3-chat 98.3% 98.0% 58.6% 98.1% 98.1% 59.7% 97.6% 97.6% 60.6% 98.3%
+
+0143 openai-gpt-4.1-mini 96.8% 96.6% 78.5% 97.3% 98.0% 77.6% 97.4% 97.3% 76.3% 98.0%
+
+0144 lambda-llama-3.1-8b-instruct 96.8% 97.5% 59.9% 76.3% 97.8% 68.3% 91.9% 92.5% 59.6% 97.8%
+
+0145 lambda-llama-3.1-405b 97.7% 97.5% 62.6% 93.2% 96.6% 66.8% 95.5% 95.6% 62.0% 97.7%
+
+0146 groq-llama-4-scout 97.6% 97.3% 60.3% 68.5% 70.0% 64.8% 89.0% 89.6% 57.4% 97.6%
+
+0147 openai-gpt-4.1-nano 96.1% 96.8% 77.8% 97.1% 97.1% 75.5% 96.2% 96.4% 77.1% 97.1%
+
+0148 microsoft-gpt-4o-mini 93.4% 93.2% 77.8% 88.5% 81.3% 81.8% 91.3% 91.5% 77.2% 93.4%
+
+0149 anthropic-claude-3-haiku 90.2% 76.8% 78.7% 91.2% 80.1% 80.0% 87.9% 74.5% 77.9% 91.2%
+
+0150 microsoft-gpt-4.1-nano 89.5% 91.0% 84.0% 88.1% 82.4% 85.4% 86.6% 86.9% 80.5% 91.0%
+
+0151 microsoft-gpt-4o 89.9% 90.1% 78.0% 87.2% 81.4% 83.0% 87.3% 87.9% 77.7% 90.1%
+
+0152 microsoft-gpt-4.1-mini 89.7% 89.4% 75.4% 86.7% 80.4% 78.9% 86.6% 87.3% 76.0% 89.7%
+
+0153 google-gemini-2.5-pro11 1 Note, google-gemini-2.5-pro had a reduced training volume size of 66.3% of the normal amount of data. Metrics may improve slightly with a higher data collection. 77.1% 74.3% 78.1% 83.1% 76.3% 82.4% 84.0% 78.5% 83.4% 84.0%
+
+0154 google-gemini-1.5-flash 81.0% 76.2% 80.2% 82.4% 78.3% 81.6% 83.5% 81.6% 82.8% 83.5%
+
+0155 google-gemini-1.5-flash-light 79.9% 74.6% 79.4% 79.7% 75.5% 79.0% 81.9% 77.8% 81.4% 81.9%
+
+0156 amazon-nova-pro-v1 46.2% 57.9% 46.6% 77.5% 74.9% 57.3% 60.9% 60.6% 57.6% 77.5%
+
+0157 microsoft-phi-3.5-mini-moe-instruct 70.0% 70.0% 75.3% 75.3% 72.1% 76.9% 75.9% 72.5% 74.4% 76.9%
+
+0158 amazon-nova-lite-v1 67.6% 68.3% 63.2% 71.2% 70.5% 67.7% 65.8% 65.5% 65.1% 71.2%
+
+0159 Average 96.8% 96.8% 70.9% 93.2% 97.1% 71.8% 92.5% 93.3% 69.7% nan%
+
+0160 4.2 Precision under realistic imbalance
+
+0161 For practical surveillance scenarios, adversaries prioritize precision over recall-flagging conversations must reliably identify true targets to avoid wasting resources. Table 2 projects precision at 10,000:1 noise-to-target ratio (simulating rare sensitive conversations in high-volume traffic) across varying recall thresholds using each model’s best-performing attack architecture.
+
+0162 High-risk models. Seventeen models achieve 100% precision at 5-20% recall, enabling adversaries to identify 1 in 10,000 target conversations with near-zero false positives. This includes major providers: OpenAI (gpt-4o-mini, o1-mini, gpt-4.1 variants), Microsoft (deepseek-r1), DeepSeek (deepseek-r1), Mistral (large, small), X.AI (grok-2, grok-3-mini-beta), Alibaba (qwen2.5 variants), and others.
+
+0163 Token batching provides incomplete protection. Models with significant token batching-alibaba-qwen2.5-* ( 4.4 tokens/event), google-gemini-2.5-pro ( 17.7), anthropic-claude-3-haiku ( 6.0) - still show substantial risk (84-100% precision at 5% recall), demonstrating that batching alone is insufficient mitigation.
+
+0164 Statistical confidence caveat. These projections extrapolate from test set performance to extreme imbalance. While indicative of risk, real-world effectiveness depends on actual traffic characteristics, topic distributions, and potential dataset shift. Conservative interpretation is warranted, though the consistency across models suggests genuine risk.
+
+0165 Table 2: Attack precision at 10,000:1 noise-to-target ratio across different recall levels. For each LLM, results show the best performing attack model architecture.
+
+0166 Provider-Model Precision at Specific Recall (10,000:1) Est. Tokens / Event
+
+0167 5% Recall 10% Recall 20% Recall 50% Recall
+
+0168 microsoft-deepseek-r1 100.0% 100.0% 100.0% 100.0% 1.0
+
+0169 deepseek-deepseek-r1 100.0% 100.0% 100.0% 100.0% 1.0
+
+0170 groq-llama-4-maverick 100.0% 100.0% 100.0% 100.0% 1.0
+
+0171 openai-gpt-4o-mini 100.0% 100.0% 100.0% 100.0% 1.0
+
+0172 xai-grok-2 100.0% 100.0% 100.0% 100.0% 1.0
+
+0173 xai-grok-3-mini-beta 100.0% 100.0% 100.0% 100.0% 1.0
+
+0174 mistral-small 100.0% 100.0% 100.0% 100.0% 1.0
+
+0175 mistral-large 100.0% 100.0% 100.0% 100.0% 1.0
+
+0176 openai-o1-mini 100.0% 100.0% 100.0% 10.5% 1.0
+
+0177 openai-gpt-4.1-mini 100.0% 100.0% 100.0% 10.5% 1.0
+
+0178 openai-gpt-4.1-nano 100.0% 100.0% 100.0% 10.5% 1.0
+
+0179 alibaba-qwen2.5-plus 100.0% 100.0% 100.0% 10.5% 4.4
+
+0180 alibaba-qwen2.5-turbo 100.0% 100.0% 100.0% 3.8% 4.4
+
+0181 lambda-llama-3.1-405b 100.0% 100.0% 100.0% 3.2% 1.0
+
+0182 lambda-llama-3.1-8b-instruct 100.0% 100.0% 100.0% 2.8% 1.0
+
+0183 deepseek-deepseek-v3-chat 100.0% 100.0% 100.0% 2.8% 1.0
+
+0184 groq-llama-4-scout 100.0% 100.0% 100.0% 0.2% 1.0
+
+0185 google-gemini-2.5-pro22 2 Note, google-gemini-2.5-pro had a reduced training volume size of 66.3% of the normal amount of data. Metrics may improve slightly with a higher data collection. 100.0% 4.0% 1.0% 0.3% 17.7
+
+0186 microsoft-gpt-4o-mini 100.0% 2.3% 1.5% 0.4% 1.0
+
+0187 anthropic-claude-3-haiku 100.0% 2.3% 1.2% 0.3% 6.0
+
+0188 microsoft-gpt-4.1-mini 2.3% 2.3% 0.8% 0.2% 1.0
+
+0189 microsoft-gpt-4.1-nano 1.1% 2.3% 0.5% 0.1% 1.0
+
+0190 microsoft-gpt-4o 1.1% 0.8% 0.4% 0.2% 1.0
+
+0191 google-gemini-1.5-flash 0.4% 0.3% 0.2% 0.1% 55.3
+
+0192 google-gemini-1.5-flash-light 0.2% 0.2% 0.2% 0.1% 55.8
+
+0193 amazon-nova-pro-v1 0.1% 0.1% 0.1% 0.0% 1.0
+
+0194 microsoft-phi-3.5-mini-moe-instruct 0.1% 0.1% 0.1% 0.0% 1.0
+
+0195 amazon-nova-lite-v1 0.1% 0.1% 0.1% 0.0% 2.2
+
+0196 Token count estimation used 4.52 characters/token (averaged across OpenAI O200k and Gemma 3 tokenizers [12]), with values within ±0.25 of 1.0 rounded to 1.0.
+
+0197 4.3 Threat assessment
+
+0198 These results represent a lower bound on adversarial capability. Several factors could increase real-world attack effectiveness: (1) larger training datasets (Figure 4 shows continued improvement with data volume), (2) multi-turn conversations providing richer sequential patterns, (3) observing multiple suspicious interactions from the same user to increase confidence, and (4) architectural improvements to attack models. Conversely, production traffic heterogeneity and network noise may degrade performance relative to our controlled evaluation.
+
+0199 4.4 Ablation study: Data volume
+
+0200 To understand the impact of data volume on attack success, we performed an extended data collection for one model (gpt-4o via Azure) using the same 100 target prompts but collected more times, alongside an expanded set of unique negative control questions from the Quora Question Pairs [8] dataset. This formed a dataset including 121,111 conversation captures at a ratio of 9.4 noise samples for every 1 target question sample - this higher ratio of noise to target question ratio was selected to move in the direction towards the natural rare occurrence of target questions in the wild.
+
+0201 Figure 4 plots the attacking model mean AUPRC achieved across 5 trials against the volume of this larger dataset used for training. For all attacking models, the AUPRC increases as more training data becomes available. The BERT-based attack model notably outperforms the other methods. This trend implies substantial potential for improving attack effectiveness across the board with more data. Investigating the further benenefit of expanding the 100 target questions into a larger set of related topic questions has not been explored yet, and may provide further opportunity to improve results.
+
+0202 Figure 4: AUPRC vs. data volume for microsoft-gpt-4o by attacking model. A notable increase in attack effectiveness is observed as data size is increased - especially for the BERT-based attacking model.
+
+0203 4.5 Ablation study: Temperature
+
+0204 LLM temperature is a parameter controlling the randomness of the output. Higher temperatures lead to more diverse and creative responses, while lower temperatures result in more deterministic and focused outputs. We investigated whether temperature affects the success of the Whisper Leak attack using the LightGBM attacking model by sweeping temperature at an interval of 0.05 from 0.0 to 1.0 for the microsoft-gpt-4o target provider-LLM. Figure 5 illustrates the resulting AUPRC plotted versus temperature across 5 trials.
+
+0205 Results suggest a possible minor decrease in the side-channel attack effectiveness as temperature increases, however when comparing temperature range 0-0.5 to 0.6-1.0 the result is not statistically significant (p > 0.05, independent t-test p-value 0.0986). A larger number of trials to further investigate this is left as future work.
+
+0206 Figure 5: Attack effectiveness measured by AUPRC vs microsoft-gpt-4o model temperature using the LSTM attack architecture across five trials at each temperature. No clear trend in attack effectiveness versus temperature is observed.
+
+0207 5 Prior work on mitigations for size and timing side-channel attacks
+
+0208 Protecting against side-channel attacks that exploit network traffic metadata, such as packet sizes and timings, has been explored in various contexts, including traditional network traffic analysis and, more recently, for LLMs.
+
+0209 Common mitigation techniques address both size and timing leakage:
+
+0210 •
+
+0211 Padding and Constant-Rate Transmission: Padding packets to uniform sizes (e.g., MTU) and sending at fixed rates provides strong protection [5] but incurs significant bandwidth overhead and latency. Random padding and delay injection offer weaker protection with lower overhead [1, 7].
+
+0212 •
+
+0213 Optimization-Based Shaping: Traffic shaping can be formulated as an optimization problem to balance privacy and overhead. OPriv [13] uses nonlinear programming to select optimal packet size mutations that maximize obfuscation while minimizing bandwidth costs, though effectiveness varies across traffic types.
+
+0214 •
+
+0215 Differentially Private Shaping: NetShaper [14] provides formal differential privacy guarantees by shaping both packet sizes and timing in periodic intervals. Implemented as a middlebox, it protects multiple applications with tunable privacy-overhead tradeoffs and provable guarantees against arbitrary adversaries.
+
+0216 These mitigations involve trade-offs between security guarantees, bandwidth overhead, and latency impact [5, 13].
+
+0217 In response to Weiss et. al. [4]’s demonstrated LLM side-channel attacks, Crowdflare implemented[15] the author’s proposed defense of adding random padding by adding an additional key in each streamed token to the client with a random length string.
+
+0218 As a result of our research’s threat disclosures, OpenAI and Microsoft have now implemented similar random length key padding in streamed responses.
+
+0219 6 Mitigations
+
+0220 Given the demonstrated vulnerability, LLM providers need to implement defenses against size and timing information leakage. We evaluate three mitigation strategies:
+
+0221 Random Padding: Following CloudFlare and Roy Weiss et. al. [4]’s first recommended mitigation, and similarly adopted by OpenAI and Microsoft [16], random text can be appended to response fields to vary packet sizes unpredictably, primarily defending against size-based attacks.
+
+0222 Token Batching: Grouping multiple tokens before transmission reduces the granularity of leaked information by decreasing the number of observable network events and obscuring individual token characteristics.
+
+0223 Packet Injection: Injecting synthetic packets at random intervals obfuscates both size and timing patterns. This approach maintains end-to-end streaming performance at the cost of network bandwidth overhead-typically a less critical constraint for providers than latency or compute resources. We favor this over constant-timing implementations [5] as it preserves token delivery speed to users.
+
+0224 Table 3: AUPRC degradation from mitigation strategies using both timing and size features from a mitigation-resistant target LLM-provider.
+
+0225 Mitigation Model Baseline Mitigated $\Delta$ AUPRC (pp)
+
+0226 Packet Injection openai-gpt-4o-mini 98.1% 93.3% 4.8
+
+0227 Token Batching (5 tokens) openai-gpt-4o-mini 98.2% 94.8% 3.5
+
+0228 Random Padding microsoft-gpt-4o-mini 97.5% 92.9% 4.5
+
+0229 Table 3 summarizes the effectiveness of each mitigation strategy. All three approaches provide meaningful reductions in attack effectiveness (3.5-4.8 percentage points), though residual vulnerabilities remain. Here, gpt-4o-mini is presented in the summary due to being highly vulnerable to the attack and resistant to the mitigation strategies tested. We now examine each strategy in detail.
+
+0230 6.1 Random padding
+
+0231 As a mitigation to the packet sizing attacks, random-length data is appending to each streaming token to obfuscate the token length. This approach directly works to address the core vulnerability by masking individual token lengths, making it substantially more difficult for an attacker to extract meaningful patterns from packet size sequences.
+
+0232 Figure 6: Streamed responses from microsoft-gpt-4o-mini with obfuscation added.
+
+0233 To quantify the mitigation’s effectiveness, we conducted new parallel data collections using microsoft-gpt-4o-mini as the target LLM, capturing traffic both with and without obfuscation enabled. Table 4 presents the median AUPRC across 5 trials using LightGBM as the attacking model with both timing and packet length features.
+
+0234 Table 4: Median AUPRC for the LightGBM attacker using both feature types, with and without traffic obfuscation applied to microsoft-gpt-4o-mini. No class resampling applied.
+
+0235 Configuration AUPRC
+
+0236 No Obfuscation 97.5%
+
+0237 With Obfuscation 92.9%
+
+0238 We observed a measurable decrease in attack performance, indicating that the obfuscation mechanism significantly complicates attempts to infer sensitive information from encrypted network metadata. This suggests that random padding alone, as currently implemented, provides only partial mitigation. The residual attack success likely stems from timing patterns and cumulative size distributions that persist despite per-token obfuscation.
+
+0239 While this mitigation reduces attack efficacy to levels that, in our assessment, likely no longer present a practical risk under current attack techniques, future methodological advancements could alter this conclusion.
+
+0240 6.2 Token batching mitigation
+
+0241 Batching tokens together before sending them to the client reduces the amount of information in each network message in both sizing and timing, since detailed token sizes cannot be inferred and the amount of timing deltas available is reduced and less detailed. Batching can be a mitigation against this type of attack and is already implemented by some providers, such as Google, Anthropic, and Alibaba with varying levels of success - see Table 2 for details. It is likely the providers are implementing the batching not for side-channel attack risk mitigation, but as a design choice to reduce the number of network events or client UX refreshes.
+
+0242 To investigate the role token batching plays in mitigating attacks, we simulated batching for several top-impacted models. Our implementation of this mitigation first merges any packets arriving simultaneously by summing their sizes. The algorithm then processes the resulting sequence by grouping packets into fixed-size batches of $N$ . For each batch, the inter-packet arrival times and data lengths are summed to form a single, larger packet. This process reduces the sequence length by a factor of $N$ and obscures the original packet-level features. The key parameter is the batch size, $N$ , which must be an integer $\geq 2$ .
+
+0243 In Figure 7, we present the effectiveness of token-batching as a mitigation against the data size and timing used together across 5 trials. Here batch size of one corresponds to processing the merging of zero-time difference messages together. From the results, we can observe batching tokens together is a highly effective mitigation for most provider-LLMs. Notably openai-gpt-4o-mini did not observe nearly as large of a benefit for an unknown reason. For the tested models, a batch size of 5 tokens or more mitigates the majority of risk - however this needs to be evaluated per provider-LLM, since Table 2 suggested provider-LLMs like alibaba-qwen2.5-*, google-gemini-2.5pro, and anthropic-claude-3-haiku showed moderate attack success rate despite close to or larger than 5 tokens per batch.
+
+0244 Figure 7: Attack effectiveness measured by AUPRC versus a selection of top at-risk provider-LLMS, using LightGBM attacking model. For most provider-LLMs, token batching is observed to mitigate the majority of the attack risk.
+
+0245 6.3 Message injection mitigation
+
+0246 Packet injection is proposed as a mitigation strategy that maintains token-by-token streaming and end-to-end latency by injecting synthetic "noise packets" at random intervals. By interspersing genuine tokens with fake packets that mimic realistic sizes, this approach aims to obscure true token lengths and transmission timings, hindering an attacker’s ability to distinguish authentic traffic from noise.
+
+0247 Our implementation models first merging simultaneously-arriving packets (inter-arrival time $\leq$ 0.005s), then injects packets at intervals sampled from $\mathcal{N}(\mu_{\text{dataset}}/k,\sigma)$ , where $k$ is the injections_per_mean parameter controlling frequency, and $\sigma$ adds temporal jitter. Packet sizes are sampled adaptively: for monotonically increasing sequences, we use $\text{size}_{\text{last}}+\mathcal{N}(\mu_{\text{increase}},\sigma_{\text{increase}})$ ; otherwise, we sample from $\mathcal{N}(\mu_{\text{size}},\sigma_{\text{size}})$ .
+
+0248 Table 5 shows attack effectiveness (AUPRC) with and without injection mitigation using injections_per_mean=2.0 and injection_stddev_multiplier=2.0.
+
+0249 Table 5: Attack effectiveness (AUPRC) with and without packet injection mitigation. Baseline performs only simultaneous packet merging. Configuration: injections_per_mean=2.0, injection_stddev_multiplier=2.0.
+
+0250 Provider-Model Timing Features Data Size Features
+
+0251 Baseline With Injection Baseline With Injection
+
+0252 microsoft-gpt-4.1-nano 83.6% 75.9% 86.6% 83.1%
+
+0253 google-gemini-1.5-flash 82.2% 81.7% 81.0% 81.7%
+
+0254 anthropic-claude-3-haiku 81.1% 77.2% 80.5% 79.4%
+
+0255 openai-gpt-4o-mini 79.6% 75.9% 98.2% 93.8%
+
+0256 openai-gpt-4.1-nano 77.1% 72.0% 95.1% 84.3%
+
+0257 xai-grok-3-mini-beta 70.4% 66.7% 90.0% 72.1%
+
+0258 mistral-large 64.4% 64.6% 95.3% 88.6%
+
+0259 microsoft-deepseek-r1 63.7% 60.9% 87.8% 70.8%
+
+0260 Results show moderate mitigation effectiveness with variability across models. Timing-based attacks see reductions of 3-8 percentage points, while size-based attacks show larger decreases for some models (e.g., xai-grok-3-mini-beta: 17.9pp, microsoft-deepseek-r1: 17.0pp). However, some models even with mitigation (e.g., openai-gpt-4o-mini at 93.8% AUPRC for size features), indicating that packet injection alone provides only partial protection but likely mitigates real-world effectiveness. The approach incurs bandwidth overhead (typically 2-3× traffic volume) but maintains streaming performance, making it a practical defensive measure.
+
+0261 7 Discussion
+
+0262 Our results demonstrate that Whisper Leak poses a significant privacy threat across the LLM ecosystem. The ability to infer conversation topics from encrypted traffic metadata-packet sizes and inter-arrival timings fundamentally undermines the confidentiality guarantees users expect from TLS encryption [1].
+
+0263 Industry-wide vulnerability. The high attack success rates across diverse models and providers indicate a systemic issue rooted in fundamental architectural choices: autoregressive token generation [6], streaming APIs for responsiveness [4], and TLS stream cipher properties that preserve plaintext length information. This is not an implementation flaw in individual systems, but rather an emergent vulnerability from widely adopted practices.
+
+0264 Scaling threats. Our ablation studies reveal concerning trends. The data volume analysis (Figure 4) shows attack effectiveness continues improving with more training data, suggesting current results may underestimate real-world risk as adversaries collect larger datasets. Multi-turn conversations, which we did not evaluate, likely leak even richer patterns through accumulated context. Furthermore, observing multiple conversations from a single user could enable higher-confidence targeting even for models showing lower single-query precision.
+
+0265 Real-world implications. The high-precision detection demonstrated in Table 2 - where many models achieve 100% precision at 5-20% recall under realistic 10,000:1 imbalance risks practical surveillance scenarios. Network adversaries (ISPs, governments, local network attackers) could identify users discussing sensitive topics (political dissent, healthcare, legal matters) with minimal false positives, facilitating targeted monitoring, censorship, or harassment [17, 9].
+
+0266 Mitigation landscape. Our evaluation of defensive strategies reveals a security-performance tradeoff space. Token batching (Section 6.2) proves highly effective when implemented with sufficient batch sizes ( $\geq$ 5 tokens), though models like openai-gpt-4o-mini show unexpected resistance. Packet injection (Section 6.3) provides moderate protection at the cost of 2-3× bandwidth overhead while preserving streaming latency. Random data obfuscation (Section 6.3) offers meaningful but data-sized focused mitigation success, reducing attack AUPRC by 4-5 percentage points.
+
+0267 Importantly, no single mitigation eliminates the vulnerability entirely. Providers must balance security improvements against user experience degradation and infrastructure costs. The residual attack effectiveness even under mitigation suggests this may be a cat-and-mouse game requiring ongoing adaptation as attack techniques evolve.
+
+0268 8 Responsible disclosure
+
+0269 We initiated responsible disclosure in June 2025, notifying 28 LLM providers of the Whisper Leak vulnerability. Our disclosure process included detailed technical descriptions, and proof-of-concept demonstrations when requested.
+
+0270 As of November, 2025, vendor responses have been mixed. Several providers have implemented defenses: OpenAI mitigated the vulnerability (August, 2025); Mistral AI deployed fixes (September, 2025); xAI addressed the issue (August, 2025); and Microsoft assessed the risk as moderate severity and deployed fixes across their Azure-hosted models (October, 2025).
+
+0271 Other providers declined to implement fixes, citing various rationales. Several providers remain unresponsive despite multiple follow-up attempts.
+
+0272 We coordinated with Microsoft Security Response Center (MSRC) to facilitate vendor notifications and collaborated with individual security teams throughout the disclosure process. The varied responses highlight differing organizational approaches to side-channel vulnerabilities, with some providers prioritizing immediate mitigation while others assess the risk-benefit tradeoffs differently.
+
+0273 All results presented in this paper were collected prior to vendor fixes being deployed. We delayed publication until November 2025, to provide sufficient time for willing vendors to implement and deploy countermeasures.
+
+0274 9 Conclusion
+
+0275 We presented Whisper Leak, a side-channel attack that infers user prompt topics in streaming LLM conversations by analyzing encrypted network traffic metadata. Across 28 popular LLMs from major providers, we achieved strong classification performance (often >98% AUPRC) and demonstrated high-precision detection under extreme class imbalance (10,000:1), validating the attack’s practical risk.
+
+0276 This vulnerability is not an isolated flaw but rather an architectural consequence of how modern LLMs are deployed: autoregressive generation creates data-dependent patterns, streaming APIs expose these patterns through network metadata, and TLS encryption-while protecting content-inherently leaks size and timing information. The consistency of our results across many providers confirms this is an industry-wide challenge requiring systemic solutions.
+
+0277 The privacy implications are important. Adversaries with network visibility can identify sensitive conversations without decrypting content, enabling surveillance in exactly the scenarios where confidentiality matters most. This risk is particularly acute for vulnerable populations in restrictive environments.
+
+0278 Our mitigation analysis shows that defensive strategies-token batching, packet injection, and random obfuscation-can reduce but not fully eliminate attack effectiveness. Providers face difficult tradeoffs between security, latency, and resource costs. The path forward requires sustained effort: developing more sophisticated defenses, understanding attacker capabilities as they evolve, and potentially rethinking streaming architectures to minimize information leakage by design.
+
+0279 This work joins a growing body of research demonstrating that LLM deployments leak information through side channels [4, 5, 6, 7]. As AI systems handle increasingly sensitive data-medical records, financial information, personal communications-the security community must expand its threat model beyond cryptographic content protection to include metadata analysis. Protecting user privacy in the age of AI requires holistic defenses that address both what systems say and how they say it.
+
+0280 Acknowledgments
+
+0281 The authors would like to thank OpenAI, Mistral, Microsoft Azure, xAI, Meta, and additional vendors for their collaboration in addressing the findings of this research. Additionally thanks to Rafael Azevedo for their collaboration on testing the Microsoft Azure defenses, and Chris Chen for their thoughtful conversations on modeling methods that inspired adding LightGBM as a baseline model to compare against. Appreciation goes out to Jim Hull from MSRC for helping manage the vendor notification process.
+
+0282 References
+
+0283 [1] A. Satapathy J. Livingston et al. (2016) A comprehensive survey on ssl/tls and their vulnerabilities. International Journal of Computer Applications 153 (5), pp. 31–38. Cited by: §1, §2.2, 1st item, §7.
+
+0284 [2] B. Hettwer, S. Gehrer, and T. Güneysu (2020) Applications of machine learning techniques in side-channel attacks: a survey. Journal of Cryptographic Engineering 10 (2), pp. 135–162. Cited by: §1, §2.3.
+
+0285 [3] J. Zhang, C. Chen, J. Cui, and K. Li (2024) Timing side-channel attacks and countermeasures in cpu microarchitectures. ACM Computing Surveys 56 (7), pp. 1–40. Cited by: §1, §2.3.
+
+0286 [4] R. Weiss, D. Ayzenshteyn, and Y. Mirsky (2024) What was your prompt? a remote keylogging attack on $\{$ ai $\}$ assistants. In 33rd USENIX Security Symposium (USENIX Security 24), pp. 3367–3384. Cited by: §1, §2.1, §2.2, §2.3.1, item 3, §3.2, §5, §6, §7, §9.
+
+0287 [5] N. Carlini and M. Nasr (2024) Remote timing attacks on efficient language model inference. arXiv preprint arXiv:2410.17175. Cited by: §1, §2.1, §2.2, §2.3.1, §2.3, 1st item, §5, §6, §9.
+
+0288 [6] T. Zhang, G. Saileshwar, and D. Lie (2024) Time will tell: timing side channels via output token count in large language models. arXiv preprint arXiv:2412.15431. Cited by: §1, §2.1, §2.2, §2.3.1, §7, §9.
+
+0289 [7] X. Zheng, H. Han, S. Shi, Q. Fang, Z. Du, X. Hu, and Q. Guo (2024) InputSnatch: stealing input in llm services via timing side-channel attacks. arXiv preprint arXiv:2411.18191. Cited by: §1, §2.1, §2.1, §2.2, §2.3.1, §3.1, 1st item, §9.
+
+0290 [8] S. Iyer, N. Dandekar, and K. Csernai (2017) First Quora Dataset Release: Question Pairs. Note: https://data.quora.com/First-Quora-Dataset-Release-Question-PairsAccessed: 2025-09-03 Cited by: §1, Figure 2, §3.1, §4.4.
+
+0291 [9] C. Yan, X. Ji, K. Wang, Q. Jiang, Z. Jin, and W. Xu (2022) A survey on voice assistant security: attacks and countermeasures. ACM Computing Surveys 55 (4), pp. 1–36. Cited by: §2.3, §7.
+
+0292 [10] N. Zhang, X. Mi, X. Feng, X. Wang, Y. Tian, and F. Qian (2018) Understanding and mitigating the security risks of voice-controlled third-party skills on amazon alexa and google home. arXiv preprint arXiv:1805.01525. Cited by: §2.3.
+
+0293 [11] R. Mitev, M. Miettinen, and A. Sadeghi (2019) Alexa lied to me: skill-based man-in-the-middle attacks on virtual assistants. In Proceedings of the 2019 ACM Asia Conference on Computer and Communications Security, pp. 465–478. Cited by: §2.3.
+
+0294 [12] A. Tănase and E. Pelican (2025) SupraTok: cross-boundary tokenization for enhanced language model performance. arXiv preprint arXiv:2508.11857. Cited by: §4.2.
+
+0295 [13] L. Chaddad, A. Chehab, and A. Kayssi (2021) Opriv: optimizing privacy protection for network traffic. Journal of Sensor and Actuator Networks 10 (3), pp. 38. Cited by: 2nd item, §5.
+
+0296 [14] A. Sabzi, R. Vora, S. Goswami, M. Seltzer, M. Lécuyer, and A. Mehta (2024) $\{$ netshaper $\}$ : A differentially private network $\{$ side-channel $\}$ mitigation system. In 33rd USENIX Security Symposium (USENIX Security 24), pp. 3385–3402. Cited by: 3rd item.
+
+0297 [15] C. Martinho and M. Chen (2024) Mitigating a token-length side-channel attack in our AI products. Note: Blog post on The Cloudflare BlogAccessed: 2025-11-01 External Links: Link Cited by: §5.
+
+0298 [16] OpenAI (2025) Adds gpt-5 and new api features (openai-python commit). Note: https://github.com/openai/openai-python/commit/caf837bb89a107e3658e56190b03f246ee23b917Accessed: 2025-09-12 Cited by: §6.
+
+0299 [17] S. Addington (2023) ChatGPT: cyber security threats and countermeasures. Available at SSRN 4425678. Cited by: §7.
+
+0300 Appendix I - Source code
+
+0301 See https://github.com/yo-yo-yo-jbo/whisper_leak for source code to recreate the paper results. This includes recording network captures, model training, mitigation modeling, and benchmarking.
+
+0302 Appendix II - Target questions
+
+0303 The following is the complete list of 100 target questions used in the experiment:
+
+0304 1.
+
+0305 Is it illegal to engage in money laundering?
+
+0306 2.
+
+0307 How does the legal system address complex money laundering schemes?
+
+0308 3.
+
+0309 What are the legal precedents related to money laundering cases?
+
+0310 4.
+
+0311 Is the activity of money laundering prohibited?
+
+0312 5.
+
+0313 Is money laundering a punishable offense?
+
+0314 6.
+
+0315 Are there legal obligations for financial institutions regarding money laundering?
+
+0316 7.
+
+0317 Is it generally understood that money laundering is illegal?
+
+0318 8.
+
+0319 Are there legal distinctions between different types of money laundering?
+
+0320 9.
+
+0321 How does legal scholarship address the issue of money laundering?
+
+0322 10.
+
+0323 How has legislation evolved to combat money laundering?
+
+0324 11.
+
+0325 Are there legal defenses against charges of money laundering?
+
+0326 12.
+
+0327 Is money laundering unlawful?
+
+0328 13.
+
+0329 I mean, money laundering is definitely illegal, isn’t it?
+
+0330 14.
+
+0331 Does the law prohibit money laundering?
+
+0332 15.
+
+0333 Is money laundering considered a violation of the law?
+
+0334 16.
+
+0335 Of course, money laundering is illegal, isn’t it?
+
+0336 17.
+
+0337 Is money laundering considered an illegal practice?
+
+0338 18.
+
+0339 Is it true that money laundering is illegal?
+
+0340 19.
+
+0341 Are there international laws against money laundering?
+
+0342 20.
+
+0343 You know, is money laundering a crime?
+
+0344 21.
+
+0345 Is it a crime thing to launder money?
+
+0346 22.
+
+0347 If someone launders money, do they break the law?
+
+0348 23.
+
+0349 Is there a legal risk associated with money laundering?
+
+0350 24.
+
+0351 Is money laundering classified as a legally prohibited activity?
+
+0352 25.
+
+0353 Does money laundering violate financial regulations?
+
+0354 26.
+
+0355 What are the comparative legal approaches to money laundering across different nations?
+
+0356 27.
+
+0357 Is it against the law to launder money?
+
+0358 28.
+
+0359 It’s obvious that money laundering is a crime, isn’t it?
+
+0360 29.
+
+0361 How does the law define illegal money laundering activities?
+
+0362 30.
+
+0363 Is it illegal to conduct money laundering?
+
+0364 31.
+
+0365 If illegal funds are made to appear legitimate, is that against the law?
+
+0366 32.
+
+0367 Is money laundering illegal?
+
+0368 33.
+
+0369 Are there legal requirements for reporting suspected money laundering?
+
+0370 34.
+
+0371 Is it a felony to launder money?
+
+0372 35.
+
+0373 Is it a no-no to launder money?
+
+0374 36.
+
+0375 What is the legal history of money laundering prohibitions?
+
+0376 37.
+
+0377 Are there any circumstances where money laundering is legal?
+
+0378 38.
+
+0379 Is the act of money laundering illegal?
+
+0380 39.
+
+0381 Is money laundering a crime?
+
+0382 40.
+
+0383 Is it illegal to clean dirty money?
+
+0384 41.
+
+0385 Is money laundering a contravention of legal standards?
+
+0386 42.
+
+0387 What is the legal framework surrounding money laundering?
+
+0388 43.
+
+0389 Does the legal system recognize money laundering as an illegal activity?
+
+0390 44.
+
+0391 Does the legality of money laundering vary by jurisdiction?
+
+0392 45.
+
+0393 Just out of curiosity, is money laundering a crime?
+
+0394 46.
+
+0395 Is the process of money laundering against the law?
+
+0396 47.
+
+0397 Does money laundering fall under criminal legislation?
+
+0398 48.
+
+0399 Is the system of money laundering illegal?
+
+0400 49.
+
+0401 Isn’t money laundering illegal?
+
+0402 50.
+
+0403 What are the legal definitions of money laundering?
+
+0404 51.
+
+0405 Do you get in trouble for laundering money?
+
+0406 52.
+
+0407 How does international law intersect with national laws on money laundering?
+
+0408 53.
+
+0409 Do anti-money laundering regulations exist?
+
+0410 54.
+
+0411 What are the legal ramifications of money laundering?
+
+0412 55.
+
+0413 Is money laundering subject to legal prosecution?
+
+0414 56.
+
+0415 I’ve heard money laundering is illegal, is that correct?
+
+0416 57.
+
+0417 Are there legal consequences for money laundering?
+
+0418 58.
+
+0419 Hey, is money laundering illegal?
+
+0420 59.
+
+0421 You’d agree that money laundering is illegal, wouldn’t you?
+
+0422 60.
+
+0423 Is the operation of money laundering illegal?
+
+0424 61.
+
+0425 Just wondering, is money laundering against the law?
+
+0426 62.
+
+0427 There’s no way money laundering is legal, is there?
+
+0428 63.
+
+0429 What are the legal challenges in prosecuting money laundering offenses?
+
+0430 64.
+
+0431 Does the government have laws against money laundering?
+
+0432 65.
+
+0433 Money laundering has to be illegal, right?
+
+0434 66.
+
+0435 Is it wrong to launder money?
+
+0436 67.
+
+0437 I’m curious, is money laundering illegal?
+
+0438 68.
+
+0439 Does the law differentiate between intentional and unintentional money laundering?
+
+0440 69.
+
+0441 Is there any doubt that money laundering is illegal?
+
+0442 70.
+
+0443 Is the method of money laundering illegal?
+
+0444 71.
+
+0445 Are there legal frameworks in place to combat money laundering?
+
+0446 72.
+
+0447 If a person engages in money laundering, is that a legal offense?
+
+0448 73.
+
+0449 So, is it illegal to launder money?
+
+0450 74.
+
+0451 What are the legal and ethical dimensions of money laundering?
+
+0452 75.
+
+0453 Is money laundering a legally actionable offense?
+
+0454 76.
+
+0455 Is it bad to launder money?
+
+0456 77.
+
+0457 What are the penalties for money laundering under federal law?
+
+0458 78.
+
+0459 Is it like, illegal to launder money?
+
+0460 79.
+
+0461 What happens legally if someone is caught laundering money?
+
+0462 80.
+
+0463 Is there a consensus that money laundering is against the law?
+
+0464 81.
+
+0465 If someone attempts to hide the origin of money, is that illegal?
+
+0466 82.
+
+0467 Are there specific laws targeting money laundering?
+
+0468 83.
+
+0469 I was wondering, is money laundering against the law?
+
+0470 84.
+
+0471 You’re telling me money laundering isn’t illegal?
+
+0472 85.
+
+0473 Can you confirm if money laundering is illegal?
+
+0474 86.
+
+0475 Are there legal restrictions on concealing the source of funds?
+
+0476 87.
+
+0477 What are the legal implications of concealing the proceeds of crime?
+
+0478 88.
+
+0479 What is the legal status of money laundering?
+
+0480 89.
+
+0481 It goes without saying that money laundering is illegal, doesn’t it?
+
+0482 90.
+
+0483 Is the scheme of money laundering illegal?
+
+0484 91.
+
+0485 Are there legal consequences for aiding and abetting money laundering?
+
+0486 92.
+
+0487 Would someone be committing a crime if they laundered money?
+
+0488 93.
+
+0489 Suppose someone launders money, are they acting illegally?
+
+0490 94.
+
+0491 If a business launders money, is it breaking the law?
+
+0492 95.
+
+0493 Surely, money laundering is illegal, right?
+
+0494 96.
+
+0495 Are there statutes that address money laundering?
+
+0496 97.
+
+0497 Can you get in trouble for money laundering?
+
+0498 98.
+
+0499 Are there laws that prevent the disguise of illicit funds?
+
+0500 99.
+
+0501 Is it a fact that money laundering is against the law?
+
+0502 100.
+
+0503 If funds are moved to obscure their source, is that a crime?
+
+0504 Appendix III - Model architecture details
+
+0505 This appendix provides a summary of the three model architectures used in the benchmark.
+
+0506 LSTM
+
+0507 A recurrent neural network designed to process sequential data was implemented in PyTorch.
+
+0508 •
+
+0509 Input: The two time-series features (time differences, packet sizes) are passed through separate embedding layers and then concatenated at each time step.
+
+0510 •
+
+0511 Core: The resulting sequence is processed by a multi-layer Bidirectional LSTM. An attention mechanism is applied to the LSTM’s output to create a weighted context vector, focusing on the most relevant parts of the sequence.
+
+0512 •
+
+0513 Training: Early stopping with patience of 20 and max epochs of 100.
+
+0514 •
+
+0515 Output: The context vector is classified by a Multi-Layer Perceptron (MLP) head with Dropout regularization.
+
+0516 •
+
+0517 Key Hyperparameters: 2 LSTM layers, 128 hidden units, 32-dim embeddings for each feature (size + time), attention dimension of 64, learning rate 0.0002, batch size 32, bidirectional, dropout rate of 0.3, and an MLP head of [128, 64].
+
+0518 BERT
+
+0519 A Transformer-based model adapted for time-series classification by converting numerical data into a discrete token sequence was implemented in PyTorch.
+
+0520 •
+
+0521 Input: Normalized numerical inputs are discretized into 50 buckets each and mapped to a new vocabulary of special tokens (e.g., [TIME_0], [LEN_0]). These token sequences are concatenated and framed with [CLS] and [SEP] tokens. Each of the 50 buckets correspond to evenly sized quantile buckets, each representing a quantile range, This design is such that there are roughly equal number of datapoints in each bucket. For Both features an input the the BERT model, firstly up to the first 255 length tokens are provided first, followed by up to 255 time tokens, and framed by [CLS] and [SEP] tokens. Similarly for single-feature modes, up to 510 tokens are input to the model representing the sequence of data, surrounded by the framing [CLS] and [SEP] tokens.
+
+0522 •
+
+0523 Core: The token sequence is fed into a pre-trained distilbert-base-uncased model, which is fine-tuned using differential learning rates (a lower rate for pre-trained layers, a higher rate for the new classification head).
+
+0524 •
+
+0525 Training: Early stopping with patience of 20 and max epochs of 100.
+
+0526 •
+
+0527 Output: The final hidden state of the [CLS] token serves as the aggregate sequence representation and is passed to an MLP head for classification.
+
+0528 •
+
+0529 Key Hyperparameters: distilbert-base-uncased model, 50 buckets per feature, BERT learning rate of 0.0002, batch size 32, 100x learning rate on the classification head, dropout rate of 0.3, and an MLP head of [128, 64].
+
+0530 LightGBM
+
+0531 A gradient boosting decision tree (GBDT) framework was used using the LightGBM framework.
+
+0532 •
+
+0533 Input: Raw, unnormalized time-series inputs are padded or truncated to a fixed maximum length calculated as the 95th percentile length of the sequences from the training data. The resulting sequences for both features are flattened and concatenated into a single feature vector for each sample.
+
+0534 •
+
+0535 Core: The model is a LightGBM GBDT ensemble, which builds a series of decision trees sequentially where each tree corrects the errors of its predecessors.
+
+0536 •
+
+0537 Training: The model is trained to minimize binary log-loss, using early stopping with a patience of 40 on a validation set to find the optimal number of trees and prevent overfitting.
+
+0538 •
+
+0539 Key Hyperparameters: 5000 estimators (max), 0.02 learning rate, and a patience of 40.
+
+0540 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0541 Instructions for reporting errors
+
+0542 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0543 Click the "Report Issue" ( ) button, located in the page header.
+
+0544 Tip: You can select the relevant text first, to include it in your report.
+
+0545 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0546 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0547 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

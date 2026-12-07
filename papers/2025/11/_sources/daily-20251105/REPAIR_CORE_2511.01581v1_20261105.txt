@@ -1,0 +1,1200 @@
+
+
+
+ExplicitLM: Decoupling Knowledge from Parameters via Explicit Memory Banks
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+
+2.1 LLM architecture development
+
+2.2 Knowledge Editing and Updating
+
+
+3 Memory Bank
+
+
+3.1 Memory Theory
+
+3.2 Storage Architecture
+
+3.3 Knowledge Allocation Strategy
+
+3.4 Memory Retrieval Mechanism
+
+3.5 Joint Optimization Objective
+
+
+4 Experiments
+
+
+4.1 Dataset Construction
+
+4.2 Evaluation Task Design
+
+4.3 Comparison of Different Data Volumes
+
+4.4 Memory Bank Hit Rate Analysis
+
+4.5 Impact of Freeze Rate on Performance
+
+4.6 Impact of Perfect Retrieval on Model Performance
+
+
+5 Conclusion
+
+References
+
+A Appendix
+
+
+A.1 Reproducibility Statement
+
+A.2 AI Assistance Statement
+
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01581v1 [cs.AI] 03 Nov 2025
+
+
+
+ExplicitLM: Decoupling Knowledge from Parameters via Explicit Memory Banks
+
+
+Chengzhang Yu
+††thanks: Equal contribution.
+Affiliation: South China University of Technology
+
+Affiliation: Guangzhou, China
+
+  
+Zening Lu11footnotemark: 
+          1
+          
+          
+          
+        
+
+Affiliation: South China University of Technology
+
+Affiliation: Guangzhou, China
+
+  
+Chenyang Zheng
+
+Affiliation: South China University of Technology
+
+Affiliation: Guangzhou, China
+
+  
+Chiyue Wang
+
+Affiliation: South China University of Technology
+
+Affiliation: Guangzhou, China
+
+  
+Yiming Zhang
+
+Affiliation: University of Science and Technology of China
+
+Affiliation: Hefei Institutes of Physical Science
+
+Affiliation: Hefei, China
+
+  
+Zhanpeng Jin
+††thanks: Corresponding author.
+Affiliation: South China University of Technology
+
+Affiliation: Guangzhou, China
+
+Email: zjin@scut.edu.cn
+
+
+Abstract
+    
+
+Large language models (LLMs) universally suffer from knowledge staleness and lack of interpretability due to their implicit knowledge storage paradigm, where information is distributed across network parameters in an entangled, non-addressable manner. This fundamental limitation prevents targeted knowledge updates, verification of stored information, and understanding of model reasoning processes. We propose ExplicitLM, a novel architecture that fundamentally reimagines knowledge storage in language models through an explicit, interpretable memory bank system. Our key innovation introduces a million-scale external memory bank where each entry stores human-readable knowledge as token sequences, enabling direct inspection and modification of the model’s knowledge base. To efficiently access this massive repository, we design a differentiable two-stage retrieval mechanism that enables end-to-end training while maintaining discrete knowledge selection, combining efficient coarse-grained filtering with product key decomposition (reducing computational complexity from 𝒪⁡(N⋅|I|)\mathcal{O}(N\cdot|I|) to 𝒪⁡(N⋅|I|)\mathcal{O}(\sqrt{N}\cdot|I|)) and fine-grained similarity matching through Gumbel-Softmax. Drawing inspiration from dual-system cognitive theory, we partition knowledge into frozen explicit facts (20%) and learnable implicit patterns (80%), maintained through an Exponential Moving Average update strategy that ensures training stability. Extensive experiments demonstrate that ExplicitLM achieves up to 43.67% improvement in knowledge-intensive tasks compared to standard Transformers, with particularly pronounced gains in low-data regimes (3.62×\times improvement with 10k samples). Our analysis reveals strong correlations between memory retrieval success and task performance, with correctly predicted samples achieving 49% higher memory hit rates. Unlike traditional RAG systems with frozen retrieval components, our jointly optimized architecture demonstrates that interpretable, updatable language models can maintain competitive performance while providing unprecedented transparency into their knowledge utilization.
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Contemporary large language models (LLMs) universally suffer from knowledge staleness, with internally stored knowledge frozen at training completion Cheng et al. (2024); Singh et al. (2025). This temporal limitation creates a widening gap between static model knowledge and dynamic real-world information. Consider the U.S. presidency: Joe Biden served until January 2025, when Donald Trump assumed office. Models trained before this transition perpetually provide outdated answers, unable to reflect real-time changes. Post-training, this knowledge ossification accumulates across countless facts—political leadership, scientific discoveries, economic indicators, and technological standards—severely undermining model reliability in practical applications Mousavi et al. (2024). Knowledge updating thus emerges as critical: models require mechanisms to incorporate temporal factual changes to maintain utility and trustworthiness in real-world deployments.
+
+
+
+Current approaches to acquiring or updating external knowledge primarily rely on two paradigms: real-time querying through Model Context Protocol (MCP) toolsHou et al. (2025), or knowledge augmentation via Retrieval-Augmented Generation (RAG) techniquesLewis et al. (2020).However, MCP-based methods exhibit several critical limitations. First, real-time querying introduces substantial inference latency, degrading user experienceSingh et al. (2025). Second, dependency on external APIs compromises system robustnessLi et al. (2025).RAG techniques, though partially mitigating knowledge updating challenges, face persistent obstacles: the relevance between retrieved documents and queries remains difficult to ensure, the inherent misalignment between retrieval and generation objectives yields suboptimal performance, and the maintenance and updating of external knowledge bases incurs substantial engineering overheadSalemi & Zamani (2024). These limitations collectively motivate the need for more efficient and integrated approaches to knowledge acquisition and updating in language models.
+
+
+
+The fundamental barrier to direct manipulation of model-internal knowledge stems from the implicit knowledge storage paradigm in current language models. Research demonstrates that LLM knowledge is predominantly distributed across Feed-Forward Network (FFN) layers of the Transformer architectureGeva et al. (2021); Meng et al. (2022); Dai et al. (2022). Unlike traditional databases with discrete, addressable locations, each piece of LLM knowledge emerges from collective parameter interactions across all FFN layers, creating highly entangled representations that cannot be independently isolated or modified. This transforms knowledge update into a formidable challenge: modifying a single fact theoretically requires recalibrating weights throughout the entire network—a practically infeasible task risking catastrophic interference with other stored knowledge. This “black-box” nature prevents both verification of acquired knowledge and targeted correction of problematic content. During pre-training on massive corpora, models inevitably absorb misinformation, outdated content, or harmful materialPerełkiewicz & Poświata (2024), yet inability to precisely locate and excise such knowledge allows errors to persist and propagate through outputs, fundamentally undermining reliability and trustworthiness.
+
+
+
+More critically, implicit knowledge storage fundamentally impedes interpretability. When generating predictions, researchers cannot trace specific knowledge foundations underlying model reasoning. We cannot determine which facts inform reasoning nor verify reasoning step correctness. This opacity constrains understanding of model behavior and poses fundamental challenges to building trustworthy, interpretable AI systems. In high-reliability domains like medical diagnosisEnnab & Mcheick (2024) and legal consultationLatif (2025), this interpretability lack becomes a primary deployment barrier.
+
+
+
+Motivated by these observations, we propose a novel language model architecture incorporating an explicit memory bank. The central innovation involves the systematization of traditionally implicit knowledge into an explicit and interpretable management framework. By introducing accessible Memory Bank layers at each model layer, we enable dynamic retrieval and utilization of external knowledge while, more importantly, achieving transparent knowledge management. Our main contributions are summarized as follows:
+
+
+
+
+• 
+
+
+We propose an explicit knowledge storage architecture based on Memory Banks, enabling each knowledge entry in the model’s repository to be decoded into human-readable text format, fundamentally addressing the interpretability limitations of traditional models.
+
+
+• 
+
+
+We design a differentiable two-stage retrieval mechanism that combines discrete knowledge selection with continuous gradient flow, enabling end-to-end training of the memory-augmented architecture while maintaining retrievable interpretability and low computational cost.
+
+
+• 
+
+
+We propose ExplicitLM, a novel architecture that enables explicit retrieval and interpretation of model knowledge while achieving superior answer accuracy compared to standard Transformer baselines.
+
+
+
+
+
+
+
+2 Related Work
+
+
+
+
+2.1 LLM architecture development
+
+
+
+The evolution of large language model architectures began with BERT Devlin et al. (2019), which introduced bidirectional pre-training through masked language modeling, while GPT-2 Radford et al. () demonstrated the power of scaling autoregressive transformers. T5 Raffel et al. (2020) unified various NLP tasks into a text-to-text framework, and GPT-3 Brown et al. (2020) showed emergent few-shot learning capabilities at 175B parameters. Subsequent developments include PaLM Chowdhery et al. (2023) scaling to 540B parameters with improved training efficiency, LLaMA Touvron et al. (2023) achieving strong performance with smaller models through careful data curation, and GPT-4 Achiam et al. (2023) advancing multimodal capabilities. Recent architectural innovations have explored alternatives to standard transformers: RWKV Peng et al. (2023) combines RNN efficiency with transformer-level performance through linear attention mechanisms, Mamba Gu & Dao (2023) leverages selective state space models for efficient long-context modeling with linear complexity, while Mixtral Jiang et al. (2024) employs sparse mixture-of-experts for improved parameter efficiency.
+
+
+
+
+
+2.2 Knowledge Editing and Updating
+
+
+
+Knowledge editing in large language models to eliminate errors remains an emerging research area, with existing approaches divided into parameter-efficient and parameter-augmented methods. Parameter-efficient approaches focus on updating knowledge without additional parameters: Li et al. (2023) introduces KAFT (Knowledge-Augmented Fine-Tuning), a data augmentation strategy incorporating diverse contexts (relevant, irrelevant, and counterfactual) for fine-tuning to reduce knowledge errors, while Onoe et al. (2023) constructs datasets to evaluate whether different methods can successfully inject specific facts and enable reasoning based on them. Parameter-augmented methods introduce additional components: Dong et al. (2022) employs CaliNet, training key-value calibration memory slots with similar architecture to FFN but smaller intermediate dimensions; Wang et al. (2024) embeds memory pools containing compressed knowledge tokens at each layer with update functions, though lacking interpretability; Mitchell et al. (2022) prepends a knowledge classifier to existing models, routing queries to either an explicitly stored and updatable database with a specialized model or the standard LLM, achieving explicit storage but sacrificing end-to-end neural architecture coherence.
+
+
+
+
+
+
+3 Memory Bank
+
+
+
+
+3.1 Memory Theory
+
+
+
+Drawing from dual-system cognitive theory Gowda et al. (2025), we partition language model knowledge into two distinct yet complementary phases analogous to human procedural-declarative memory dichotomy.
+
+
+
+Implicit Knowledge: This encompasses linguistic grammar rules, syntactic structures, and semantic associations that resist explicit formalization. Examples include nuanced aspects of human expression patterns and implicit connections between complex concepts that emerge from cultural and contextual understanding. Such knowledge exhibits high abstraction and ambiguity, necessitating statistical learning from large-scale data.
+
+
+
+Explicit Knowledge: This comprises factual knowledge, entity relationships, and time-sensitive information amenable to explicit representation. Examples include ”The President of the United States is Trump” (not Biden) and ”The Eiffel Tower stands 324 meters tall.” Such knowledge possesses clear truth conditions and update requirements, making it suitable for storage in editable memory banks.
+
+
+
+This dual-system design offers distinct advantages: implicit knowledge, acquired through deep learning, ensures robust language understanding and generation capabilities; explicit knowledge, through structured storage, enables interpretability and updatability. The synergistic integration of both systems enables models to maintain powerful linguistic capabilities while flexibly managing and updating factual knowledge.
+
+
+Figure 1: Overall architecture of ExplicitLM. The blue region shows the multi-layer transformer blocks. The gray region represents the shared Memory Bank accessed by all layers, where each layer can retrieve knowledge via the Memory Retrieval Mechanism (Section 3.4) from Explicit Knowledge (green) or Implicit Knowledge (yellow) partitions. The orange region shows a sample knowledge entry from the Memory Bank—a sequence of token indices of length LL directly convertible to human-readable text.
+
+
+
+
+
+3.2 Storage Architecture
+
+
+
+Let ℳ⊆ℤ1×L,|M|=N\mathcal{M}\subseteq\mathbb{Z}^{1\times L},|M|=N
+denote our Memory Bank tensor, where N=106N=10^{6} represents the knowledge capacity and L=16L=16 denotes the maximum sequence length. Each entry 𝐦i∈ℳ\mathbf{m}_{i}\in\mathcal{M} stores a discrete knowledge unit as token indices, with elements mi​j∈𝒱m_{ij}\in\mathcal{V}, where 𝒱\mathcal{V} is codebook.
+
+
+
+We employ a tokenizer-based bidirectional mapping scheme. The encoding function Tokenize:𝒮→ℤ1×L\text{Tokenize}:\mathcal{S}\rightarrow\mathbb{Z}^{1\times L} converts knowledge strings s∈𝒮s\in\mathcal{S} to token indices for storage: 𝐦i=Tokenize​(si)=[t1(i),t2(i),…,tL(i)]\mathbf{m}_{i}=\text{Tokenize}(s_{i})=[t_{1}^{(i)},t_{2}^{(i)},...,t_{L}^{(i)}] where tj(i)∈𝒱t_{j}^{(i)}\in\mathcal{V}. During retrieval, the embedding function Embed:ℤ1×L→ℝd×L\text{Embed}:\mathbb{Z}^{1\times L}\rightarrow\mathbb{R}^{d\times L} transforms stored indices back to semantic representations: 𝐄i=Embed​(𝐦i)=[𝐞t1(i),𝐞t2(i),…,𝐞tL(i)]\mathbf{E}_{i}=\text{Embed}(\mathbf{m}_{i})=[\mathbf{e}_{t_{1}^{(i)}},\mathbf{e}_{t_{2}^{(i)}},...,\mathbf{e}_{t_{L}^{(i)}}], where 𝐞tj(i)∈ℝd\mathbf{e}_{{t_{j}}^{(i)}}\in\mathbb{R}^{d}.
+
+
+
+
+
+3.3 Knowledge Allocation Strategy
+
+
+
+Given the memory constraint |ℳ|=N|\mathcal{M}|=N, our approach maintains a fixed-capacity knowledge repository throughout the model’s lifecycle. This design choice ensures predictable memory consumption and eliminates the computational overhead associated with dynamic memory allocation. To effectively utilize this fixed capacity while preserving essential linguistic knowledge, we introduce a partitioning scheme that divides the memory bank into two disjoint subsets: ℳ=ℳf∪ℳu\mathcal{M}=\mathcal{M}_{f}\cup\mathcal{M}_{u} where ℳf∩ℳu=∅\mathcal{M}_{f}\cap\mathcal{M}_{u}=\emptyset. The partition is controlled by a freeze rate parameter ρ∈[0,1]\rho\in[0,1], which determines the proportion of memory allocated to each subset.
+
+
+
+The frozen knowledge subset ℳf\mathcal{M}_{f} with cardinality |ℳf|=ρ​N|\mathcal{M}_{f}|=\rho N (we empirically set ρ=0.2\rho=0.2 as default) is designated for storing explicit knowledge that can be precisely formulated and verified. During initialization, this subset is populated with curated factual information such as entity relationships, geographical facts, and time-sensitive data that require accurate representation. The explicit nature of this knowledge allows for direct injection of verified information into the memory bank, ensuring factual accuracy from the outset. These entries remain immutable during training to preserve the integrity of the pre-verified knowledge base. Conversely, the updatable knowledge subset ℳu\mathcal{M}_{u} with cardinality |ℳu|=(1−ρ)​N|\mathcal{M}_{u}|=(1-\rho)N is allocated for implicit knowledge that the model must discover through training. This subset captures linguistic regularities, syntactic patterns, and semantic associations that emerge from statistical learning over large-scale text corpora. The model autonomously determines which grammatical structures and language patterns warrant storage in this dynamic portion of the memory bank. The in-place substitution mechanism maintains the invariant |ℳ(t)|=N|\mathcal{M}^{(t)}|=N for all time steps tt, as updates neither insert new entries nor delete existing ones, thereby preserving constant memory footprint and eliminating the complexity associated with dynamic memory management operations.
+
+
+
+To address the gradient discontinuity issue that arises from direct overwriting of knowledge entries in ℳu\mathcal{M}_{u}, we adopt the Exponential Moving Average (EMA) technique from Vector Quantized Variational Autoencoders (VQ-VAE) Van Den Oord et al. (2017), originally developed for codebook updates. Rather than performing abrupt replacements, the EMA mechanism enables progressive updates that maintain training stability. Specifically, for each knowledge entry 𝐦i∈ℳu\mathbf{m}_{i}\in\mathcal{M}_{u}, we maintain dynamic statistics that allow smooth transitions between old and new knowledge representations. The update rule assigns higher weights to newer information while preserving continuity with existing knowledge, enabling the memory bank to adapt to evolving encoder outputs without introducing disruptive oscillations. This approach effectively circumvents the non-differentiability inherent in discrete quantization operations, while simultaneously improving both the utilization rate of knowledge entries and the overall reconstruction quality of the stored information.
+
+
+
+
+
+3.4 Memory Retrieval Mechanism
+
+
+
+We propose a hierarchical two-stage retrieval strategy for efficient access to million-scale entries.
+
+
+Figure 2: ExplicitLM architecture with memory retrieval mechanism. In Stage 1, both query and key vectors are partitioned along the embedding dimension into two components for efficient retrieval. In Stage 2, cosine similarity is computed between the query and candidate knowledge entries, with the highest-scoring entry selected for retrieval.
+
+
+
+Stage 1: Key-value Filtering. Following Million ExpertsHe (2024), we assign product keys 𝐊:={ki}i=1N⊂ℝd\mathbf{K}:=\{k_{i}\}_{i=1}^{N}\subset\mathbb{R}^{d} to knowledge entries, with query network qq mapping input xx to query q⁡(x)q(x). This stage generates a candidate set II by retrieving the most relevant entries based on query-key similarities: I=top-​I​-indices​({q​(x)⊤​k∣k∈𝐊})I=\text{top-}I\text{-indices}\!\left(\{\,q(x)^{\top}k\mid k\in\mathbf{K}\,\}\right),
+where top-​I​-indices\text{top-}I\text{-indices} denotes the operator that selects the indices of the top-II elements from 𝐊\mathbf{K}, yielding a candidate set with cardinality |I||I|. To address computational complexity at N≥106N\geq 10^{6}, we decompose keys using Cartesian products: 𝐊={[c;c′]∣c∈𝐂,c′∈𝐂′}\mathbf{K}=\{[c;c^{\prime}]\mid c\in\mathbf{C},c^{\prime}\in\mathbf{C}^{\prime}\} where 𝐂,𝐂′⊂ℝd/2\mathbf{C},\mathbf{C}^{\prime}\subset\mathbb{R}^{d/2} with |𝐂|=|𝐂′|=N|\mathbf{C}|=|\mathbf{C}^{\prime}|=\sqrt{N}, reducing complexity from 𝒪⁡(N⋅|I|)\mathcal{O}(N\cdot|I|) to 𝒪⁡(N⋅|I|)\mathcal{O}(\sqrt{N}\cdot|I|),where |I|≪N|I|\ll\sqrt{N}.
+
+
+
+Stage 2: Similarity Selection. For candidates i∈Ii\in I, we compute cosine similarities c​si=cos⁡(q⁡(x),ki)cs_{i}=\cos\left(q(x),k_{i}\right) and apply Gumbel-Softmax for differentiable selection:
+
+
+
+
+
+
+
+pi=exp⁡((c​si+gi)/τ)∑j∈Iexp⁡((c​sj+gj)/τ)p_{i}=\frac{\exp\left(\left(cs_{i}+g_{i}\right)/\tau\right)}{\sum_{j\in I}\exp\left(\left(cs_{j}+g_{j}\right)/\tau\right)}
+
+(1)
+
+
+
+
+where gi=−log⁡(−log⁡(ϵi))g_{i}=-\log\left(-\log\left(\epsilon_{i}\right)\right) with ϵi∼Uniform⁡(0,1)\epsilon_{i}\sim\operatorname{Uniform}(0,1) and temperature τ\tau. The straight-through estimator enables gradient flow: forward pass selects 𝐦selected =𝐦i^\mathbf{m}_{\text{selected }}=\mathbf{m}_{\hat{i}} where i^=arg⁡maxi⁡pi\hat{i}=\arg\max_{i}p_{i}, while backward pass uses soft weights ∂ℒ∂q⁡(x)=∑i∈Ipi​∂ℒ∂𝐦i\frac{\partial\mathcal{L}}{\partial q(x)}=\sum_{i\in I}p_{i}\frac{\partial\mathcal{L}}{\partial\mathbf{m}_{i}}, maintaining discrete selection while ensuring end-to-end differentiability for retrieved knowledge 𝐦selected ∈ℳ\mathbf{m}_{\text{selected }}\in\mathcal{M}.
+
+
+
+Unlike traditional RAG systems that rely on frozen retrieval components, our mechanism enables joint optimization of retrieval and generation through differentiable selection, allowing the model to learn task-specific retrieval patterns during training.
+
+
+
+
+
+3.5 Joint Optimization Objective
+
+
+
+We design a multi-task learning framework that jointly optimizes three complementary losses to balance language modeling capability with effective memory retrieval.
+
+
+
+Language Modeling Loss. Following standard practice, we minimize cross-entropy between predicted and ground-truth distributions. For sequence 𝐱=(x1,…,xT)\mathbf{x}=(x_{1},\ldots,x_{T}) with vocabulary 𝒱\mathcal{V} of size VV:
+
+
+
+
+
+ℒCE=−1T∑t=1Tlogp(xt|x<t,ℳ)\mathcal{L}_{\text{CE}}=-\frac{1}{T}\sum_{t=1}^{T}\log p(x_{t}|x_{<t},\mathcal{M})
+
+(2)
+
+
+where p⁡(xt|x<t,ℳ)p(x_{t}|x_{<t},\mathcal{M}) denotes the model’s predicted probability conditioned on context x<tx_{<t} and retrieved memories from ℳ\mathcal{M}.
+
+
+
+Memory Relevance Loss. To ensure semantic alignment between queries and retrieved memories, we maximize weighted cosine similarities. Given query q⁡(x)∈ℝdq(x)\in\mathbb{R}^{d} and retrieved candidates {𝐄i}i=1|I|\{\mathbf{E}_{i}\}_{i=1}^{|I|} with selection weights {pi}i=1|I|\{p_{i}\}_{i=1}^{|I|} from Gumbel-Softmax:
+
+
+
+
+
+ℒsim=−𝔼𝐱∼𝒟​[∑i=1|I|pi⋅q​(𝐱)T​𝐄i‖q⁡(𝐱)‖2​‖𝐄i‖2]\mathcal{L}_{\text{sim}}=-\mathbb{E}_{\mathbf{x}\sim\mathcal{D}}\left[\sum_{i=1}^{|I|}p_{i}\cdot\frac{q(\mathbf{x})^{T}\mathbf{E}_{i}}{\|q(\mathbf{x})\|_{2}\|\mathbf{E}_{i}\|_{2}}\right]
+
+(3)
+
+
+This loss guides the model toward selecting contextually relevant memories by reinforcing high-similarity retrievals.
+
+
+
+Memory Diversity Loss. To prevent retrieval collapse into local regions and expand semantic coverage, we minimize pairwise similarities among the candidates. Let 𝐄^i=𝐄i/‖𝐄i‖2\hat{\mathbf{E}}_{i}=\mathbf{E}_{i}/\|\mathbf{E}_{i}\|_{2} denote normalized embeddings:
+
+
+
+
+
+ℒdiv=2|I|​(|I|−1)​∑i=1|I|∑j=1,j≠i|I|c​s​(𝐄^i,𝐄^j)\mathcal{L}_{\text{div}}=\frac{2}{|I|(|I|-1)}\sum_{i=1}^{|I|}\sum_{j=1,j\neq i}^{|I|}cs({\hat{\mathbf{E}}}_{i},\hat{\mathbf{E}}_{j})
+
+(4)
+
+
+This regularization encourages exploration across diverse memory regions, preventing locally optimal retrieval patterns while maintaining relevance through balanced optimization.
+
+
+
+The final objective combines all losses: ℒtotal=ℒCE+λsim​ℒsim+λdiv​ℒdiv\mathcal{L}_{\text{total}}=\mathcal{L}_{\text{CE}}+\lambda_{\text{sim}}\mathcal{L}_{\text{sim}}+\lambda_{\text{div}}\mathcal{L}_{\text{div}}. This joint optimization ensures: (1) accurate next-token prediction through ℒCE\mathcal{L}_{\text{CE}}, (2) semantically coherent retrieval via ℒsim\mathcal{L}_{\text{sim}}, and (3) diverse memory exploration through ℒdiv\mathcal{L}_{\text{div}}, yielding an end-to-end trainable knowledge-augmented architecture where memory retrieval and language modeling are deeply integrated.
+
+
+
+
+
+
+4 Experiments
+
+
+
+
+4.1 Dataset Construction
+
+
+
+We construct a 10M-entry multi-source pretraining corpus with strategic sampling ratios optimized for knowledge diversity: Wikipedia: Structured encyclopedic knowledge annotated with entity triplets for explicit knowledge graph extraction. These entries form the exclusive source for Memory Bank initialization ℳ⊆ℤ1×L\mathcal{M}\subseteq\mathbb{Z}^{1\times L}, selected based on knowledge density metrics and factual reliability scores. Project Gutenberg: Literary and historical texts providing formal language patterns and narrative structures spanning multiple centuries. OpenWebText: Contemporary web text capturing modern linguistic phenomena and informal discourse patterns.
+
+
+
+Each entry maintains a unique identifier for provenance tracking. The Memory Bank entries 𝐦i\mathbf{m}_{i} are mapped to source UUIDs, enabling systematic knowledge updates and verification. Selection criteria prioritize: (i) token-level information density, (ii) factual accuracy via cross-reference validation, and (iii) domain coverage measured by entity distribution.
+
+
+
+
+
+4.2 Evaluation Task Design
+
+
+
+We design three complementary tasks to evaluate knowledge utilization from Memory Bank ℳ\mathcal{M}: (i) Object Prediction: Given subject-predicate pairs from knowledge entries 𝐦i∈ℳ\mathbf{m}_{i}\in\mathcal{M}, predict correct object tokens tj​it_{ji} from candidate set. Accuracy measures entity relationship understanding with 5 distractors in ℝd\mathbb{R}^{d} space. (ii) Relation Reasoning: Given entity token pairs (tj​i,tk​i)(t_{ji},t_{ki}) from 𝐦i\mathbf{m}_{i}, infer their semantic relationship. This probes compositional reasoning over stored knowledge structures in ℳ\mathcal{M}. (iii) Fact Verification: Binary classification of statements derived from memory bank domain. Negative samples generated via token substitution at indices mi,jm_{i,j} maintain 50:5050:50 class balance. Data partitioning leverages freeze partition: test samples derive exclusively from frozen entries ℳf\mathcal{M}_{f} where |ℳf|=ρ​N|\mathcal{M}_{f}|=\rho N, while training excludes all tokens from 𝐦i∈ℳf{\mathbf{m}_{i}}{\in\mathcal{M}_{f}}. This strict disjoint constraint between ℳf\mathcal{M}_{f} and training data prevents memorization-based evaluation inflation.
+
+
+
+
+
+4.3 Comparison of Different Data Volumes
+
+
+
+To systematically evaluate the efficacy of our memory-augmented architecture, we conduct controlled experiments across varying supervised fine-tuning (SFT) data volumes. Both our model and the baseline Transformer undergo identical optimization procedures, with performance assessed on the three tasks defined in Section 4.2. The baseline represents a standard Transformer architecture without memory augmentation, enabling direct attribution of performance gains to our proposed Memory Bank mechanism.
+
+
+Table 1: Performance comparison between baseline Transformer and our memory-augmented model across different SFT data volumes. Results show accuracy (%) on three knowledge-intensive tasks.
+
+
+
+
+Data Volume
+Model
+Object Prediction
+Relation Reasoning
+Fact Verification
+
+
+
+
+10k
+Baseline
+7.86%
+38.27%
+61.71%
+
+
+Ours
+28.42%   ↑\uparrow20.56%
+70.02%   ↑\uparrow31.75%
+66.03%   ↑\uparrow4.32%
+
+
+25k
+Baseline
+22.16%
+79.99%
+71.49%
+
+
+Ours
+63.12%   ↑\uparrow40.96%
+87.85%   ↑\uparrow7.86%
+79.79%   ↑\uparrow8.33%
+
+
+50k
+Baseline
+30.23%
+83.80%
+83.34%
+
+
+Ours
+73.90%   ↑\uparrow43.67%
+90.41%   ↑\uparrow6.61%
+86.25%   ↑\uparrow2.91%
+
+
+75k
+Baseline
+40.64%
+87.66%
+86.40%
+
+
+Ours
+79.76%   ↑\uparrow39.12%
+92.12%   ↑\uparrow4.46%
+88.74%   ↑\uparrow2.34%
+
+
+100k
+Baseline
+56.80%
+91.91%
+88.92%
+
+
+Ours
+80.94%   ↑\uparrow24.14%
+92.73%   ↑\uparrow0.82%
+89.75%   ↑\uparrow0.83%
+
+
+
+
+
+The experimental results reveal pronounced performance advantages in low-data regimes. At 10k training samples, our model achieves 3.62× improvement in Object Prediction and 1.83× improvement in Relation Reasoning compared to the baseline. This substantial gap demonstrates that explicit memory retrieval from ℳ\mathcal{M} effectively compensates for limited training exposure, particularly for tasks requiring precise entity-level knowledge recall. The Object Prediction task, which directly queries stored triplets from memory entries 𝐦i\mathbf{m}_{i}, exhibits the most consistent improvements across all data scales (24.14% at 100k samples), validating our retrieval mechanism’s effectiveness in accessing specific tokens tj​it_{ji} from the Memory Bank.
+
+
+
+
+
+4.4 Memory Bank Hit Rate Analysis
+
+
+
+To empirically validate the effectiveness of our Memory Bank retrieval mechanism, we conduct a fine-grained analysis of layer-wise memory access patterns. Using models trained with varying data volumes from Section 1, we examine the correlation between successful memory retrieval and task performance on Relation Reasoning. For each forward pass, we track whether the retrieval mechanism successfully matches relevant entries from ℳ\mathcal{M} at each transformer layer, providing insights into how different layers utilize external memory.
+
+
+Figure 3: Layer-wise memory hit rates for Relation Reasoning across varying training data volumes. Semi-transparent regions indicate hit rates for correctly predicted samples, while opaque regions show hit rates for incorrect predictions. Red annotations display the hit rate differential between correct and incorrect predictions at each layer.
+
+
+
+The aggregate hit rates reveal a strong correlation between memory access success and prediction accuracy. Models trained on 100k, 50k, 25k, 10k, and 5k samples achieve overall hit rates of 71%, 65%, 66%, 71%, and 71% respectively for correctly answered samples, where a sample is considered to have ”hit” if at least one layer successfully retrieves relevant memory. In stark contrast, incorrectly answered samples exhibit substantially lower hit rates of 23%, 21%, 21%, 22%, and 37% respectively. This 3× differential in hit rates between correct and incorrect predictions empirically confirms that successful memory retrieval directly contributes to task performance.
+
+
+
+Figure 3 presents the layer-wise decomposition of hit rates, revealing distinct retrieval patterns across the network depth. Both correct and incorrect samples exhibit elevated hit rates at layers L1 and L3, suggesting these layers serve as critical junctures for knowledge integration. The consistency of this pattern across different training data volumes indicates an emergent specialization in the network architecture, where specific layers develop stronger affinity for external memory access.
+
+
+
+
+
+4.5 Impact of Freeze Rate on Performance
+
+
+
+To investigate freeze rate parameter ρ\rho effects on model performance, we conduct systematic experiments varying ρ\rho while maintaining other hyperparameters constant. The freeze rate controls partition between frozen knowledge ℳf\mathcal{M}_{f} and updatable knowledge ℳu\mathcal{M}_{u}, with |ℳf|=ρ​N|\mathcal{M}_{f}|=\rho N and |ℳu|=(1−ρ)​N|\mathcal{M}_{u}|=(1-\rho)N. We evaluate performance on Relation Reasoning across different training data volumes to understand how explicit-implicit knowledge balance affects learning dynamics.
+
+
+Figure 4: Performance comparison across different freeze rates. The bar chart shows accuracy values under various experimental conditions with different training set sizes. The line plot indicates the relative performance improvement (in percentage) of our method compared to the baseline at different freeze rates for each training set size.
+
+
+
+Figure 4 demonstrates that our memory-augmented architecture consistently outperforms the baseline across all freeze rate configurations. Most pronounced improvements emerge in low-data regimes: with 10k training samples, our method achieves minimum 83% improvement regardless of ρ\rho, highlighting Memory Bank mechanism robustness to hyperparameter selection. Even at 100k samples where baseline reaches 91.91% accuracy, our approach maintains 0.3%-3.3% improvements, confirming explicit memory benefits persist when parametric learning approaches saturation.
+
+
+
+The freeze rate-performance relationship exhibits non-monotonic patterns, with optimal performance at ρ=0.4\rho=0.4 across most training set sizes. This peak suggests critical balance between explicit knowledge preservation in ℳf\mathcal{M}_{f} and implicit knowledge adaptation in ℳu\mathcal{M}_{u}. Lower freeze rates (ρ<0.4\rho<0.4) potentially compromise core linguistic knowledge stability, allowing excessive updates corrupting fundamental representations. Higher freeze rates (ρ>0.4\rho>0.4) restrict model capacity to incorporate task-specific patterns through gradient-based learning, limiting domain-specific adaptation. This trade-off validates our architectural design where frozen entries preserve high-fidelity factual knowledge while updatable entries accommodate evolving linguistic patterns, with optimal partition emerging empirically at approximately 40% frozen knowledge allocation.
+
+
+
+
+
+4.6 Impact of Perfect Retrieval on Model Performance
+
+
+
+To quantify the potential performance gains from improved retrieval accuracy, we conduct controlled experiments comparing autonomous retrieval (Retain) against surgical replacement (Replace) of retrieval results. Based on the critical layers identified in Section 4.5, we intervene at layers L1 and L3 by replacing the top-ranked candidate from the 16 retrieved entries with the oracle knowledge entry most relevant to the correct answer. This experimental design isolates the effect of retrieval quality from other architectural components, providing an upper bound on performance improvements achievable through enhanced retrieval mechanisms.
+
+
+Table 2: Accuracy comparison between autonomous retrieval (Retain) and surgical replacement of retrieval results at specific layers (Replace) to evaluate the impact of perfect retrieval on model performance.
+
+
+
+
+Data Volume
+Model
+Object Prediction
+Relation Reasoning
+Fact Verification
+
+
+
+
+50k
+Retain
+70.87%
+89.87%
+85.12%
+
+
+Replace
+74.49%   ↑\uparrow3.62%
+92.12%   ↑\uparrow2.25%
+87.24%   ↑\uparrow2.12%
+
+
+75k
+Retain
+77.12%
+90.25%
+88.00%
+
+
+Replace
+79.85%   ↑\uparrow2.73%
+91.87%   ↑\uparrow1.62%
+90.25%   ↑\uparrow2.25%
+
+
+100k
+Retain
+79.12%
+90.50%
+90.37%
+
+
+Replace
+81.00%   ↑\uparrow1.88%
+92.25%   ↑\uparrow1.75%
+91.12%   ↑\uparrow0.75%
+
+
+
+
+
+Table 2 demonstrates consistent improvements across all tasks when perfect retrieval is guaranteed, with an average accuracy gain of 2.11 percentage points. The Object Prediction task exhibits the largest improvements (3.62% at 50k samples), consistent with its direct dependence on retrieving specific factual entries from ℳ\mathcal{M}. This task directly queries token sequences 𝐦i\mathbf{m}_{i} for entity relationships, making it most sensitive to retrieval precision. Relation Reasoning shows moderate gains (2.25% at 50k, 1.75% at 100k), suggesting that compositional reasoning benefits from accurate knowledge retrieval but also relies on learned transformations within the network. The diminishing returns observed at larger training volumes (100k samples) indicate that models with more extensive training develop compensatory mechanisms for imperfect retrieval. The average improvement decreases from 2.66% at 50k samples to 1.46% at 100k samples, suggesting that larger training sets enable the model to learn robust representations that partially mitigate retrieval errors.
+
+
+
+
+
+
+5 Conclusion
+
+
+
+We presented ExplicitLM, a novel language model architecture that fundamentally transforms knowledge storage from implicit distributed representations to an explicit, interpretable Memory Bank system. Our approach addresses critical LLM limitations—knowledge staleness, lack of interpretability, and update difficulties—by introducing dual-system design partitioning knowledge into frozen explicit entries and updatable implicit components. Comprehensive experiments demonstrated that ExplicitLM consistently outperforms baseline Transformers across knowledge-intensive tasks, with 20−40%20-40\% improvements in low-data regimes and maintained advantages at scale. Layer-wise hit rate analysis confirmed successful memory retrieval directly correlates with prediction accuracy, validating our two-stage differentiable retrieval mechanism. While current implementation requires manual curation of explicit knowledge entries, this limitation points to promising future directions: developing mechanisms to automatically extract and update explicit knowledge from training data while preserving human readability and interpretability. Such advances would enable models to continuously expand verifiable knowledge bases during training, combining statistical learning benefits with transparent, editable knowledge management—crucial for building trustworthy, maintainable AI systems for real-world deployment.
+
+
+
+
+
+References
+
+
+      
+
+Achiam et al. (2023)
+
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.
+
+
+Gpt-4 technical report.
+
+
+arXiv preprint arXiv:2303.08774, 2023.
+
+
+      
+
+Brown et al. (2020)
+
+Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, et al.
+
+
+Language models are few-shot learners.
+
+
+Advances in neural information processing systems, 33:1877–1901, 2020.
+
+
+      
+
+Cheng et al. (2024)
+
+Jeffrey Cheng, Marc Marone, Orion Weller, Dawn Lawrie, Daniel Khashabi, and Benjamin Van Durme.
+
+
+Dated data: Tracing knowledge cutoffs in large language models.
+
+
+arXiv preprint arXiv:2403.12958, 2024.
+
+
+      
+
+Chowdhery et al. (2023)
+
+Aakanksha Chowdhery, Sharan Narang, Jacob Devlin, Maarten Bosma, Gaurav Mishra, Adam Roberts, Paul Barham, Hyung Won Chung, Charles Sutton, Sebastian Gehrmann, et al.
+
+
+Palm: Scaling language modeling with pathways.
+
+
+Journal of Machine Learning Research, 24(240):1–113, 2023.
+
+
+      
+
+Dai et al. (2022)
+
+Damai Dai, Li Dong, Yaru Hao, Zhifang Sui, Baobao Chang, and Furu Wei.
+
+
+Knowledge neurons in pretrained transformers.
+
+
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp.  8493–8502, 2022.
+
+
+      
+
+Devlin et al. (2019)
+
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova.
+
+
+Bert: Pre-training of deep bidirectional transformers for language understanding.
+
+
+In Proceedings of the 2019 conference of the North American chapter of the association for computational linguistics: human language technologies, volume 1 (long and short papers), pp.  4171–4186, 2019.
+
+
+      
+
+Dong et al. (2022)
+
+Qingxiu Dong, Damai Dai, Yifan Song, Jingjing Xu, Zhifang Sui, and Lei Li.
+
+
+Calibrating factual knowledge in pretrained language models.
+
+
+In Findings of the Association for Computational Linguistics: EMNLP 2022, pp.  5937–5947, 2022.
+
+
+      
+
+Ennab & Mcheick (2024)
+
+Mohammad Ennab and Hamid Mcheick.
+
+
+Enhancing interpretability and accuracy of ai models in healthcare: a comprehensive review on challenges and future directions.
+
+
+Frontiers in Robotics and AI, 11:1444763, 2024.
+
+
+      
+
+Geva et al. (2021)
+
+Mor Geva, Roei Schuster, Jonathan Berant, and Omer Levy.
+
+
+Transformer feed-forward layers are key-value memories.
+
+
+In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing, pp.  5484–5495, 2021.
+
+
+      
+
+Gowda et al. (2025)
+
+Shruthi Gowda, Bahram Zonooz, and Elahe Arani.
+
+
+Dual cognitive architecture: Incorporating biases and multi-memory systems for lifelong learning.
+
+
+Transactions on Machine Learning Research, 2025.
+
+
+      
+
+Gu & Dao (2023)
+
+Albert Gu and Tri Dao.
+
+
+Mamba: Linear-time sequence modeling with selective state spaces.
+
+
+arXiv preprint arXiv:2312.00752, 2023.
+
+
+      
+
+He (2024)
+
+Xu Owen He.
+
+
+Mixture of a million experts.
+
+
+arXiv preprint arXiv:2407.04153, 2024.
+
+
+      
+
+Hou et al. (2025)
+
+Xinyi Hou, Yanjie Zhao, Shenao Wang, and Haoyu Wang.
+
+
+Model context protocol (mcp): Landscape, security threats, and future research directions.
+
+
+arXiv preprint arXiv:2503.23278, 2025.
+
+
+      
+
+Jiang et al. (2024)
+
+Albert Q Jiang, Alexandre Sablayrolles, Antoine Roux, Arthur Mensch, Blanche Savary, Chris Bamford, Devendra Singh Chaplot, Diego de las Casas, Emma Bou Hanna, Florian Bressand, et al.
+
+
+Mixtral of experts.
+
+
+arXiv preprint arXiv:2401.04088, 2024.
+
+
+      
+
+Latif (2025)
+
+Youssef Abdel Latif.
+
+
+Hallucinations in large language models and their influence on legal reasoning: Examining the risks of ai-generated factual inaccuracies in judicial processes.
+
+
+Journal of Computational Intelligence, Machine Reasoning, and Decision-Making, 10(2):10–20, 2025.
+
+
+      
+
+Lewis et al. (2020)
+
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, et al.
+
+
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+
+
+Advances in neural information processing systems, 33:9459–9474, 2020.
+
+
+      
+
+Li et al. (2023)
+
+Daliang Li, Ankit Singh Rawat, Manzil Zaheer, Xin Wang, Michal Lukasik, Andreas Veit, Felix Yu, and Sanjiv Kumar.
+
+
+Large language models with controllable working memory.
+
+
+In Findings of the Association for Computational Linguistics: ACL 2023, pp.  1774–1793, 2023.
+
+
+      
+
+Li et al. (2025)
+
+Zhihao Li, Kun Li, Boyang Ma, Minghui Xu, Yue Zhang, and Xiuzhen Cheng.
+
+
+We urgently need privilege management in mcp: A measurement of api usage in mcp ecosystems.
+
+
+arXiv preprint arXiv:2507.06250, 2025.
+
+
+      
+
+Meng et al. (2022)
+
+Kevin Meng, David Bau, Alex Andonian, and Yonatan Belinkov.
+
+
+Locating and editing factual associations in gpt.
+
+
+Advances in neural information processing systems, 35:17359–17372, 2022.
+
+
+      
+
+Mitchell et al. (2022)
+
+Eric Mitchell, Charles Lin, Antoine Bosselut, Christopher D Manning, and Chelsea Finn.
+
+
+Memory-based model editing at scale.
+
+
+In International Conference on Machine Learning, pp.  15817–15831. PMLR, 2022.
+
+
+      
+
+Mousavi et al. (2024)
+
+Seyed Mahed Mousavi, Simone Alghisi, and Giuseppe Riccardi.
+
+
+Dyknow: Dynamically verifying time-sensitive factual knowledge in llms.
+
+
+In Findings of the Association for Computational Linguistics: EMNLP 2024, pp.  8014–8029, 2024.
+
+
+      
+
+Onoe et al. (2023)
+
+Yasumasa Onoe, Michael Zhang, Shankar Padmanabhan, Greg Durrett, and Eunsol Choi.
+
+
+Can lms learn new entities from descriptions? challenges in propagating injected knowledge.
+
+
+In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp.  5469–5485, 2023.
+
+
+      
+
+Peng et al. (2023)
+
+Bo Peng, Eric Alcaide, Quentin Anthony, Alon Albalak, Samuel Arcadinho, Stella Biderman, Huanqi Cao, Xin Cheng, Michael Chung, Matteo Grella, et al.
+
+
+Rwkv: Reinventing rnns for the transformer era.
+
+
+arXiv preprint arXiv:2305.13048, 2023.
+
+
+      
+
+Perełkiewicz & Poświata (2024)
+
+Michał Perełkiewicz and Rafał Poświata.
+
+
+A review of the challenges with massive web-mined corpora used in large language models pre-training.
+
+
+In International Conference on Artificial Intelligence and Soft Computing, pp.  153–163. Springer, 2024.
+
+
+      
+
+(25)
+
+Alec Radford, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei, Ilya Sutskever, et al.
+
+
+Language models are unsupervised multitask learners.
+
+
+      
+
+Raffel et al. (2020)
+
+Colin Raffel, Noam Shazeer, Adam Roberts, Katherine Lee, Sharan Narang, Michael Matena, Yanqi Zhou, Wei Li, and Peter J Liu.
+
+
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+
+
+Journal of machine learning research, 21(140):1–67, 2020.
+
+
+      
+
+Salemi & Zamani (2024)
+
+Alireza Salemi and Hamed Zamani.
+
+
+Evaluating retrieval quality in retrieval-augmented generation.
+
+
+In Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval, pp.  2395–2400, 2024.
+
+
+      
+
+Singh et al. (2025)
+
+Aditi Singh, Abul Ehtesham, Saket Kumar, and Tala Talaei Khoei.
+
+
+A survey of the model context protocol (mcp): Standardizing context to enhance large language models (llms).
+
+
+2025.
+
+
+      
+
+Touvron et al. (2023)
+
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, et al.
+
+
+Llama: Open and efficient foundation language models.
+
+
+arXiv preprint arXiv:2302.13971, 2023.
+
+
+      
+
+Van Den Oord et al. (2017)
+
+Aaron Van Den Oord, Oriol Vinyals, et al.
+
+
+Neural discrete representation learning.
+
+
+Advances in neural information processing systems, 30, 2017.
+
+
+      
+
+Wang et al. (2024)
+
+Yu Wang, Yifan Gao, Xiusi Chen, Haoming Jiang, Shiyang Li, Jingfeng Yang, Qingyu Yin, Zheng Li, Xian Li, Bing Yin, et al.
+
+
+Memoryllm: Towards self-updatable large language models.
+
+
+arXiv preprint arXiv:2402.04624, 2024.
+
+
+    
+
+
+
+
+
+Appendix A Appendix
+
+
+
+
+A.1 Reproducibility Statement
+
+
+
+We are committed to ensuring the full reproducibility of our work. All experiments presented in this paper can be reproduced using the code and configurations provided in our anonymous repository (ExplicitLM). All experiments were conducted on NVIDIA A100 GPUs.
+
+
+
+
+
+A.2 AI Assistance Statement
+
+
+
+We declare that AI-based tools were used solely for language polishing purposes in this work. Specifically, after completing the initial draft entirely through human effort, we employed AI assistance exclusively for grammatical refinement and improving the clarity of English expression to meet academic writing standards. The AI tools did not contribute to: (1) the generation or development of research ideas, including the core concept of ExplicitLM and the memory bank mechanism; (2) the design of experiments or methodology; (3) the analysis or interpretation of results; (4) the drafting of original content or scientific arguments; or (5) any mathematical derivations or technical contributions. All intellectual contributions, from conceptualization to initial manuscript preparation, were performed by the human authors. The use of AI was limited to post-writing language enhancement, similar to traditional proofreading services, ensuring that non-native English speakers can present their research with appropriate linguistic quality while maintaining complete authorship and originality of the scientific content.
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

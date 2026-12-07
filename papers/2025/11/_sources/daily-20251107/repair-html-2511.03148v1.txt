@@ -1,0 +1,897 @@
+0001 Test Time Adaptation Using Adaptive Quantile Recalibration Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Related Work
+
+0009 3 Methodology
+
+0010 3.1 Setup Phase: Source Distribution Statistics
+
+0011 3.2 Inference Phase: Distribution Alignment
+
+0012 3.3 Calibrating the Tail of Distribution
+
+0013 3.4 Analysis of a One-Hidden-Layer Model
+
+0014 Main objective.
+
+0015 Setting.
+
+0016 Corruption model.
+
+0017 Comparison of methods.
+
+0018 Result.
+
+0019 Remark (MSE aggregation).
+
+0020 4 Experiments and Results
+
+0021 4.1 Datasets and Models
+
+0022 4.2 Experiment Setup
+
+0023 4.3 Main Results
+
+0024 4.4 Ablation on Mechanisms to Calibrate the Tail
+
+0025 4.5 Granularity of Percentiles
+
+0026 5 Conclusion
+
+0027 References
+
+0028 A Detailed Results
+
+0029 B Complementary Results for Performance on Model Architecture Variants
+
+0030 C Hyper-parameter Details in Experiments
+
+0031 D Ablation on Blocks to Adapt
+
+0032 E Finite-Sample and Finite Quantile Discretization Analysis of AQR
+
+0033 Main Theoretical Goal.
+
+0034 Setting and Notation.
+
+0035 Regularity Assumptions.
+
+0036 Practical AQR with Finite Samples and Quantiles.
+
+0037 Main Theoretical Result.
+
+0038 Proof Strategy and Key Lemmas.
+
+0039 Proof of Main Theorem.
+
+0040 Comparison with TTN and Practical Implications.
+
+0041 F Tail Calibration Strategy: Gaussian Estimation
+
+0042 License: CC BY 4.0 arXiv:2511.03148v1 [cs.LG] 05 Nov 2025
+
+0043 Test Time Adaptation Using Adaptive Quantile Recalibration
+
+0044 Paria Mehrbod Affiliation: Concordia University Affiliation: Mila – Quebec AI Institute Pedro Vianna Affiliation: Mila – Quebec AI Institute Affiliation: Université de Montréal Geraldin Nanfack Affiliation: Concordia University Affiliation: Mila – Quebec AI Institute Guy Wolf Affiliation: Mila – Quebec AI Institute Affiliation: Université de Montréal Eugene Belilovsky Affiliation: Concordia University Affiliation: Mila – Quebec AI Institute Abstract
+
+0045 Domain adaptation is a key strategy for enhancing the generalizability of deep learning models in real-world scenarios, where test distributions often diverge significantly from the training domain. However, conventional approaches typically rely on prior knowledge of the target domain or require model retraining, limiting their practicality in dynamic or resource-constrained environments. Recent test-time adaptation methods based on batch normalization statistic updates allow for unsupervised adaptation, but they often fail to capture complex activation distributions and are constrained to specific normalization layers. We propose Adaptive Quantile Recalibration (AQR), a test-time adaptation technique that modifies pre-activation distributions by aligning quantiles on a channel-wise basis. AQR captures the full shape of activation distributions and generalizes across architectures employing BatchNorm, GroupNorm, or LayerNorm. To address the challenge of estimating distribution tails under varying batch sizes, AQR incorporates a robust tail calibration strategy that improves stability and precision. Our method leverages source-domain statistics computed at training time, enabling unsupervised adaptation without retraining models. Experiments on CIFAR-10-C, CIFAR-100-C, and ImageNet-C across multiple architectures demonstrate that AQR achieves robust adaptation across diverse settings, outperforming existing test-time adaptation baselines. These results highlight AQR’s potential for deployment in real-world scenarios with dynamic and unpredictable data distributions.
+
+0046 1 Introduction
+
+0047 Deep neural networks have demonstrated remarkable success across numerous computer vision tasks, including image classification, object detection, and segmentation. However, these models often suffer significant performance degradation when deployed in real-world environments that differ from their training conditions. This phenomenon, known as distribution shift or domain gap, poses a major challenge for the practical deployment of deep learning systems in applications where reliability and robustness are critical.
+
+0048 Several domain adaptation methods have been proposed to address this issue, although they often assume prior knowledge of the target domain or require retraining, which hinders their applicability across different tasks and scenarios. Test-time adaptation (TTA) techniques have emerged as promising approaches that adapt models to target distributions during inference, relying solely on test data batches. These techniques are particularly suitable for real-world applications where distribution shifts may occur unexpectedly or evolve over time[10].
+
+0049 A popular approach to TTA is based on test-time normalization (TTN), where batch normalization statistics are modified to match the target data distribution. This method has been demonstrated to be particularly effective for convolutional neural networks (CNNs) [14, 16, 17], and recently has achieved notable success when applied to vision transformers (ViTs) [13, 7, 8, 19]. However, TTN implicitly assumes the neuron-level activations approximate a Gaussian distribution, which may not hold for complex, multi-modal distributions encountered in practice. Furthermore, TTN is limited to architectures that employ batch normalization layers (BatchNorm[5]), making it inapplicable to models using other normalization schemes such as group normalization or layer normalization (GroupNorm[22] and LayerNorm[2]).
+
+0050 Figure 1: Comparing AQR and TTN in preserving complex distribution shapes at test-time using synthetic data.
+
+0051 We thus propose Adaptive Quantile Recalibration (AQR), a novel TTA method that aligns the distributions of internal features between source and target domains, without relying on parametric distribution assumptions. Our approach leverages nonparametric quantile-based transformations to map target domain activations to their corresponding source domain distributions on a channel-by-channel basis. Unlike methods that only adjust the mean and variance of pre-activations, AQR captures and preserves the complete shape of pre-activation distributions, making it effective for handling complex distribution patterns commonly found in deep neural networks (Figure 1). A critical advantage of our method is that it does not degrade over time, as we are adapting to source activations that are precomputed and remain fixed throughout testing. Unlike entropy-based methods that continuously update model parameters and can drift toward suboptimal solutions, AQR provides a stable reference point derived from the source domain statistics, ensuring consistent and stable adaptation performance even in challenging test scenarios. Our key contributions are as follows:
+
+0052 •
+
+0053 We propose a novel method that calibrates pre-activations at test-time to align with train-time pre-activations by leveraging statistics computed at the end of model training.
+
+0054 •
+
+0055 We demonstrate our method’s applicability across diverse model architectures, independent of specific types of normalization layers.
+
+0056 •
+
+0057 We identify and address challenges associated with varying batch sizes in computing statistical information and propose strategies for the accurate estimation of distribution tails.
+
+0058 •
+
+0059 Our experiments on three datasets across four architectures show that our method outperforms current state-of-the-art approaches and shows potential for real-world applications.
+
+0060 2 Related Work
+
+0061 TTA methods frequently operate by updating the parameters associated with BatchNorm layers in response to covariate shifts in the input distribution[18, 24, 14, 16, 21, 3, 11], as is the case of the popular approach TTN [16, 14]. This strategy is closely related to the unsupervised domain adaptation technique AdaBN [9], and has demonstrated effectiveness in mitigating the effects of varying degrees of image corruption. However, a key limitation lies in their dependency on BatchNorm, which restricts their applicability to architectures using this specific normalization scheme. Additionally, BatchNorm is considered a major contributor to instability in standard TTA pipelines [15].
+
+0062 The rising use of alternative normalization layers like GroupNorm and LayerNorm necessitates the development of TTA algorithms compatible with various architectures. Addressing these challenges, sharpness-aware and reliable entropy minimization (SAR) [15] was developed as an online TTA method that supports all types of normalization layers.
+
+0063 Another popular approach, often combined with TTN, requires adapting the affine parameters of normalization layers using entropy minimization loss, as seen in previous research [18, 15]. However, these methods face stability challenges in wild test scenarios. Specifically, they can produce faulty feedback if an incorrect selection of samples is used to calculate the loss and may suffer performance degradation over time.
+
+0064 For easier deployment across multiple architectures, marginal entropy minimization with one test point (MEMO) [25] was proposed as an approach needing only the trained model and a single test input. However, it is computationally expensive due to per-sample backpropagation and test-time augmentation, making it unsuitable for latency-sensitive tasks.
+
+0065 Neuron editing [1] addresses the problem of generating transformed versions of data based on the pre- and post-transformation versions observed of a small subset of the available data. Rather than learning distribution-to-distribution mappings, it reframes the problem as learning a general edit function that can be applied to other datasets. The method applies piecewise linear transformations to neuron activations in autoencoder latent spaces, computing percentile-based differences between source and target distributions. This nonparametric approach preserves data variability and avoids issues like mode collapse seen in generative models. Inspired by this approach, we adapt their percentile-based transformation strategy to the test-time adaptation setting while making it applicable to diverse neural network architectures independent of specific normalization layers.
+
+0066 3 Methodology
+
+0067 Figure 2: Overview of the Adaptive Quantile Recalibration (AQR) method. During the setup phase (top), source data is processed to extract pre-activations and compute percentiles per channel, which are saved as reference statistics. During inference (bottom), target data pre-activations are similarly processed, and AQR transforms target percentiles to match source percentiles using piecewise linear transformation, enabling distribution alignment without architectural constraints.
+
+0068 In the current work, we propose a TTA method based on aligning the distributions of the intermediate features of a neural network. Our key insight is that distribution shifts between training and testing data manifest as shifts in the distributions of intermediate features of neural networks. By transforming these internal distributions to match those observed during training, we can improve the model’s performance on out-of-distribution test data without requiring access to training data or modifying the training process. Our method consists of two phases: First, in the setup phase, we compute the statistical information of the internal layers of the model when given the source data. Second, in the inference phase, we transform the model’s internal pre-activation values to correct for distribution shifts that occur when processing test data.
+
+0069 3.1 Setup Phase: Source Distribution Statistics
+
+0070 Let [TEX: f_{\theta}] fθf_{\theta} denote a neural network with parameters [TEX: \theta] θ\theta trained on source distribution [TEX: P(x)] P⁡(x)P(x). After training is complete and before any inference, we perform a one-time setup phase to capture the statistical information of the source distribution. In this phase, we apply the following steps:
+
+0071 1) Process a subset of source/training data [TEX: S] SS through the trained model.
+
+0072 2) For each layer [TEX: l] ll, and each channel [TEX: c] cc within that layer, store the pre-activation values denoted as [TEX: a_{c}^{l}] acla_{c}^{l} (outputs of normalization layers before activation function).
+
+0073 3) Compute percentiles [TEX: p_{i}^{S}] piSp_{i}^{S} where [TEX: i\in\{0,1,\dots,100\}] i∈{0,1,…,100}i\in\{0,1,\dots,100\} from the stored pre-activation values [TEX: a_{c}^{l}] acla_{c}^{l}, doing this separately for each channel in each layer.
+
+0074 These stored percentiles ( [TEX: p_{i}^{S}] piSp_{i}^{S}) serve as a memory of the distribution characteristics of the model’s internal values when processing in-distribution data, and will be used during inference to guide the adaptation process.
+
+0075 3.2 Inference Phase: Distribution Alignment
+
+0076 During inference, when out-of-distribution test samples are processed through the network, the distribution of pre-activation values ( [TEX: a_{c}^{l}] acla_{c}^{l}) deviates from what was observed during training. We propose to transform these values to match their training-time distributions.
+
+0077 Our method is agnostic to the specific type of normalization layer used in the network (batch, layer, or group normalization). For each batch of test samples, we: 1) compute percentiles [TEX: p_{i}^{T}] piTp_{i}^{T} of the pre-activation values for each channel, 2) transform these values using a piecewise linear transformation adapted from [1] that we denote AQR. This transformation is applied as follows:
+
+0078 [TEX: \text{AQR}(x)=p_{j}^{S}+\left(\dfrac{x-p_{j}^{T}}{\Delta_{j}^{T}}\right)\cdot\Delta_{j}^{S}\quad\text{for }x\in[p_{j}^{T},p_{j+1}^{T})] AQR​(x)=pjS+(x−pjTΔjT)⋅ΔjSfor ​x∈[pjT,pj+1T)\text{AQR}(x)=p_{j}^{S}+\left(\dfrac{x-p_{j}^{T}}{\Delta_{j}^{T}}\right)\cdot\Delta_{j}^{S}\quad\text{for }x\in[p_{j}^{T},p_{j+1}^{T}) (1)
+
+0079 where, [TEX: \Delta_{j}^{T}=p_{j+1}^{T}-p_{j}^{T}] ΔjT=pj+1T−pjT\Delta_{j}^{T}=p_{j+1}^{T}-p_{j}^{T} and [TEX: x] xx represents the pre-activation values of a specific channel and a specific layer, [TEX: p_{i}^{T}] piTp_{i}^{T} represents the [TEX: i] ii-th percentile of the test samples’ pre-activation values (computed on-the-fly), and [TEX: p_{i}^{S}] piSp_{i}^{S} represents the [TEX: i] ii-th percentile of the source/training pre-activation values (previously computed during the setup phase). This transformation uses 100 percentile intervals, with [TEX: j\in\{0,1,2,...,99\}] j∈{0,1,2,…,99}j\in\{0,1,2,...,99\} covering the entire distribution range from the 0th to the 100th percentile, and maps the test-time distribution back to the distribution observed during training. This transformation is applied to all channels of a given model.
+
+0080 3.3 Calibrating the Tail of Distribution
+
+0081 The size of the source dataset can affect how accurately the source distribution is estimated. More samples lead to better overall estimation, but can produce extreme values in the distribution tails. Figure 3 demonstrates the instability of tail percentile estimation using small batches. We drew 20 different batches of 128 samples from the source/training distribution and computed percentiles for each batch. For each percentile level, we calculated the deviation from the source/training percentile computed using 10,000 training samples. Each boxplot shows the distribution of these deviations across the 20 batches. The results reveal that tail percentiles show substantial variability: the 0th percentile (minimum) consistently overestimates the true minimum, while the 100th percentile (maximum) consistently underestimates the true maximum. This bias and high variability in tail estimation motivate our tail calibration strategy. Instead of using actual minimum and maximum values of the source data, we estimate the first and last percentiles through sampling. We compute these statistics over a batch of 100, repeat the sampling 1,000 times, and then average the results. This approach provides more reliable estimates of the distribution tails. We evaluate the impact of this strategy in the following section.
+
+0082 Figure 3: Distribution of deviations between small-batch (128) and reference (10,000) percentiles across 20 trials.
+
+0083 Table 1: Comparing the performance of test-time adaptation methods on ImageNet-C at corruption severity level 3 and batch size 128. Results show classification accuracy (%) per corruption type. Bold indicates best performance per model. ”NA” denotes the non-adapted (original) model. Standard Error does not exceed 0.27.
+
+0084 Model Method Noise Blur Weather Distortion Digital Average
+
+0085 Gauss. Impul. Shot Speck. Defoc. G.Blur Motion Zoom Bright. Contr. Satur. Fog Elastic Frost Glass Pixel Snow JPEG Spatt. Avg
+
+0086 ResNet50 (BN) NA 27.6 25.1 25.1 31.7 38.0 41.6 37.7 35.2 69.6 46.0 71.4 46.6 55.6 32.1 16.9 46.2 35.2 59.3 49.4 41.6
+
+0087 TTN 45.5 44.5 43.2 47.4 37.2 42.3 50.2 51.2 72.1 64.1 73.8 62.2 66.4 41.6 32.4 64.4 47.5 63.0 59.4 53.1
+
+0088 TENT 45.5 44.5 43.2 47.4 37.2 42.3 50.3 51.2 72.1 64.1 73.8 62.3 66.4 41.6 32.4 64.4 47.5 63.0 59.4 53.1
+
+0089 SAR 45.6 44.6 43.3 47.5 37.4 42.5 50.4 51.3 72.1 64.1 73.8 62.3 66.5 41.7 32.6 64.5 47.6 63.0 59.5 53.2
+
+0090 AQR 48.3 47.2 47.4 50.2 35.1 39.6 51.3 52.1 72.1 64.8 73.3 63.1 68.0 45.5 33.8 65.0 51.0 64.6 61.5 54.4
+
+0091 ResNet50 (GN) NA 54.5 53.1 52.8 57.7 44.3 49.8 49.7 39.2 75.4 69.8 76.9 55.8 59.6 54.0 21.2 59.7 54.8 66.3 63.3 55.7
+
+0092 TENT 54.5 53.1 52.8 57.7 44.3 49.8 49.7 39.2 75.4 69.8 76.9 55.8 59.6 54.0 21.2 59.7 54.8 66.3 63.3 55.7
+
+0093 SAR 54.5 53.1 52.9 57.7 44.3 49.8 49.7 39.2 75.4 69.8 76.9 56.1 59.6 54.0 21.3 59.8 54.8 66.3 63.2 55.7
+
+0094 AQR 50.9 48.0 48.1 50.1 41.7 45.4 59.2 55.5 74.9 71.3 76.1 68.7 71.1 51.4 36.9 67.9 57.1 64.9 65.0 58.1
+
+0095 ViT-Base (FT) NA 62.7 62.0 60.9 63.3 51.9 54.6 58.2 45.0 72.6 76.8 75.4 71.0 67.9 34.4 37.1 69.2 45.3 67.8 64.1 60.0
+
+0096 TENT 53.8 53.1 50.1 53.8 48.6 51.6 53.3 40.8 68.4 74.3 71.0 67.7 64.9 31.6 35.4 65.4 35.8 64.7 59.5 54.9
+
+0097 SAR 62.7 58.5 60.3 63.3 52.0 54.7 58.3 45.1 72.6 76.8 75.4 71.0 67.3 34.5 37.2 69.0 45.6 67.7 64.1 59.8
+
+0098 AQR 63.9 63.3 62.3 64.9 55.2 57.8 59.7 52.2 75.1 77.7 77.5 72.9 73.5 41.8 48.1 72.6 52.6 71.7 69.7 63.8
+
+0099 ViT-Base (TS) NA 39.3 37.9 36.5 43.8 42.5 46.1 48.8 40.8 64.9 66.7 67.9 56.5 67.9 30.2 37.6 68.0 31.5 64.6 53.8 49.7
+
+0100 TENT 39.3 37.9 36.5 43.7 42.5 46.1 48.8 40.8 64.9 66.7 67.9 56.5 67.9 30.2 37.6 68.0 31.5 64.6 53.8 49.7
+
+0101 SAR 39.4 37.9 36.5 43.8 42.5 46.1 48.8 40.9 64.9 66.7 67.9 56.5 67.9 30.3 37.6 68.0 31.6 64.6 53.8 49.8
+
+0102 AQR 43.8 43.2 41.6 47.7 44.9 48.3 51.1 44.7 65.6 67.9 68.3 58.5 68.9 35.3 42.4 68.7 37.7 65.4 57.3 52.7
+
+0103 3.4 Analysis of a One-Hidden-Layer Model
+
+0104 In this section, we provide a simple theoretical motivation under a simplified architecture and corruption model for advantages of AQR’s piecewise-linear transformation. This proof holds under specific assumptions and is intended to provide intuition for how AQR works compared to TTN and similar methods that only update affine parameters. In App. E, we present a complementary analysis under finite samples and quantile discretization.
+
+0105 Main objective.
+
+0106 We compare two adaptation strategies, AQR and TTN, which attempt to recover the source hidden representation [TEX: h^{S}] hSh^{S} from the corrupted test-time [TEX: h^{T}] hTh^{T}. We measure adaptation quality using the total mean squared error (MSE)
+
+0107 [TEX: \mathrm{MSE}(T)\ :=\ \sum_{i=1}^{m}\mathbb{E}\big[(T_{i}(h_{i}^{T})-h_{i}^{S})^{2}\big].] MSE⁡(T):=∑i=1m𝔼⁡[(Ti​(hiT)−hiS)2].\mathrm{MSE}(T)\ :=\ \sum_{i=1}^{m}\mathbb{E}\big[(T_{i}(h_{i}^{T})-h_{i}^{S})^{2}\big].
+
+0108 Our goal is to show that under the assumptions below,
+
+0109 [TEX: \mathrm{MSE}\!\big(T^{\mathrm{AQR}}\big)\ =\ 0,\ \mathrm{MSE}\!\big(T^{\mathrm{TTN}}\big)\ >\ 0\ \text{for non-affine}\ k_{i}.] MSE⁡(TAQR)= 0,MSE⁡(TTTN)> 0​for non-affine​ki.\mathrm{MSE}\!\big(T^{\mathrm{AQR}}\big)\ =\ 0,\ \mathrm{MSE}\!\big(T^{\mathrm{TTN}}\big)\ >\ 0\ \text{for non-affine}\ k_{i}.
+
+0110 Setting.
+
+0111 We consider a one-hidden-layer MLP on the source domain. Let the input be a random vector [TEX: x\in\mathbb{R}^{d}] x∈ℝdx\in\mathbb{R}^{d} with
+
+0112 [TEX: x\sim P\ \text{ on }\ \mathbb{R}^{d},\qquad\mathrm{supp}(P)=\mathbb{R}^{d}.] x∼P​ on ​ℝd,supp⁡(P)=ℝd.x\sim P\ \text{ on }\ \mathbb{R}^{d},\qquad\mathrm{supp}(P)=\mathbb{R}^{d}.
+
+0113 Network parameters are [TEX: W\in\mathbb{R}^{m\times d}] W∈ℝm×dW\in\mathbb{R}^{m\times d} and [TEX: b\in\mathbb{R}^{m}] b∈ℝmb\in\mathbb{R}^{m}. The pre-activations and post-activations are
+
+0114 [TEX: a^{S}=Wx+b\in\mathbb{R}^{m},\qquad h^{S}=\phi(a^{S})\in\mathbb{R}^{m},] aS=W​x+b∈ℝm,hS=ϕ⁡(aS)∈ℝm,a^{S}=Wx+b\in\mathbb{R}^{m},\qquad h^{S}=\phi(a^{S})\in\mathbb{R}^{m},
+
+0115 with final prediction [TEX: y_{S}=w^{\top}h^{S}] yS=w⊤​hSy_{S}=w^{\top}h^{S} for some [TEX: w\in\mathbb{R}^{m}] w∈ℝmw\in\mathbb{R}^{m}. The activation [TEX: \phi:\mathbb{R}\to\mathbb{R}] ϕ:ℝ→ℝ\phi:\mathbb{R}\to\mathbb{R} is strictly increasing and continuous (e.g., identity or leaky-ReLU with positive slope), so [TEX: \phi^{-1}] ϕ−1\phi^{-1} is well-defined on its image. Index neurons by [TEX: i\in\{1,\dots,m\}] i∈{1,…,m}i\in\{1,\dots,m\}. For each [TEX: i] ii, the source hidden [TEX: h_{i}^{S}] hiSh_{i}^{S} has marginal distribution [TEX: P_{i}] PiP_{i} with continuous density and strictly increasing CDF [TEX: F_{P_{i}}] FPiF_{P_{i}}.
+
+0116 Corruption model.
+
+0117 Test-time corruptions are modeled as strictly increasing transformations that, although induced by the input shift, are observed at pre-activations/activations. Concretely, for each [TEX: i] ii there exists strictly increasing [TEX: g_{i}:\mathbb{R}\to\mathbb{R}] gi:ℝ→ℝg_{i}:\mathbb{R}\to\mathbb{R} such that
+
+0118 [TEX: \displaystyle a_{i}^{T}\ \stackrel{{\scriptstyle d}}{{=}}\ g_{i}(a_{i}^{S}).] aiT=dgi​(aiS).\displaystyle a_{i}^{T}\ \stackrel{{\scriptstyle d}}{{=}}\ g_{i}(a_{i}^{S}).
+
+0119 Since [TEX: \phi] ϕ\phi is strictly increasing, we define
+
+0120 [TEX: \displaystyle k_{i}\ :=\ \phi\circ g_{i}\circ\phi^{-1},] ki:=ϕ∘gi∘ϕ−1,\displaystyle k_{i}\ :=\ \phi\circ g_{i}\circ\phi^{-1},
+
+0121 which is strictly increasing. Then the corrupted hidden representation satisfies
+
+0122 [TEX: \displaystyle h_{i}^{T}\ =\ k_{i}(h_{i}^{S}),] hiT=ki​(hiS),\displaystyle h_{i}^{T}\ =\ k_{i}(h_{i}^{S}), (2)
+
+0123 and has target marginal [TEX: Q_{i}=(k_{i})_{\#}P_{i}] Qi=(ki)#​PiQ_{i}=(k_{i})_{\#}P_{i} (pushforward of [TEX: P_{i}] PiP_{i} through [TEX: k_{i}] kik_{i}). If [TEX: F_{Q_{i}}] FQiF_{Q_{i}} is the CDF of [TEX: Q_{i}] QiQ_{i}, then for all [TEX: x\in\mathrm{supp}(Q_{i})] x∈supp⁡(Qi)x\in\mathrm{supp}(Q_{i}),
+
+0124 [TEX: F_{Q_{i}}(x)=F_{P_{i}}\!\big(k_{i}^{-1}(x)\big).] FQi​(x)=FPi​(ki−1​(x)).F_{Q_{i}}(x)=F_{P_{i}}\!\big(k_{i}^{-1}(x)\big).
+
+0125 Comparison of methods.
+
+0126 AQR uses the exact CDFs to define the quantile transform
+
+0127 [TEX: T_{i}^{\mathrm{AQR}}(z):=F_{P_{i}}^{-1}\!\big(F_{Q_{i}}(z)\big).] TiAQR​(z):=FPi−1​(FQi​(z)).T_{i}^{\mathrm{AQR}}(z):=F_{P_{i}}^{-1}\!\big(F_{Q_{i}}(z)\big).
+
+0128 Applying this to [TEX: h_{i}^{T}] hiTh_{i}^{T} gives
+
+0129 [TEX: \displaystyle T_{i}^{\text{AQR}}(h_{i}^{T})] TiAQR​(hiT)\displaystyle T_{i}^{\text{AQR}}(h_{i}^{T}) [TEX: \displaystyle=F_{P_{i}}^{-1}\!\big(F_{Q_{i}}(h_{i}^{T})\big)] =FPi−1​(FQi​(hiT))\displaystyle=F_{P_{i}}^{-1}\!\big(F_{Q_{i}}(h_{i}^{T})\big)
+
+0130 [TEX: \displaystyle=F_{P_{i}}^{-1}\!\big(F_{P_{i}}(k_{i}^{-1}(h_{i}^{T}))\big)] =FPi−1​(FPi​(ki−1​(hiT)))\displaystyle=F_{P_{i}}^{-1}\!\big(F_{P_{i}}(k_{i}^{-1}(h_{i}^{T}))\big)
+
+0131 [TEX: \displaystyle=k_{i}^{-1}(h_{i}^{T})] =ki−1​(hiT)\displaystyle=k_{i}^{-1}(h_{i}^{T})
+
+0132 [TEX: \displaystyle=k_{i}^{-1}\!\big(k_{i}(h_{i}^{S})\big)\quad\text{by Eq.~\eqref{eq:corruption_h}}] =ki−1(ki(hiS))by Eq. (2)\displaystyle=k_{i}^{-1}\!\big(k_{i}(h_{i}^{S})\big)\quad\text{by Eq.~\eqref{eq:corruption_h}}
+
+0133 [TEX: \displaystyle=h_{i}^{S}.] =hiS.\displaystyle=h_{i}^{S}.
+
+0134 TTN applies the affine transform
+
+0135 [TEX: T_{i}^{\mathrm{TTN}}(z)\ =\ \mu_{i}^{S}\ +\ \sigma_{i}^{S}\,\frac{z-\mu_{i}^{T}}{\sigma_{i}^{T}},] TiTTN​(z)=μiS+σiS​z−μiTσiT,T_{i}^{\mathrm{TTN}}(z)\ =\ \mu_{i}^{S}\ +\ \sigma_{i}^{S}\,\frac{z-\mu_{i}^{T}}{\sigma_{i}^{T}},
+
+0136 where [TEX: (\mu_{i}^{S},\sigma_{i}^{S})] (μiS,σiS)(\mu_{i}^{S},\sigma_{i}^{S}) and [TEX: (\mu_{i}^{T},\sigma_{i}^{T})] (μiT,σiT)(\mu_{i}^{T},\sigma_{i}^{T}) are the (population) mean and standard deviation of [TEX: P_{i}] PiP_{i} and [TEX: Q_{i}] QiQ_{i}, respectively. This matches first and second moments, and exactly inverts the corruption only when [TEX: k_{i}] kik_{i} is affine; for nonlinear [TEX: k_{i}] kik_{i}, TTN leaves a nonzero distortion.
+
+0137 Result.
+
+0138 From the AQR derivation above,
+
+0139 [TEX: \mathrm{MSE}\!\big(T^{\mathrm{AQR}}\big)=\sum_{i=1}^{m}\mathbb{E}\big[(T_{i}^{\mathrm{AQR}}(h_{i}^{T})-h_{i}^{S})^{2}\big]\ =\ 0.] MSE⁡(TAQR)=∑i=1m𝔼⁡[(TiAQR​(hiT)−hiS)2]= 0.\mathrm{MSE}\!\big(T^{\mathrm{AQR}}\big)=\sum_{i=1}^{m}\mathbb{E}\big[(T_{i}^{\mathrm{AQR}}(h_{i}^{T})-h_{i}^{S})^{2}\big]\ =\ 0.
+
+0140 In contrast,
+
+0141 [TEX: \mathrm{MSE}\!\big(T^{\mathrm{TTN}}\big)\ >\ 0\quad\text{whenever some }k_{i}\text{ is non-affine}.] MSE⁡(TTTN)> 0whenever some ​ki​ is non-affine.\mathrm{MSE}\!\big(T^{\mathrm{TTN}}\big)\ >\ 0\quad\text{whenever some }k_{i}\text{ is non-affine}.
+
+0142 Therefore, AQR achieves perfect recovery under these idealized conditions, whereas TTN cannot unless each [TEX: k_{i}] kik_{i} is affine. A complementary finite-sample/discretization analysis is provided in App. E.
+
+0143 Remark (MSE aggregation).
+
+0144 We sum MSE across neurons; equivalently, one may average by [TEX: m] mm or write [TEX: \mathbb{E}\!\left[\|T(h^{T})-h^{S}\|_{2}^{2}\right]] 𝔼⁡[‖T⁡(hT)−hS‖22]\mathbb{E}\!\left[\|T(h^{T})-h^{S}\|_{2}^{2}\right]. The conclusions are unchanged.
+
+0145 4 Experiments and Results
+
+0146 4.1 Datasets and Models
+
+0147 We evaluate our methods on CIFAR-10, CIFAR-100, and ImageNet-1K together with their corresponding corruption benchmarks, CIFAR-10-C, CIFAR-100-C, and ImageNet-C [6, 4]. Each corruption suite contains 19 corruption types, and each type is provided at five severity levels. We report results at severity levels 1, 3, and 5. CIFAR-10 and CIFAR-100 each contain 50,000 training images and 10,000 test images at a resolution of [TEX: 32\times 32] 32×3232\times 32, with 10 and 100 classes respectively. ImageNet-1K contains 1,280,000 training images and 50,000 validation images at a resolution of [TEX: 224\times 224] 224×224224\times 224 across 1,000 classes.
+
+0148 We evaluate four architecture families per dataset: ResNets with BatchNormalization (BN) or GroupNormalization (GN), and Vision Transformers (ViT) with LayerNormalization (LN). For ViTs, we consider two regimes: trained from scratch (TS) on the target dataset and fine-tuned (FT) after pre-training on a larger corpus. All fine-tuned ViTs are pre-trained on ImageNet-21K and then fine-tuned on the dataset at hand. We denote ViT-Base-patch16-224 as ViT-Base and ViT-patch4-32 as ViT-Small. Below we list, for each dataset, the specific models and the ViT training regime (TS/FT).
+
+0149 •
+
+0150 CIFAR-10: ResNet-18 (BN); ResNet-26 (GN); ViT-Small (TS); ViT-Base (FT).
+
+0151 •
+
+0152 CIFAR-100: ResNet-50 (BN); ResNet-50 (GN); ViT-Small (TS); ViT-Base (FT).
+
+0153 •
+
+0154 ImageNet-1K: ResNet-50 (BN); ResNet-50 (GN); ViT-Base (trained from scratch with Sharpness Aware Minimization); ViT-Base (FT).
+
+0155 Each set of experiments is evaluated over three random seeds to ensure statistical significance.
+
+0156 We obtain pre-trained ResNet-26 (GN) weights from [25] and ImageNet models from the PyTorch model zoo and the timm library [20]. ViT-Small models are trained from scratch using the approach described in [23]. For ResNet models on CIFAR-100, we used pre-trained ResNet-50 (BN) and ResNet-50 (GN) models and fine-tuned them on CIFAR-100, achieving test accuracies of 78.3% and 72.6% following the training methodology of [12]. For the ViT-B (FT) models, images were resized to 224×224. We fine-tuned these models that were pre-trained on ImageNet21K, reaching test accuracies of 98.6% for CIFAR-10 and 90.5% for CIFAR-100.
+
+0157 4.2 Experiment Setup
+
+0158 For experiments with AQR, we used 10,000 training samples from each dataset to estimate the source percentiles. These statistics are frozen for all test-time evaluations. We experimented with applying AQR transformation throughout the network as well as in just the top half. For more complex datasets (Imagenet) with ViT, we found it was beneficial only to include it in the top half. See ablations in Appendix D. We hypothesize that for ViT, the layer normalization is placed at the beginning of the block without influencing the residual stream. Therefore, placing AQR after layer normalization can leave the residual stream unadapted. This could pass noisy input to subsequent layers through the residual stream, even with AQR placed within the block; thus, limiting the use of AQR towards the top of the network can be beneficial.
+
+0159 Episodic Setting of TTA: We compare AQR to TTN, TENT, and SAR, along with the unadapted source models. Since AQR is designed for stateless test-time use, we evaluate all methods in an offline (episodic) mode. Specifically, the inference on each batch is independent; This is an ideal setting for when distribution shift is highly variable.
+
+0160 For TENT and SAR, we reset model weights after every batch to their pre-trained values. Within each batch, a single forward–backward step is used for adaptation, followed by a second forward pass for evaluation. This approach ensures these parameter-updating methods have the opportunity to adapt before evaluation. This explains why in some cases, the models that have been adapted with SAR or TENT perform worse than the model that has not been adapted. TTN is applied as originally proposed. However, TTN is only applicable to model architectures that use BatchNorm, therefore TTN is excluded from experiments with ViTs or with ResNets that use GroupNorm.
+
+0161 4.3 Main Results
+
+0162 Our experimental evaluation shows the effectiveness of AQR across multiple architectures, datasets, and corruption severities. On the challenging ImageNet-C dataset, Table 1 highlights the key ImageNet-C experiments (severity 3, batch size 128), where AQR consistently surpasses TTN, TENT, and SAR across corruption types and architectures. The detailed experimental results, including comprehensive per-dataset summaries across all batch sizes and severity levels, are provided in the Appendix A (Tables 4, 5, 6).
+
+0163 Cross-Dataset Performance Our method consistently outperforms existing approaches across all three benchmark datasets. As illustrated in Figure 4, AQR’s advantage increases substantially with corruption severity, demonstrating its robustness to challenging test conditions. At severity level 1 (mild corruptions), AQR maintains competitive performance with existing methods. However, as corruption intensity increases to severity 3 and 5, AQR provides increasing improvements over baselines. Since TTN is not applicable to all architectures, it is omitted from this figure; a corresponding plot limited to ResNet models with BatchNorm is provided in the Appendix (Figure 6).
+
+0164 Architecture-Specific Analysis Figure 5 reveals that the effectiveness of AQR spans diverse architectural designs. For Vision Transformers, which do not employ batch normalization layers, AQR provides improvements through its quantile-based normalization approach. ResNet architectures benefit significantly from AQR across both batch normalization and group normalization variants.
+
+0165 Batch Size Effects Our analysis reveals that AQR’s advantages are particularly pronounced with larger batch sizes, which provide more robust estimation of quantiles for the incoming batch. At batch size 512, the performance gaps between AQR and baselines are consistently larger than at batch size 128 across all datasets.
+
+0166 This observation adds more evidence for the need to use the tail calibration strategy, as the batch size gets smaller and insufficient for estimating the target distribution tails.
+
+0167 Robustness Across Corruption Types The per-corruption analysis in Table 1 shows AQR’s consistent effectiveness across diverse corruption categories. It performs particularly well on noise-based corruptions (Gaussian, impulse, shot noise) and distortion-based ones (elastic transform, pixelate). For digital corruptions (JPEG compression, spatter) and weather distortions (fog, brightness, contrast), AQR remains competitive.
+
+0168 Figure 4: Performance comparison across corruption severity levels. AQR consistently outperforms baseline methods on all datasets, with larger performance gains at higher severities. Results averaged across all corruption types, batch sizes, and architectures. Error bars represent the standard error of the mean for different experimental conditions.
+
+0169 4.4 Ablation on Mechanisms to Calibrate the Tail
+
+0170 We conducted an ablation study to evaluate different strategies for calibrating extreme tails. The standard AQR method serves as our baseline approach.
+
+0171 Average Sample Tails. We tested our proposed enhancement, AQR with the average of samples of tails, which uses the sampling technique described in the previous section to better estimate extreme percentiles. Specifically, we sample batches of 100 points, compute the minimum ( [TEX: p_{0}] p0p_{0}) and maximum ( [TEX: p_{1}00] p1​00p_{1}00) for each batch, repeat this 1,000 times, and average the results to obtain stable tail estimates. Subsequently, at inference time, these estimated values will be used to perform the recalibration.
+
+0172 AQR without Tail Adaptation. We also explored a simpler alternative: AQR with no tail adaptation, which we denote Not Calibrated. Since the extreme ends ( [TEX: [p_{0},p_{1}]] [p0,p1][p_{0},p_{1}] and [TEX: [p_{99},p_{100}]] [p99,p100][p_{99},p_{100}]) contain only 2% of the data, we tested whether simply not adapting these regions would be effective. Expressed as
+
+0173 [TEX: \text{AQR}(x)=\begin{cases}x&x<p_{1}^{T}\\ x&x\geq p_{99}^{T}\end{cases}.] AQR​(x)={xx<p1Txx≥p99T.\text{AQR}(x)=\begin{cases}x&x<p_{1}^{T}\\ x&x\geq p_{99}^{T}\end{cases}. (3)
+
+0174 This approach leaves values below the first percentile or above the 99th percentile unchanged.
+
+0175 Clipping. This approach implements simple thresholding. Expressed as
+
+0176 [TEX: \text{AQR}(x)=\begin{cases}p_{1}^{T}&x<p_{1}^{T}\\ p_{99}^{T}&x\geq p_{99}^{T}\end{cases},] AQR​(x)={p1Tx<p1Tp99Tx≥p99T,\text{AQR}(x)=\begin{cases}p_{1}^{T}&x<p_{1}^{T}\\ p_{99}^{T}&x\geq p_{99}^{T}\end{cases}, (4)
+
+0177 it sets extreme values to fixed boundaries - values below the 1st percentile are set exactly to the 1st percentile value, and values above the 99th percentile are set to the 99th percentile value.
+
+0178 Gaussian Estimation. Another approach of calibrating the tails, which we call Gaussian Estimation, assumes both source and target data follow normal distributions. Instead of using unreliable minimum and maximum values from small batches, it fits Gaussian curves to the data. It then uses these fitted curves to predict what the true [TEX: 0^{th}] 0t​h0^{th} and [TEX: 100^{th}] 100t​h100^{th} percentiles should theoretically be. A complete mapping formula of this strategy is provided in Appendix F. Interval Estimation. This approach aims to estimate the magnitude of extreme intervals ( [TEX: \Delta_{0}^{T}] Δ0T\Delta_{0}^{T} and [TEX: \Delta_{99}^{S}] Δ99S\Delta_{99}^{S}). Rather than relying on percentile intervals for scaling transformations, it uses the standard deviation of the distribution. The interval estimation can be expressed as follows
+
+0179 Table 2: Classification accuracy (%) of different tail calibration strategies using ResNet50 on various ImageNet datasets. Results are averaged over 3 random seeds with the best results in bold.
+
+0180 Tail Calibration Strategy Batch Size
+
+0181 128 512
+
+0182 AQR (standard) 30.8±16.3 33.7±16.3
+
+0183 Average Sample Tails 33.7±16.6 34.6±16.1
+
+0184 Gaussian Estimation 33.6±16.6 33.5±16.1
+
+0185 Not Calibrated 29.7±16.6 33.3±16.3
+
+0186 Interval Estimation 29.3±15.6 30.8±15.2
+
+0187 Clipping 3.4±4.8 3.6±4.7
+
+0188 [TEX: \text{AQR}(x)=\begin{cases}\left(\dfrac{a-p_{0}^{T}}{std(X)}\cdot\left(\gamma\right)\right)+p_{0}^{S}&x<p_{1}^{T}\\ \left(\dfrac{a-p_{99}^{T}}{std(X)}\cdot\left(\gamma\right)\right)+p_{99}^{S}&x\geq p_{99}^{T}\end{cases},] AQR​(x)={(a−p0Ts​t​d​(X)⋅(γ))+p0Sx<p1T(a−p99Ts​t​d​(X)⋅(γ))+p99Sx≥p99T,\text{AQR}(x)=\begin{cases}\left(\dfrac{a-p_{0}^{T}}{std(X)}\cdot\left(\gamma\right)\right)+p_{0}^{S}&x<p_{1}^{T}\\ \left(\dfrac{a-p_{99}^{T}}{std(X)}\cdot\left(\gamma\right)\right)+p_{99}^{S}&x\geq p_{99}^{T}\end{cases}, (5)
+
+0189 where [TEX: X] XX is all points in a specific channel of a specific layer of a batch at test time and [TEX: {std(X)}] s​t​d​(X){std(X)} is the standard deviation of [TEX: X] XX. The idea is that standard deviation provides a more stable measure of data spread and applies the remapping rule of Eq. 5.
+
+0190 Figure 5: Architecture-specific performance comparison at corruption severity level 3. AQR demonstrates consistent improvements across diverse architectures on three datasets (CIFAR-10-C, CIFAR-100-C, ImageNet-C), including ResNets with different normalization schemes (BN, GN) and ViTs (LN). Error bars represent standard error across corruption types and batch sizes
+
+0191 Table 3: Impact of percentile granularity on AQR performance. Comparison between using 101 percentiles (standard AQR) versus 11 percentiles on ResNet-50 (BN) on ImageNet-C.
+
+0192 Method Batch Size = 128 Batch Size = 512
+
+0193 Severity 3 Severity 5 Severity 3 Severity 5
+
+0194 AQR 53.92 ± 11.79 33.72 ± 16.33 54.40 ± 11.69 34.19 ± 16.37
+
+0195 AQR (10 qds) 46.37 ± 13.06 27.00 ± 16.07 50.68 ± 12.54 29.77 ± 16.49
+
+0196 Table 2 reports classification accuracies for several tail‑calibration strategies evaluated with ResNet‑50 (BN) on the ImageNet-C dataset, across two batch sizes on all corruption types. The results demonstrate that precise modeling of extreme percentiles is essential for robustness. “Average Sample Tails” attains the highest accuracy at both batch sizes, marginally outperforming “Gaussian Estimation” and considerably exceeding the standard AQR baseline; this gap is most pronounced at the smaller batch size (128), where tail statistics are most volatile. “Interval Estimation” offers only a modest benefit, whereas aggressive “Clipping” severely degrades performance. Collectively, these findings confirm that nuanced calibrating of the values at the tails of the distribution is required and suggest “Average Sample Tails” as the most dependable approach.
+
+0197 4.5 Granularity of Percentiles
+
+0198 We also performed an ablation study to investigate how the granularity of the percentiles affects AQR performance. To this end, we computed fewer percentiles at setup phase to understand the trade-off between computational complexity and the performance of adaptation. Specifically, we compared using 11 percentiles ( [TEX: p_{0},p_{10},p_{20},\dots,p_{100}] p0,p10,p20,…,p100p_{0},p_{10},p_{20},\dots,p_{100}) and our standard 101 percentiles ( [TEX: p_{0},p_{1},p_{2},\dots,p_{100}] p0,p1,p2,…,p100p_{0},p_{1},p_{2},\dots,p_{100}) on ResNet50 (BN) with ImageNet-C. The results show that finer granularity leads to better performance, with 101 percentiles achieving a much better accuracy.
+
+0199 5 Conclusion
+
+0200 In this study, we introduced Adaptive Quantile Recalibration (AQR), a novel test-time adaptation approach that aligns the distributions of internal features between source and target domains through nonparametric quantile-based transformations. Our approach offers several key advantages: (1) it captures the complete shape of activation distributions rather than just mean and variance, enabling more effective adaptation for complex distribution patterns; (2) our tail calibration strategy effectively handles the challenges of estimating distribution extremes with varying batch sizes; (3) it maintains stability during extended test sessions by using fixed source distribution statistics as reference points. Experiments on CIFAR-10-C, CIFAR-100-C and ImageNet-C across multiple architectures demonstrate that AQR outperforms state-of-the-art TTA methods. However, while AQR provides stability through fixed reference statistics, this design choice means it processes batches independently rather than accumulating knowledge across sequential batches, which could potentially enhance adaptation in some online scenarios. Future work could explore combining AQR with other TTA methods and extending AQR to online settings while preserving its stability advantages.
+
+0201 Acknowledgment
+
+0202 We acknowledge funding from FRQNT-NOVA grant
+
+0203 References
+
+0204 [1] M. Amodio, D. van Dijk, R. Montgomery, G. Wolf, and S. Krishnaswamy (2019) Out-of-sample extrapolation with neuron editing. External Links: 1805.12198 Cited by: §2, §3.2.
+
+0205 [2] L. J. Ba, R. Kiros, and G. E. Hinton (2016) Layer normalization. corr abs/1607.06450 (2016). arXiv preprint arXiv:1607.06450. Cited by: §1.
+
+0206 [3] X. Gu (2024) Less is more: revisiting the role of batch normalization in test-time adaptation. In 2024 3rd International Conference on Cloud Computing, Big Data Application and Software Engineering (CBASE), Vol. , pp. 49–53. External Links: Document Cited by: §2.
+
+0207 [4] D. Hendrycks and T. Dietterich (2019) Benchmarking neural network robustness to common corruptions and perturbations. arXiv preprint arXiv:1903.12261. Cited by: §4.1.
+
+0208 [5] S. Ioffe and C. Szegedy (2015) Batch normalization: accelerating deep network training by reducing internal covariate shift. corr abs/1502.03167. arXiv preprint arXiv:1502.03167. Cited by: §1.
+
+0209 [6] A. Krizhevsky (2009) Learning multiple layers of features from tiny images. Technical report University of Toronto. Cited by: §4.1.
+
+0210 [7] J. Lee and J. Chang (2024) Continual momentum filtering on parameter space for online test-time adaptation. In The Twelfth International Conference on Learning Representations, External Links: Link Cited by: §1.
+
+0211 [8] J. Lee, D. Jung, S. Lee, J. Park, J. Shin, U. Hwang, and S. Yoon (2024) Entropy is not enough for test-time adaptation: from the perspective of disentangled factors. In The Twelfth International Conference on Learning Representations, External Links: Link Cited by: §1.
+
+0212 [9] Y. Li, N. Wang, J. Shi, J. Liu, and X. Hou (2016) Revisiting batch normalization for practical domain adaptation. arXiv preprint arXiv:1603.04779. Cited by: §2.
+
+0213 [10] J. Liang, R. He, and T. Tan (2025) A comprehensive survey on test-time adaptation under distribution shifts. International Journal of Computer Vision 133 (1), pp. 31–64. Cited by: §1.
+
+0214 [11] H. Lim, B. Kim, J. Choo, and S. Choi (2023) Ttn: a domain-shift aware batch normalization in test-time adaptation. arXiv preprint arXiv:2302.05155. Cited by: §2.
+
+0215 [12] K. Liu (2020) Pytorch-cifar. Note: https://github.com/kuangliu/pytorch-cifarAccessed: 2024-07-18 Cited by: §4.1.
+
+0216 [13] R. A. Marsden, M. Döbler, and B. Yang (2023) Universal test-time adaptation through weight ensembling, diversity weighting, and prior correction. External Links: 2306.00650, Link Cited by: §1.
+
+0217 [14] Z. Nado, S. Padhy, D. Sculley, A. D’Amour, B. Lakshminarayanan, and J. Snoek (2020) Evaluating prediction-time batch normalization for robustness under covariate shift. External Links: 2006.10963 Cited by: §1, §2.
+
+0218 [15] S. Niu, J. Wu, Y. Zhang, Z. Wen, Y. Chen, P. Zhao, and M. Tan (2023) Towards stable test-time adaptation in dynamic wild world. External Links: 2302.12400 Cited by: §2, §2, §2.
+
+0219 [16] S. Schneider, E. Rusak, L. Eck, O. Bringmann, W. Brendel, and M. Bethge (2020) Improving robustness against common corruptions by covariate shift adaptation. Advances in Neural Information Processing Systems 33. Cited by: §1, §2.
+
+0220 [17] P. Vianna, M. Chaudhary, P. Mehrbod, A. Tang, G. Cloutier, G. Wolf, M. Eickenberg, and E. Belilovsky (2024) Channel-selective normalization for label-shift robust test-time adaptation. External Links: 2402.04958, Link Cited by: §1.
+
+0221 [18] D. Wang, E. Shelhamer, S. Liu, B. A. Olshausen, and T. Darrell (2021) Tent: fully test-time adaptation by entropy minimization. In 9th International Conference on Learning Representations, ICLR 2021, Virtual Event, Austria, May 3-7, 2021, External Links: Link Cited by: §2, §2.
+
+0222 [19] Z. Wang, Y. Luo, L. Zheng, Z. Chen, S. Wang, and Z. Huang (2024) In search of lost online test-time adaptation: a survey. External Links: 2310.20199, Link Cited by: §1.
+
+0223 [20] R. Wightman (2019) PyTorch image models. GitHub. Note: https://github.com/rwightman/pytorch-image-models External Links: Document Cited by: §4.1.
+
+0224 [21] Y. Wu, Z. Chi, Y. Wang, K. N. Plataniotis, and S. Feng (2024) Test-time domain adaptation by learning domain-aware batch normalization. In Proceedings of the Thirty-Eighth AAAI Conference on Artificial Intelligence and Thirty-Sixth Conference on Innovative Applications of Artificial Intelligence and Fourteenth Symposium on Educational Advances in Artificial Intelligence, AAAI’24/IAAI’24/EAAI’24. External Links: ISBN 978-1-57735-887-9, Link, Document Cited by: §2.
+
+0225 [22] Y. Wu and K. He (2018) Group normalization. In Proceedings of the European Conference on Computer Vision (ECCV), pp. 3–19. Cited by: §1.
+
+0226 [23] K. Yoshioka (2024) Vision-transformers-cifar10: training vision transformers (ViT) and related models on CIFAR-10. Note: https://github.com/kentaroy47/vision-transformers-cifar10GitHub repository Cited by: §4.1.
+
+0227 [24] L. Yuan, B. Xie, and S. Li (2023) Robust test-time adaptation in dynamic scenarios. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 15922–15932. Cited by: §2.
+
+0228 [25] M. Zhang, S. Levine, and C. Finn (2022) MEMO: Test Time Robustness via Adaptation and Augmentation. arXiv. External Links: Link, Document Cited by: §2, §4.1.
+
+0229 Appendix A Detailed Results
+
+0230 Here we present detailed experimental results in three tables for each dataset (CIFAR10-C, CIFAR100-C and ImageNet-C). The results for AQR and its baselines are specified for two different batch sizes and three corruption severity levels.
+
+0231 Table 4: Summary of CIFAR10 experiments. Average accuracy (%) for each batch size and severity level. Values show mean±std across corruptions and seeds.
+
+0232 Method Batch Size 128 Batch Size 512
+
+0233 Sev 1 Sev 3 Sev 5 Sev 1 Sev 3 Sev 5
+
+0234 ResNet18 (BN) 59.5±4.4 55.4±8.0 46.8±8.3 59.5±4.4 55.4±8.0 46.8±8.3
+
+0235 TTN 78.0±2.0 75.2±2.4 70.2±4.4 78.3±2.0 75.5±2.4 70.6±4.4
+
+0236 TENT 78.0±2.0 75.2±2.4 70.2±4.4 78.3±2.0 75.5±2.4 70.6±4.4
+
+0237 SAR 78.0±2.0 75.2±2.4 70.2±4.4 78.3±2.0 75.5±2.4 70.6±4.4
+
+0238 AQR 77.9±2.0 75.3±2.4 70.6±4.2 78.3±2.0 75.6±2.4 70.9±4.2
+
+0239 ResNet26 (GN) 81.8±4.3 77.3±5.0 68.2±7.0 81.8±4.3 77.3±5.0 68.2±7.0
+
+0240 TENT 81.8±4.3 77.3±5.0 68.2±7.0 81.8±4.3 77.3±5.0 68.2±7.0
+
+0241 SAR 81.8±4.3 77.3±5.0 68.2±7.0 81.8±4.3 77.3±5.0 68.2±7.0
+
+0242 AQR 81.7±3.7 78.6±4.4 73.2±5.7 81.9±3.6 78.9±4.4 73.6±5.6
+
+0243 ViT Base (FT) 92.9±5.1 86.9±8.8 74.0±15.8 92.9±5.1 86.9±8.8 74.0±15.8
+
+0244 TENT 89.9±6.9 80.8±15.1 66.4±22.4 90.0±6.9 80.8±15.1 66.4±22.4
+
+0245 SAR 90.0±6.9 80.9±15.0 66.5±22.4 90.0±6.9 80.9±15.0 66.5±22.4
+
+0246 AQR 93.2±3.9 88.4±7.0 78.6±11.2 93.4±3.9 88.6±7.0 78.9±11.3
+
+0247 ViT Small (TS) 75.7±3.5 68.9±7.4 58.7±14.9 75.7±3.5 68.9±7.4 58.7±14.9
+
+0248 TENT 74.3±3.1 67.2±6.5 57.7±12.9 74.3±3.2 67.1±6.6 57.6±12.9
+
+0249 SAR 74.5±3.1 67.3±6.6 57.7±13.0 74.6±3.2 67.3±6.6 57.7±13.0
+
+0250 AQR 77.4±1.7 74.0±2.5 67.3±9.2 77.8±1.7 74.4±2.5 67.7±9.3
+
+0251 Table 5: Summary of CIFAR100 experiments. Average accuracy (%) for each batch size and severity level. Values show mean±std across corruptions and seeds.
+
+0252 Method Batch Size 128 Batch Size 512
+
+0253 Sev 1 Sev 3 Sev 5 Sev 1 Sev 3 Sev 5
+
+0254 ResNet50 (BN) 63.3±13.6 47.2±16.4 31.1±17.3 63.3±13.6 47.2±16.4 31.1±17.3
+
+0255 TTN 68.5±4.9 63.5±8.0 56.4±10.1 69.5±4.9 64.5±8.0 57.2±10.2
+
+0256 TENT 68.4±4.8 63.5±7.8 56.3±10.0 69.5±4.8 64.5±8.0 57.2±10.1
+
+0257 SAR 69.7±4.4 65.2±6.9 58.7±8.6 69.7±4.8 64.8±7.8 57.6±9.9
+
+0258 AQR 67.2±4.6 62.4±7.0 55.7±9.0 69.3±4.6 64.6±7.0 57.7±9.2
+
+0259 ResNet50 (GN) 62.1±10.1 52.6±14.2 39.5±14.4 62.1±10.1 52.6±14.2 39.5±14.4
+
+0260 TENT 62.2±10.1 52.7±14.2 39.6±14.4 62.2±10.1 52.7±14.2 39.6±14.4
+
+0261 SAR 63.3±9.5 54.2±14.3 40.7±15.5 62.4±10.0 53.0±14.1 39.8±14.5
+
+0262 AQR 66.0±4.2 61.5±6.5 54.8±8.2 66.9±4.1 62.4±6.5 55.8±8.2
+
+0263 ViT Base (FT) 81.2±7.6 72.8±10.5 58.3±14.6 81.2±7.6 72.8±10.5 58.3±14.6
+
+0264 TENT 78.8±9.2 68.9±14.1 53.3±17.9 78.9±9.2 69.0±14.1 53.4±18.0
+
+0265 SAR 79.0±9.1 69.3±13.8 53.8±17.5 78.9±9.1 69.2±13.9 53.7±17.6
+
+0266 AQR 81.6±6.3 74.3±9.3 61.6±12.7 81.8±6.3 74.5±9.2 61.8±12.7
+
+0267 ViT Small (TS) 44.8±3.9 38.7±6.2 31.1±10.3 44.8±3.9 38.7±6.2 31.1±10.3
+
+0268 TENT 44.6±3.5 38.8±5.4 31.2±10.4 44.5±3.6 38.8±5.3 31.2±10.4
+
+0269 SAR 44.5±3.6 38.7±5.4 31.1±10.3 44.4±3.5 38.7±5.3 31.1±10.3
+
+0270 AQR 45.8±2.4 42.9±3.1 37.6±8.0 46.1±2.4 43.2±3.1 37.9±8.1
+
+0271 Table 6: Summary of ImageNet experiments. Average accuracy (%) for each batch size and severity level. Values show mean±std across corruptions and seeds.
+
+0272 Method Batch Size 128 Batch Size 512
+
+0273 Sev 1 Sev 3 Sev 5 Sev 1 Sev 3 Sev 5
+
+0274 ResNet50 (BN) 61.9±6.6 41.6±14.6 19.4±14.4 61.9±6.6 41.6±14.6 19.4±14.4
+
+0275 TTN 67.3±4.4 52.7±12.0 32.5±16.0 67.7±4.4 53.1±12.0 32.9±16.1
+
+0276 TENT 67.4±4.4 52.7±12.0 32.6±16.0 67.7±4.4 53.1±11.9 32.9±16.1
+
+0277 SAR 67.4±4.4 52.8±11.9 32.7±16.0 67.7±4.4 53.2±11.9 33.0±16.1
+
+0278 AQR 67.4±3.7 53.9±11.9 33.7±16.4 67.8±3.7 54.4±11.8 34.2±16.5
+
+0279 ResNet50 (GN) 70.6±4.8 55.7±12.5 32.6±16.3 70.6±4.8 55.7±12.5 32.6±16.3
+
+0280 TENT 70.6±4.8 55.7±12.5 32.6±16.3 70.6±4.8 55.7±12.5 32.6±16.3
+
+0281 SAR 70.6±4.8 55.7±12.5 32.6±16.3 70.6±4.8 55.7±12.5 32.6±16.3
+
+0282 AQR 69.0±3.6 56.6±11.5 36.2±16.7 70.8±3.6 58.1±11.6 37.3±17.0
+
+0283 ViT Base (FT) 71.3±5.0 60.0±12.2 40.6±12.6 71.3±5.0 60.0±12.2 40.6±12.6
+
+0284 TENT 68.0±5.6 54.9±12.4 34.1±11.1 68.0±5.6 54.9±12.4 34.1±11.1
+
+0285 SAR 68.0±5.5 55.0±12.4 34.1±11.1 71.3±4.9 59.8±12.1 40.7±12.5
+
+0286 AQR 73.9±3.9 63.7±10.3 45.6±12.4 73.9±3.9 63.8±10.3 45.9±12.2
+
+0287 ViT Base (TS) 66.6±5.4 49.7±13.2 24.6±13.4 66.6±5.4 49.7±13.2 24.6±13.4
+
+0288 TENT 66.6±5.4 49.7±13.2 24.6±13.4 66.6±5.4 49.7±13.2 24.6±13.4
+
+0289 SAR 66.6±5.4 49.8±13.2 24.6±13.4 66.6±5.4 49.8±13.2 24.6±13.4
+
+0290 AQR 67.6±4.7 52.8±11.5 29.0±13.6 67.5±4.7 52.7±11.5 28.9±13.6
+
+0291 Appendix B Complementary Results for Performance on Model Architecture Variants
+
+0292 Here we include results analogous to Figure 3, for ResNet (BN) architectures. This allows comparison of TTN against other approaches under the same architecture.
+
+0293 Figure 6: Performance comparison across corruption severity levels for ResNet (BN) models. Results averaged across all corruption types and batch sizes. Error bars represent the standard error of the mean for different experimental conditions.
+
+0294 Appendix C Hyper-parameter Details in Experiments
+
+0295 Table 7: Baseline methods hyperparameters used in our experiments.
+
+0296 Method Hyperparameter Value
+
+0297 TENT & SAR Learning rate [TEX: 2.5\times 10^{-4}] 2.5×10−42.5\times 10^{-4} (SGD with momentum)
+
+0298 Learning rate (ViT) [TEX: \frac{10^{-3}}{64}\times\text{batch size}] 10−364×batch size\frac{10^{-3}}{64}\times\text{batch size} (SGD with momentum)
+
+0299 Episodic setting Offline/episodic (2 steps)
+
+0300 SAR [TEX: E_{0}] E0E_{0} threshold [TEX: \ln(1000)\times 0.40] ln⁡(1000)×0.40\ln(1000)\times 0.40
+
+0301 Layer freezing strategy Freeze top layers
+
+0302 ResNet50 (GN) frozen layers layer 4
+
+0303 ViT-Base (LN) frozen layers blocks 9, 10, and 11
+
+0304 Table 8: AQR hyperparameters used in our experiments.
+
+0305 Hyperparameter Value
+
+0306 Source Data Configuration
+
+0307 Source samples for computing percentiles ( [TEX: n_{s}] nsn_{s}) 10,000
+
+0308 Quantile granularity 101 (percentiles [TEX: p_{0}\ldots p_{100}] p0​…​p100p_{0}\ldots p_{100})
+
+0309 Layer Selection Strategy
+
+0310 ViT-Base-patch16-224 (ImageNet-pre-trained/trained) Top half of transformer blocks
+
+0311 ViT-Patch4-32 (CIFAR-10/100 from scratch) All layers
+
+0312 ResNets All layers
+
+0313 Tail Calibration Strategy
+
+0314 Tail calibration batch size 100
+
+0315 Tail calibration samples (repeats) 1,000
+
+0316 Appendix D Ablation on Blocks to Adapt
+
+0317 The ablation study evaluates our method across different ViT architectures, where ViT-Base (FT) refers to models pre-trained on ImageNet21k and finetuned on ImageNet1k or CIFAR-10 respectively, while ViT-Small (TS) was trained from scratch on CIFAR-10, with results averaged across multiple random seeds and corruption types.
+
+0318 Table 9: Ablation study of applying AQR to different blocks in ViT architecture.
+
+0319 Model Adapted Blocks Fine-tuning/Training Dataset Pretraining Dataset Accuracy (%)
+
+0320 ViT-Base (FT) All Blocks CIFAR-10 ImageNet-21k 87.47±7.78
+
+0321 ViT-Base (FT) Bottom Half Blocks CIFAR-10 ImageNet-21k 82.4±16.01
+
+0322 ViT-Base (FT) Top Half Blocks CIFAR-10 ImageNet-21k 88.35±7.0
+
+0323 ViT-Base (FT) All Blocks ImageNet-1k ImageNet-21k 36.25±24.44
+
+0324 ViT-Base (FT) Bottom Half Blocks ImageNet-1k ImageNet-21k 22.6±25.28
+
+0325 ViT-Base (FT) Top Half Blocks ImageNet-1k ImageNet-21k 63.7±10.33
+
+0326 ViT-Small (TS) All Blocks CIFAR-10 - 74.05±2.46
+
+0327 ViT-Small (TS) Bottom Half Blocks CIFAR-10 - 68.93±7.41
+
+0328 ViT-Small (TS) Top Half Blocks CIFAR-10 - 68.93±7.41
+
+0329 Appendix E Finite-Sample and Finite Quantile Discretization Analysis of AQR
+
+0330 In this appendix, we provide a finite-sample analysis of the AQR method under practical constraints: finite sample sizes and finite quantile discretization. Our main objective is to establish theoretical guarantees showing that AQR’s error converges to zero while TTN’s error is lower bounded by a constant bias, therefore providing theoretical justification for AQR’s superior empirical performance.
+
+0331 Main Theoretical Goal.
+
+0332 For analytical clarity, we focus on a single neuron [TEX: i] ii and establish per-neuron bounds. The analysis extends to the full network by summing over all neurons or applying union bounds across neurons.
+
+0333 We aim to prove that under finite-sample conditions with quantile discretization, AQR achieves (per neuron):
+
+0334 •
+
+0335 Convergent error: [TEX: \text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})\to 0] MSEi​(Ti,K,nAQR)→0\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})\to 0 as sample sizes [TEX: n_{S},n_{T}] nS,nTn_{S},n_{T} and quantile resolution [TEX: K] KK increase
+
+0336 •
+
+0337 Explicit convergence rates: [TEX: O(K^{-4})+O(n_{S}^{-1})+O(n_{T}^{-1})] O⁡(K−4)+O⁡(nS−1)+O⁡(nT−1)O(K^{-4})+O(n_{S}^{-1})+O(n_{T}^{-1}) with logarithmic factors
+
+0338 •
+
+0339 Superiority over TTN: For sufficiently large [TEX: K,n_{S},n_{T}] K,nS,nTK,n_{S},n_{T}, we have [TEX: \text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})<\text{MSE}_{i}(T_{i}^{\text{TTN}})] MSEi​(Ti,K,nAQR)<MSEi​(TiTTN)\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})<\text{MSE}_{i}(T_{i}^{\text{TTN}})
+
+0340 This analysis extends the idealized proof from the main text (Section 3.4) to more realistic settings with empirical estimation and computational constraints.
+
+0341 Setting and Notation.
+
+0342 We adopt the one-hidden-layer MLP framework from the main text. Consider a network operating on the source domain with input [TEX: x\sim P] x∼Px\sim P on [TEX: \mathbb{R}^{d}] ℝd\mathbb{R}^{d}, weight matrix [TEX: W\in\mathbb{R}^{m\times d}] W∈ℝm×dW\in\mathbb{R}^{m\times d}, bias [TEX: b\in\mathbb{R}^{m}] b∈ℝmb\in\mathbb{R}^{m}, and strictly increasing activation [TEX: \phi:\mathbb{R}\to\mathbb{R}] ϕ:ℝ→ℝ\phi:\mathbb{R}\to\mathbb{R}. The hidden representations are:
+
+0343 [TEX: h^{S}=\phi(Wx+b)\in\mathbb{R}^{m},\quad h^{T}=k(h^{S})] hS=ϕ⁡(W​x+b)∈ℝm,hT=k⁡(hS)h^{S}=\phi(Wx+b)\in\mathbb{R}^{m},\quad h^{T}=k(h^{S})
+
+0344 where [TEX: k=(k_{1},\ldots,k_{m})] k=(k1,…,km)k=(k_{1},\ldots,k_{m}) with each [TEX: k_{i}:\mathbb{R}\to\mathbb{R}] ki:ℝ→ℝk_{i}:\mathbb{R}\to\mathbb{R} being strictly increasing (representing per-neuron corruptions).
+
+0345 For each neuron [TEX: i\in\{1,\ldots,m\}] i∈{1,…,m}i\in\{1,\ldots,m\}, we denote:
+
+0346 •
+
+0347 [TEX: P_{i}] PiP_{i}: source marginal of [TEX: h_{i}^{S}] hiSh_{i}^{S} with CDF [TEX: F_{P_{i}}] FPiF_{P_{i}}, density [TEX: f_{P_{i}}] fPif_{P_{i}}, quantile function [TEX: H_{i}=F_{P_{i}}^{-1}] Hi=FPi−1H_{i}=F_{P_{i}}^{-1}
+
+0348 •
+
+0349 [TEX: Q_{i}] QiQ_{i}: target marginal of [TEX: h_{i}^{T}] hiTh_{i}^{T} with CDF [TEX: F_{Q_{i}}] FQiF_{Q_{i}}
+
+0350 •
+
+0351 Corruption relationship: [TEX: F_{Q_{i}}(u)=F_{P_{i}}(k_{i}^{-1}(u))] FQi​(u)=FPi​(ki−1​(u))F_{Q_{i}}(u)=F_{P_{i}}(k_{i}^{-1}(u))
+
+0352 The oracle AQR transformation is: [TEX: T_{i,*}^{\text{AQR}}(z):=F_{P_{i}}^{-1}(F_{Q_{i}}(z))=H_{i}(F_{Q_{i}}(z))] Ti,∗AQR​(z):=FPi−1​(FQi​(z))=Hi​(FQi​(z))T_{i,*}^{\text{AQR}}(z):=F_{P_{i}}^{-1}(F_{Q_{i}}(z))=H_{i}(F_{Q_{i}}(z)) which satisfies [TEX: T_{i,*}^{\text{AQR}}(h_{i}^{T})=h_{i}^{S}] Ti,∗AQR​(hiT)=hiST_{i,*}^{\text{AQR}}(h_{i}^{T})=h_{i}^{S} (perfect recovery). We measure adaptation quality by the per-neuron mean squared error: [TEX: \text{MSE}_{i}(T):=\mathbb{E}[(T_{i}(h_{i}^{T})-h_{i}^{S})^{2}]] MSEi​(T):=𝔼⁡[(Ti​(hiT)−hiS)2]\text{MSE}_{i}(T):=\mathbb{E}[(T_{i}(h_{i}^{T})-h_{i}^{S})^{2}]
+
+0353 Regularity Assumptions.
+
+0354 For theoretical tractability, we impose these conditions on each source density [TEX: f_{P_{i}}] fPif_{P_{i}}:
+
+0355 [TEX: \displaystyle 0<\underline{f}_{i}\leq f_{P_{i}}(x)\leq M_{i}<\infty\quad] 0<f¯i≤fPi​(x)≤Mi<∞\displaystyle 0<\underline{f}_{i}\leq f_{P_{i}}(x)\leq M_{i}<\infty\quad [TEX: \displaystyle\text{for all }x\in\text{supp}(P_{i})] for all ​x∈supp​(Pi)\displaystyle\text{for all }x\in\text{supp}(P_{i}) (6)
+
+0356 [TEX: \displaystyle f_{P_{i}}\in C^{1}\text{ with }\|f_{P_{i}}^{\prime}\|_{\infty}\leq L_{i}] fPi∈C1​ with ​‖fPi′‖∞≤Li\displaystyle f_{P_{i}}\in C^{1}\text{ with }\|f_{P_{i}}^{\prime}\|_{\infty}\leq L_{i} (7)
+
+0357 These conditions ensure that the quantile function [TEX: H_{i}] HiH_{i} is well-behaved with bounded derivatives:
+
+0358 [TEX: \displaystyle\|H_{i}^{\prime}\|_{\infty}\leq\frac{1}{\underline{f}_{i}},\quad\|H_{i}^{\prime\prime}\|_{\infty}\leq\frac{L_{i}}{\underline{f}_{i}^{3}}] ‖Hi′‖∞≤1f¯i,‖Hi′′‖∞≤Lif¯i3\displaystyle\|H_{i}^{\prime}\|_{\infty}\leq\frac{1}{\underline{f}_{i}},\quad\|H_{i}^{\prime\prime}\|_{\infty}\leq\frac{L_{i}}{\underline{f}_{i}^{3}} (8)
+
+0359 These bounds follow from the identities [TEX: H_{i}^{\prime}(u)=1/f_{P_{i}}(H_{i}(u))] Hi′​(u)=1/fPi​(Hi​(u))H_{i}^{\prime}(u)=1/f_{P_{i}}(H_{i}(u)) and [TEX: H_{i}^{\prime\prime}(u)=-f_{P_{i}}^{\prime}(H_{i}(u))/f_{P_{i}}(H_{i}(u))^{3}] Hi′′(u)=−fPi′(Hi(u))/fPi(Hi(u))3H_{i}^{\prime\prime}(u)=-f_{P_{i}}^{\prime}(H_{i}(u))/f_{P_{i}}(H_{i}(u))^{3}.
+
+0360 Practical AQR with Finite Samples and Quantiles.
+
+0361 In practice, we only observe finite samples from both domains:
+
+0362 •
+
+0363 Source samples: [TEX: \{h_{j}^{S}\}_{j=1}^{n_{S}}\stackrel{{\scriptstyle\text{iid}}}{{\sim}}P] {hjS}j=1nS∼iidP\{h_{j}^{S}\}_{j=1}^{n_{S}}\stackrel{{\scriptstyle\text{iid}}}{{\sim}}P with marginals [TEX: P_{i}] PiP_{i}
+
+0364 •
+
+0365 Target samples: [TEX: \{h_{j}^{T}\}_{j=1}^{n_{T}}\stackrel{{\scriptstyle\text{iid}}}{{\sim}}Q] {hjT}j=1nT∼iidQ\{h_{j}^{T}\}_{j=1}^{n_{T}}\stackrel{{\scriptstyle\text{iid}}}{{\sim}}Q with marginals [TEX: Q_{i}] QiQ_{i}
+
+0366 From these samples, we construct empirical CDFs [TEX: \widehat{F}_{P_{i}}] F^Pi\widehat{F}_{P_{i}} and [TEX: \widehat{F}_{Q_{i}}] F^Qi\widehat{F}_{Q_{i}} for each neuron [TEX: i] ii. For computational efficiency, we discretize the quantile transformation using [TEX: K] KK uniform knots:
+
+0367 [TEX: u_{j}:=\frac{j}{K},\quad j=0,1,\ldots,K.] uj:=jK,j=0,1,…,K.u_{j}:=\frac{j}{K},\quad j=0,1,\ldots,K.
+
+0368 The empirical source quantiles are:
+
+0369 [TEX: \widehat{q}_{i,j}:=\widehat{F}_{P_{i}}^{-1}(u_{j}).] q^i,j:=F^Pi−1​(uj).\widehat{q}_{i,j}:=\widehat{F}_{P_{i}}^{-1}(u_{j}).
+
+0370 We then define [TEX: \widetilde{H}_{i,K}] H~i,K\widetilde{H}_{i,K} as the piecewise-linear interpolant satisfying [TEX: \widetilde{H}_{i,K}(u_{j})=\widehat{q}_{i,j}] H~i,K​(uj)=q^i,j\widetilde{H}_{i,K}(u_{j})=\widehat{q}_{i,j} and linear interpolation on each interval [TEX: [u_{j-1},u_{j}]] [uj−1,uj][u_{j-1},u_{j}]. The practical AQR map becomes:
+
+0371 [TEX: T_{i,K,n}^{\text{AQR}}(z):=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z))] Ti,K,nAQR​(z):=H~i,K​(F^Qi​(z))T_{i,K,n}^{\text{AQR}}(z):=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z))
+
+0372 where [TEX: n=(n_{S},n_{T})] n=(nS,nT)n=(n_{S},n_{T}) represents the sample sizes.
+
+0373 Main Theoretical Result.
+
+0374 Our main result provides explicit finite-sample error bounds for the practical AQR method:
+
+0375 Theorem 1 (Finite-Sample AQR Error Bound).
+
+0376 Under the regularity conditions (6)-(7), for any neuron [TEX: i] ii and any [TEX: \delta\in(0,1)] δ∈(0,1)\delta\in(0,1), with probability at least [TEX: 1-2\delta] 1−2​δ1-2\delta:
+
+0377 [TEX: \displaystyle\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})] MSEi​(Ti,K,nAQR)\displaystyle\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}}) [TEX: \displaystyle\leq 3\left(\frac{L_{i}}{8\underline{f}_{i}^{3}}\right)^{2}K^{-4}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{S}(\delta,n_{S})^{2}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{T}(\delta,n_{T})^{2}] ≤3​(Li8​f¯i3)2​K−4+3f¯i2​εS​(δ,nS)2+3f¯i2​εT​(δ,nT)2\displaystyle\leq 3\left(\frac{L_{i}}{8\underline{f}_{i}^{3}}\right)^{2}K^{-4}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{S}(\delta,n_{S})^{2}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{T}(\delta,n_{T})^{2} (9)
+
+0378 where [TEX: \varepsilon_{\bullet}(\delta,n):=\sqrt{\frac{1}{2n}\log\frac{2}{\delta}}] ε∙​(δ,n):=12​n​log⁡2δ\varepsilon_{\bullet}(\delta,n):=\sqrt{\frac{1}{2n}\log\frac{2}{\delta}}. In particular, [TEX: \text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})\to 0] MSEi​(Ti,K,nAQR)→0\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})\to 0 as [TEX: K,n_{S},n_{T}\to\infty] K,nS,nT→∞K,n_{S},n_{T}\to\infty at rates [TEX: O(K^{-4})] O⁡(K−4)O(K^{-4}), [TEX: O(n_{S}^{-1})] O⁡(nS−1)O(n_{S}^{-1}), and [TEX: O(n_{T}^{-1})] O⁡(nT−1)O(n_{T}^{-1}).
+
+0379 This result establishes that the error for AQR’s mapping converges to zero, while the error for TTN’s mapping maintains a constant positive bias whenever corruptions are non-affine.
+
+0380 Proof Strategy and Key Lemmas.
+
+0381 Our proof decomposes the total error into three manageable components and bounds each using concentration inequalities and approximation theory. We present the analysis through a sequence of lemmas that build towards the main result.
+
+0382 Lemma 1 (Error Decomposition).
+
+0383 For any neuron [TEX: i] ii and input [TEX: z\in\mathbb{R}] z∈ℝz\in\mathbb{R}:
+
+0384 [TEX: \displaystyle T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)] Ti,K,nAQR​(z)−Ti,∗AQR​(z)\displaystyle T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z) [TEX: \displaystyle=\underbrace{(\widetilde{H}_{i,K}-H_{i})(\widehat{F}_{Q_{i}}(z))}_{\text{quantile estimation error}}+\underbrace{H_{i}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z))}_{\text{CDF estimation error}}] =(H~i,K−Hi)​(F^Qi​(z))⏟quantile estimation error+Hi​(F^Qi​(z))−Hi​(FQi​(z))⏟CDF estimation error\displaystyle=\underbrace{(\widetilde{H}_{i,K}-H_{i})(\widehat{F}_{Q_{i}}(z))}_{\text{quantile estimation error}}+\underbrace{H_{i}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z))}_{\text{CDF estimation error}} (10)
+
+0385 Proof.
+
+0386 Considering practical AQR as [TEX: T_{i,K,n}^{\text{AQR}}(z)=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z))] Ti,K,nAQR​(z)=H~i,K​(F^Qi​(z))T_{i,K,n}^{\text{AQR}}(z)=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z)) and oracle AQR as [TEX: T_{i,*}^{\text{AQR}}(z)=H_{i}(F_{Q_{i}}(z))] Ti,∗AQR​(z)=Hi​(FQi​(z))T_{i,*}^{\text{AQR}}(z)=H_{i}(F_{Q_{i}}(z)); We add and subtract the intermediate term [TEX: H_{i}(\widehat{F}_{Q_{i}}(z))] Hi​(F^Qi​(z))H_{i}(\widehat{F}_{Q_{i}}(z)):
+
+0387 [TEX: \displaystyle T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)] Ti,K,nAQR​(z)−Ti,∗AQR​(z)\displaystyle T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z) [TEX: \displaystyle=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z))] =H~i,K​(F^Qi​(z))−Hi​(FQi​(z))\displaystyle=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z)) (11)
+
+0388 [TEX: \displaystyle=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z))-H_{i}(\widehat{F}_{Q_{i}}(z))+H_{i}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z))] =H~i,K​(F^Qi​(z))−Hi​(F^Qi​(z))+Hi​(F^Qi​(z))−Hi​(FQi​(z))\displaystyle=\widetilde{H}_{i,K}(\widehat{F}_{Q_{i}}(z))-H_{i}(\widehat{F}_{Q_{i}}(z))+H_{i}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z)) (12)
+
+0389 [TEX: \displaystyle=(\widetilde{H}_{i,K}-H_{i})(\widehat{F}_{Q_{i}}(z))+H_{i}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z))] =(H~i,K−Hi)​(F^Qi​(z))+Hi​(F^Qi​(z))−Hi​(FQi​(z))\displaystyle=(\widetilde{H}_{i,K}-H_{i})(\widehat{F}_{Q_{i}}(z))+H_{i}(\widehat{F}_{Q_{i}}(z))-H_{i}(F_{Q_{i}}(z)) (13)
+
+0390 ∎
+
+0391 Intuition: This decomposition separates two distinct error sources: (1) quantile estimation error from approximating the true quantile function [TEX: H_{i}] HiH_{i} with the empirical piecewise-linear [TEX: \widetilde{H}_{i,K}] H~i,K\widetilde{H}_{i,K}, and (2) CDF estimation error from using the empirical target CDF [TEX: \widehat{F}_{Q_{i}}] F^Qi\widehat{F}_{Q_{i}} instead of the true [TEX: F_{Q_{i}}] FQiF_{Q_{i}}. The next lemma provides concentration bounds for empirical CDF estimation:
+
+0392 Lemma 2 (Concentration via Dvoretzky-Kiefer-Wolfowitz Inequality).
+
+0393 For any [TEX: \delta\in(0,1)] δ∈(0,1)\delta\in(0,1), with probability at least [TEX: 1-\delta] 1−δ1-\delta:
+
+0394 [TEX: \displaystyle\|\widehat{F}_{Q_{i}}-F_{Q_{i}}\|_{\infty}] ‖F^Qi−FQi‖∞\displaystyle\|\widehat{F}_{Q_{i}}-F_{Q_{i}}\|_{\infty} [TEX: \displaystyle\leq\varepsilon_{T}(\delta,n_{T})] ≤εT​(δ,nT)\displaystyle\leq\varepsilon_{T}(\delta,n_{T}) (14)
+
+0395 [TEX: \displaystyle\|\widehat{F}_{P_{i}}-F_{P_{i}}\|_{\infty}] ‖F^Pi−FPi‖∞\displaystyle\|\widehat{F}_{P_{i}}-F_{P_{i}}\|_{\infty} [TEX: \displaystyle\leq\varepsilon_{S}(\delta,n_{S})] ≤εS​(δ,nS)\displaystyle\leq\varepsilon_{S}(\delta,n_{S}) (15)
+
+0396 where [TEX: \varepsilon_{\bullet}(\delta,n)=\sqrt{\frac{1}{2n}\log\frac{2}{\delta}}] ε∙​(δ,n)=12​n​log⁡2δ\varepsilon_{\bullet}(\delta,n)=\sqrt{\frac{1}{2n}\log\frac{2}{\delta}}.
+
+0397 Explanation: The DKW inequality is a fundamental result in empirical process theory that provides uniform concentration bounds for empirical distribution functions. The bound decreases at the optimal parametric rate [TEX: O(n^{-1/2})] O(n−1/2)O(n^{-1/2}) with logarithmic dependence on the confidence level. We next establish how CDF estimation errors transfer to quantile estimation errors:
+
+0398 Lemma 3 (CDF-to-Quantile Error Transfer).
+
+0399 Under the density bounds (6):
+
+0400 [TEX: \sup_{u\in[0,1]}|\widehat{F}_{P_{i}}^{-1}(u)-F_{P_{i}}^{-1}(u)|\leq\frac{\|\widehat{F}_{P_{i}}-F_{P_{i}}\|_{\infty}}{\underline{f}_{i}}\leq\frac{\varepsilon_{S}(\delta,n_{S})}{\underline{f}_{i}}] supu∈[0,1]|F^Pi−1​(u)−FPi−1​(u)|≤‖F^Pi−FPi‖∞f¯i≤εS​(δ,nS)f¯i\sup_{u\in[0,1]}|\widehat{F}_{P_{i}}^{-1}(u)-F_{P_{i}}^{-1}(u)|\leq\frac{\|\widehat{F}_{P_{i}}-F_{P_{i}}\|_{\infty}}{\underline{f}_{i}}\leq\frac{\varepsilon_{S}(\delta,n_{S})}{\underline{f}_{i}}
+
+0401 Key Insight: The density lower bound [TEX: \underline{f}_{i}] f¯i\underline{f}_{i} controls how CDF errors amplify into quantile errors. When the density is bounded away from zero, quantile estimation remains stable.
+
+0402 The following lemma bounds the discretization error from using finite quantiles:
+
+0403 Lemma 4 (Finite-Quantile Discretization Error).
+
+0404 Let [TEX: H_{i,K}] Hi,KH_{i,K} be the piecewise-linear interpolant of the true quantile function [TEX: H_{i}] HiH_{i} on the uniform knots [TEX: \{u_{j}\}_{j=0}^{K}] {uj}j=0K\{u_{j}\}_{j=0}^{K}. Then:
+
+0405 [TEX: \|H_{i}-H_{i,K}\|_{\infty}\leq\frac{\|H_{i}^{\prime\prime}\|_{\infty}}{8}K^{-2}\leq\frac{L_{i}}{8\underline{f}_{i}^{3}}K^{-2}] ‖Hi−Hi,K‖∞≤‖Hi′′‖∞8​K−2≤Li8​f¯i3​K−2\|H_{i}-H_{i,K}\|_{\infty}\leq\frac{\|H_{i}^{\prime\prime}\|_{\infty}}{8}K^{-2}\leq\frac{L_{i}}{8\underline{f}_{i}^{3}}K^{-2}
+
+0406 Explanation: This is a classical result from approximation theory. Linear interpolation of a twice-differentiable function achieves quadratic convergence in the mesh size. The bound depends on the second derivative of the quantile function, which we control through our smoothness assumptions.
+
+0407 Finally, we bound how empirical estimation affects the interpolant:
+
+0408 Lemma 5 (Knot Stability).
+
+0409 The empirical and theoretical piecewise-linear interpolants satisfy:
+
+0410 [TEX: \|\widetilde{H}_{i,K}-H_{i,K}\|_{\infty}\leq\max_{0\leq j\leq K}|\widehat{q}_{i,j}-H_{i}(u_{j})|\leq\frac{\varepsilon_{S}(\delta,n_{S})}{\underline{f}_{i}}] ‖H~i,K−Hi,K‖∞≤max0≤j≤K⁡|q^i,j−Hi​(uj)|≤εS​(δ,nS)f¯i\|\widetilde{H}_{i,K}-H_{i,K}\|_{\infty}\leq\max_{0\leq j\leq K}|\widehat{q}_{i,j}-H_{i}(u_{j})|\leq\frac{\varepsilon_{S}(\delta,n_{S})}{\underline{f}_{i}}
+
+0411 Reasoning: Since both interpolants use the same piecewise-linear basis, their difference is controlled by the maximum knot error. The knot errors are bounded using Lemma 3.
+
+0412 Proof of Main Theorem.
+
+0413 Step 1: Uniform Error Bound. We combine all lemmas to bound the uniform error for each neuron. From Lemma 1 and the triangle inequality:
+
+0414 [TEX: \displaystyle\sup_{z\in\mathbb{R}}|T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)|] supz∈ℝ|Ti,K,nAQR​(z)−Ti,∗AQR​(z)|\displaystyle\sup_{z\in\mathbb{R}}|T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)| [TEX: \displaystyle\leq\|\widetilde{H}_{i,K}-H_{i}\|_{\infty}+\|H_{i}^{\prime}\|_{\infty}\|\widehat{F}_{Q_{i}}-F_{Q_{i}}\|_{\infty}] ≤‖H~i,K−Hi‖∞+‖Hi′‖∞​‖F^Qi−FQi‖∞\displaystyle\leq\|\widetilde{H}_{i,K}-H_{i}\|_{\infty}+\|H_{i}^{\prime}\|_{\infty}\|\widehat{F}_{Q_{i}}-F_{Q_{i}}\|_{\infty} (16)
+
+0415 We further decompose the quantile error using the triangle inequality:
+
+0416 [TEX: \|\widetilde{H}_{i,K}-H_{i}\|_{\infty}\leq\|\widetilde{H}_{i,K}-H_{i,K}\|_{\infty}+\|H_{i,K}-H_{i}\|_{\infty}] ‖H~i,K−Hi‖∞≤‖H~i,K−Hi,K‖∞+‖Hi,K−Hi‖∞\|\widetilde{H}_{i,K}-H_{i}\|_{\infty}\leq\|\widetilde{H}_{i,K}-H_{i,K}\|_{\infty}+\|H_{i,K}-H_{i}\|_{\infty}
+
+0417 Applying Lemmas 4 and 5, along with [TEX: \|H_{i}^{\prime}\|_{\infty}\leq 1/\underline{f}_{i}] ‖Hi′‖∞≤1/f¯i\|H_{i}^{\prime}\|_{\infty}\leq 1/\underline{f}_{i} from (8), we obtain with probability at least [TEX: 1-2\delta] 1−2​δ1-2\delta:
+
+0418 [TEX: \displaystyle\sup_{z\in\mathbb{R}}|T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)|] supz∈ℝ|Ti,K,nAQR​(z)−Ti,∗AQR​(z)|\displaystyle\sup_{z\in\mathbb{R}}|T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)| [TEX: \displaystyle\leq\frac{L_{i}}{8\underline{f}_{i}^{3}}K^{-2}+\frac{\varepsilon_{S}(\delta,n_{S})}{\underline{f}_{i}}+\frac{\varepsilon_{T}(\delta,n_{T})}{\underline{f}_{i}}] ≤Li8​f¯i3​K−2+εS​(δ,nS)f¯i+εT​(δ,nT)f¯i\displaystyle\leq\frac{L_{i}}{8\underline{f}_{i}^{3}}K^{-2}+\frac{\varepsilon_{S}(\delta,n_{S})}{\underline{f}_{i}}+\frac{\varepsilon_{T}(\delta,n_{T})}{\underline{f}_{i}} (17)
+
+0419 Step 2: Per-Neuron MSE Bound. Since the oracle AQR achieves perfect recovery ( [TEX: T_{i,*}^{\text{AQR}}(h_{i}^{T})=h_{i}^{S}] Ti,∗AQR​(hiT)=hiST_{i,*}^{\text{AQR}}(h_{i}^{T})=h_{i}^{S}), we have: [TEX: \text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})=\mathbb{E}[(T_{i,K,n}^{\text{AQR}}(h_{i}^{T})-h_{i}^{S})^{2}]=\mathbb{E}[(T_{i,K,n}^{\text{AQR}}(h_{i}^{T})-T_{i,*}^{\text{AQR}}(h_{i}^{T}))^{2}]] MSEi​(Ti,K,nAQR)=𝔼⁡[(Ti,K,nAQR​(hiT)−hiS)2]=𝔼⁡[(Ti,K,nAQR​(hiT)−Ti,∗AQR​(hiT))2]\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})=\mathbb{E}[(T_{i,K,n}^{\text{AQR}}(h_{i}^{T})-h_{i}^{S})^{2}]=\mathbb{E}[(T_{i,K,n}^{\text{AQR}}(h_{i}^{T})-T_{i,*}^{\text{AQR}}(h_{i}^{T}))^{2}]
+
+0420 This MSE is bounded by the squared uniform error: [TEX: \text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})\leq\left(\sup_{z}|T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)|\right)^{2}] MSEi​(Ti,K,nAQR)≤(supz|Ti,K,nAQR​(z)−Ti,∗AQR​(z)|)2\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})\leq\left(\sup_{z}|T_{i,K,n}^{\text{AQR}}(z)-T_{i,*}^{\text{AQR}}(z)|\right)^{2}
+
+0421 Using the inequality [TEX: (a+b+c)^{2}\leq 3(a^{2}+b^{2}+c^{2})] (a+b+c)2≤3​(a2+b2+c2)(a+b+c)^{2}\leq 3(a^{2}+b^{2}+c^{2}) and (17), with probability at least [TEX: 1-2\delta] 1−2​δ1-2\delta:
+
+0422 [TEX: \displaystyle\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})] MSEi​(Ti,K,nAQR)\displaystyle\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}}) [TEX: \displaystyle\leq 3\left(\frac{L_{i}}{8\underline{f}_{i}^{3}}\right)^{2}K^{-4}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{S}(\delta,n_{S})^{2}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{T}(\delta,n_{T})^{2}] ≤3​(Li8​f¯i3)2​K−4+3f¯i2​εS​(δ,nS)2+3f¯i2​εT​(δ,nT)2\displaystyle\leq 3\left(\frac{L_{i}}{8\underline{f}_{i}^{3}}\right)^{2}K^{-4}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{S}(\delta,n_{S})^{2}+\frac{3}{\underline{f}_{i}^{2}}\varepsilon_{T}(\delta,n_{T})^{2} (18)
+
+0423 This completes the proof of the main theorem. ∎
+
+0424 Comparison with TTN and Practical Implications.
+
+0425 Our finite-sample analysis reveals a fundamental difference between AQR and TTN:
+
+0426 TTN Limitation: From the main text analysis, TTN uses affine transformations [TEX: T_{i}^{\text{TTN}}(z)=\mu_{i}^{S}+\sigma_{i}^{S}\frac{z-\mu_{i}^{T}}{\sigma_{i}^{T}}] TiTTN​(z)=μiS+σiS​z−μiTσiTT_{i}^{\text{TTN}}(z)=\mu_{i}^{S}+\sigma_{i}^{S}\frac{z-\mu_{i}^{T}}{\sigma_{i}^{T}} that match first and second moments. However, [TEX: \text{MSE}(T^{\text{TTN}})>0] MSE​(TTTN)>0\text{MSE}(T^{\text{TTN}})>0 whenever some corruption [TEX: k_{i}] kik_{i} is non-affine, representing a constant bias that does not decrease with sample size or computational resources.
+
+0427 AQR Advantage: Our Theorem 1 shows that for each neuron, AQR’s error decreases as:
+
+0428 •
+
+0429 [TEX: O(K^{-4})] O⁡(K−4)O(K^{-4}) with quantile resolution (quartic convergence from linear interpolation)
+
+0430 •
+
+0431 [TEX: O(n_{S}^{-1/2})] O(nS−1/2)O(n_{S}^{-1/2}) and [TEX: O(n_{T}^{-1/2})] O(nT−1/2)O(n_{T}^{-1/2}) with sample sizes (optimal parametric rates)
+
+0432 •
+
+0433 Additional logarithmic factors [TEX: \log(1/\delta)] log⁡(1/δ)\log(1/\delta) accounting for confidence level
+
+0434 Practical Consequence: For sufficiently large values of [TEX: K] KK, [TEX: n_{S}] nSn_{S}, and [TEX: n_{T}] nTn_{T}, we have [TEX: \text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})<\text{MSE}_{i}(T_{i}^{\text{TTN}})] MSEi​(Ti,K,nAQR)<MSEi​(TiTTN)\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})<\text{MSE}_{i}(T_{i}^{\text{TTN}}) for each neuron, providing theoretical justification for AQR’s superior empirical performance in domain adaptation tasks.
+
+0435 Extension to Full Network: The total network MSE is simply [TEX: \text{MSE}(T_{K,n}^{\text{AQR}})=\sum_{i=1}^{m}\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}})] MSE​(TK,nAQR)=∑i=1mMSEi​(Ti,K,nAQR)\text{MSE}(T_{K,n}^{\text{AQR}})=\sum_{i=1}^{m}\text{MSE}_{i}(T_{i,K,n}^{\text{AQR}}). Since each neuron achieves the convergence rates established in our theorem, the network-level performance inherits the same asymptotic behavior, making AQR superior to TTN at the network level as well.
+
+0436 Appendix F Tail Calibration Strategy: Gaussian Estimation
+
+0437 Here we present additional details on the Gaussian Estimation strategy described in 4.4. Rather than using empirical extrema, this approach models both source and target distributions as Gaussian, and estimates their theoretical tail values, as shown in Equation 19.
+
+0438 [TEX: \text{AQR}(x)=\begin{cases}\left(\dfrac{x-Q(0)^{T}}{Q(1)^{T}-Q(0)^{T}}\cdot\left(Q(1)^{S}-Q(0)^{S}\right)\right)+Q(0)^{S}&x<p_{1}^{T}\\ \left(\dfrac{x-Q(99)^{T}}{Q(100)^{T}-Q(99)^{T}}\cdot\left(Q(100)^{S}-Q(99)^{S}\right)\right)+p_{99}^{S}&x\geq p_{99}^{T}\end{cases}] AQR​(x)={(x−Q​(0)TQ​(1)T−Q​(0)T⋅(Q​(1)S−Q​(0)S))+Q​(0)Sx<p1T(x−Q​(99)TQ​(100)T−Q​(99)T⋅(Q​(100)S−Q​(99)S))+p99Sx≥p99T\text{AQR}(x)=\begin{cases}\left(\dfrac{x-Q(0)^{T}}{Q(1)^{T}-Q(0)^{T}}\cdot\left(Q(1)^{S}-Q(0)^{S}\right)\right)+Q(0)^{S}&x<p_{1}^{T}\\ \left(\dfrac{x-Q(99)^{T}}{Q(100)^{T}-Q(99)^{T}}\cdot\left(Q(100)^{S}-Q(99)^{S}\right)\right)+p_{99}^{S}&x\geq p_{99}^{T}\end{cases} (19)
+
+0439 Here the source and target quantile functions are
+
+0440 [TEX: Q(p)^{S}=\beta+\gamma\,\Phi^{-1}(p),\qquad Q(p)^{T}=\mu(X)+\sigma(X)\,\Phi^{-1}(p),] Q​(p)S=β+γ​Φ−1​(p),Q​(p)T=μ⁡(X)+σ⁡(X)​Φ−1​(p),Q(p)^{S}=\beta+\gamma\,\Phi^{-1}(p),\qquad Q(p)^{T}=\mu(X)+\sigma(X)\,\Phi^{-1}(p),
+
+0441 where [TEX: \Phi^{-1}(p)=\sqrt{2}\,\mathrm{erf}^{-1}(2p-1)] Φ−1​(p)=2​erf−1​(2​p−1)\Phi^{-1}(p)=\sqrt{2}\,\mathrm{erf}^{-1}(2p-1) is the probit transform. [TEX: X] XX denotes all activations from a given channel of a layer for the test input.
+
+0442 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0443 Instructions for reporting errors
+
+0444 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0445 Click the "Report Issue" ( ) button, located in the page header.
+
+0446 Tip: You can select the relevant text first, to include it in your report.
+
+0447 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0448 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0449 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

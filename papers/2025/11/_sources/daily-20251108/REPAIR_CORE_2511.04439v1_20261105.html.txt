@@ -1,0 +1,470 @@
+The Peril of Preference: Why GRPO fails on Ordinal Rewards
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+1 Introduction
+2 Challenge with the GRPO formulation for estimating baseline
+2.1 Baseline and Advantage Calculation
+2.2 Per-Token Policy Gradient Loss
+2.3 Challenge: Positive Advantage for a Failed Attempt
+2.4 Heuristics from the community to address them
+3 Correctness Relative Policy Optimization (CoRPO)
+3.1 The Ideal Baseline: From Central Tendency to Quality
+3.2 Static Baseline: Correctness as a Threshold
+3.3 CoRPO: An Adaptive Correctness Baseline
+Phase 1: Correctness-Seeking (When bm​e​a​n<Rm​i​n​_​c​o​r​r​e​c​tb_{mean}<R_{min\_correct})
+Phase 2: Preference-Seeking (When bm​e​a​n≥Rm​i​n​_​c​o​r​r​e​c​tb_{mean}\geq R_{min\_correct})
+4 Empirical Validation
+4.1 Training Setup
+4.2 Validation of the GRPO Baseline Flaw
+4.3 Analysis of Training Dynamics of CoRPO vs GRPO
+Initial Training Phase: The Correctness Guarantee
+Mid-to-Late Training Phase: Preference vs Optimal
+Impact on Learning Signal Magnitude
+4.4 Downstream Accuracy
+Static Baseline Performance
+Adaptive CoRPO Performance
+5 Conclusion
+6 Discussion and Future Work
+Balancing Advantage Magnitude and Exploration
+Beyond Outcome-Based Rewards
+References
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.04439v1 [cs.AI] 06 Nov 2025
+The Peril of Preference: Why GRPO fails on Ordinal Rewards
+Anisha Garg
+Ganesh Venkatesh
+anisha.garg@cerebras.net
+ganesh.venkatesh@cerebras.net
+Applied AI Research, Cerebras
+October 2025
+[p1]
+Group-relative Policy Optimization’s (GRPO) simplicity makes it highly desirable for adapting LLMs to become experts at specific tasks. But this simplicity also makes it ill-specified as we seek to enhance RL training with richer, non-binary feedback. When using ordinal rewards to give partial credit, GRPO’s simplicity starts to hurt, as its group-average baseline often assigns a positive advantage to failed trajectories and reinforces incorrect behavior.
+We introduce Correctness Relative Policy Optimization (CoRPO), a new formulation that solves this flaw. CoRPO uses an adaptive baseline that enforces a minimum quality threshold, ensuring failed solutions are never positively reinforced. Once the policy consistently meets this threshold, the baseline automatically transitions to a relative preference mode, pushing the model to find optimal solutions rather than just "acceptable" ones. We empirically validate CoRPO on a code verification task, where it demonstrates more stable convergence and better out-of-domain generalization.
+This work represents a critical step in our broader research program to enable LLMs to learn genuinely new capabilities through reinforcement learning. We achieve this by enabling LLMs to learn from rich, multi-dimensional feedback - progressing from binary to ordinal rewards in this work, and onward to denser, per-step supervision.
+[S1]
+1. Introduction
+[S1.p1]
+Group-relative Policy Optimization (GRPO) [1] has been widely adopted for finetuning Large Language Models (LLMs) on verifiable tasks such as mathematics and code generation [2, 3, 4]. Its popularity stems from its simplicity and efficiency, particularly using a group’s average reward as a baseline instead of a complex value function. However, this simplification harbors a critical flaw when applied to tasks with ordinal rewards (e.g., 1–5 ratings) instead of binary preferences. In this paper, we mathematically demonstrate that GRPO’s baseline is ill-specified for such tasks, and propose a robust formulation to address it.
+[S1.p2]
+The transition from PPO [5] to GRPO [1] in recent RL literature is primarily motivated by computational and memory efficiency. PPO relies on a value function, often a model of comparable size to the policy, which is computationally burdensome and can be difficult to train accurately in an LLM context. GRPO elegantly sidesteps this by obviating the need for a value function, instead using the average reward of a group of sampled outputs as the baseline [1]. However, we argue this simplification has a critical, implicit consequence: it fundamentally reframes the learning objective from one of absolute value to one of relative preference. The advantage is no longer measured against a learned, absolute expectation of reward, but against the performance of its sampled peers.
+[S1.p3]
+This poses a significant challenge.
+The GRPO authors rightly note that this “group relative” approach aligns well with the “comparative nature of rewards models,” which are often trained on preference datasets [1].
+This implicit preference-learning behavior is severely amplified by the ordinal rewards mentioned earlier.
+For the verifiable tasks where GRPO is increasingly used, the goal is to learn a signal for correctness (e.g., “is this solution correct?”), not preference (e.g., “which of these two solution is less wrong”).
+This mismatch is the root cause of the flaw we identify: GRPO’s formulation can, and often does, assign a positive advantage to failed trajectories, actively reinforcing sub-optimal behavior simply because it is “better than average”.
+[S1.p4]
+To solve this, we introduce Correctness Relative Policy Optimization (CoRPO), a new advantage formulation. The main insight of CoRPO is to extend GRPO’s simple central-tendency baseline to also provide a strict Correctness Guarantee. It achieves this with an adaptive baseline that prevents failed trajectories from ever receiving positive reinforcement, while still leveraging the group average to create an Aspirational Drive to continuously push the policy from “good” to “optimal” as it improves. This document details the flaw in GRPO’s formulation and presents the mathematical framework for CoRPO.
+[S1.p5]
+Finally, we present an empirical validation of our approach. We apply CoRPO to a challenging task: training an RL model to verify the correctness of code generated by LLMs. Our results demonstrate that CoRPO provides more stable convergence and achieves higher final performance, validating its effectiveness in solving the practical issues inherent in GRPO’s original design.
+[S2]
+2. Challenge with the GRPO formulation for estimating baseline
+[S2.SS1]
+2.1. Baseline and Advantage Calculation
+[S2.SS1.p1]
+Let GG be the group size (i.e., the number of rollouts sampled from the policy).
+We have a group of GG rollouts {y1,y2,…,yG}\{y_{1},y_{2},...,y_{G}\} sampled from the policy πθ\pi_{\theta}. The baseline bb in GRPO is the average reward over this group:
+[S2.SS1.p2]
+[S2.Ex1]
+b=1G​∑i=1GR⁡(yi)b=\frac{1}{G}\sum_{i=1}^{G}R(y_{i})
+[S2.SS1.p3]
+The Advantage A⁡(yi)A(y_{i}) for each rollout yiy_{i} in the group is its reward shifted by this group baseline. Please note that we skip the normalization term n​o​r​mnorm in the rest of the discussion for simplicity because our conclusions hold irrespective of the normalization approach [1, 6, 7].
+[S2.SS1.p4]
+[S2.Ex2]
+A⁡(yi)=R⁡(yi)−bn​o​r​mA(y_{i})=\frac{R(y_{i})-b}{norm}
+[S2.SS2]
+2.2. Per-Token Policy Gradient Loss
+[S2.SS2.p1]
+The simplified form of objective function to maximize, J⁡(θ)J(\theta), is the expected advantage-weighted log-probability of the sequences in the group. Let TiT_{i} be the length of sequence yiy_{i}:
+[S2.SS2.p2]
+[S2.Ex3]
+J⁡(θ)=𝔼yi∼πθ,i∈[1,G]​[∑j=1TiA⁡(yi)⋅log⁡πθ​(yi,j)]J(\theta)=\mathbb{E}_{y_{i}\sim\pi_{\theta},i\in[1,G]}[\sum_{j=1}^{T_{i}}A(y_{i})\cdot\log\pi_{\theta}(y_{i,j})]
+This translates to the following minimization loss ℒ⁡(θ)\mathcal{L}(\theta), averaged over the group and per-token. Note: past proposals also perform some form of token-length normalization as well which we skip for simplicity:
+[S2.SS2.p3]
+[S2.Ex4]
+ℒ(θ)=−1G∑i=1G[A(yi)⋅∑j=1Tilogπθ(ti,j|ti,<j)]\mathcal{L}(\theta)=-\frac{1}{G}\sum_{i=1}^{G}\left[A(y_{i})\cdot\sum_{j=1}^{T_{i}}\log\pi_{\theta}(t_{i,j}|t_{i,<j})\right]
+[S2.SS3]
+2.3. Challenge: Positive Advantage for a Failed Attempt
+[S2.SS3.p1]
+The critical flaw in this approach emerges when we analyze the conditions that produce a positive learning signal. Let’s first define a failed trajectory, yfy_{f}, as any trajectory whose true, objective reward is negative. Note: R⁡(yf)<0R(y_{f})<0 is not a requirement but a simplification for explanation without any loss of generality:
+[S2.SS3.p2]
+[S2.Ex5]
+R⁡(yf)<0R(y_{f})<0
+[S2.SS3.p3]
+Ideally, our RL algorithm should not update the policy to increase the probability of a failed trajectory. In policy gradient methods, this means we should always have A⁡(yf)≤0A(y_{f})\leq 0. However, the model’s learning signal is based on the sign of the advantage, A⁡(yi)A(y_{i}). The policy πθ\pi_{\theta} is updated to increase the probability of any sequence yiy_{i} for which:
+[S2.SS3.p4]
+[S2.Ex6]
+A⁡(yi)>0A(y_{i})>0
+[S2.SS3.p5]
+The perverse learning signal where the model is encouraged to learn a failed trajectory yfy_{f} occurs when A⁡(yf)>0A(y_{f})>0. In the GRPO formulation, this occurs when:
+[S2.SS3.p6]
+[S2.Ex7]
+R⁡(yf)−b>0⟹R⁡(yf)>bR(y_{f})-b>0\implies R(y_{f})>b
+[S2.SS3.p7]
+The model will incorrectly reinforce a failed trajectory yfy_{f} (where R⁡(yf)<0R(y_{f})<0) as long as the group’s average reward bb is even more negative than R⁡(yf)R(y_{f}). This creates a “positive advantage” for a failed trajectory whenever the following inequality holds:
+[S2.SS3.p8]
+[S2.Ex8]
+b<R⁡(yf)<0b<R(y_{f})<0
+[S2.SS3.p9]
+Furthermore, we observe that this is not a rare edge case. It is the common scenario in complex problems where the policy is not yet well-trained for that task. If the policy generates a group of roll outs {y1,…,yG}\{y_{1},...,y_{G}\} that are all or mostly failures, the baseline bb will be a large negative number.
+[S2.SS3.p10]
+In this state, any “less bad” failure yfy_{f} will satisfy R⁡(yf)>bR(y_{f})>b, resulting in A⁡(yf)>0A(y_{f})>0. The per-token loss ℒ⁡(θ)\mathcal{L}(\theta) will then actively train the model to increase the probability of generating this objectively incorrect trajectory. The “better than average” logic, which is the cornerstone of GRPO’s simplification, has reinforced a behavior we explicitly want to extinguish.
+[S2.SS4]
+2.4. Heuristics from the community to address them
+[S2.SS4.p1]
+This fundamental flaw, where b<R⁡(yf)<0b<R(y_{f})<0, strongly suggests that GRPO’s simple baseline is extremely sensitive to the data balance used to train the policy. This sensitivity may, in fact, be the underlying reason for several active research trends in the community. We can now see that techniques such as below are not just data-centric optimizations:
+[S2.SS4.p2]
+1.
+[S2.I1.i1.p1]
+Careful Data Curation: Actively curating rollouts to maintain a "sweet spot" success rate (e.g., 0.2<ps​u​c​c​e​s​s<0.80.2<p_{success}<0.8) [8].
+2.
+[S2.I1.i2.p1]
+Dynamic Rollout Selection: Ensuring high variance in a batch though mixed trajectory types [9].
+3.
+[S2.I1.i3.p1]
+Reward Re-weighting: Biasing the training loss to focus more on negative examples or scaling down the influence of positive ones [10].
+[S2.SS4.p3]
+They can be seen as implicit, heuristic attempts to manage the baseline bb. These methods are, in effect, workarounds to prevent bb from becoming so negative that it assigns positive advantage to failed trajectories. This is a direct side-effect of this GRPO formulation when dealing with imbalanced, ordinal reward problems.
+[S3]
+3. Correctness Relative Policy Optimization (CoRPO)
+[S3.SS1]
+3.1. The Ideal Baseline: From Central Tendency to Quality
+[S3.SS1.p1]
+The flaw we just demonstrated where b<R⁡(yf)b<R(y_{f}) reveals a fundamental mismatch in assumptions. In GRPO, the baseline bb is designed to be a measure of central tendency. Its sole statistical purpose is to serve as an unbiased estimate for the value function, by using the policy’s average performance, 𝔼⁡[R⁡(y)]\mathbb{E}[R(y)].
+[S3.SS1.p2]
+We argue that for LLM training, especially on challenging problems where the model’s “tendencies” are mostly incorrect, this approximation is insufficient. When the average is a failure, using it as a baseline violates the goal of not reinforcing bad behavior. This leads us to a new premise: a baseline for LLM alignment should be a combination of measure of central tendency and of absolute quality. Based on this, we define an ideal baseline bi​d​e​a​lb_{ideal} as one that satisfies three core criteria:
+•
+[S3.I1.i1.p1]
+Correctness Guarantee: It must always discourage the model from learning sub-optimal habits. Mathematically, any failed trajectory yfy_{f} (with R⁡(yf)<Rc​o​r​r​e​c​tR(y_{f})<R_{correct}) must never receive a positive advantage, providing a safety rail against reinforcing bad behavior, regardless of policy performance.
+•
+[S3.I1.i2.p1]
+Proportional Feedback: The negative feedback for a failed solution should be proportional to its quality. A solution that is “almost correct” should be penalized far less than one that is a catastrophic failure. This provides a smooth, informative gradient for the model to learn how to avoid failure.
+•
+[S3.I1.i3.p1]
+Aspirational Drive: Among solutions that are already “acceptable”, the baseline must continue to provide a meaningful signal that encourages the model to improve, pushing it from a “good” solution to a “optimal” one. It must always incentivize progress toward the best possible outcome.
+[S3.SS1.p3]
+GRPO’s formulation violates the Correctness Guarantee criterion and our CoRPO formulation presented in the next section is designed to meet all three.
+[S3.SS2]
+3.2. Static Baseline: Correctness as a Threshold
+[S3.SS2.p1]
+Our first and most direct approach to satisfying our “ideal baseline” criteria is to replace GRPO’s variable, central-tendency baseline with a static, quality-based threshold. Instead of comparing a reward to the group average, we compare it to a predefined constant, Rm​i​n​_​c​o​r​r​e​c​tR_{min\_correct}, which represents the minimum reward for a trajectory to be considered “acceptably correct”.
+[S3.SS2.p2]
+We define this new static baseline bs​t​a​t​i​cb_{static} as:
+[S3.Ex9]
+bs​t​a​t​i​c=Rm​i​n​_​c​o​r​r​e​c​tb_{static}=R_{min\_correct}
+[S3.SS2.p3]
+[S3.Ex10]
+As​t​a​t​i​c​(y)=R⁡(y)−Rm​i​n​_​c​o​r​r​e​c​tA_{static}(y)=R(y)-R_{min\_correct}
+This change fundamentally alters the learning dynamic by addressing GRPO’s primary flaw. We now evaluate this new advantage function against our three established criteria:
+•
+[S3.I2.i1.p1]
+Correctness Guarantee: This criterion is fully satisfied. By definition, any failed trajectory yfy_{f} has a reward R⁡(yf)<Rm​i​n​_​c​o​r​r​e​c​tR(y_{f})<R_{min\_correct}. Therefore:
+[S3.Ex11]
+As​t​a​t​i​c​(yf)=R⁡(yf)−Rm​i​n​_​c​o​r​r​e​c​t<0A_{static}(y_{f})=R(y_{f})-R_{min\_correct}<0
+The advantage for a failed solution is always negative, which eliminates the reinforcement of sub-optimal behavior.
+•
+[S3.I2.i2.p1]
+Proportional Feedback: This criterion is also met. The magnitude of the negative advantage, |As​t​a​t​i​c​(yf)||A_{static}(y_{f})|, is Rm​i​n​_​c​o​r​r​e​c​t−R⁡(yf)R_{min\_correct}-R(y_{f}). This value is small when R⁡(yf)R(y_{f}) is close to Rm​i​n​_​c​o​r​r​e​c​tR_{min\_correct} (a “near-miss”) and large when R⁡(yf)R(y_{f}) is far from Rm​i​n​_​c​o​r​r​e​c​tR_{min\_correct} (a severe failure). This provides a smooth, informative gradient for the model to learn from its failures.
+•
+[S3.I2.i3.p1]
+Aspirational Drive: This criterion reveals the new, critical trade-off. Consider a set of correct solutions, yg​o​o​dy_{good} and yo​p​t​i​m​a​ly_{optimal}, such that R⁡(yo​p​t​i​m​a​l)>R⁡(yg​o​o​d)>Rm​i​n​_​c​o​r​r​e​c​tR(y_{optimal})>R(y_{good})>R_{min\_correct}.
+–
+[S3.I2.i3.I1.i1.p1]
+For the good solution, As​t​a​t​i​c​(yg​o​o​d)=R⁡(yg​o​o​d)−Rm​i​n​_​c​o​r​r​e​c​t>0A_{static}(y_{good})=R(y_{good})-R_{min\_correct}>0.
+–
+[S3.I2.i3.I1.i2.p1]
+For the optimal solution, As​t​a​t​i​c​(yo​p​t​i​m​a​l)=R⁡(yo​p​t​i​m​a​l)−Rm​i​n​_​c​o​r​r​e​c​t>0A_{static}(y_{optimal})=R(y_{optimal})-R_{min\_correct}>0.
+[S3.I2.i3.p2]
+Both trajectories receive a positive learning signal encouraging the policy to learn both behaviors. As a result, this baseline provides very weak encouragement for yo​p​t​i​m​a​ly_{optimal} over yg​o​o​dy_{good}. As the policy improves, it will continue to receive positive reinforcement for “merely acceptable” solutions, with no pressure to abandon them in favor of optimal ones. This formulation fails to incentivize the model to “aim higher” once it has reached the minimum bar for correctness.
+[S3.SS2.p4]
+This static baseline, while a significant improvement in teaching the policy how to solve the problem correctly, is overly conservative and fails to create a competitive “preference” among successful solutions. This motivates our final design, an adaptive baseline that seeks to integrate both safety and learning efficiency.
+[S3.SS3]
+3.3. CoRPO: An Adaptive Correctness Baseline
+[S3.SS3.p1]
+The limitations of the static baseline motivate our final formulation for CoRPO, which is designed to be adaptive. We need a baseline that provides the correctness guarantees of bs​t​a​t​i​cb_{static} when the policy is performing poorly, but transitions to providing the aspirational drive of a relative preference baseline as the policy improves. We achieve this with a single, elegant function. First, we calculate the standard GRPO baseline (the group average):
+[S3.SS3.p2]
+[S3.Ex12]
+bm​e​a​n=1G​∑i=1GR⁡(yi)b_{mean}=\frac{1}{G}\sum_{i=1}^{G}R(y_{i})
+[S3.SS3.p3]
+Then, we define the CoRPO baseline bc​o​r​p​ob_{corpo} by “clamping” the baseline at the minimum correctness threshold:
+[S3.SS3.p4]
+[S3.Ex13]
+bc​o​r​p​o=max⁡(Rm​i​n​_​c​o​r​r​e​c​t,bm​e​a​n)b_{corpo}=\max(R_{min\_correct},b_{mean})
+[S3.SS3.p5]
+The final CoRPO advantage Ac​o​r​p​o​(yi)A_{corpo}(y_{i}) is then:
+[S3.SS3.p6]
+[S3.Ex14]
+Ac​o​r​p​o​(yi)=R⁡(yi)−bc​o​r​p​oA_{corpo}(y_{i})=R(y_{i})-b_{corpo}
+[S3.SS3.p7]
+This adaptive formulation now satisfies all three of our ideal criteria by operating in two distinct phases:
+[S3.SS3.SSS0.Px1]
+Phase 1: Correctness-Seeking (When bm​e​a​n<Rm​i​n​_​c​o​r​r​e​c​tb_{mean}<R_{min\_correct})
+[S3.SS3.SSS0.Px1.p1]
+: In this phase, the policy is performing poorly, so its average reward is below the bar for correctness. The baseline bc​o​r​p​ob_{corpo} is locked to Rm​i​n​_​c​o​r​r​e​c​tR_{min\_correct}. The algorithm behaves identically to the Static Baseline. Correctness Guarantee is fully satisfied: Any yfy_{f} with R⁡(yf)<Rm​i​n​_​c​o​r​r​e​c​tR(y_{f})<R_{min\_correct} will have Ac​o​r​p​o​(yf)<0A_{corpo}(y_{f})<0.
+[S3.SS3.SSS0.Px2]
+Phase 2: Preference-Seeking (When bm​e​a​n≥Rm​i​n​_​c​o​r​r​e​c​tb_{mean}\geq R_{min\_correct})
+[S3.SS3.SSS0.Px2.p1]
+When the policy is performing well, the average reward (bm​e​a​nb_{mean}) is at or above the correctness threshold. The baseline bc​o​r​p​ob_{corpo} now becomes the standard GRPO baseline bm​e​a​nb_{mean}. As a result, the model is now pushed to prefer “optimal” solutions over “merely acceptable” ones, as they compete against each other relative to their new, higher average.
+[S3.SS3.SSS0.Px2.p2]
+CoRPO thus provides a robust advantage function that seamlessly transitions from a “correctness” focus to a “preference” focus for different queries based on policy’s capabilities.
+[S4]
+4. Empirical Validation
+[S4.p1]
+In this section, we provide an empirical validation of our observations. Specifically, we apply our proposed baseline formulations to the task of RL training a model to verify correctness of code generated by LLMs. Our analysis first confirms the flaw in GRPO baseline estimation, then analyzes the training dynamics of our proposed CoRPO variants, and finally compares the downstream accuracy of all three methods.
+[S4.SS1]
+4.1. Training Setup
+[S4.SS1.p1]
+We train an explanatory verifier for coding using reinforcement learning. Given a problem instance consisting of a question QQ and two candidate responses (RA,RB)(R_{A},R_{B}), the policy outputs ratings V=(vA,vB)∈[0,10]V=(v_{A},v_{B})\in[0,10], representing the model’s confidence in the correctness of each response. The reward is defined as the binary cross-entropy between the normalized difference of predicted ratings, (vB−vA)(v_{B}-v_{A}), and a target label of 𝕀⁡(yB>yA)\mathbb{I}(y_{B}>y_{A}), where yi∈{0,1}y_{i}\in\{0,1\} is the ground truth label of corresponding response. This is an extension of the sum of BCE loss on individual ratings as described in [11].
+[S4.SS1.p2]
+The training dataset is curated from programming questions on CodeForces [12] and LeetCode [13]. For each question, we sample multiple solutions generated by Qwen3-8B to obtain both correct and incorrect reasoning trajectories. We remove content within the <think> tags and discard samples still exceeding 4,096 input tokens. To stabilize the absolute scale of model ratings, we also include a small subset of single-response judgment samples alongside the relative comparison pairs. In total, the final training set contains 4890 samples. We evaluate the model on three validation sets, each derived from tuples (Q,RA,RB)(Q,R_{A},R_{B})
+•
+[S4.I1.i1.p1]
+In-domain coding: one response correct and one incorrect (same format as training). Size: 196.
+•
+[S4.I1.i2.p1]
+Out-of-domain coding: both responses correct or incorrect. Size: 98.
+•
+[S4.I1.i3.p1]
+Out-of-domain math: one response correct and one incorrect. Size: 157.
+[S4.SS1.p3]
+We train Qwen3-8B using the GRPO, GRPO with static baseline, and CoRPO, following the VeRL [14] implementation. We train with a maximum sequence length (MSL) of 16,384, generating 8 rollouts per prompt with a global batch size of 512. We use dynamic filtering to discard rollouts with no variance and adhere to strictly on-policy training by performing a single gradient update for each batch of data generated. We set the KL coefficient and entropy coefficient to 0.0. Learning rate is set to 1×10−61\times 10^{-6} with a 10-step linear warmup, and rollouts done with temperature and top_p at 1.0.
+[S4.SS2]
+4.2. Validation of the GRPO Baseline Flaw
+[S4.SS2.p1]
+We first empirically validate our central hypothesis from Section 2 that the standard GRPO baseline, bm​e​a​nb_{mean}, assigns a positive advantage to failed trajectories. To demonstrate this, we analyze a representative batch of rollouts (64 prompts rolled out 8 times) from an early training stage of our baseline GRPO model. At this point, the policy is not yet well-trained and produces many suboptimal solutions, creating the exact conditions for the b<R⁡(yf)<0b<R(y_{f})<0 flaw, where yfy_{f} is a failed trajectory.
+[S4.SS2.p2]
+Figure 1 visualizes this distribution. The chart clearly shows that a significant portion of the rollouts fall into the Failed Trajectory, Positive Advantage category. This empirically confirms that the standard GRPO formulation can reinforce sub-optimal behavior, violating the Correctness Guarantee. This finding motivates the need for our proposed baselines, designed to eliminate this pathological learning signal.
+Figure 1: Distribution of advantage sign vs. trajectory status for a representative batch using GRPO baseline. The 18% slice for "Failed Trajectory, Positive Advantage" is empirical evidence of the b<R⁡(yf)<0b<R(y_{f})<0 flaw.
+[S4.SS3]
+4.3. Analysis of Training Dynamics of CoRPO vs GRPO
+[S4.SS3.p1]
+This section analyzes the training dynamics of GRPO baseline, the Static Baseline (bs​t​a​t​i​cb_{static}), and our adaptive CoRPO baseline (bc​o​r​p​ob_{corpo}). Our analysis focuses on the nature of the feedback signal provided to the policy model throughout training. Figure 2 shows these trends for the baseline GRPO setting, our Static Correctness baseline (Static) and CoRPO proposal (Adaptive).
+[S4.SS3.SSS0.Px1]
+Initial Training Phase: The Correctness Guarantee
+[S4.SS3.SSS0.Px1.p1]
+First, we analyze the start of the training run, when the policy is not yet well-trained for the target task. We plot the ratio of positive to negative advantage signals (rc​o​u​n​t=#{A(y)>0}#{A(y)<0}r_{count}=\frac{\#\{A(y)>0\}}{\#\{A(y)<0\}}) in Figure 2 (left), and ratio of their loss contributions (rl​o​s​s=Σ​L​o​s​sA⁡(y)>0Σ​L​o​s​sA⁡(y)<0r_{loss}=\frac{\Sigma{Loss_{A(y)>0}}}{\Sigma{Loss_{A(y)<0}}}) in Figure 2 (right). At the beginning of training, both the Static and CoRPO baselines show rc​o​u​n​tr_{count} below 1.0. This indicates a much larger fraction of rollouts with negative feedback compared to GRPO.
+[S4.SS3.SSS0.Px1.p2]
+This is the Correctness Guarantee in action. The GRPO baseline, by using group average, provides positive feedback to “less-bad” failures. In contrast, our proposed baselines correctly identify all failed trajectories (R⁡(y)<Rm​i​n​_​c​o​r​r​e​c​tR(y)<R_{min\_correct}) and provides negative feedback required to discourage these behaviors.
+[S4.SS3.SSS0.Px2]
+Mid-to-Late Training Phase: Preference vs Optimal
+[S4.SS3.SSS0.Px2.p1]
+As the model’s performance improves, the limitations of the Static baseline become clear. As seen in Figure 2(right), the Static baseline’s ratio of positive-to-negative feedback rises dramatically as training progresses. This is because every “acceptably correct” trajectory (R⁡(y)≥Rm​i​n​_​c​o​r​r​e​c​tR(y)\geq R_{min\_correct}) receives a positive (or zero) advantage. As we argue in Section 3.3, this creates a very weak preference for “optimal” solutions over “merely acceptable” ones.
+[S4.SS3.SSS0.Px2.p2]
+In contrast, the CoRPO baseline’s ratio stabilizes at a modest level. Once the policy is good enough to clear the Rm​i​n​_​c​o​r​r​e​c​tR_{min\_correct} threshold (i.e., bm​e​a​n≥Rm​i​n​_​c​o​r​r​e​c​tb_{mean}\geq R_{min\_correct}), it transitions from a “correctness”model to a “preference” model. It correctly begins to assign negative advantages to “merely acceptable” solutions when superior solutions are present.
+Figure 2: Ratio of Positive to Negative Signals over training steps for - GRPO baseline, Static Correctness baseline (Static) and CoRPO proposal. Left figure shows rc​o​u​n​tr_{count}, the ratio in terms of the rollout counts. Right figure plots rl​o​s​sr_{loss} which takes into account the advantage magnitude.
+[S4.SS3.SSS0.Px3]
+Impact on Learning Signal Magnitude
+[S4.SS3.SSS0.Px3.p1]
+While CoRPO is starting to demonstrate the desired training behavior, its conservative nature means the model takes smaller weight update steps. We observe that both in terms of the number of rollouts that lead to positive advantage as well as their loss contribution, CoRPO is significantly lower than GRPO and the static baseline. This slows down its learning for in-domain tasks (exploitation) but enables the model to continue to do exploration and perform well on out-of-domain tasks.
+[S4.SS3.SSS0.Px3.p2]
+Beyond CoRPO, small advantage magnitude is a general challenge with ordinal rewards, where the weight update size can shrink if the policy predictions for the hard problems cluster close to each other instead of utilizing the full range. This behavior is significantly different from that of binary rewards, and it suggests a need for careful tuning of training hyperparameters, which we discuss in Section 6.
+[S4.SS4]
+4.4. Downstream Accuracy
+[S4.SS4.p1]
+Finally, we compare downstream accuracy of models trained with each baseline. Table 1 shows the pass@16 results for in-domain task of pairwise code verification, as well as two out-of-domain (OOD) tasks.
+[S4.SS4.SSS0.Px1]
+Static Baseline Performance
+[S4.SS4.SSS0.Px1.p1]
+As shown in Table 1, the Static Baseline (bs​t​a​t​i​cb_{static}) achieves mixed results on the in-domain tasks, performing worse on “First Correct” but better on “Second Correct” compared to GRPO. Its real strength, however, is revealed in the OOD evaluations. The Static baseline significantly outperforms GRPO on all four OOD tasks. This strongly suggests that by enforcing the Correctness Guarantee and preventing the model from learning from “less-bad” failures, the Static baseline learns a more robust and generalizable signal of true correctness, which translates to better OOD performance.
+[S4.SS4.SSS0.Px2]
+Adaptive CoRPO Performance
+[S4.SS4.SSS0.Px2.p1]
+We observe a similar, though slightly more nuanced, trend for our CoRPO baseline. It also demonstrates a clear improvement over GRPO on OOD tasks (e.g., +6.0 on “Both Incorrect” and +6.2 on “Both Correct”), confirming the benefit of the Correctness Guarantee. However, its overall upside is slightly lower than the Static baseline’s on some tasks.
+[S4.SS4.SSS0.Px2.p2]
+We hypothesize that this is a direct consequence of the training dynamics discussed in Section 4.3. The CoRPO baseline (bc​o​r​p​ob_{corpo}) and our training hyper-parameters results in a smaller average advantage magnitude (Figure 2). The current training hyperparameters and reward/advantage calculation have not been tuned for this, leading to smaller-than-optimal weight updates. Our current work, as discussed in Section 6, focuses on adapting the training schedule and hyperparameters to ensure CoRPO can maintain consistent, impactful updates even as the model’s capabilities for the task improves with training.
+Table 1:
+Downstream accuracy comparison for GRPO baseline, our Static Correctness baseline (Static) and Adaptive CoRPO proposal. We analyze it both for in-domain task of code verification between a correct and incorrect response as well as two out-of-domain task. We report pass@16 for all the evaluations.
+[S4.T1.4]
+Task
+GRPO
+Static (bs​t​a​t​i​cb_{static})
+CoRPO(bc​o​r​p​ob_{corpo})
+In-Domain Tasks
+First Correct
+87.1
+80.2
+83.2
+Second Correct
+86.3
+89.5
+86.3
+Out-of-Domain Coding Tasks
+Both Incorrect
+50.0
+64.0
+56.0
+Both Correct
+89.6
+93.7
+95.8
+Out-of-Domain Math Tasks
+First Correct
+79.3
+80.5
+81.6
+Second Correct
+81.4
+87.1
+81.4
+[S5]
+5. Conclusion
+[S5.p1]
+This work presents our current exploration of using Reinforcement Learning to robustly teach models new capabilities by providing feedback that is richer than a simple binary signal. We argue that the standard GRPO baseline, while efficient, is ill-specified for ordinal reward tasks and can lead to the reinforcement of sub-optimal behaviors.
+[S5.p2]
+Our central contribution, CoRPO, adjusts the baseline to enforce a strict Correctness Guarantee. As we have shown, this modification has demonstrated desirable properties, both in terms of correcting the pathological training dynamics of GRPO and in our initial downstream analysis, which shows improved generalization on out-of-domain tasks. This work surfaces new challenges in balancing correctness with learning efficiency, which we will address in our future work.
+[S6]
+6. Discussion and Future Work
+[S6.p1]
+Our exploration has surfaced multiple issues we seek to address in the future. Our goal is to ensure RL goes beyond just biasing a model towards the most likely answer [15] and instead teach the model new capabilities by efficiently exploring the solution space. Our future work is focused on two primary directions.
+[S6.SS0.SSS0.Px1]
+Balancing Advantage Magnitude and Exploration
+[S6.SS0.SSS0.Px1.p1]
+A key challenge surfaced by our work is the inherent trade-off in using rich, ordinal rewards. As our analysis showed, this richness can lead to states where advantage magnitudes are very small when the policy predictions cluster closely together. This is a significant challenge for ordinal scales, unlike binary rewards where the update magnitude remains more consistent.
+[S6.SS0.SSS0.Px1.p2]
+This directly impacts the exploration/exploitation balance. Our proposed CoRPO baseline, while safely avoiding bad habits, is conservative. This, combined with the small advantage magnitudes, results in the policy favoring exploration (improving OOD performance) at the cost of slower exploitation (less-dominant in-domain results). Our immediate future work is focused on solving this: we are exploring methods to ensure the model receives consistent, impactful updates, balancing its ability to learn correct behaviors with the drive to find optimal ones.
+[S6.SS0.SSS0.Px2]
+Beyond Outcome-Based Rewards
+[S6.SS0.SSS0.Px2.p1]
+While ordinal rewards are richer than binary ones, they are still a form of outcome-based reward, applied at the end of a trajectory. A significant future direction is to explore richer, denser feedback. This could involve per-step rewards that provide feedback throughout the generation, rather than just for the final state. This would provide a more fine-grained signal, enhancing the model’s ability to learn complex, multi-step reasoning and problem-solving tasks more efficiently.
+[bib]
+References
+[1]
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. K. Li, Y. Wu, and D. Guo (2024)
+DeepSeekMath: pushing the limits of mathematical reasoning in open language models.
+External Links: 2402.03300,
+Link
+Cited by: §1,
+§1,
+§1,
+§2.1.
+[2]
+OpenAI (2025)
+OpenAI o3 model documentation.
+Note: Accessed: 2025-09-08
+External Links: Link
+Cited by: §1.
+[3]
+OpenAI (2025)
+Introducing deep research.
+Note: Accessed: 2025-09-08
+External Links: Link
+Cited by: §1.
+[4]
+Y. Fu, X. Wang, Y. Tian, and J. Zhao (2025)
+Deep think with confidence.
+External Links: 2508.15260,
+Link
+Cited by: §1.
+[5]
+J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov (2017)
+Proximal policy optimization algorithms.
+External Links: 1707.06347,
+Link
+Cited by: §1.
+[6]
+Q. Yu, Z. Zhang, R. Zhu, Y. Yuan, X. Zuo, Y. Yue, W. Dai, T. Fan, G. Liu, L. Liu, X. Liu, H. Lin, Z. Lin, B. Ma, G. Sheng, Y. Tong, C. Zhang, M. Zhang, W. Zhang, H. Zhu, J. Zhu, J. Chen, J. Chen, C. Wang, H. Yu, Y. Song, X. Wei, H. Zhou, J. Liu, W. Ma, Y. Zhang, L. Yan, M. Qiao, Y. Wu, and M. Wang (2025)
+DAPO: an open-source llm reinforcement learning system at scale.
+External Links: 2503.14476,
+Link
+Cited by: §2.1.
+[7]
+Z. Liu, C. Chen, W. Li, P. Qi, T. Pang, C. Du, W. S. Lee, and M. Lin (2025)
+Understanding r1-zero-like training: a critical perspective.
+External Links: 2503.20783,
+Link
+Cited by: §2.1.
+[8]
+S. Bae, J. Hong, M. Y. Lee, H. Kim, J. Nam, and D. Kwak (2025)
+Online difficulty filtering for reasoning oriented reinforcement learning.
+External Links: 2504.03380,
+Link
+Cited by: item 1.
+[9]
+Z. Yang, Z. Guo, Y. Huang, X. Liang, Y. Wang, and J. Tang (2025)
+TreeRPO: tree relative policy optimization.
+External Links: 2506.05183,
+Link
+Cited by: item 2.
+[10]
+X. Zhu, M. Xia, Z. Wei, W. Chen, D. Chen, and Y. Meng (2025)
+The surprising effectiveness of negative reinforcement in llm reasoning.
+External Links: 2506.01347,
+Link
+Cited by: item 3.
+[11]
+A. Garg, E. Tekin, Y. More, D. Bick, N. Neema, and G. Venkatesh (2025)
+Calibrated reasoning: an explanatory verifier for dynamic and efficient problem-solving.
+External Links: 2509.19681,
+Link
+Cited by: §4.1.
+[12]
+R. Li, J. Fu, B. Zhang, T. Huang, Z. Sun, C. Lyu, G. Liu, Z. Jin, and G. Li (2023)
+TACO: topics in algorithmic code generation dataset.
+arXiv preprint arXiv:2312.14852.
+Cited by: §4.1.
+[13]
+Y. Xia, W. Shen, Y. Wang, J. K. Liu, H. Sun, S. Wu, J. Hu, and X. Xu (2025)
+LeetCodeDataset: a temporal dataset for robust evaluation and efficient training of code llms.
+External Links: 2504.14655,
+Link
+Cited by: §4.1.
+[14]
+G. Sheng, C. Zhang, Z. Ye, X. Wu, W. Zhang, R. Zhang, Y. Peng, H. Lin, and C. Wu (2024)
+HybridFlow: a flexible and efficient rlhf framework.
+arXiv preprint arXiv: 2409.19256.
+Cited by: §4.1.
+[15]
+Y. Yue, Z. Chen, R. Lu, A. Zhao, Z. Wang, Y. Yue, S. Song, and G. Huang (2025)
+Does reinforcement learning really incentivize reasoning capacity in llms beyond the base model?.
+External Links: 2504.13837,
+Link
+Cited by: §6.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

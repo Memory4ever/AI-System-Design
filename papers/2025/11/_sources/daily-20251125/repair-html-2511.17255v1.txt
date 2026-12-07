@@ -1,0 +1,933 @@
+A Little More Like This: Text-to-Image Retrieval with Vision-Language Models Using Relevance Feedback
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Relevance Feedback
+2.2 Text-to-image Retrieval with VLMs
+3 Methodology
+3.1 Relevance Feedback Aggregation with Rocchio
+3.2 Generative Relevance Feedback
+3.3 Attentive Feedback Summarizer
+4 Implementation Details
+4.1 Datasets
+4.2 Synthetic Caption Generation
+4.3 Retrieval Backbones
+4.4 Training Attentive Feedback Summarizer
+4.5 Relevance Feedback Strategies
+5 Results
+5.1 Ablation Studies
+5.2 Evaluating Relevance Feedback Strategies
+5.3 Visualizing Feedback Summarization
+6 Discussion
+7 Conclusion
+References
+A Original Rocchio formulation
+B Generating Synthetic Captions with LLaVA-1.5
+C Rocchio Temperature
+D Number of Candidates for Relevance Feedback
+E Attentive Feedback Summarizer
+E.1 Attention Blocks Architecture
+E.2 AFS Representations
+E.3 Cross-attention Score Aggregation
+E.4 AFS without Synthetic Captions
+E.5 Cross-attention Visualization Examples
+F Multi-turn Retrieval Results
+G Interactive Retrieval Demo
+H Limitations
+License: CC BY-NC-ND 4.0
+arXiv:2511.17255v1 [cs.CV] 21 Nov 2025
+A Little More Like This: Text-to-Image Retrieval with Vision-Language Models Using Relevance Feedback
+Bulat Khaertdinov
+Affiliation: Maastricht University
+Mirela Popa
+Affiliation: Maastricht, Netherlands
+Nava Tintarev
+Affiliation: {b.khaertdinov, mirela.popa, n.tintarev}@maastrichtuniversity.nl
+Abstract
+Large vision-language models (VLMs) enable intuitive visual search using natural language queries. However, improving their performance often requires fine-tuning and scaling to larger model variants. In this work, we propose a mechanism inspired by traditional text-based search to improve retrieval performance at inference time: relevance feedback. While relevance feedback can serve as an alternative to fine-tuning, its model-agnostic design also enables use with fine-tuned VLMs. Specifically, we introduce and evaluate four feedback strategies for VLM-based retrieval. First, we revise classical pseudo-relevance feedback (PRF), which refines query embeddings based on top-ranked results. To address its limitations, we propose generative relevance feedback (GRF), which uses synthetic captions for query refinement. Furthermore, we introduce an attentive feedback summarizer (AFS), a custom transformer-based model that integrates multimodal fine-grained features from relevant items. Finally, we simulate explicit feedback using ground-truth captions as an upper-bound baseline. Experiments on Flickr30k and COCO with the VLM backbones show that GRF, AFS, and explicit feedback improve retrieval performance by 3–5% in MRR@5 for smaller VLMs, and 1–3% for larger ones, compared to retrieval with no feedback. Moreover, AFS, similarly to explicit feedback, mitigates query drift and is more robust than GRF in iterative, multi-turn retrieval settings. Our findings demonstrate that relevance feedback can consistently enhance retrieval across VLMs and open up opportunities for interactive and adaptive visual search.
+1 Introduction
+Many AI systems perform search through large multimodal databases. While modern image-text models, such as CLIP [16] and BLIP [11, 10] have advanced multimodal retrieval, they require substantial computational resources for fine-tuning and inference, especially with larger model variants. Motivated by classical information retrieval theory, we explore an alternative approach that can be combined with any pre-trained or fine-tuned VLM: relevance feedback. Instead of modifying the retrieval model, this paradigm refines query vectors using representations of relevant and irrelevant items at inference time [19, 22]. Item relevance can be provided directly by the user, a strategy known as explicit feedback. Relevance signals can also be approximated through pseudo-relevance feedback (PRF), which assumes top-ranked results are relevant [21]. Another paradigm, namely generative relevance feedback (GRF), was recently introduced for text-based search, using large language models (LLMs) to expand or rewrite queries [15]. Despite its potential in text-based retrieval, relevance feedback remains largely underexplored in multimodal settings.
+Figure 1: Proposed VLM-based text-to-image retrieval with relevance feedback. Query representations are refined in feature space using relevance feedback vectors.
+This paper introduces a novel relevance feedback framework for VLM-based image retrieval that can operate with different types of feedback signals (Figure 1). Specifically, we propose and systematically evaluate four relevance feedback strategies: PRF, GRF, AFS, and simulated explicit user feedback. We demonstrate that relevance feedback can enhance retrieval performance at inference time. Crucially, our relevance feedback techniques are model-agnostic and can be applied on top of any image-text retrieval model, including fine-tuned VLMs. The main contributions of this work are as follows:
+•
+We extend classical Rocchio for PRF (Section 3.1) and introduce a conceptually novel GRF framework utilizing captions generated with LLaVA [14] (Section 3.2).
+•
+We present a new attentive feedback summarizer (AFS) as a lightweight model that learns summarized feedback representations, which aggregate fine-grained signals at the patch and token levels (Section 3.3). Containing only two transformer blocks, AFS achieves performance often comparable to explicit relevance feedback. Additionally, attention visualization in AFS illustrates how feedback is aggregated from local image and caption parts.
+•
+We evaluate four relevance feedback strategies against baseline retrieval (Section 4.5), on the Flickr30k [28] and COCO [13] datasets with four VLM models. Our findings highlight the shortcomings of PRF and the potential of GRF, AFS, and explicit feedback to enhance text-to-image retrieval at test time. Our codebase is available at: https://github.com/bulatkh/vlm_retrieval_relevance_feedback.
+2 Related Work
+Relevance feedback is a classical approach in document search that refines queries based on the relevance of retrieved documents. While widely used in text-based retrieval, its potential in visual applications remains underexplored. In this work, we adapt and extend relevance feedback for vision-language models, proposing novel strategies to enhance text-to-image retrieval.
+2.1 Relevance Feedback
+Classical text-based search relies on word frequency-based methods [17, 18, 23], struggling with semantic ambiguity, synonymy, and polysemy [2, 7]. Furthermore, users may find it difficult to formulate effective queries due to their limited understanding of the collection and retrieval environment [22]. PRF techniques partially address these issues by refining query representations [21]. For instance, the Rocchio algorithm [19] iteratively adjusts queries in vector space by reinforcing relevant document vectors and reducing the influence of non-relevant ones.
+Modern NLP models produce representations that reduce semantic ambiguity. Recent work has shown that pseudo-relevance feedback can improve dense retrieval by refining query and document embeddings [9, 26, 29]. Other approaches combine relevance feedback with LLMs by reformulating the query in text space rather than modifying embeddings [5], including GRF, where LLMs rewrite queries [15].
+In this paper, we build on the principles of both PRF and GRF to develop novel relevance feedback methods tailored to vision-language models.
+2.2 Text-to-image Retrieval with VLMs
+Vision-language models, such as CLIP [16] and BLIP [11, 10], have transformed visual search by mapping text and images into a shared feature space, enabling more effective retrieval. Despite being promising in text-based search with contemporary dense retrievers, relevance feedback adaptation in text-to-image retrieval is limited. Existing approaches are mostly based on a combination of explicit user feedback with LLMs applied at inference time. In 2024, Lee et al. [8] and Zhu et al. [32] proposed LLM-based methods for query refinement using clarifying questions leveraging dialogue context and user feedback with synthetic image captions, respectively. Wang et al. [25] utilized LLMs to score the relevance of images based on user interactions with image fragments. In 2025, Ding et al. [4] proposed VISA, a test-time approach that uses representations of question answering-refined textual descriptions to re-rank the retrieved candidates. These methods rely on prompting large generative models at inference time to enhance queries and summarize items retrieved with VLMs. In contrast, our work explores relevance feedback techniques that refine queries directly in the latent space of VLMs without requiring generative models at inference.
+3 Methodology
+In text-to-image retrieval, the goal is to rank a set of NN candidate images {𝒗i}i=1N\{\boldsymbol{v}_{i}\}_{i=1}^{N} based on their relevance to textual query 𝒒\boldsymbol{q}. We use a similarity-based retrieval framework with VLMs that project text (query) and image inputs into a shared latent space. These models produce global query and image representations, 𝒛q,𝒛i∈ℝd\boldsymbol{z}_{q},\boldsymbol{z}_{i}\in\mathbb{R}^{d}, compared using cosine similarity to score and rank the candidates. Dimensionality dd is defined by the projection layer of the VLM.
+3.1 Relevance Feedback Aggregation with Rocchio
+The classical Rocchio algorithm [19] enables PRF by computing a refined representation of query 𝒛q′∈ℝd\boldsymbol{z}^{\prime}_{q}\in\mathbb{R}^{d}. This vector is obtained by fusing representations of the original query 𝒛q\boldsymbol{z}_{q} with relevant and irrelevant (or positive and negative) feature vectors 𝒛p\boldsymbol{z}_{p} and 𝒛n\boldsymbol{z}_{n}. In the original Rocchio, positive and negative vectors are obtained by averaging the most and least relevant items found by the retrieval model. We refer readers to App. A for a detailed description of the original Rocchio formulation.11
+1
+The appendices are shared through supplementary materials.
+In this paper, we extend Rocchio for VLMs, suggesting two changes: (1) applying softmax-weighted averaging for feedback aggregation and (2) sourcing both positive and negative feedback from top-ranked items. Our weighing mechanism emphasizes representations of the most relevant candidates, assigning higher importance to feedback from candidates closer to the user query. Furthermore, by using top-ranked items for both positive and negative feedback, we ensure that the model focuses on hard negatives, i.e., the candidate items found relevant by a VLM that do not necessarily match the user query. Formally, we define the weight of candidate ii for a query qq as follows:
+wq,i=e​x​p​(sq,i/τ)∑c∈𝑪𝒓e​x​p​(sq,c/τ)w_{q,i}=\frac{exp(s_{q,i}/\tau)}{\sum_{c\in\boldsymbol{C_{r}}}exp(s_{q,c}/\tau)}
+(1)
+where sq,is_{q,i} is cosine similarity and τ\tau is a temperature hyperparameter. Furthermore, positive and negative weights for feedback aggregation are defined as wq,ip=wq,iw^{p}_{q,i}=w_{q,i} and wq,in=1−wq,iw^{n}_{q,i}=1-w_{q,i}, respectively. The refined query can be written as follows:
+𝒛q′=α​𝒛q+β​∑i∈𝑪rwq,ip​𝒛i⏟Positive relevance vector−γ​∑i∈𝑪rwq,in​𝒛i⏟Negative relevance vector\boldsymbol{z}^{\prime}_{q}=\alpha\boldsymbol{z}_{q}+\underbrace{\beta\sum_{i\in\boldsymbol{C}_{r}}w^{p}_{q,i}\boldsymbol{z}_{i}}_{\text{Positive relevance vector}}-\underbrace{\gamma\sum_{i\in\boldsymbol{C}_{r}}w^{n}_{q,i}\boldsymbol{z}_{i}}_{\text{Negative relevance vector}}
+(2)
+where 𝑪𝒓\boldsymbol{C_{r}} is the set of top-ranked candidates. Therefore, relevance feedback is computed using top-K retrieved items, where K=|𝑪r|K=|\boldsymbol{C}_{r}|. Temperature τ\tau controls the sharpness of the weight distribution across items in 𝑪r\boldsymbol{C}_{r}. Lower values concentrate the weights, reducing overlap between positive and negative relevance vectors. We use τ=0.05\tau=0.05 to sharpen the feedback signal, with α=0.8\alpha=0.8, β=0.1\beta=0.1, and γ=0.1\gamma=0.1, as validated in Section 5.1.
+3.2 Generative Relevance Feedback
+We introduce a novel version of generative relevance feedback (GRF) to enhance the query refinement process. Unlike GRF [15] introduced for text-based search, we do not create multiple versions of the user query but rather caption the candidate images. Specifically, we leverage LLaVA-1.5 [14] to generate captions for all candidate images in a dataset. The synthetic captions can offer a rich feedback signal in the form of textual embeddings, capturing visual aspects that are not evident from the visual representations.
+To refine queries, we use our Rocchio algorithm (Section 3.1) with relevance feedback from the generated captions. Namely, we aggregate representations of synthetic captions corresponding to retrieved images in line with Equation 2. Unlike other methods that refine queries in natural text [8, 32], our approach does not require using large generative AI models at inference time as synthetic captions for each candidate can be precomputed offline.
+3.3 Attentive Feedback Summarizer
+We identify several limitations of Rocchio when adapting it to text-to-image retrieval. First, the multimodality gap inherent in VLMs trained with contrastive objectives (e.g., CLIP, BLIP) could lead to suboptimal performance when combining visual and textual representations [12].
+Furthermore, Rocchio is applied to aggregate global embeddings of images and captions produced by VLMs. Nevertheless, local information, e.g., fine-grained patch- and word-level representations, remains neglected, potentially limiting the ability to capture more nuanced relevance signals. Motivated by these challenges, we propose a compact model, denoted as attentive feedback summarizer (AFS), that is trained to align feedback from different modalities with ground truth captions and images.
+Figure 2: Attentive Feedback Summarizer. The user query, relevant images, and synthetic captions are processed using VLM encoders.
+AFS Architecture:
+The attentive feedback summarizer (Figure 2) is a lightweight transformer model composed of two attention blocks [24]. First, fine-grained information from the relevance sequence is fused with query tokens through a cross-attention module. Self-attention queries are derived from the user query tokens. We also prepend a learnable CLS token similarly to BERT-like encoders [3]. Keys and values are obtained from the relevance feedback, i.e., patch- and word-level representations extracted by the same VLM from the most relevant images and their synthetic captions. In this setup, the output of the cross-attention module consists of query representations contextualized by relevance feedback. Namely, each query token, along with the learnable CLS token, attends to local visual and textual features from the relevance sequence. The second component of the summarizer is a standard self-attention block that facilitates communication with the CLS token, which serves as the output of the feedback summarizer. A linear projection is applied to this token to obtain the final representation 𝒛qCLS∈ℝd\boldsymbol{z}^{\texttt{CLS}}_{q}\in\mathbb{R}^{d}. A more thorough description of the AFS architecture can be found in App. E.1.
+Training objective: AFS is trained to produce a vector that summarizes relevance feedback, bridging the gap between the query and image embeddings. To achieve this, AFS learns representations aligned with the frozen representations of the ground-truth images and additional captions. We define cosine similarity loss22
+2
+We opt for cosine similarity loss over contrastive losses because it allows training with smaller batches and reduces the number of hyperparameters. Since the VLM encoders are frozen, the representations are not expected to collapse, so techniques like negative pairs in contrastive learning or regularization are unnecessary. for alignment with the ground-truth images and captions as follows:
+lqimg=1−𝒛qCLS⋅𝒛qimg‖𝒛qCLS‖​‖𝒛qimg‖l^{\text{img}}_{q}=1-\frac{\boldsymbol{z}^{\text{CLS}}_{q}\cdot\boldsymbol{z}^{\text{img}}_{q}}{||\boldsymbol{z}^{\text{CLS}}_{q}||||\boldsymbol{z}^{\text{img}}_{q}||}
+(3)
+lqcap=1−𝒛qCLS⋅𝒛¯qcap‖𝒛qCLS‖​‖𝒛¯qcap‖l^{\text{cap}}_{q}=1-\frac{\boldsymbol{z}^{\text{CLS}}_{q}\cdot\boldsymbol{\overline{z}}^{\text{cap}}_{q}}{||\boldsymbol{z}^{\text{CLS}}_{q}||||\boldsymbol{\overline{z}}^{\text{cap}}_{q}||}
+(4)
+where 𝒛qimg∈ℝd\boldsymbol{z}^{\text{img}}_{q}\in\mathbb{R}^{d} is the ground truth image embedding, and 𝒛¯qcap\boldsymbol{\overline{z}}^{\text{cap}}_{q} is the averaged representation of the additional captions in the dataset. Datasets used in this study provide multiple captions per image. For each training instance, we randomly sample one caption as a query, while the remaining ones are used for supervision along with the corresponding image. Finally, the accumulated loss for a mini-batch with NbN_{b} queries is defined as follows:
+ℒ=12​∑q=1Nb(lqimg+lqcap)\mathcal{L}=\frac{1}{2}\sum_{q=1}^{N_{b}}(l^{\text{img}}_{q}+l^{\text{cap}}_{q})
+(5)
+We investigate the impact of image and caption loss components through an ablation study presented in Section 5.1.
+Inference: To incorporate AFS into the Rocchio framework, we define positive and negative vectors. We use the output of AFS 𝒛qCLS\boldsymbol{z}^{\texttt{CLS}}_{q} as the positive vector in Rocchio.
+However, AFS does not generate an output that provides negative relevance, as required by Rocchio. Learning the negative vector is a non-trivial task, as it would require access to irrelevant image and captions that can provide meaningful negative signals. Instead, we construct the negative relevance vector by aggregating the negated cross-attention scores. This enables the use of the AFS in Rocchio, even without providing negative feedback signals for training. In detail, the cross-attention scores for query qq can be defined as 𝑨q∈ℝnh×sq×sr\boldsymbol{A}_{q}\in\mathbb{R}^{n_{h}\times s_{q}\times s_{r}}, where nhn_{h} is the number of attention heads, sqs_{q} is the number of tokens in a user query, and sr=(s+p)∗|𝑪𝒓|s_{r}=(s+p)*|\boldsymbol{C_{r}}| is the relevance sequence length, with ss and pp denoting the numbers of text tokens and image patch embeddings per relevant item, and |𝑪𝒓||\boldsymbol{C_{r}}| is the number of relevant items. We accumulate the cross-attention scores for each image and synthetic caption and obtain 𝑨qimg=[Aq,1img,Aq,2img,…,Aq,jimg,…,Aq,|𝑪r|img]∈ℝ|𝑪r|\boldsymbol{A}^{\text{img}}_{q}=[A^{\texttt{img}}_{q,1},A^{\texttt{img}}_{q,2},\dots,A^{\texttt{img}}_{q,j},\dots,A^{\texttt{img}}_{q,|\boldsymbol{C}_{r}|}]\in\mathbb{R}^{|\boldsymbol{C}_{r}|} and, similarly, 𝑨qcap=[Aq,1cap,Aq,2cap,…,Aq,jcap,…,Aq,|𝑪r|cap]∈ℝ|𝑪r|\boldsymbol{A}^{\text{cap}}_{q}=[A^{\texttt{cap}}_{q,1},A^{\texttt{cap}}_{q,2},\dots,A^{\texttt{cap}}_{q,j},\dots,A^{\texttt{cap}}_{q,|\boldsymbol{C}_{r}|}]\in\mathbb{R}^{|\boldsymbol{C}_{r}|}. Then, we compute weights for negative vector in Rocchio:
+wq,jimg=e​x​p​((−Aq,jimg)/τ)∑c∈𝑪𝒓e​x​p​((−Aq,cimg)/τ)w^{\text{img}}_{q,j}=\frac{exp((-A^{\text{img}}_{q,j})/\tau)}{\sum_{c\in\boldsymbol{C_{r}}}exp((-A^{\text{img}}_{q,c})/\tau)}
+(6)
+wq,jcap=e​x​p​((−Aq,jcap)/τ)∑c∈𝑪𝒓e​x​p​((−Aq,ccap)/τ)w^{\text{cap}}_{q,j}=\frac{exp((-A^{\text{cap}}_{q,j})/\tau)}{\sum_{c\in\boldsymbol{C_{r}}}exp((-A^{\text{cap}}_{q,c})/\tau)}
+(7)
+Finally, the query refinement is defined as follows:
+𝒛q′=α​𝒛q+β​𝒛qCLS⏟Positive vector−γ​∑j∈𝑪𝒓wq,jimg​𝒛jimg+wq,jcap​𝒛jcap2⏟Negative vector\boldsymbol{z}^{\prime}_{q}=\alpha\boldsymbol{z}_{q}+\underbrace{\beta\boldsymbol{z}^{\text{CLS}}_{q}}_{\text{Positive vector}}-\underbrace{\gamma\sum_{j\in\boldsymbol{C_{r}}}\frac{w^{\text{img}}_{q,j}\boldsymbol{z}^{\text{img}}_{j}+w^{\text{cap}}_{q,j}\boldsymbol{z}^{\text{cap}}_{j}}{2}}_{\text{Negative vector}}
+(8)
+Thus, weight wq,jimgw^{\text{img}}_{q,j} defines the contribution of the image jj from the set of relevant items 𝑪𝒓\boldsymbol{C_{r}} to the negative relevance vector, based on its low cross-attention score with respect to query qq. In Section 5.1, we show the importance of using both positive and negative components.
+4 Implementation Details
+4.1 Datasets
+We use the Flickr30k [28] and COCO [13] datasets containing images and human-annotated captions. Each of these datasets contains 5 captions per image. Unless specified otherwise, we use one caption per image as a query, whereas the remaining captions are utilized to mimic explicit user feedback in one of the strategies further described in Section 4.5. We utilize both datasets with the Karpathy splits widely used for retrieval tasks [6].
+Flickr30k: The dataset contains around 32000 images, divided into the train split of 30000 images and the validation and test splits with approximately 1000 images each.
+COCO: The training data consists of more than 80000 images; the validation and test splits contain 5000 images.
+The retrieval models are evaluated on the hold-out test splits of the datasets. In both datasets, each caption (user query) corresponds to only one image in the dataset. We evaluate our models using Hits@1, Hits@5, and MRR@5.33
+3
+While Hits@1 and Hits@5 compute the fraction of queries where the correct image appears in the top-1 and top-5 results, MRR@5 captures the average rank position of the correct image within the top-5 results.
+4.2 Synthetic Caption Generation
+We used LLaVA-1.5 [14], quantized to 8-bit, to generate synthetic captions for images in both datasets. To obtain diverse yet concise image descriptions, we employed two-step prompting: the first prompt was randomly sampled from a pool of templates, whereas the second one constrained the model to adjust captions to be under 10 words. Details on caption generation are available in App. B.
+4.3 Retrieval Backbones
+In this paper, we experiment with four pre-trained VLMs of different sizes. Namely, we use CLIP-ViT-B/32, CLIP-ViT-L/14 [16], SigLIP (SoViT-400m)
+[30], and BLIP-2 [10] containing approximately 150M, 450M, 880M, and 1.2B parameters, respectively. For all models, query-image relevance scores are computed as cosine similarity between the projected outputs of text and image encoders. Given that image features generated by BLIP-2 are two-dimensional44
+4
+Q-Former in BLIP-2 fuses patch-level image representations into 32 query vectors., we use the largest similarity across the first dimension as the relevance score to the textual query.
+4.4 Training Attentive Feedback Summarizer
+The AFS model was trained for 100 epochs on training sets with early stopping activated after 10 epochs without improvements in validation loss. We conducted all training and retrieval experiments on NVIDIA H100 GPUs. We optimized model parameters using AdamW with an initial learning rate of 0.0003, weight decay of 0.01 and cosine annealing learning rate scheduling. We used batch sizes of 512, 256, 192, and 128 for CLIP-ViT-B/32, CLIP-ViT-L/14, SigLIP, and BLIP-2 (itm-vit-g). We set the number of attention heads in AFS to 12 for CLIP models and 16 for SigLIP and BLIP-2. We kept the dimensionality of the AFS equal to the output dimensionality of the retrieval backbones. These design choices affected the final AFS sizes per backbone VLM.
+Depending on the backbone, training on the Flickr30K dataset takes between 5 and 40 minutes per epoch, with convergence reached within 30–40 epochs. Table 1 reports the size of the AFS module with its inference latency for each backbone.
+Backbone
+# parameters (M)
+% of backbone
+Latency (sec/item)
+CLIP-ViT-B/32
+15.6
+10.5%
+0.03
+CLIP-ViT-L/14
+16.1
+3.6%
+0.09
+SigLIP
+25.2
+2.9%
+0.28
+BLIP-2
+2.2
+0.2%
+0.01
+Table 1: AFS sizes and latency per backbone.
+4.5 Relevance Feedback Strategies
+We conduct experiments with relevance feedback using two-turn and multi-turn retrieval. In the two-turn setting, the query is refined once using relevance feedback from items retrieved by the baseline model. In the multi-turn setting, the query is iteratively refined based on newly retrieved items. We define the retrieval baseline with VLMs and four strategies for relevance feedback.
+No feedback: Zero-shot retrieval with VLMs and without relevance feedback. It serves as a baseline for comparison with other methods.
+Pseudo-relevance feedback (PRF): Query representations are refined using Rocchio applied to the top-K retrieved images (Section 3.1). By default, we use K=5K=5. Section 5.1 presents an ablation study for different values of K.
+Generative relevance feedback (GRF): Query representations are refined using embeddings of synthetic captions corresponding to the top-K retrieved images (Section 3.2).
+Attentive feedback summarizer (AFS): Relevance feedback is aggregated using the attentive feedback summarizer (Section 3.3). This model can be seen as a combination of PRF and GRF, simultaneously aggregating fine-grained information from the top-K retrieved images and their corresponding synthetic captions.
+Explicit feedback:
+At each iteration of feedback aggregation, we average initial query embeddings with embeddings of a new query. The new user query is sampled from a pool of captions in a dataset corresponding to the same image as the initial query. Both datasets used in our study contain 5 captions per image, i.e., 5 user queries per image. In such a manner, we simulate explicit relevance feedback from a user who provides additional information. We use this strategy as a competitive baseline for other strategies that do not have access to ground truth.
+5 Results
+5.1 Ablation Studies
+We conduct ablations to evaluate different components and parameters using CLIP-ViT-B/32 for further analysis with all backbones. Specifically, we examine the impact of (1) the proposed Rocchio extension, (2) loss components in AFS, and (3) the importance of both positive and negative relevance feedback. In our experiments, we fix the number of items in relevance feedback K=5K=5 (App. D).
+(1) Rocchio version:
+Further, we compare the proposed extension of the Rocchio algorithm (Section 3.1) against its original counterpart (App. A) with PRF and GRF. As shown in Figure 3, our extension of Rocchio positively affects the GRF strategy on both datasets.
+Regardless of the Rocchio version, the PRF strategy yields metrics comparable to the no feedback baseline, failing to effectively gather feedback from embeddings of the retrieved images. We will use our version of Rocchio for further experiments. Additionally, App. C evaluates the effect of temperature values τ\tau (Equation 1) on retrieval performance.
+(c) Flickr30K
+(b) COCO
+Figure 3: Retrieval with Rocchio: original vs ours. Retrieval metrics with relevance feedback using original and extended versions of Rocchio.
+(2) Loss components in AFS:
+The proposed training objective for the AFS strategy (Equation 5) consists of two components: image loss and caption loss. The image loss enforces alignment with ground truth image embeddings, while the caption loss aligns summarized representations with additional ground truth captions. To isolate the contribution of each component, we train ablation variants with only one loss term enabled. Results for CLIP-ViT-B/32 with a single feedback aggregation turn are presented in Table 2. Disabling image loss degrades performance across all evaluation metrics. In contrast, using only image loss (rows shaded in green) yields comparable Hits@5 and MRR@5 scores while outperforming the combined objective in Hits@1. This suggests that the summarizer can be trained effectively with ground-truth image embeddings only, reducing the need for multiple captions per image. For further evaluations, we will use the AFS variant trained with the image alignment loss component. One possible explanation is that aligning with image embeddings only reduces the multimodality gap [12]. While not providing direct evidence, Appendix E.2 presents PCA visualizations of the learned AFS representations, offering qualitative support for this hypothesis.
+(3) Rocchio weights:
+According to Equations 2 and 8, we fuse query, positive and negative vectors with weights α\alpha, β\beta and γ\gamma, respectively. Here, we evaluate their effect on GRF and AFS. Table 3 shows that feedback aggregation with equal weights (α=β=γ\alpha=\beta=\gamma) results in poor performance for both feedback variants. Further, the performance is suboptimal when only one of the feedback signals (β=0\beta=0 or γ=0\gamma=0) is enabled. Further in the paper, we use our methods with α=0.8\alpha=0.8, β=0.1\beta=0.1, γ=0.1\gamma=0.1, achieving decent performance for both GRF and AFS.
+Dataset
+lqimgl^{\text{img}}_{q}
+lqcapl^{\text{cap}}_{q}
+Hits@1
+Hits@5
+MRR@5
+✗
+✓
+0.678
+0.886
+0.760
+Flickr30K
+✓
+✗
+0.724
+0.913
+0.801
+✓
+✓
+0.708
+0.910
+0.791
+✗
+✓
+0.296
+0.531
+0.383
+COCO
+✓
+✗
+0.336
+0.582
+0.428
+✓
+✓
+0.320
+0.572
+0.414
+Table 2: Ablation on AFS loss components. We evaluate AFS performance after training the model with different loss components. Image and caption loss components are denoted lqimgl^{\text{img}}_{q} and lqcapl^{\text{cap}}_{q} (Equations 3-5).
+Rocchio weights
+Flickr
+COCO
+α\alpha
+β\beta
+γ\gamma
+Hits@1
+Hits@5
+MRR@5
+Hits@1
+Hits@5
+MRR@5
+AFS
+0.33
+0.33
+0.33
+0.577
+0.785
+0.657
+0.236
+0.427
+0.305
+0.60
+0.20
+0.20
+0.728
+0.905
+0.800
+0.348
+0.591
+0.437
+0.80
+0.10
+0.10
+0.724
+0.913
+0.801
+0.336
+0.582
+0.428
+0.80
+0.00
+0.20
+0.594
+0.773
+0.662
+0.215
+0.411
+0.285
+0.80
+0.20
+0.00
+0.706
+0.906
+0.786
+0.320
+0.559
+0.410
+GRF
+0.33
+0.33
+0.33
+0.022
+0.052
+0.032
+0.002
+0.004
+0.003
+0.60
+0.20
+0.20
+0.480
+0.666
+0.551
+0.109
+0.195
+0.140
+0.80
+0.10
+0.10
+0.716
+0.896
+0.789
+0.330
+0.561
+0.417
+0.80
+0.00
+0.20
+0.455
+0.631
+0.522
+0.098
+0.171
+0.125
+0.80
+0.20
+0.00
+0.637
+0.890
+0.738
+0.279
+0.524
+0.370
+Table 3: Ablation on positive and negative feedback. Performance metrics for different weights for query, positive, and negative vectors.
+Flickr30k
+COCO
+Row
+Retrieval backbone
+Feedback
+Hits@1
+Hits@5
+MRR@5
+Hits@1
+Hits@5
+MRR@5
+1
+No feedback
+0.671
+0.890
+0.758
+0.295
+0.542
+0.385
+2
+PRF
+0.669
+0.892
+0.757
+0.295
+0.541
+0.385
+3
+CLIP-ViT-B/32
+GRF
+0.716
+0.896
+0.789
+0.330
+0.561
+0.417
+4
+AFS
+0.724
+0.913
+0.801
+0.336
+0.582
+0.428
+5
+Explicit
+0.725
+0.937
+0.809
+0.316
+0.574
+0.411
+6
+No feedback
+0.727
+0.912
+0.800
+0.347
+0.594
+0.439
+7
+PRF
+0.726
+0.917
+0.800
+0.347
+0.593
+0.437
+8
+CLIP-ViT-L/14
+GRF
+0.766
+0.928
+0.833
+0.373
+0.596
+0.457
+9
+AFS
+0.784
+0.943
+0.846
+0.386
+0.621
+0.475
+10
+Explicit
+0.746
+0.933
+0.820
+0.378
+0.623
+0.470
+11
+No feedback
+0.868
+0.975
+0.915
+0.543
+0.794
+0.639
+12
+PRF
+0.869
+0.976
+0.917
+0.541
+0.791
+0.636
+13
+BLIP-2
+GRF
+0.893
+0.985
+0.932
+0.562
+0.792
+0.649
+14
+AFS
+0.890
+0.982
+0.931
+0.558
+0.797
+0.651
+15
+Explicit
+0.886
+0.984
+0.928
+0.583
+0.825
+0.677
+Table 4: Two-turn retrieval. Retrieval performance with five relevance feedback benchmarks after one round of feedback aggregation. The two highest metric values per dataset and backbone model are highlighted in bold and underlined.
+5.2 Evaluating Relevance Feedback Strategies
+We evaluate the proposed relevance feedback strategies defined in Section 4.5 with the VLM backbones (Section 4.3) using the configurations identified in ablations.
+Two-turn retrieval with relevance feedback: In Table 4, we present the metrics obtained in two-step retrieval, i.e., when the query representations were refined once after initial retrieval. First, AFS, GRF, and explicit feedback consistently outperform the no feedback baseline. Notably, CLIP-ViT-B/32 with AFS (row 4) nearly matches the baseline performance of CLIP-ViT-L/14 (row 6), which is three times larger. Comparing AFS to GRF for CLIP models, we note that the former generally shows higher Hits@5. Given that we used top-5 ranked items as relevance feedback for both AFS and GRF,
+this suggests that AFS more effectively aggregates feedback from these items, even when the matching image was not one of them. For the larger BLIP-2 model, AFS, GRF, and explicit feedback perform comparably on Flickr30K, while explicit feedback yields larger gains on COCO. Finally, PRF does not show noteworthy improvements and yields results comparable to the no feedback baseline.
+Flickr30K
+COCO
+Hits@5
+Δ\Delta
+Hits@5
+Δ\Delta
+FLAME [1]
+91.7
+-
+70.4
+-
+FLAIR [27]
+94.9
+-
+77.5
+-
+SigLIP + VISA [4]
+97.1
++1.0
+80.3
++3.5
+BLIP-2 + VISA [4]
+98.4
++0.3
+88.0*
++0.3
+CLIP-L + AFS (ours)
+94.3
++3.1
+62.1
++2.8
+SigLIP + AFS (ours)
+96.8
++0.6
+77.9
++0.3
+BLIP-2 + AFS (ours)
+98.2
++0.7
+79.7
++0.3
+Table 5: Comparing AFS with recent approaches. Values are reported in percentage points. For test-time methods, we present the scores after applying them, along with the corresponding performance change Δ\Delta. * – BLIP-2 was fine-tuned on the COCO dataset before applying VISA [4].
+Moreover, Table 5 compares the performance of AFS against recent methods from the literature, namely FLAME [1], FLAIR [27], and VISA [4]. While FLAIR and FLAME improve the retrieval backbone through model training, VISA, similarly to AFS, operates as an additional module at inference time. As can be seen, zero-shot BLIP-2 with AFS and BLIP-2 with VISA show the highest Hits@5 scores on the Flickr30K dataset, whereas VISA applied on top of the fine-tuned BLIP-2 achieves the highest performance on COCO. Note that in our work, we applied AFS to backbones in a zero-shot manner, i.e., we did not fine-tune the VLMs. In most cases, except for SigLIP on COCO, AFS and VISA demonstrate comparable performance gains (Δ\Delta) when applied on top of different retrieval backbones across both datasets. In terms of computational overhead at inference time, VISA relies on pre-trained VLMs and LLMs, which cumulatively contain billions of parameters for the most performing VISA variant reported in Table 5. In turn, while requiring training, the AFS modules are significantly more compact, containing between 2M and 25M parameters depending on the VLM backbone.
+Additionally, an experiment reported in App. E.4 demonstrates that AFS operating with relevant images only (without synthetic captions) shows comparable performance to its full variant.
+(a) CLIP-B
+(b) CLIP-L
+(c) BLIP-2
+Figure 4: Multi-turn retrieval on Flickr30K. MRR@5 scores for multi-turn retrieval with relevance feedback. CLIP-B and CLIP-L refer to CLIP-ViT-B/32 and CLIP-ViT-L/14, respectively.
+Multi-turn feedback aggregation: Relevance feedback supports multi-turn retrieval through iterative query refinement. While real-world constraints may limit the number of turns, we aim to study whether iterative refinement consistently improves results or if multiple rounds of feedback provide little additional benefit. For PRF, GRF, and AFS, we use embeddings of the top-5 items retrieved in the preceding round as relevance feedback. For explicit feedback, at each turn, we fuse representations of another caption from ground truth annotations.
+Figure 4 shows MRR@5 scores obtained in such settings on Flickr30K. The explicit feedback strategy shows consistent performance growth, which is expected due to the refinement with ground-truth user captions. In contrast, the performance of GRF begins to decline starting from the third round of retrieval, which may be linked to the query drift phenomenon discussed in the relevance feedback literature [21, 33].
+Finally, AFS shows a positive performance trend across retrieval rounds, avoiding the drift, although it underperforms compared to explicit feedback in the later rounds. The full version of the multi-turn retrieval results for both datasets is presented in App. F.
+5.3 Visualizing Feedback Summarization
+Beyond improving retrieval performance,
+a unique advantage of the AFS architecture (Figure 2) over other feedback strategies is its ability to generate saliency maps that visualize how feedback is aggregated. By analyzing cross-attention scores, we can assess the contribution of each patch in retrieved images and each token in synthetic captions toward query refinement---a level of insight not available with PRF or GRF.55
+5
+Note: PRF and GRF include only global image embeddings, so we can only generate global relevance scores (i.e., cosine similarities) for each item. Therefore, PRF and GRF can produce the information in Figure 5, but without patch- and word-level saliency maps. Specifically, we aggregate the cross-attention weights for each item in the relevance sequence and normalize them between 0 and 1. These scores allow us to visualize which parts of relevant images and captions the summarizer prioritizes during refinement (see App. E.3 for details). We illustrate an example of cross-attention saliency maps in Figure 5. Aggregated attention scores highlight semantically meaningful regions related to the query.
+While some highlighted areas align with user intent, we also observe cases where attention is assigned to less intuitive regions. Notably, the aggregation of feedback with AFS results in improved retrieval performance, with the correct matching image ranked first. Additional examples of attention visualization are provided in App. E.5.
+Figure 5: Cross-attention visualization. The example is sampled from Flickr30K dataset and processed with CLIP-ViT-B/32 as a retrieval backbone. The ground truth image corresponding to the query is highlighted with a green frame.
+6 Discussion
+In this section, we discuss the impact of relevance feedback on retrieval performance and its implications for interactive retrieval. Further, limitations are discussed in App. H.
+Impact of relevance feedback: Our evaluations show that applying classical pseudo-relevance feedback alone, such as the standard Rocchio method, is not sufficient. We introduced more effective strategies to enable relevance feedback for image search—GRF with an extended Rocchio formulation, and AFS—and carefully evaluated different design choices through a series of ablations (Section 5.1).
+In Section 5.2, we demonstrate that these methods can improve retrieval performance and substantially narrow the performance gap between smaller and larger VLMs. For example, CLIP-ViT-B/32 combined with AFS nearly matches the baseline performance of CLIP-ViT-L/14, even though the latter is approximately three times larger (Table 4). Thus, relevance feedback provides a practical alternative to scaling up VLM size and improves retrieval performance with larger models, such as BLIP-2.
+Trade-offs: Among the introduced techniques, explicit feedback often achieves the highest performance, but it relies on textual inputs from users. When such interaction is not feasible, GRF and AFS serve as effective alternatives. GRF can be effective in two-turn retrieval but requires synthetic image captions for every candidate image, adding processing time in the background. In contrast, AFS can function without synthetic captions (App. E.4) and show competitive retrieval performance. However, despite its compact design, AFS incurs additional inference overhead for forward propagation. These trade-offs highlight the importance of considering application-specific constraints when integrating relevance feedback.
+Towards interactive retrieval: While our methods were evaluated in an offline setting, both GRF and AFS offer mechanisms that are well-suited for integration into interactive retrieval interfaces. GRF refines query embeddings based on textual relevance signals (e.g., synthetic captions), and AFS summarizes visual feedback at a fine-grained level using attention mechanisms. Despite varying in the form of feedback, both methods are integrated into a shared Rocchio-style embedding update. Besides, we used simulated explicit feedback as an upper baseline for AFS and GRF. While this approach sets a strong performance benchmark, it does not fully represent real user interactions. Future work should therefore explore how user interactions with retrieved items (e.g., clicks, region selection, dwell time)
+can be integrated with the proposed relevance feedback strategies for user-guided interactive retrieval. In App. G, we present an initial demonstration showing how user feedback on retrieved items can be incorporated in AFS.
+7 Conclusion
+We designed and systematically evaluated relevance feedback strategies for text-to-image retrieval using modern vision-language models. We compared the proposed strategies to each other and zero-shot VLM-based retrieval. Building on the Rocchio algorithm, we explored pseudo-relevance feedback (PRF) and generative relevance feedback (GRF) using retrieved images and AI-generated captions. Additionally, we introduced an attentive feedback summarizer (AFS) that aggregates fine-grained signals from images and captions. This compact transformer-based model outperforms both PRF and GRF, showing robust performance in multi-turn scenarios, though it still lags behind explicit feedback.
+Our findings show that relevance feedback is a promising technique to improve retrieval performance across a range of vision-language models, narrowing the gap between the smaller and larger VLM variants.
+References
+[1]
+A. Cao, X. Wei, and Z. Ma (2025)
+FLAME: frozen large language models enable data-efficient language-image pre-training.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 4080–4090.
+Cited by: §5.2,
+Table 5.
+[2]
+S. Deerwester, S. T. Dumais, G. W. Furnas, T. K. Landauer, and R. Harshman (1990)
+Indexing by latent semantic analysis.
+Journal of the American society for information science 41 (6), pp. 391–407.
+Cited by: §2.1.
+[3]
+J. Devlin, M. Chang, K. Lee, and K. Toutanova (2019)
+Bert: pre-training of deep bidirectional transformers for language understanding.
+In Proceedings of the 2019 conference of the North American chapter of the association for computational linguistics: human language technologies, volume 1 (long and short papers),
+pp. 4171–4186.
+Cited by: §3.3.
+[4]
+G. Ding, Y. Lu, P. Hu, M. Yang, Y. Lin, and X. Peng (2025)
+Visual abstraction: a plug-and-play approach for text-visual retrieval.
+In Forty-second International Conference on Machine Learning,
+External Links: Link
+Cited by: §2.2,
+§5.2,
+Table 5,
+Table 5,
+Table 5,
+Table 5.
+[5]
+R. Jagerman, H. Zhuang, Z. Qin, X. Wang, and M. Bendersky (2023)
+Query expansion by prompting large language models.
+arXiv preprint arXiv:2305.03653.
+Cited by: §2.1.
+[6]
+A. Karpathy and L. Fei-Fei (2015)
+Deep visual-semantic alignments for generating image descriptions.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 3128–3137.
+Cited by: §4.1.
+[7]
+R. Krovetz and W. B. Croft (1992)
+Lexical ambiguity and information retrieval.
+ACM Transactions on Information Systems (TOIS) 10 (2), pp. 115–141.
+Cited by: §2.1.
+[8]
+S. Lee, S. Yu, J. Park, J. Yi, and S. Yoon (2024)
+Interactive text-to-image retrieval with large language models: a plug-and-play approach.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 791–809.
+Cited by: Appendix G,
+§2.2,
+§3.2.
+[9]
+H. Li, A. Mourad, S. Zhuang, B. Koopman, and G. Zuccon (2023)
+Pseudo relevance feedback with deep language models and dense retrievers: successes and pitfalls.
+ACM Transactions on Information Systems 41 (3), pp. 1–40.
+Cited by: §2.1.
+[10]
+J. Li, D. Li, S. Savarese, and S. Hoi (2023)
+Blip-2: bootstrapping language-image pre-training with frozen image encoders and large language models.
+In International conference on machine learning,
+pp. 19730–19742.
+Cited by: §1,
+§2.2,
+§4.3.
+[11]
+J. Li, D. Li, C. Xiong, and S. Hoi (2022)
+Blip: bootstrapping language-image pre-training for unified vision-language understanding and generation.
+In International conference on machine learning,
+pp. 12888–12900.
+Cited by: §1,
+§2.2.
+[12]
+V. W. Liang, Y. Zhang, Y. Kwon, S. Yeung, and J. Y. Zou (2022)
+Mind the gap: understanding the modality gap in multi-modal contrastive representation learning.
+Advances in Neural Information Processing Systems 35, pp. 17612–17625.
+Cited by: §3.3,
+§5.1.
+[13]
+T. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Dollár, and C. L. Zitnick (2014)
+Microsoft coco: common objects in context.
+In Computer vision–ECCV 2014: 13th European conference, zurich, Switzerland, September 6-12, 2014, proceedings, part v 13,
+pp. 740–755.
+Cited by: 3rd item,
+§4.1.
+[14]
+H. Liu, C. Li, Y. Li, and Y. J. Lee (2024)
+Improved baselines with visual instruction tuning.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 26296–26306.
+Cited by: Appendix B,
+1st item,
+§3.2,
+§4.2.
+[15]
+I. Mackie, S. Chatterjee, and J. Dalton (2023)
+Generative relevance feedback with large language models.
+In Proceedings of the 46th international ACM SIGIR conference on research and development in information retrieval,
+pp. 2026–2031.
+Cited by: §1,
+§2.1,
+§3.2.
+[16]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, et al. (2021)
+Learning transferable visual models from natural language supervision.
+In International conference on machine learning,
+pp. 8748–8763.
+Cited by: §1,
+§2.2,
+§4.3.
+[17]
+J. Ramos et al. (2003)
+Using tf-idf to determine word relevance in document queries.
+In Proceedings of the first instructional conference on machine learning,
+Vol. 242, pp. 29–48.
+Cited by: §2.1.
+[18]
+S. Robertson H. Zaragoza et al. (2009)
+The probabilistic relevance framework: bm25 and beyond.
+Foundations and Trends® in Information Retrieval 3 (4), pp. 333–389.
+Cited by: §2.1.
+[19]
+J. J. Rocchio Jr (1971)
+Relevance feedback in information retrieval.
+The SMART retrieval system: experiments in automatic document processing.
+Cited by: Appendix A,
+§1,
+§2.1,
+§3.1.
+[20]
+J. M. Rodriguez, N. Tavassoli, E. Levy, G. Lederman, D. Sivov, M. Lissandrini, and D. Mottin (2024)
+Does the performance of text-to-image retrieval models generalize beyond captions-as-a-query?.
+In European Conference on Information Retrieval,
+pp. 161–176.
+Cited by: Appendix B,
+Appendix H.
+[21]
+I. Ruthven and M. Lalmas (2003)
+A survey on the use of relevance feedback for information access systems.
+The Knowledge Engineering Review 18 (2), pp. 95–145.
+Cited by: §1,
+§2.1,
+§5.2.
+[22]
+G. Salton and C. Buckley (1990)
+Improving retrieval performance by relevance feedback.
+Journal of the American society for information science 41 (4), pp. 288–297.
+Cited by: §1,
+§2.1.
+[23]
+K. Sparck Jones (1972)
+A statistical interpretation of term specificity and its application in retrieval.
+Journal of documentation 28 (1), pp. 11–21.
+Cited by: §2.1.
+[24]
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin (2017)
+Attention is all you need.
+Advances in neural information processing systems 30.
+Cited by: §3.3.
+[25]
+H. Wang, M. N. Sundararaman, O. Gungor, Y. Xu, K. Kamath, R. Chalasani, K. S. Hazra, and J. Rao (2024)
+Improving pinterest search relevance using large language models.
+arXiv preprint arXiv:2410.17152.
+Cited by: §2.2.
+[26]
+X. Wang, C. Macdonald, N. Tonellotto, and I. Ounis (2021)
+Pseudo-relevance feedback for multiple representation dense retrieval.
+In Proceedings of the 2021 ACM SIGIR International Conference on Theory of Information Retrieval,
+pp. 297–306.
+Cited by: §2.1.
+[27]
+R. Xiao, S. Kim, M. Georgescu, Z. Akata, and S. Alaniz (2025)
+Flair: vlm with fine-grained language-informed image representations.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 24884–24894.
+Cited by: §5.2,
+Table 5.
+[28]
+P. Young, A. Lai, M. Hodosh, and J. Hockenmaier (2014)
+From image descriptions to visual denotations: new similarity metrics for semantic inference over event descriptions.
+Transactions of the association for computational linguistics 2, pp. 67–78.
+Cited by: 3rd item,
+§4.1.
+[29]
+C. Yu, H. Li, A. Mourad, B. Koopman, and G. Zuccon (2024)
+TPRF: a transformer-based pseudo-relevance feedback model for efficient and effective retrieval.
+arXiv preprint arXiv:2401.13509.
+Cited by: §2.1.
+[30]
+X. Zhai, B. Mustafa, A. Kolesnikov, and L. Beyer (2023)
+Sigmoid loss for language image pre-training.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 11975–11986.
+Cited by: §4.3.
+[31]
+B. Zhang, P. Zhang, X. Dong, Y. Zang, and J. Wang (2024)
+Long-clip: unlocking the long-text capability of clip.
+In European Conference on Computer Vision,
+pp. 310–325.
+Cited by: Appendix B.
+[32]
+H. Zhu, J. Huang, S. Rudinac, and E. Kanoulas (2024)
+Enhancing interactive image retrieval with query rewriting using large language models and vision language models.
+In Proceedings of the 2024 International Conference on Multimedia Retrieval,
+pp. 978–987.
+Cited by: Appendix G,
+§2.2,
+§3.2.
+[33]
+L. Zighelnic and O. Kurland (2008)
+Query-drift prevention for robust query expansion.
+In Proceedings of the 31st annual international ACM SIGIR conference on Research and development in information retrieval,
+pp. 825–826.
+Cited by: §5.2.
+Appendix
+Appendix A Original Rocchio formulation
+The Rocchio algorithm [19] aims to generate the refined query vector 𝒛q′∈ℝd\boldsymbol{z}^{\prime}_{q}\in\mathbb{R}^{d}, by fusing representations of original query 𝒛q\boldsymbol{z}_{q} with relevant and irrelevant (or positive and negative) feature vectors 𝒛p\boldsymbol{z}_{p} and 𝒛n\boldsymbol{z}_{n} obtained in the current stage of retrieval. This updated representation is then used to perform another round of retrieval. The Rocchio query refinement rule can formally be defined as follows:
+𝒛q′=α​𝒛q+β​𝒛p−γ​𝒛n\boldsymbol{z}^{\prime}_{q}=\alpha\boldsymbol{z}_{q}+\beta\boldsymbol{z}_{p}-\gamma\boldsymbol{z}_{n}
+(9)
+The positive vector is computed from the representations of the most relevant candidates, whereas the negative features are aggregated from the irrelevant ones. Specifically, the aggregated positive and negative representations are computed by averaging:
+𝒛p=1|𝑪𝒓|​∑i∈𝑪𝒓𝒛i\boldsymbol{z}_{p}=\frac{1}{|\boldsymbol{C_{r}}|}\sum_{i\in\boldsymbol{C_{r}}}\boldsymbol{z}_{i}
+(10)
+𝒛n=1|𝑪𝒏​𝒓|​∑i∈𝑪𝒏​𝒓𝒛i\boldsymbol{z}_{n}=\frac{1}{|\boldsymbol{C_{nr}}|}\sum_{i\in\boldsymbol{C_{nr}}}\boldsymbol{z}_{i}
+(11)
+where 𝑪𝒓\boldsymbol{C_{r}} and 𝑪𝒏​𝒓\boldsymbol{C_{nr}} are the sets of the most relevant and non-relevant candidates with cardinalities |𝑪𝒓||\boldsymbol{C_{r}}| and |𝑪𝒏​𝒓||\boldsymbol{C_{nr}}|. In practice, the algorithm is often applied with K=|𝑪𝒓|=|𝑪𝒏​𝒓|K=|\boldsymbol{C_{r}}|=|\boldsymbol{C_{nr}}|, i.e., using the top-K candidates with the highest and lowest relevance with respect to the query.
+Appendix B Generating Synthetic Captions with LLaVA-1.5
+We utilized LLaVA-1.5-7B66
+6
+We used open-source checkpoints available via HuggingFace: https://huggingface.co/llava-hf/llava-1.5-7b-hf [14], quantized in 8-bit, to generate a synthetic caption for each image in both Flickr30K and COCO. Given that these captions would later be used to obtain CLIP and BLIP-2 representations – which typically rely on short and descriptive textual inputs [20, 31] – we adopted a two-step prompting strategy to balance diversity and conciseness. First, we randomly selected a prompt from a predefined pool of five sentence-level description prompts, ensuring variability in the generated responses. Second, we provided a follow-up prompt explicitly instructing the model to generate a single-sentence description. The prompts and conversation template are shown in Table 7. Figure 6 shows the distributions of the lengths of the original and generated captions. As observed, the length distribution of generated captions differs slightly from that of human-written ones while still avoiding extreme values and remaining within a reasonable range.
+(a) Flickr30K
+(b) COCO
+Figure 6: Distribution of original and LLaVA-generated caption lengths.
+(a) Flickr30K
+(b) COCO
+Figure 7: Retrieval with Rocchio: top-K items. Retrieval metrics with a varying number of items in relevance feedback.
+Dataset
+Feedback
+0.05
+0.10
+0.25
+0.50
+Flickr
+GRF
+0.716
+0.714
+0.707
+0.709
+PRF
+0.669
+0.670
+0.669
+0.671
+COCO
+GRF
+0.330
+0.331
+0.327
+0.327
+PRF
+0.295
+0.295
+0.295
+0.294
+Table 6: Retrieval performance (Hits@1) with different values of temperature.
+Step
+Role
+Prompt
+0
+<prompt1> is randomly selected from the pool:
+•
+”Describe the image and main visual features in one sentence.”
+•
+”Generate a short caption for this image, focusing on the visual details.”
+•
+”Provide a concise description, one sentence, of the image visual features and surroundings.”
+•
+”Write a brief caption, one sentence, that describes the image visual features.”
+•
+”Summarize the image visual features in a precise caption, maximum one sentence.”
+<prompt2>:
+•
+”Pay attention to the visual settings and details on the image. Write exactly one sentence under 10 words.”
+1
+User
+USER: <image><prompt1> ASSISTANT:
+Assistant
+USER: <image><prompt1> ASSISTANT: <answer1>
+2
+User
+USER: <image><prompt1> ASSISTANT: <answer1>USER: <prompt2> ASSISTANT:
+Assistant
+USER: <image><prompt1> ASSISTANT: <answer1>USER: <prompt2> ASSISTANT: <answer2>
+Table 7: Conversation template for two-step prompting: <answer2> is the generated synthetic caption for input image <image>.
+Appendix C Rocchio Temperature
+In Equation 1, we define positive and negative weights for each item in relevance feedback. Specifically, we scale similarities between each item and the corresponding query representation by temperature τ\tau to compute the weight of each item. These weights are then used in Equation 2 to guide query representations. Table 6 shows that using lower temperature values, which sharpen the weight distribution, leads to better retrieval performance.
+Appendix D Number of Candidates for Relevance Feedback
+We evaluate the impact of the number of items in relevance feedback. According to Figure 7, the optimal performance in MRR@5 for both GRF and AFS is achieved with 4-5 relevant items on both datasets. Further increase of the relevance set leads to decay in MRR for GRF.
+Appendix E Attentive Feedback Summarizer
+E.1 Attention Blocks Architecture
+Section 3.3 presents an overview of the proposed attentive feedback summarizer architecture. This section provides a detailed description of how image patches and caption tokens are processed by the summarizer.
+The first component of the AFS architecture is a cross-attention module (Figure 8) designed to fuse query representations with relevance feedback. Specifically, cross-attention queries are obtained for the token features of the user query. We denote these token-level representations of input query qq with ss tokens as 𝒉q=[𝒉q,CLS,𝒉q,1,𝒉q,2,…,𝒉q,j,…,𝒉q,s]∈ℝs×dt\boldsymbol{h}_{q}=[\boldsymbol{h}_{q,\texttt{CLS}},\boldsymbol{h}_{q,1},\boldsymbol{h}_{q,2},\dots,\boldsymbol{h}_{q,j},\dots,\boldsymbol{h}_{q,s}]\in\mathbb{R}^{s\times d_{t}}, where dtd_{t} is the token dimensionality and 𝒉q,CLS\boldsymbol{h}_{q,\texttt{CLS}} is a learnable CLS token. Furthermore, keys and values are obtained from relevance feedback, comprising patch- and word-level representations of the most relevant images and their corresponding AI-generated captions. Relevance feedback vector 𝒓q=c​o​n​c​a​t​([𝒓qimg,𝒓qcap])\boldsymbol{r}_{q}=concat([\boldsymbol{r}^{\text{img}}_{q},\boldsymbol{r}^{\text{cap}}_{q}]) is a concatenated sequence of the patch and token embeddings for the top-K relevant images and their synthetic captions projected to ℝdt\mathbb{R}^{d_{t}}. In detail, visual relevance sequence can be defined as
+𝒓qimg=[𝒓q,1img-1,𝒓q,2img-1,…,𝒓q,pimg-1,…,𝒓q,1img-K,𝒓q,2img-K,…,𝒓q,pimg-K]\boldsymbol{r}^{\text{img}}_{q}=[\boldsymbol{r}^{\text{img-1}}_{q,1},\boldsymbol{r}^{\text{img-1}}_{q,2},\dots,\boldsymbol{r}^{\text{img-1}}_{q,p},\dots,\boldsymbol{r}^{\text{img-K}}_{q,1},\boldsymbol{r}^{\text{img-K}}_{q,2},\dots,\boldsymbol{r}^{\text{img-K}}_{q,p}]
+for images divided into pp patches 𝒓q,jimg-c∈ℝdt\boldsymbol{r}^{\text{img-c}}_{q,j}\in\mathbb{R}^{d_{t}}. Similarly, the word-level relevance sequence from corresponding AI-generated captions is 𝒓qcap=[𝒓q,1cap-1,𝒓q,2cap-1,…,𝒓q,scap-1,…,𝒓q,1cap-K,𝒓q,2cap-K,…,𝒓q,scap-K]\boldsymbol{r}^{\text{cap}}_{q}=[\boldsymbol{r}^{\text{cap-1}}_{q,1},\boldsymbol{r}^{\text{cap-1}}_{q,2},\dots,\boldsymbol{r}^{\text{cap-1}}_{q,s},\dots,\boldsymbol{r}^{\text{cap-K}}_{q,1},\boldsymbol{r}^{\text{cap-K}}_{q,2},\dots,\boldsymbol{r}^{\text{cap-K}}_{q,s}] with captions padded to length ss and 𝒓q,jcap-c∈ℝdt\boldsymbol{r}^{\text{cap-c}}_{q,j}\in\mathbb{R}^{d_{t}}.
+The second component of the summarizer is a standard self-attention block that communicates information between query sequence tokens. Therefore, the output sequence of these two blocks can be defined as 𝒉~q=S​e​l​f​A​t​t​n​(C​r​o​s​s​A​t​t​n​(𝒉q,𝒓q))∈ℝs×dt\boldsymbol{\tilde{h}}_{q}=SelfAttn(CrossAttn(\boldsymbol{h}_{q},\boldsymbol{r}_{q}))\in\mathbb{R}^{s\times{d_{t}}}. We use CLS token 𝒉~q,CLS\boldsymbol{\tilde{h}}_{q,\texttt{CLS}} as the output of the feedback summarizer and apply linear projection to obtain 𝒛qCLS∈ℝd\boldsymbol{z}^{\texttt{CLS}}_{q}\in\mathbb{R}^{d}.
+Figure 8: Cross-attention architecture.
+E.2 AFS Representations
+In this section, we visualize representations 𝒛qCLS\boldsymbol{z}^{\texttt{CLS}}_{q} learned by the AFS model. We compare two AFS variants trained with different objectives: one using only the image-based loss (lqi​m​gl_{q}^{img}), and one using a combined loss from both image and caption supervision (lqi​m​g+lqc​a​pl_{q}^{img}+l_{q}^{cap}), corresponding to rows 2 and 3 in Table 2. As shown in Section 5.1, the variant trained with image-based loss achieves better retrieval performance. Figure 9 shows PCA projections of the query, image and AFS embeddings in two-dimensional space for Flickr30K with CLIP-ViT-B/32. The embeddings from the combined-loss model are positioned between the text and image embedding clusters, while the image-only variant produces representations that remain closer to the image features. This pattern suggests that feedback representations more aligned with image features may be more effective for refining query representations.
+(a) Image loss
+(b) Combined loss
+Figure 9: Images, queries and AFS representations projected with PCA.
+E.3 Cross-attention Score Aggregation
+In Section 5.3 and Appendix E.5, we visualize cross-attention scores to demonstrate feedback summarization from fine-grained feedback.
+In this section, we provide technical details on cross-attention score aggregation. Cross-attention scores are defined as 𝑨q∈ℝnh×sq×sr\boldsymbol{A}_{q}\in\mathbb{R}^{n_{h}\times s_{q}\times s_{r}}, where nhn_{h} is the number of attention heads, sqs_{q} is the number of tokens in a user query, and srs_{r} is the number of patch and token embeddings in a relevance sequence. First, we accumulate attention scores over attention heads and query tokens obtaining 𝑨^q=[A^q,1,A^q,2,…,A^q,sr]∈ℝsr\boldsymbol{\hat{A}}_{q}=[\hat{A}_{q,1},\hat{A}_{q,2},\dots,\hat{A}_{q,{s_{r}}}]\in\mathbb{R}^{s_{r}}, where each item is a scalar corresponding to a certain patch or token in relevance sequence 𝒓q\boldsymbol{r}_{q}. Then, we split 𝑨^q\boldsymbol{\hat{A}}_{q} into image and caption parts
+𝑨^qimg=[A^q,1img-1,…,A^q,pimg-1,…,A^q,1img-K,…,A^q,pimg-K]\boldsymbol{\hat{A}}^{\text{img}}_{q}=[\hat{A}^{\text{img-1}}_{q,1},\dots,\hat{A}^{\text{img-1}}_{q,p},\dots,\hat{A}^{\text{img-K}}_{q,1},\dots,\hat{A}^{\text{img-K}}_{q,p}]
+and
+𝑨^qcap=[A^q,1cap-1,…,A^q,scap-1,…,A^q,1cap-K,…,A^q,scap-K]\boldsymbol{\hat{A}}^{\text{cap}}_{q}=[\hat{A}^{\text{cap-1}}_{q,1},\dots,\hat{A}^{\text{cap-1}}_{q,s},\dots,\hat{A}^{\text{cap-K}}_{q,1},\dots,\hat{A}^{\text{cap-K}}_{q,s}] for KK items used as relevance feedback. Finally, both sequences 𝑨^qimg\boldsymbol{\hat{A}}^{\text{img}}_{q} and 𝑨^qcap\boldsymbol{\hat{A}}^{\text{cap}}_{q} are independently normalized between 0 and 1 using min-max scaling. As a result, the normalized values are used as saliency scores for patches on relevant images and words in synthetic captions.
+E.4 AFS without Synthetic Captions
+As shown in Table 4, PRF does not improve over baseline retrieval models without relevance feedback (Table 4: rows 2, 7, and 12). In Sections 3.3 and 4.5, we introduced AFS as a strategy that combines PRF and GRF by aggregating local information from both image patches and synthetic captions. Here, we evaluate whether AFS can operate using retrieved image embeddings without synthetic captions. We refer to this variant as AFS-PRF.77
+7
+We did not re-train the models using images only; instead, we used the same trained models from previous sections while ignoring synthetic captions at inference.
+Figure 10 shows that AFS-PRF performs only slightly worse than the full AFS model while still outperforming PRF with Rocchio. This result suggests that AFS can serve as an effective tool for enabling pseudo-relevance feedback.
+(a) Flickr30K
+(b) COCO
+Figure 10: AFS-PRF Evaluation. Comparison between AFS without generated captions (AFS-PRF), its full version, and Rocchio-based PRF.
+E.5 Cross-attention Visualization Examples
+We provide more cross-attention visualizations obtained from the AFS model, supplementing Section 5.3. In Figures 14 and 15, saliency maps are obtained for CLIP-ViT-B/32 and CLIP-ViT-L/14, respectively. In both cases, the ground-truth images were not among the top-5 initially retrieved items and, hence, were excluded from relevance feedback aggregation. Nevertheless, the obtained attention maps highlight semantically meaningful regions, and the refined query representations lead to better retrieval performance. Furthermore, Figures 16 and 17, both using CLIP-ViT-L/14, show scenarios where the ground-truth image ranks improved after applying AFS.
+Appendix F Multi-turn Retrieval Results
+This section presents the extended results of the multi-turn retrieval with relevance feedback aggregation. Figures 11 and 12 show the performance metrics achieved across retrieval rounds for the Flickr30K and COCO datasets. The obtained results complement the findings discussed in Section 5.2. Specifically, explicit feedback with ground truth captions continuously improves retrieval performance according to all metrics. Generative relevance feedback, however, leads to performance degradation starting from the third retrieval round. The attentive feedback summarizer demonstrates an increase in performance at round 2, gradually converging in rounds 3-5, avoiding query drift without ground-truth captions.
+(a) CLIP-ViT-B/32
+(b) CLIP-ViT-L/14
+(c) BLIP-2
+(d) CLIP-ViT-B/32
+(e) CLIP-ViT-L/14
+(f) BLIP-2
+(g) CLIP-ViT-B/32
+(h) CLIP-ViT-L/14
+(i) BLIP-2
+Figure 11: Multi-turn retrieval performance with relevance feedback on Flickr30K.
+(a) CLIP-ViT-B/32
+(b) CLIP-ViT-L/14
+(c) BLIP-2
+(d) CLIP-ViT-B/32
+(e) CLIP-ViT-L/14
+(f) BLIP-2
+(g) CLIP-ViT-B/32
+(h) CLIP-ViT-L/14
+(i) BLIP-2
+Figure 12: Multi-turn retrieval performance with relevance feedback on COCO.
+Appendix G Interactive Retrieval Demo
+In Section 6, we outlined future directions for combining relevance feedback techniques with user interactions to create more interactive retrieval systems. While some recent work explores chat-based interactions via LLMs [8, 32], we investigate an alternative approach based on direct visual interaction with images. Specifically, we developed a prototype interface where users can retrieve images based on a textual query. The interface, then, allows users to annotate retrieved image regions by drawing bounding boxes indicating relevance or irrelevance to their search intent (Figure 13).
+We explored how the bounding boxes could be integrated into the inference process of the AFS model working without synthetic captions (Appendix E.4). Specifically, we modified the cross-attention scores based on a simple heuristic: attention weights were increased for image patches corresponding to regions marked as relevant by the user and decreased for those identified as irrelevant. The magnitude of the increase is a hyperparameter and can be defined through configurations. These adjustments were applied at inference time without requiring any additional training or fine-tuning of the model.
+As shown in Figure 13, this approach effectively shifts the model’s attention toward user-indicated regions, enabling more targeted retrieval responses. While our method is based on fixed weight adjustments, it demonstrates how user input can guide attention in relevance-based models. In the future, more sophisticated techniques could be explored. For instance, it is possible to add learnable token-level embeddings based on user feedback. This would require training the model with region-level relevance annotations, which are currently not available.
+The code for the prototype is available at: https://github.com/bulatkh/visualref/tree/wacv_demo
+(a) Initial Retrieval Results
+(b) Focus on birds
+(c) Focus on machines
+Figure 13: Interactive Retrieval Demo. (a) Initial retrieval results for the textual query ”Crane in the city”. (b) The user specifies their intent by marking the bird as relevant and industrial cranes as irrelevant. (c) The user instead focuses on industrial cranes. In both (b) and (c), the first row shows examples of manual relevance annotations, the second row visualizes cross-attention scores after applying the feedback, and the third row presents the updated retrieval results using AFS with user signals.
+Appendix H Limitations
+Our study systematically evaluated relevance feedback strategies with pre-trained VLM backbones. However, we do not compare against alternative query adjustment methods, such as query rewriting or prompt engineering with LLMs-in-the-loop. Future work can address this gap and explore the interplay between representation-level refinement and natural language query adjustments. This direction is particularly relevant for dialogue-aware image retrieval, where systems must model contextual coherence across multiple modalities and turns, resolve ambiguous references, and encode rich dialogue context for effective prompting of VLMs, which often struggle with non-descriptive queries [20].
+Further, GRF and AFS strategies introduce some additional overhead. GRF requires running an image captioning model in the background to generate captions for candidate images. AFS, on the other hand, operates at runtime, although its size remains modest (under 20 million parameters), especially compared to LLMs, which can contain billions of parameters. Therefore, we suggest that developers carefully weigh the trade-off between the retrieval gains offered by relevance feedback and the computational (and environmental) costs associated with deploying these methods.
+Finally, we tested the proposed relevance feedback strategies on general-purpose image retrieval datasets. In future work, we are planning to evaluate these methods in domain-specific retrieval tasks.
+Figure 14: Cross-attention visualization with CLIP-ViT-B/32. This example shows a case when a ground-truth image was not used for relevance feedback aggregation, i.e., it was not initially among the top 5 retrieved images.
+Figure 15: Cross-attention visualization with CLIP-ViT-L/14. The ground-truth image was not used for relevance feedback aggregation, i.e., it was not initially among the top 5 retrieved images.
+Figure 16: Cross-attention visualization with CLIP-ViT-L/14. AFS increases the rank of the ground-truth image.
+Figure 17: Cross-attention visualization with CLIP-ViT-L/14. AFS increases the rank of the ground-truth image.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

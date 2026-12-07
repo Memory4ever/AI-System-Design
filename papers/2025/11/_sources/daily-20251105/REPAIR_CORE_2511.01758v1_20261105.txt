@@ -1,0 +1,2424 @@
+
+
+
+RLAC: Reinforcement Learning with Adversarial Critic for Free-Form Generation Tasks
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Preliminaries
+
+3 Reinforcement Learning with Adversarial Critic
+
+
+3.1 Problem Reformulation
+
+3.2 Practical Instantiation of RLAC
+
+
+4 Experiments
+
+
+4.1 Factual Text Generation
+
+
+Evaluation data & metrics.
+
+Ablation study.
+
+
+4.2 Code generation
+
+
+Evaluation data & metrics.
+
+Base models & baselines.
+
+Results.
+
+Ablation study.
+
+
+
+5 Related Works
+
+
+Outcome-reward RL for reasoning.
+
+
+6 Conclusion
+
+References
+
+A Prompts
+
+
+A.1 Generator Prompt
+
+A.2 Critic Prompt
+
+
+B Validator Implementation Details
+
+
+B.1 Factual Text Generation
+
+B.2 Code Generation
+
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01758v1 [cs.LG] 03 Nov 2025
+
+
+
+RLAC: Reinforcement Learning with Adversarial Critic for Free-Form Generation Tasks
+
+
+Mian WuGavin ZhangSewon MinSergey LevineAviral Kumar
+
+Email: nothern42@sjtu.edu.cnProject website:https://mianwu01.github.io/RLAC_website/
+
+
+Affiliation: Shanghai Jiao Tong University
+
+Affiliation: UC Berkeley
+
+Affiliation: Carnegie Mellon University†\daggerWork done when visiting UC Berkeley
+
+
+Abstract
+    
+
+Open-ended generation tasks require outputs to satisfy diverse and often implicit task-specific evaluation rubrics. The sheer number of relevant rubrics leads to prohibitively high verification costs and incomplete assessments of a response, making reinforcement learning (RL) post-training with rubric-based rewards difficult to scale. This problem is exacerbated by the fact that often the best way to combine these rubrics into one single reward is also highly prompt-specific. We propose Reinforcement Learning with Adversarial Critic (RLAC), a post-training approach that addresses these challenges via dynamic rubric verification. Our approach employs a large language model (LLM) as a critic that dynamically identifies only the most likely failure modes (e.g., a factual error or unhandled edge case), which are then verified by an external validator to optimize both generator and critic jointly. By training both the generator and the critic, this game enhances the critic’s error detection and the generator’s output quality while reducing required verifications. Our experiments demonstrate that RLAC improves factual accuracy in text generation and correctness in code generation, while also outperforming exhaustive verification and reward model methods. We show that dynamic critics are more effective than fixed critics, showcasing the potential of RLAC for scaling RL post-training to free-form generation tasks.
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Post-training methods for large language models (LLMs) have progressed dramatically over the past few years, from largely manual supervised fine-tuning (SFT) techniques that rely on a combination of manual data curation (Radford et al., 2018; Brown et al., 2020; Shengyu et al., 2023) to reinforcement learning (RL) methods that perform general preference-based optimization (Christiano et al., 2017; Ouyang et al., 2022) or optimize task-specific notions of correctness (Ziegler et al., 2019a; Stiennon et al., 2020).
+Despite these remarkable results, RL post-training is limited to tasks with clear-cut success criteria (i.e., correctness of an answer or preference of a human user), and it remains unclear how to post-train LLMs with RL on tasks that require producing open-ended or free-form outputs that are hard to verify perfectly.
+
+
+
+Perhaps the biggest challenge in building RL post-training methods for free-form generation tasks is the lack of a solid reward function: outputs are typically expected to satisfy several task-specific rubrics. In principle, a task designer could construct a reward by combining these rubrics, but both enumerating and verifying them pose major scalability challenges (Min et al., 2023).
+
+
+
+For instance, complex code generation requires testing countless edge cases (e.g., empty inputs or specific numbers). Even if such criteria could be enumerated, knowing how to combine them remains difficult (e.g., should correctly handling even numbers outweigh handling primes?). While RLHF-trained reward models or LLM-as-judge approaches (Christiano et al., 2017; Zheng et al., 2023) outsource the job of merging rubrics to a learned or prompted reward model, this often leads to reward hacking (Ziegler et al., 2019b; Gao et al., 2023; Skalse et al., 2022; Eisenstein et al., 2023), since the best combination is highly dependent on the prompt and the model being optimized. How can we then train LLMs on free-form generation tasks with multiple (even uncountable) rubrics?
+
+
+Figure 1: Comparison of three post-training paradigms on a biography example (“Michael Jackson”).
+(a) Enumerative verification explicitly extracts and checks every atomic fact before aggregating a scalar reward, which is accurate but expensive.
+(b) Reward-model methods skip verification and directly predict a scalar reward from a learned judge, which is efficient but prone to reward hacking.
+In contrast, (c) RLAC trains a learned critic to propose one likely-wrong fact (rubric) and verifies it via an external validator.
+If the fact indeed fails, the critic receives reward 1 and the generator 0; otherwise the generator receives 1 and the critic 0.
+This dynamic, adversarial feedback yields prompt-specific, verifiable, and scalable supervision for free-form generation tasks.
+
+
+
+We introduce Reinforcement Learning with Adversarial Critic (RLAC), which formulates the problem as an adversarial game between a generator and a critic.
+The critic is a learned model that proposes a rubric (e.g., one test case) where the generator’s output is likely to fail, and an external validator verifies this.
+Both models are trained jointly: the critic is rewarded when it correctly pinpoints a rubric that the generator fails (verified by an external validator), while the generator is rewarded when the critic is unable to do so. This formulation eliminates the need to enumerate or verify all rubrics, significantly improving training scalability. At the same time, it ensures that rewards are based on rubrics that are prompt-specific, adversarially chosen, and always on-policy. Figure 1 illustrates how RLAC achieves verification efficiency while maintaining accuracy through adversarial critic-generator dynamics on a biography generation example.
+
+
+
+We evaluate Reinforcement Learning with Adversarial Critic on factual text generation and code generation, representing enumerable and non-enumerable verification scenarios, respectively. On 8-sentence biography generation with Qwen3-8B, Reinforcement Learning with Adversarial Critic achieves a FactScore of 0.889, surpassing FactTune-FS’s (Tian et al., 2024) 0.867, while reducing verification calls by 5.7×\times. This efficiency gain scales with task complexity, from 4.4×\times for 4-sentence to 5.7×\times for 8-sentence generation. In code generation, despite using only 9%\% of the training data, Reinforcement Learning with Adversarial Critic achieves the highest average scores on both base models: 53.2 on Qwen2.5-Coder-7B-Base and 56.6 on Qwen2.5-Coder-7B-Instruct, outperforming prior methods AceCoder-RM and AceCoder-Rule (Zeng et al., 2025).
+
+
+
+Our primary contribution is Reinforcement Learning with Adversarial Critic (RLAC), a novel post-training paradigm that frames free-form LLM optimization as an adversarial game between a generator and a learned critic, with an external validator providing ground-truth feedback. This design avoids exhaustive rubric enumeration and mitigates reward hacking by producing task-specific and on-policy training signals. In experiments, Reinforcement Learning with Adversarial Critic consistently improves factual accuracy while reducing verification costs, and surpasses prior methods on code generation—demonstrating scalable gains across both enumerable and non-enumerable verification tasks.
+
+
+
+
+
+2 Preliminaries
+
+
+
+Our goal is to train an LLM generator that produces a free-form output satisfying requirements of the underlying task, without manually enumerating every rubric for evaluation and grading. In this section, we formalize this problem, introduce notation, and briefly discuss related concepts of reward models (Christiano et al., 2017; Ziegler et al., 2019b; Rafailov et al., 2023) and enumerative verification (Min et al., 2023; Trivedi et al., 2024; Saha et al., 2025; Wang et al., 2024b; Xie et al., 2025). We illustrate these in Figure 1. We then present our approach in the next section.
+
+
+
+Problem setup. We consider free-form generation tasks where outputs must satisfy many task-specific requirements, which we refer to as rubrics. For instance, a biography generation task may require that each factual claim is correct, while a code generation task may require the program to handle all edge cases correctly. A math proof may require proving a certain set of intermediate results. To captures these ideas abstractly, let 𝒮\mathcal{S} be a distribution over prompts or instructions that may be presented to an LLM. Given s∈𝒮s\in\mathcal{S}, a generator LLM πg​(a∣s)\pi^{g}(a\mid s) is tasked with producing a textual output a∈𝒜a\in\mathcal{A}. We choose to use standard notation typically used in RL (𝒮\mathcal{S} denoting the state space and 𝒜\mathcal{A} denoting the action space) as we later present an RL training objective. Each instruction ss is inherently associated with a set of rubrics (denoted as 𝒞⁡(s)\mathcal{C}(s)), where each rubric c∈𝒞⁡(s)c\in\mathcal{C}(s) represents a verifiable property the output should satisfy, such as “the claim about Newton’s birth year is correct” for biography generation or “the code handles null inputs” for code generation.
+
+
+
+We assume access to a binary verification or reward function R⁡(s,a,c)R(s,a,c) that returns 1 if a generated output a∼πg(⋅|s)a\sim\pi^{g}(\cdot|s) satisfies the rubric cc on instruction ss, and returns 0 otherwise. An output aa is considered correct only when all rubrics 𝒞⁡(s)\mathcal{C}(s) associated with instruction ss are satisfied. Our goal is to train πg(⋅|s)\pi^{g}(\cdot|s) to maximize the probability of producing fully correct outputs:
+
+
+
+
+
+πg∗:=argmaxπ𝔼s∼𝒮[𝔼a∼π(⋅∣s)[∏c∈𝒞⁡(s)R(s,a,c)]].\pi_{g}^{*}:=\arg\max_{\pi}\mathbb{E}_{s\sim\mathcal{S}}\left[\mathbb{E}_{a\sim\pi(\cdot\mid s)}\Big[\prod_{c\in\mathcal{C}(s)}R(s,a,c)\Big]\right].
+
+
+
+In constrained domains with a single, well-defined rubric (e.g., matching a reference final answer in math reasoning), we can solve this opimization problem via standard RL algorithms like PPO (Schulman et al., 2017) or GRPO (Shao et al., 2024). Note that these RL algorithms require evaluating these rubrics on every sample drawn from the policy. However, such cases are rare in open-ended tasks with diverse rubrics. In these settings, 𝒞⁡(s)\mathcal{C}(s) can be extremely large or even unbounded, making Eq. 2 computationally intractable since every output must be checked against every rubric.
+
+
+
+Reward models and enumerative verification. Most approaches to optimizing free-form generation
+tackle the challenge of diverse rubrics through two paradigms. RLHF (Christiano et al., 2017) trains a single proxy reward model from offline human preference data. While efficient, this optimization is hard because the learned proxy is only as good as its coverage of the preference dataset. When the generator explores beyond this support, the proxy can misalign (Gao et al., 2023), often necessitating additional constraints like KL regularization to avoid collapse. These constraints stabilize training but also limit exploration, making it difficult to scale to highly free-formed generation tasks (Dong et al., 2024).
+
+
+
+Another approach is to enumerate the evaluation criteria and optimize their aggregate, either through prompting (Min et al., 2023; Saha et al., 2025) or via preferences implicitly elicited from humans (Wang et al., 2024b; Mahan et al., 2024). While more faithful to the underlying rubrics (Trivedi et al., 2024), this strategy is fundamentally limited: it assumes the evaluation set 𝒞⁡(s)\mathcal{C}(s) can be exhaustively listed, which is unrealistic for complex tasks (e.g., all test cases for a nontrivial program). Even when such enumeration is feasible, iterating over the entire set is computationally prohibitive, turning optimization into an intractable verification bottleneck.
+
+
+
+
+
+3 Reinforcement Learning with Adversarial Critic
+
+
+
+We now introduce our RL post-training approach, called Reinforcement Learning with Adversarial Critic (RLAC) for training LLM generators on free-form tasks. Our goal is to provide rewards while avoiding the scalability limits of enumerative verification and the misalignment of static reward models. The core idea is to recast verification of a generator response as a dynamic process guided by a learned critic. Concretely, we frame training as a two-player game: given an output from the generator, the critic proposes a rubric the output is likely to violate, while the generator aims to satisfy all such rubrics. An external validator then adjudicates whether the output meets the proposed rubric, and this supervision updates both generator and critic. In this way, verification becomes adaptive and adversarial, tailored to the generator’s current weaknesses. We now formally derive this approach.
+
+
+
+
+3.1 Problem Reformulation
+
+
+
+To derive our approach formally, our starting point is the objective of Equation 2, which requires a generation to satisfy all rubrics in the set 𝒞⁡(s)\mathcal{C}(s):
+Since R⁡(s,a,c)R(s,a,c) is an indicator function for each cc, we can rewrite the requirement that all rubrics are satisfied as a minimum over all rubrics as follows:
+
+
+
+
+
+𝟙{R(s,a,c)=1,∀c∈𝒞(s)}=minc∈𝒞⁡(s)𝟙{R(s,a,c)=1}.\mathds{1}{\{R(s,a,c)=1,\forall c\in\mathcal{C}(s)\}}=\min_{c\in\mathcal{C}(s)}\mathds{1}{\{R(s,a,c)=1\}}.
+
+
+
+Intuitively, the minimum selects the worst-case criterion, i.e., the first failure mode encountered by the current model π\pi.
+Substituting Equation 3.1 into Equation 2 gives:
+
+
+
+
+
+πg∗=argmaxπ𝔼s∼𝒮[𝔼a∼π(⋅∣s)[minc∈𝒞⁡(s)R(s,a,c)]].\pi_{g}^{*}=\arg\max_{\pi}~\mathbb{E}_{s\sim\mathcal{S}}\left[\mathbb{E}_{a\sim\pi(\cdot\mid s)}\Big[\min_{c\in\mathcal{C}(s)}R(s,a,c)\Big]\right].
+
+
+
+However, this reformulation by itself does not make the optimization problem simpler: searching over 𝒞⁡(s)\mathcal{C}(s) is infeasible when 𝒞⁡(s)\mathcal{C}(s) is large or infinite (e.g., all possible test cases).
+To address this, we introduce a critic πc\pi^{c}, modeled as a stochastic policy
+that takes an instruction–generation pair (s,a) as input and outputs a rubric c ∈𝒞⁡(s)\in\mathcal{C}(s)in natural language, representing a verifiable property that may fail. An external validator then checks the proposed rubric.
+Then we can rewrite Equation 3.1 into the equivalent min-max form:
+
+
+
+
+
+πg=argmaxπminπc𝔼s∼𝒮[𝔼a∼π(⋅|s)𝔼c∼πc(⋅|s,a)[R(s,a,c)]].\pi^{g}{}=\arg\max_{\pi}~\min_{\pi^{c}}~\mathbb{E}_{s\sim\mathcal{S}}\left[\mathbb{E}_{a\sim\pi(\cdot|s)}\mathbb{E}_{c\sim\pi^{c}(\cdot|s,a)}\left[R(s,a,c)\right]\right].
+
+
+
+It can be shown that the solution πg\pi^{g} from Equation 3.1 is the same as that from Eq. (1), but now we bypass the need to enumerate all criteria over 𝒞⁡(s)\mathcal{C}(s) (Madry et al., 2018).
+
+
+
+Pretty much like other mini-max optimization problems, we can solve the above optimization problem by iteratively updating πg\pi^{g} and πc\pi^{c} against each other. The optimization goal is to achieve a robust generator πg\pi^{g} that does well even according to the most adversarial critic, upon convergence. More details with respect to the practical optimization algorithm will be provided in Section 3.2.
+
+
+
+
+
+3.2 Practical Instantiation of RLAC
+
+
+
+We now instantiate the two-player adversarial game from the previous section into a practical approach that we can use to train LLMs. As shown in Figure 1, we parameterize three task-agnostic components that interact with each other during RL training. Each component is instantiated differently based on the domain (as detailed in Section 4).
+
+
+
+Generator. The generator πg\pi^{g}, is an LLM that is fine-tuned to produce an output a∈𝒜a\in\mathcal{A} for an instruction s∈𝒮s\in\mathcal{S}. RLAC samples multiple response generations from πg\pi^{g} for each instruction ss. We train πg\pi^{g} to maximize the probability of producing outputs that satisfy all task-specific rubrics. The prompt for the generator is included in the Appendix A.1.
+
+
+
+Critic. Our critic πc\pi^{c} is a pre-trained LLM that RLAC fine-tunes. Specifically, for each instruction ss and a query generation output aa, the critic is prompted to generate a natural language output representing a rubric cc through auto-regressive decoding. The rubric cc along with the instruction ss and the generation aa are then sent to the external validator to obtain a reward signal R⁡(s,a,c)∈{0,1}R(s,a,c)\in\{0,1\}.
+The prompt for the adversarial critic is included in the Appendix A.2.
+
+
+
+Validator. The validator is an external tool or process that can verify whether a generated response satisfies a rubric provided as input to it. The validator can be implemented in various ways depending on the domain, such as rule-based checkers or a software tool that evaluates a proposed code on a proposed test-case. Implementation details for specific tasks are discussed in the Appendix B.
+
+
+
+Updating the generator and critic.
+At each training step, we sample instructions s∈𝒮s\in\mathcal{S} and have the generator πg\pi^{g} produce KK candidate outputs a1,…,aKa_{1},\dots,a_{K}. For each (s,ai)(s,a_{i}), the adversarial critic πc\pi^{c} proposes a criterion cic_{i}, which is then checked by the validator to yield a binary reward ri∈{0,1}r_{i}\in\{0,1\}. This online feedback provides signals for both the generator and the critic. Outputs with ri=1r_{i}=1 are treated as positives (a+a^{+}) and those with ri=0r_{i}=0 as negatives (a−a^{-}), and the generator is updated using the DPO objective (Rafailov et al., 2023) with respect to the reference generator πrefg\pi^{g}_{\text{ref}}:
+
+
+
+
+
+
+
+ℒ⁡(πg,πrefg)=−𝔼s​𝔼(a+,a−)​[log⁡σ⁡(β​log⁡πg​(a+|s)πrefg​(a+|s)−β​log⁡πg​(a−|s)πrefg​(a−|s))].\displaystyle\mathcal{L}(\pi^{g};\pi^{g}_{\text{ref}})=-\mathbb{E}_{s}\mathbb{E}_{(a^{+},a^{-})}\left[\log\sigma\!\left(\beta\log\frac{\pi^{g}(a^{+}|s)}{\pi^{g}_{\text{ref}}(a^{+}|s)}-\beta\log\frac{\pi^{g}(a^{-}|s)}{\pi^{g}_{\text{ref}}(a^{-}|s)}\right)\right].
+
+(5)
+
+
+We adopt DPO primarily for its simplicity and stability, it allows direct policy optimization from binary preference signals without requiring explicit reward scaling or KL-penalty tuning. Importantly, RLAC is agnostic to the choice of policy optimization algorithm: Any online or offline RL objective (e.g. PPO (Schulman et al., 2017), GRPO (Shao et al., 2024)) can be substituted here without affecting the overall framework, since the critic–validator loop provides compatible supervision in all cases.
+
+
+
+Similarly, for each (s,a)(s,a) pair, we sample NN criteria from πc\pi^{c}. Criteria rejected by the validator (invalid or satisfied by the generator) are treated as negatives (c−c^{-}), while valid, unsatisfied ones are positives (c+c^{+}). The critic is then updated with the same DPO objective relative to its reference policy πrefc\pi^{c}_{\text{ref}}:
+
+
+
+
+
+ℒ⁡(πc,πrefc)=−𝔼s,a​𝔼(c+,c−)​[log⁡σ⁡(β​log⁡πc​(c+|s,a)πrefc​(c+|s,a)−β​log⁡πc​(c−|s,a)πrefc​(c−|s,a))].\displaystyle\mathcal{L}(\pi^{c};\pi^{c}_{\text{ref}})=-\mathbb{E}_{s,a}\mathbb{E}_{(c^{+},c^{-})}\left[\log\sigma\!\left(\beta\log\frac{\pi^{c}(c^{+}|s,a)}{\pi^{c}_{\text{ref}}(c^{+}|s,a)}-\beta\log\frac{\pi^{c}(c^{-}|s,a)}{\pi^{c}_{\text{ref}}(c^{-}|s,a)}\right)\right].
+
+(6)
+
+
+In this way, evaluation and improvement are unified: the critic adaptively identifies failure modes, the validator provides ground-truth feedback, and both generator and critic are jointly updated to improve over time.
+
+
+Algorithm 1  RLAC
+
+
+              1:
+              
+              
+            
+
+Initialize parameters πg,πc,πrefg,πrefc\pi^{g},\pi^{c},\pi^{g}_{\text{ref}},\pi^{c}_{\text{ref}}
+
+
+
+              2:
+              
+              
+            
+
+for each iteration do
+
+
+
+              3:
+              
+              
+              
+
+## Policy Evaluation for Generator πg\pi^{g}.
+
+
+
+              4:
+              
+              
+              
+
+for each instruction ss do
+
+
+
+              5:
+              
+              
+               
+
+Generate KK generations a1,…,aK∼πg(⋅|s)a_{1},...,a_{K}\sim\pi^{g}(\cdot|s)
+
+
+
+              6:
+              
+              
+               
+
+Sample a criterion from the adversarial critic for each generation ci∼πc(⋅|s,ai)c_{i}\sim\pi^{c}(\cdot|s,a_{i}).
+
+
+
+              7:
+              
+              
+               
+
+Construct a generator dataset 𝒟sg={(s,ai,R⁡(s,ai,ci))}i=1K\mathcal{D}^{g}_{s}=\{(s,a_{i},R(s,a_{i},c_{i}))\}_{i=1}^{K}
+  
+
+
+              8:
+              
+              
+              
+
+## Policy Evaluation for Critic πc\pi^{c}. ⊳\triangleright Optional
+
+
+
+              9:
+              
+              
+              
+
+for each instruction ss, output aa do
+
+
+
+              10:
+              
+              
+               
+
+Generate NN criteria c1,…,cN∼πc(⋅|s,a)c_{1},...,c_{N}\sim\pi^{c}(\cdot|s,a)
+
+
+
+              11:
+              
+              
+               
+
+Construct a critic dataset 𝒟(s,a)c={(s,a,R⁡(s,a,cj))}j=1N\mathcal{D}^{c}_{(s,a)}=\{(s,a,R(s,a,c_{j}))\}_{j=1}^{N}
+  
+
+
+              12:
+              
+              
+              
+
+## Policy Improvement for Generator πg\pi^{g}.
+
+
+
+              13:
+              
+              
+              
+
+πnewg←πg\pi^{g}_{\text{new}}\leftarrow\pi^{g}
+
+
+
+              14:
+              
+              
+              
+
+for each update step do
+
+
+
+              15:
+              
+              
+               
+
+πnewg←πnewg−∇ℒ​(πnewg,πrefg)\pi^{g}_{\text{new}}\leftarrow\pi^{g}_{\text{new}}-\nabla\mathcal{L}(\pi^{g}_{\text{new}},\pi^{g}_{\text{ref}}) ⊳\triangleright Equation 5
+  
+
+
+              16:
+              
+              
+              
+
+πrefg←πg\pi^{g}_{\text{ref}}\leftarrow\pi^{g}
+
+
+
+              17:
+              
+              
+              
+
+## Policy Improvement for Critic πc\pi^{c}. ⊳\triangleright Optional
+
+
+
+              18:
+              
+              
+              
+
+πnewc←πc\pi^{c}_{\text{new}}\leftarrow\pi^{c}
+
+
+
+              19:
+              
+              
+              
+
+for each update step do
+
+
+
+              20:
+              
+              
+               
+
+πnewc←πnewc−∇ℒ​(πnewc,πrefc)\pi^{c}_{\text{new}}\leftarrow\pi^{c}_{\text{new}}-\nabla\mathcal{L}(\pi^{c}_{\text{new}},\pi^{c}_{\text{ref}}) ⊳\triangleright Equation 6
+  
+
+
+              21:
+              
+              
+              
+
+πrefc←πc\pi^{c}_{\text{ref}}\leftarrow\pi^{c}
+
+
+
+
+
+
+Algorithm summary.
+
+Algorithm 1 summarizes the practical implementation of RLAC. At a high level, the algorithm follows a standard online RL loop that alternates between policy evaluation and improvement. In each evaluation step, we sample generations from the current generator πg\pi^{g}, have the critic propose a criterion cc, and obtain verification to assign rewards. These rewards are then used to update the generator with the DPO objective (Equation 5). Optionally, we also collect evaluation data for the critic by sampling multiple criteria per instruction–generation pair. The critic is then updated with its own DPO objective (Equation 6), allowing it to adaptively identify weaknesses in the generator and provide more effective learning signals.
+
+
+
+
+
+
+4 Experiments
+
+
+
+We now evaluate our approach on two free-form generation tasks: factual text generation (§4.1) and code generation (§4.2).
+Factual text generation presents the enumerable-but-expensive regime, where all claims can,in principle, be verified but at a cost that scales with length of the text. This tests RLAC’s ability to maintain verification quality while reducing calls. Code generation, by contrast, represents the non-enumerable regime, where exhaustive verification is impossible due to infinite corner cases and intractable formal checks (Church, 1936). Here, the goal is to expose critical failures through targeted critic proposals. Together, these tasks span the spectrum from costly-but-possible to fundamentally intractable verification, highlighting the broad applicability of RLAC.
+
+
+
+
+4.1 Factual Text Generation
+
+
+
+Evaluation data & metrics.
+
+
+
+We follow Min et al. (2023); Tian et al. (2024) in adapting a factual text generation task in which the model should produce concise biographies for a given individual. We use 170 topics from the Wikipedia Biography Dataset (Lebret et al., 2016), split into 120 for training and 50 for testing.
+
+
+
+We use factual precision of the output (as defined by FactScore (Min et al., 2023)) as the primary metric, and also report the counts of correct and incorrect facts.
+To control for length, the model is instructed to generate either four or eight sentences.
+Since frequent calls to the external validator are costly, we additionally track the number of validator calls.
+
+
+
+Base models & baselines.
+We compare RLAC against two dominant paradigms of post-training:
+(1) enumerative verification, which relies on explicit checking of all atomic facts,
+and (2) reward-model optimization, which replaces external verification with a learned scalar judge.
+To represent these paradigms, we evaluate the following baselines and prior approaches:
+(1) the Qwen3-4B and Qwen3-8B base models as starting generators for our study;
+(2) FactTune-FS (Tian et al., 2024), a widely used method for factual text generation to represent exhaustive verification using an external validator, FactScore, for all atomic facts; and
+(3) ArmoRM (Wang et al., 2024a), which represents the reward model based method that produces one reward score for the generated output.
+
+
+
+Both the generator and critic are initialized from the same backbone models (Qwen3-4B and Qwen3-8B) to ensure fairness.
+We use FactScore as an external validator, i.e., FactScore checks whether a critic-proposed fact appears in the biography and is correct according to Wikipedia.
+All methods are trained with multiple rounds of DPO updates, where the generator produces 10 outputs per prompt and the critic proposes 4 rubrics per output.
+These values follow common configurations in preference-based optimization (Rafailov et al., 2023; Tian et al., 2024) and provide a balanced trade-off between exploration diversity and verification cost, ensuring fair comparison across methods.
+
+
+Table 1: Performance comparison on factual text generation. RLAC achieves the highest FactScore across all settings while using fewer verification calls than FactTune-FS.
+
+
+
+
+
+
+4-sentence Generation
+8-sentence Generation
+
+
+Method
+# Corr↑
+# Incorr↓
+FS↑
+Calls↓
+# Corr↑
+# Incorr↓
+FS↑
+Calls↓
+
+
+
+
+Qwen3-4B
+
+
+
+
+
+
+
+
+
+
+Baseline
+10.07
+6.43
+0.610
+-
+19.62
+12.08
+0.619
+-
+
+
+FactTune-FS
+10.66
+3.48
+0.754
+214,911
+20.65
+5.99
+0.775
+341,657
+
+
+ArmoRM
+14.54
+8.69
+0.626
+-
+21.02
+10.02
+0.677
+-
+
+
+RLAC (Ours)
+10.54
+3.04
+0.776
+57,600
+21.58
+4.84
+0.817
+48,000
+
+
+Qwen3-8B
+
+
+
+
+
+
+
+
+
+
+Baseline
+12.65
+5.53
+0.696
+-
+22.51
+11.97
+0.653
+-
+
+
+FactTune-FS
+13.31
+3.63
+0.786
+168,735
+25.10
+3.84
+0.867
+438,949
+
+
+ArmoRM
+12.96
+6.86
+0.654
+-
+23.31
+8.92
+0.723
+-
+
+
+RLAC (Ours)
+13.14
+3.37
+0.796
+38,400
+24.33
+3.03
+0.889
+76,800
+
+
+
+
+
+
+Results. Table 1 shows that RLAC achieves the highest factuality scores across model sizes and output lengths, while using significantly fewer verification calls.
+For instance, on Qwen3-8B with eight-sentence generation, it reaches a FactScore of 0.889, outperforming FactTune-FS (0.867) and ArmoRM (0.723), but with only 77k verification calls compared to 439k for FactTune-FS. This efficiency gap grows with output length: FactTune-FS requires 4.4×\times more verification calls in the four-sentence setting (169k vs. 39k) and 5.7×\times more in the eight-sentence setting (439k vs. 77k). This shows that RLAC scales more efficiently as the generation complexity increases.
+
+
+Figure 2: Comparison of training dynamics, verification efficiency, and exploration behavior for RLAC, FactTune-FS, and ArmoRM on the Qwen3-8B model with 8-sentence generation.
+
+
+
+RLAC’s improvements throughout training.
+Figure 2 shows how the generator’s accuracy evolves over training, measured along three axes: training epoch, number of verification calls, and KL divergence from the base model.
+In Figure 2(a), RLAC shows a slight initial drop in FactScore (from 0.653 to 0.641). At this early stage, the critic has not yet learned to identify the most obvious errors, so the “mistakes” it proposes are often minor or even incorrect. As a result, the generator receives weak targeted training signals, and factuality temporarily degrades.
+After several rounds, the critic improves at detecting mistakes, which in turn accelerates generator learning. Once this dynamic stabilizes, the generator’s factuality gradually, ultimately reaching 0.889, outperforming FactTune-FS (0.867). This two-phase process illustrates how RLAC evolves from weak initial supervision to highly efficient, targeted verification.
+
+
+
+Figure 2(b) shows that RLAC achieves the same level of factuality as FacTune-FS with far fewer verification calls (e.g., 67K vs. 368K to achieve 84%). This highlights the inefficiency of FactTune-FS, which repeatedly validates already correct facts, whereas RLAC dynamically targets high-risk errors, yielding greater verification efficiency and scalability.
+
+
+
+Figure 2(c) measures exploration by tracking the KL divergence from the base model. Such deviation can usually be caused by either (1) improvements from the base model through effective exploration, or (2) reward hacking, in which the model overfits to the reward model and drafts without real quality gains. For RLAC, KL increases alongside monotonic FactScore gains (0.653 →\rightarrow 0.889), indicating productive exploration.
+In contrast, RL with a fixed offline reward model (ArmoRM) shows a rise in KL without the corresponding factuality gains, evidence of reward hacking. These dynamics complement Table 1: while both RLAC and FactTune-FS improve factuality, RLAC achieves comparable or higher FactScore with far fewer verification calls, whereas ArmoRM inflates output length without consistent accuracy due to its static reward.
+
+
+Table 2: Generator’s test accuracy across critic types.
+
+
+
+
+Method
+# Corr
+# Incorr
+FS
+
+
+
+
+Base
+19.62
+12.08
+0.619
+
+
+Noisy Validator
+19.84
+12.83
+0.607
+
+
+Static Critic
+17.77
+3.77
+0.825
+
+
+Adversarial Critic
+21.58
+4.84
+0.817
+
+
+
+
+Figure 3: Average validator outcomes on suspicious facts proposed by the critic during factual biography generation. Higher values indicate that the critic more often misjudges correct facts (i.e., weaker supervision).
+
+
+
+
+Ablation study.
+
+
+
+We compare RLAC with two ablated variants to isolate the factors driving its effectiveness. In the first, we replace the external validator’s outputs with random correctness labels to assess the role of validator reliability. In the second, we freeze the critic model, referred to as a static critic rather than training it adversarially with the generator, to evaluate the importance of adversarial joint training.
+
+
+
+As shown in Table 2, noisy validation destabilizes training and reduces performance below the base model, highlighting the importance of reliable validation.
+The static critic achieves a superficially high FactScore by generating fewer facts, reducing both correct and incorrect facts, unlike the adversarially trained critic that increases correct facts while reducing errors. This indicates that the static critic inflates precision rather than genuine factual improvement. Figure 3 further illustrates these dynamics. The static critic’s validator outcomes quickly rise to about 0.81, showing that the generator quickly learns to evade its fixed patterns. In contrast, the adversarial critic’s outcomes grow much more slowly and reach a lower level of about 0.6 by round 16, indicating that it continues to surface genuine errors and sustain learning pressure. In general, these results highlight that both reliable external verification and a dynamically adapting critic are crucial: Without either, the generator fails to achieve meaningful gains in factual accuracy, validating the core design of RLAC.
+
+
+
+
+
+
+4.2 Code generation
+
+
+
+Evaluation data & metrics.
+
+
+
+We evaluate code generation performance using widely studied benchmarks: HumanEval (Base and Plus) (Chen et al., 2021; Liu et al., 2023), MBPP (Base and Plus) (Austin et al., 2021; Liu et al., 2023), BigCodeBench (Zhuo et al., 2024), and LiveCodeBench (V4) (Jain et al., 2025).
+We use Pass1 as a primary metric.
+For efficiency analysis, we also report the total number of test cases executed during RL training as the number of validator calls.
+
+
+
+
+Base models & baselines.
+
+
+
+For training data, we use the AceCode-87K-hard subset (Zeng et al., 2025), consisting of approximately 22K problems.
+We compare against the following baseline and prior methods: (1) the base model Qwen2.5-Coder-7B-Base and Qwen2.5-Coder-7B-Instruct without training;
+(2) an enumerative RL method AceCoder-Rule, which employs RL with rule-based binary rewards from test execution; and
+(3) a reward model method AceCoder-RM, which uses RL with AceCodeRM-7B trained on approximately 300K preference pairs constructed from AceCode-87K dataset.
+Our RLDCF approach samples 2k questions from the AceCode-87K-hard subset for training, generates k=8k=8 outputs per prompt (which is consistent with the Acecoder setting) with n=2n=2 critic proposals per generation.
+
+
+
+For all methods, we follow the AceCoder experimental setup using the AceCode-87K-hard subset (Zeng et al., 2025), which contains about 22K problems and generates k=8k=8 outputs per prompt.
+For training efficiency, our method samples 2k problems randomly from this subset and uses n=2n=2 critic proposals per generation.
+
+
+Table 3: Results for HumanEval, MBPP, BigCodeBench Complete and Instruct (BCB-C, BCB-I), and LiveCodeBench, using two different base models. RLAC achieves the highest average score across benchmarks.
+
+
+
+
+Method
+HumanEval
+MBPP
+BCB-C
+BCB-I
+LCB
+Average
+
+
+Base
+Plus
+Base
+Plus
+Full
+Hard
+Full
+Hard
+
+
+Base: Qwen2.5-Coder-7B-Base
+
+
+
+Baseline
+83.5
+79.3
+80.4
+69.3
+45.8
+16.2
+40.2
+14.2
+28.7
+50.8
+
+
+AceCoder-RM
+83.5
+75.6
+80.2
+67.2
+41.9
+14.9
+36.8
+16.2
+25.7
+49.1
+
+
+AceCoder-Rule
+84.1
+78.0
+82.3
+69.3
+48.6
+18.2
+43.2
+18.2
+28.5
+52.3
+
+
+RLAC (Ours)
+85.7
+80.6
+82.4
+71.6
+50.3
+20.9
+42.1
+16.9
+28.7
+53.2
+
+
+Base: Qwen2.5-Coder-7B-Instruct
+
+
+
+Baseline
+91.5
+84.8
+82.8
+71.4
+49.5
+19.6
+41.8
+20.3
+34.2
+55.1
+
+
+AceCoder-RM
+89.0
+84.1
+86.0
+72.8
+50.4
+18.9
+42.0
+19.6
+35.0
+55.3
+
+
+AceCoder-Rule
+90.9
+84.8
+84.1
+71.7
+50.9
+23.0
+43.3
+19.6
+34.9
+55.9
+
+
+RLAC (Ours)
+93.3
+86.0
+83.9
+73.0
+52.2
+24.3
+42.3
+19.6
+35.2
+56.6
+
+
+
+
+
+
+Results.
+
+
+
+Table 3 summarizes results across five widely-used code generation benchmarks.
+Despite training on only 2,000 problems (9%\% of the dataset used for AceCoder-RM and AceCoder-Rule), RLAC achieves the highest average scores: 53.2 using Qwen2.5-Coder-7B-Base and 56.6 using Qwen2.5-Coder-7B-Instruct, consistently outperforming both enumerative method (AceCoder-Rule) and static reward model method (AceCoder-RM) across the majority of benchmarks. Similarly, while AceCoder-Rule executed approximately 7.86 million test cases during training, RLAC required 192 thousand to reach higher final performance, reducing verification cost by 97.5%\% and indicating markedly higher verification efficiency compared with enumerative methods.
+
+
+
+We observe from Table 4 that AceCoder-RM not only fails to improve performance but can even degrade it under noisy validation.
+For example, on HumanEval, performance drops from 91.5 to 89.0 despite using the competetive reward model Acecoder-RM-7B, indicating reward hacking.
+
+
+
+This fragility arises from the reward model trained on preference pairs from the AceCoder dataset, which itself contains noisy and incomplete test cases (Zeng et al., 2025).
+During RL training, as the generator’s outputs drift away from the RM’s fixed training distribution, these noisy supervision signals are further amplified.
+The static RM cannot adapt, causing it to favor spurious correlations rather than true correctness, leading the generator to exploit flaws in the reward signal.
+
+
+
+RLAC also suffers from the noisy dataset since we use a simulated solution as validator mentioned in settings. Although the critic is also affected by noise, its continuous adaptation allows it to stay aligned with the generator’s changing behavior, preserving meaningful supervision.
+As a result, RLAC consistently improves performance across all benchmarks, even in noisy and imperfect validation environments, showing robustness to noisy validation.
+
+
+Figure 4: Ablations on the static critic vs. adversarial critic. Static critic’s detection accuracy degrades from 42.3% to 33.9% as the generator exploits its patterns, yielding minimal performance gains (+0.6%) compared to the adversarial critic’s continued improvement (+1.8%).
+
+
+
+
+Ablation study.
+
+
+
+We compare RLAC with a variant that replaces the adversarially trained critic with a static critic to evaluate the necessity of dynamic adaptation.
+As shown in Figure 4, the static critic’s detection rate, defined by the fraction of test cases generated that correctly expose real errors, drops dramatically from 42.3%\% to 33.9%\% over three rounds, as the generator gradually learns to exploit its fixed detection patterns.
+In contrast, the adversarial critic maintains a stable detection rate greater than 39%\% by continuously adapting to the evolving behavior of the generator.
+
+
+
+This degradation directly impacts performance: with the static critic, the generator plateaus at 92.1%\% Pass@1, while RLAC reaches 93.3%\%.
+Further analysis shows that static critic’s test cases critic’s output degenerated to minor variations of earlier ones, allowing the generator to avoid detection by simplifying or reducing outputs rather than truly fixing bugs.
+These results highlight that dynamic adaptation is essential for preventing reward hacking and driving real improvements in code correctness.
+
+
+
+
+
+
+
+5 Related Works
+
+
+
+Reward models. One possibility for evaluating free-form and open-ended generations is to encode all criteria into a single scalar through a learnt reward model. This is usually achieved through learning from an offline dataset of human preferences (Christiano et al., 2017; Ziegler et al., 2019b; Yi et al., 2019; Böhm et al., 2019; Rafailov et al., 2023) or absolute ratings (Cui et al., 2024; Wang et al., 2024c). Multi-objective reward models (Wang et al., 2024a; Dong et al., 2024; Ji et al., 2023) expose several fixed dimensions (e.g., truthfulness, honesty), improving interpretability but still relying on static, globally defined criteria. Our approach differs conceptually: instead of collapsing all rubrics into a single scalar or a fixed multi-objective vector, we learn a critic that dynamically proposes a verifiable rubric for each instance and grounds its supervision through an external validator. This yields a reward signal that is still scalar for RL optimization, but derived from an objectively checkable criterion rather than a static, unverified proxy, offering better alignment and reliability in open-ended tasks.
+
+
+
+Enumerative verifications for free-form generations. To obtain a comprehensive and reliable evaluation of free-form generations, the standard practice is to enumerate a set of fine-grained criteria (Zhuge et al., 2024; Min et al., 2023; Saad-Falcon et al., 2024; Chang et al., 2024; Xie et al., 2025). While they can be automatically deposed by LLMs for easier domains (Min et al., 2023; Jing et al., 2024), extensive manual annotations are typically required for more complex domains such as travel planning (Xie et al., 2024), codebase generation (Zhao et al., 2025), and research reproduction (Starace et al., 2025). Dedicated computation and actions such as information retrieval (Min et al., 2023) and code execution (Zhuge et al., 2024; Starace et al., 2025) require manual rubric design or domain-specific validators (e.g., retrieval and code execution). Because all rubrics must be checked for each output, verification cost scales roughly linearly with the number of possible rubrics and may still miss unlisted error types. In contrast, RLAC replaces exhaustive enumeration with a learned critic that dynamically selects the most informative, verifiable failure mode for each instance. By verifying only this targeted rubric via an external validator, the method retains rubric-level faithfulness while substantially reducing evaluation cost and exposing diverse, on-policy errors that static checklists often overlook.
+
+
+
+Outcome-reward RL for reasoning.
+
+
+
+RL for LLM has been shown to significantly boost model performance in domains where the success of the final answer can be easily checked (OpenAI et al., 2024; Liang et al., 2025; Team et al., 2025; Lambert et al., 2025). This mostly includes the domains of math (Cobbe et al., 2021; Cui et al., 2025; Luo et al., 2025b; Yu et al., 2025), coding (Jimenez et al., 2024; Pan et al., 2024a; Wei et al., 2025; Luo et al., 2025a)
+, but can be tricky for other domains like agent decision-making (Pan et al., 2024b; Zhai et al., 2024; Bai et al., 2024) and free-form generations (Min et al., 2023; Zhuge et al., 2024). However, RLAC is designed to relax this requirement so that we can apply RL to more general domains where success cannot be easily verified, such as free-form generations.
+
+
+
+LLM-as-a-Judge. Because of the common-sense and reasoning capabilities of pre-trained LLMs, they can directly be prompted to serve as a judge to evaluate free-form generations (Zheng et al., 2023; Yuan et al., 2025; Zhu et al., 2025). Their capabilities in evaluations can be further improved through explicit fine-tuning (Wang et al., 2024b; Yuan et al., 2025). They can also be more interpretable and robust by introducing a long Chain-of-Thought (CoT) reasoning to explicitly verify fine-grained criteria (Saha et al., 2025; Wang et al., 2024b; Trivedi et al., 2024). Beyond rubric-only judging, generative verifiers treat verification itself as next-token generation: they first produce verification rationales or counterevidence, and then score or select candidates (Zhang et al., 2025; Singhi et al., 2025; Setlur et al., 2025).
+These approaches, however, use the judge or verifier only as a static evaluator. They produce fixed judgments or explanations but do not learn adaptively from the generator’s evolving behaviors. In contrast, RLAC treats the verifier as a learned critic policy within an adversarial training loop: the critic dynamically proposes which rubric to verify for each instance, receives direct feedback from an external validator, and updates jointly with the generator. This design transforms LLM-as-a-judge from a static scoring module into an active, on-policy agent that allocates verification effort where it is most informative.
+
+
+
+
+
+
+6 Conclusion
+
+
+
+We presented Reinforcement Learning with Adversarial Critic (RLAC), a new post-training approach for open-ended tasks requiring diverse, task-specific rubrics, where exhaustive enumeration is infeasible and optiomal reward design is unknown.
+RLAC formulates training as an adversarial min-max game between a generator and a critic, a model that dynamically identifies the worst-case rubric for each output and verifies it externally. By jointly training both models, our approach bypasses the need for exhaustive verification or manual reward design while providing adaptive learning signals that prevent reward hacking. On the factual text generation task and code generation task, RLAC outperforms competitive baselines with significantly lower verification cost. Ablation studies further confirm the critical role of components such as adversarial critic training.
+
+
+
+While we evaluate RLAC on two domains, we expect it to generalize broadly to other open-ended generation tasks where multiple evaluation criteria make exhaustive or rubric-by-rubric verification infeasible, such as story or scientific text generation. By adaptively selecting the most critical rubric at each step, RLAC makes RL training practical for complex generation tasks that were previously intractable due to the combinatorial explosion of rubrics or the lack of universal reward functions.
+
+
+
+
+
+Acknowledgments
+
+
+
+We thank members of the UC Berkeley RAIL lab for their support and feedback on the project. We thank Qi Wang for helpful discussions and for polishing the draft of our paper. This work was done when Mian Wu was visiting UC Berkeley.
+
+
+
+
+
+References
+
+
+      
+
+Austin et al. (2021)
+
+Jacob Austin, Augustus Odena, Maxwell Nye, Maarten Bosma, Henryk Michalewski, David Dohan, Ellen Jiang, Carrie Cai, Michael Terry, Quoc Le, and Charles Sutton.
+
+
+Program synthesis with large language models, 2021.
+
+
+URL https://arxiv.org/abs/2108.07732.
+
+
+      
+
+Bai et al. (2024)
+
+Hao Bai, Yifei Zhou, Mert Cemri, Jiayi Pan, Alane Suhr, Sergey Levine, and Aviral Kumar.
+
+
+Digirl: Training in-the-wild device-control agents with autonomous reinforcement learning, 2024.
+
+
+URL https://arxiv.org/abs/2406.11896.
+
+
+      
+
+Böhm et al. (2019)
+
+Florian Böhm, Yang Gao, Christian M. Meyer, Ori Shapira, Ido Dagan, and Iryna Gurevych.
+
+
+Better rewards yield better summaries: Learning to summarise without references.
+
+
+In Kentaro Inui, Jing Jiang, Vincent Ng, and Xiaojun Wan (eds.), Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing, EMNLP-IJCNLP 2019, Hong Kong, China, November 3-7, 2019, pp.  3108–3118. Association for Computational Linguistics, 2019.
+
+
+doi: 10.18653/V1/D19-1307.
+
+
+URL https://doi.org/10.18653/v1/D19-1307.
+
+
+      
+
+Brown et al. (2020)
+
+Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child, Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter, Christopher Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever, and Dario Amodei.
+
+
+Language models are few-shot learners.
+
+
+In Hugo Larochelle, Marc’Aurelio Ranzato, Raia Hadsell, Maria-Florina Balcan, and Hsuan-Tien Lin (eds.), Advances in Neural Information Processing Systems 33: Annual Conference on Neural Information Processing Systems 2020, NeurIPS 2020, December 6-12, 2020, virtual, 2020.
+
+
+URL https://proceedings.neurips.cc/paper/2020/hash/1457c0d6bfcb4967418bfb8ac142f64a-Abstract.html.
+
+
+      
+
+Chang et al. (2024)
+
+Yapei Chang, Kyle Lo, Tanya Goyal, and Mohit Iyyer.
+
+
+Booookscore: A systematic exploration of book-length summarization in the era of llms.
+
+
+In The Twelfth International Conference on Learning Representations, ICLR 2024, Vienna, Austria, May 7-11, 2024. OpenReview.net, 2024.
+
+
+URL https://openreview.net/forum?id=7Ttk3RzDeu.
+
+
+      
+
+Chen et al. (2021)
+
+Mark Chen, Jerry Tworek, Heewoo Jun, Qiming Yuan, Henrique Ponde de Oliveira Pinto, Jared Kaplan, Harri Edwards, Yuri Burda, Nicholas Joseph, Greg Brockman, Alex Ray, Raul Puri, Gretchen Krueger, Michael Petrov, Heidy Khlaaf, Girish Sastry, Pamela Mishkin, Brooke Chan, Scott Gray, Nick Ryder, Mikhail Pavlov, Alethea Power, Lukasz Kaiser, Mohammad Bavarian, Clemens Winter, Philippe Tillet, Felipe Petroski Such, Dave Cummings, Matthias Plappert, Fotios Chantzis, Elizabeth Barnes, Ariel Herbert-Voss, William Hebgen Guss, Alex Nichol, Alex Paino, Nikolas Tezak, Jie Tang, Igor Babuschkin, Suchir Balaji, Shantanu Jain, William Saunders, Christopher Hesse, Andrew N. Carr, Jan Leike, Josh Achiam, Vedant Misra, Evan Morikawa, Alec Radford, Matthew Knight, Miles Brundage, Mira Murati, Katie Mayer, Peter Welinder, Bob McGrew, Dario Amodei, Sam McCandlish, Ilya Sutskever, and Wojciech Zaremba.
+
+
+Evaluating large language models trained on code, 2021.
+
+
+URL https://arxiv.org/abs/2107.03374.
+
+
+      
+
+Christiano et al. (2017)
+
+Paul F. Christiano, Jan Leike, Tom B. Brown, Miljan Martic, Shane Legg, and Dario Amodei.
+
+
+Deep reinforcement learning from human preferences.
+
+
+Advances in Neural Information Processing Systems, 30:4299–4307, 2017.
+
+
+URL https://papers.nips.cc/paper/2017/file/d5e2c0adad503c91f91df240d0cd4e49-Paper.pdf.
+
+
+      
+
+Church (1936)
+
+Alonzo Church.
+
+
+A note on the entscheidungsproblem.
+
+
+The journal of symbolic logic, 1(1):40–41, 1936.
+
+
+      
+
+Cobbe et al. (2021)
+
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman.
+
+
+Training verifiers to solve math word problems, 2021.
+
+
+URL https://arxiv.org/abs/2110.14168.
+
+
+      
+
+Cui et al. (2024)
+
+Ganqu Cui, Lifan Yuan, Ning Ding, Guanming Yao, Bingxiang He, Wei Zhu, Yuan Ni, Guotong Xie, Ruobing Xie, Yankai Lin, Zhiyuan Liu, and Maosong Sun.
+
+
+ULTRAFEEDBACK: boosting language models with scaled AI feedback.
+
+
+In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024. OpenReview.net, 2024.
+
+
+URL https://openreview.net/forum?id=BOorDpKHiJ.
+
+
+      
+
+Cui et al. (2025)
+
+Ganqu Cui, Lifan Yuan, Zefan Wang, Hanbin Wang, Wendi Li, Bingxiang He, Yuchen Fan, Tianyu Yu, Qixin Xu, Weize Chen, Jiarui Yuan, Huayu Chen, Kaiyan Zhang, Xingtai Lv, Shuo Wang, Yuan Yao, Xu Han, Hao Peng, Yu Cheng, Zhiyuan Liu, Maosong Sun, Bowen Zhou, and Ning Ding.
+
+
+Process reinforcement through implicit rewards, 2025.
+
+
+URL https://arxiv.org/abs/2502.01456.
+
+
+      
+
+Dong et al. (2024)
+
+Hanze Dong, Wei Xiong, Bo Pang, Haoxiang Wang, Han Zhao, Yingbo Zhou, Nan Jiang, Doyen Sahoo, Caiming Xiong, and Tong Zhang.
+
+
+RLHF workflow: From reward modeling to online RLHF.
+
+
+Trans. Mach. Learn. Res., 2024, 2024.
+
+
+URL https://openreview.net/forum?id=a13aYUU9eU.
+
+
+      
+
+Eisenstein et al. (2023)
+
+Jacob Eisenstein, Chirag Nagpal, Alekh Agarwal, Ahmad Beirami, Alex D’Amour, DJ Dvijotham, Adam Fisch, Katherine Heller, Stephen Pfohl, Balaji Lakshminarayanan, Sanmi Koyejo, and Deepak Ramachandran.
+
+
+Helping or herding? reward model ensembles mitigate but do not eliminate reward hacking.
+
+
+arXiv:2312.09244, 2023.
+
+
+URL https://arxiv.org/abs/2312.09244.
+
+
+      
+
+Gao et al. (2023)
+
+Leo Gao, John Schulman, and Jacob Hilton.
+
+
+Scaling laws for reward model overoptimization.
+
+
+In International Conference on Machine Learning, ICML 2023, 23-29 July 2023, Honolulu, Hawaii, USA, volume 202 of Proceedings of Machine Learning Research, pp.  10835–10866. PMLR, 2023.
+
+
+URL https://proceedings.mlr.press/v202/gao23h.html.
+
+
+      
+
+Jain et al. (2025)
+
+Naman Jain, King Han, Alex Gu, Wen-Ding Li, Fanjia Yan, Tianjun Zhang, Sida Wang, Armando Solar-Lezama, Koushik Sen, and Ion Stoica.
+
+
+Livecodebench: Holistic and contamination free evaluation of large language models for code.
+
+
+In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025. OpenReview.net, 2025.
+
+
+URL https://openreview.net/forum?id=chfJJYC3iL.
+
+
+      
+
+Ji et al. (2023)
+
+Jiaming Ji, Mickel Liu, Josef Dai, Xuehai Pan, Chi Zhang, Ce Bian, Boyuan Chen, Ruiyang Sun, Yizhou Wang, and Yaodong Yang.
+
+
+Beavertails: Towards improved safety alignment of LLM via a human-preference dataset.
+
+
+In Alice Oh, Tristan Naumann, Amir Globerson, Kate Saenko, Moritz Hardt, and Sergey Levine (eds.), Advances in Neural Information Processing Systems 36: Annual Conference on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans, LA, USA, December 10 - 16, 2023, 2023.
+
+
+URL http://papers.nips.cc/paper_files/paper/2023/hash/4dbb61cb68671edc4ca3712d70083b9f-Abstract-Datasets_and_Benchmarks.html.
+
+
+      
+
+Jimenez et al. (2024)
+
+Carlos E Jimenez, John Yang, Alexander Wettig, Shunyu Yao, Kexin Pei, Ofir Press, and Karthik R Narasimhan.
+
+
+SWE-bench: Can language models resolve real-world github issues?
+
+
+In The Twelfth International Conference on Learning Representations, 2024.
+
+
+URL https://openreview.net/forum?id=VTF8yNQM66.
+
+
+      
+
+Jing et al. (2024)
+
+Liqiang Jing, Ruosen Li, Yunmo Chen, and Xinya Du.
+
+
+Faithscore: Fine-grained evaluations of hallucinations in large vision-language models.
+
+
+In Yaser Al-Onaizan, Mohit Bansal, and Yun-Nung Chen (eds.), Findings of the Association for Computational Linguistics: EMNLP 2024, Miami, Florida, USA, November 12-16, 2024, pp.  5042–5063. Association for Computational Linguistics, 2024.
+
+
+doi: 10.18653/V1/2024.FINDINGS-EMNLP.290.
+
+
+URL https://doi.org/10.18653/v1/2024.findings-emnlp.290.
+
+
+      
+
+Lambert et al. (2025)
+
+Nathan Lambert, Jacob Morrison, Valentina Pyatkin, Shengyi Huang, Hamish Ivison, Faeze Brahman, Lester James V. Miranda, Alisa Liu, Nouha Dziri, Shane Lyu, Yuling Gu, Saumya Malik, Victoria Graf, Jena D. Hwang, Jiangjiang Yang, Ronan Le Bras, Oyvind Tafjord, Chris Wilhelm, Luca Soldaini, Noah A. Smith, Yizhong Wang, Pradeep Dasigi, and Hannaneh Hajishirzi.
+
+
+Tulu 3: Pushing frontiers in open language model post-training, 2025.
+
+
+URL https://arxiv.org/abs/2411.15124.
+
+
+      
+
+Lebret et al. (2016)
+
+Rémi Lebret, David Grangier, and Michael Auli.
+
+
+Neural text generation from structured data with application to the biography domain.
+
+
+In Proceedings of the 2016 Conference on Empirical Methods in Natural Language Processing, pp.  1203–1213, Austin, Texas, November 2016. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/D16-1128.
+
+
+URL https://aclanthology.org/D16-1128/.
+
+
+      
+
+Liang et al. (2025)
+
+Wenfeng Liang, Xiaohong Zhang, Kai Wang, Rui Chen, Yiming Zhou, Mian Xiao, Rui Zhu, Ziheng Chen, Qing Wang, Hao Song, et al.
+
+
+Deepseek-r1: Incentivizing reasoning capability in large language models via reinforcement learning.
+
+
+arXiv:2501.12948, 2025.
+
+
+URL https://arxiv.org/abs/2501.12948.
+
+
+      
+
+Liu et al. (2023)
+
+Jiawei Liu, Chunqiu Steven Xia, Yuyao Wang, and Lingming Zhang.
+
+
+Is your code generated by chatgpt really correct? rigorous evaluation of large language models for code generation, 2023.
+
+
+URL https://arxiv.org/abs/2305.01210.
+
+
+      
+
+Luo et al. (2025a)
+
+Michael Luo, Sijun Tan, Roy Huang, Xiaoxiang Shi, Rachel Xin, Colin Cai, Ameen Patel, Alpay Ariyak, Qingyang Wu, Ce Zhang, Li Erran Li, Raluca Ada Popa, and Ion Stoica.
+
+
+Deepcoder: A fully open-source 14b coder at o3-mini level.
+
+
+https://pretty-radio-b75.notion.site/DeepCoder-A-Fully-Open-Source-14B-Coder-at-O3-mini-Level-1cf81902c14680b3bee5eb349a512a51, 2025a.
+
+
+Notion Blog.
+
+
+      
+
+Luo et al. (2025b)
+
+Michael Luo, Sijun Tan, Justin Wong, Xiaoxiang Shi, William Y. Tang, Manan Roongta, Colin Cai, Jeffrey Luo, Li Erran Li, Raluca Ada Popa, and Ion Stoica.
+
+
+Deepscaler: Surpassing o1-preview with a 1.5b model by scaling rl.
+
+
+https://pretty-radio-b75.notion.site/DeepScaleR-Surpassing-O1-Preview-with-a-1-5B-Model-by-Scaling-RL-19681902c1468005bed8ca303013a4e2, 2025b.
+
+
+Notion Blog.
+
+
+      
+
+Madry et al. (2018)
+
+Aleksander Madry, Aleksandar Makelov, Ludwig Schmidt, Dimitris Tsipras, and Adrian Vladu.
+
+
+Towards deep learning models resistant to adversarial attacks.
+
+
+In International Conference on Learning Representations, 2018.
+
+
+      
+
+Mahan et al. (2024)
+
+Dakota Mahan, Duy Van Phung, Rafael Rafailov, Chase Blagden, Nathan Lile, Louis Castricato, Jan-Philipp Fränken, Chelsea Finn, and Alon Albalak.
+
+
+Generative reward models, 2024.
+
+
+URL https://arxiv.org/abs/2410.12832.
+
+
+      
+
+Min et al. (2023)
+
+Sewon Min, Kalpesh Krishna, Xinxi Lyu, Mike Lewis, Wen-tau Yih, Pang Wei Koh, Mohit Iyyer, Luke Zettlemoyer, and Hannaneh Hajishirzi.
+
+
+Factscore: Fine-grained atomic evaluation of factual precision in long form text generation.
+
+
+In Houda Bouamor, Juan Pino, and Kalika Bali (eds.), Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, EMNLP 2023, Singapore, December 6-10, 2023, pp.  12076–12100. Association for Computational Linguistics, 2023.
+
+
+doi: 10.18653/V1/2023.EMNLP-MAIN.741.
+
+
+URL https://doi.org/10.18653/v1/2023.emnlp-main.741.
+
+
+      
+
+OpenAI et al. (2024)
+
+OpenAI, Aaron Jaech, Adam Kalai, Adam Lerer, Adam Richardson, Ahmed El-Kishky, Aiden Low, Alec Helyar, Aleksander Madry, Alex Beutel, Alex Carney, et al.
+
+
+Openai o1 system card, 2024.
+
+
+      
+
+Ouyang et al. (2022)
+
+Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida, Carroll Wainwright, Pamela Mishkin, Chong Zhang, Sandhini Agarwal, Katarina Slama, Alex Ray, et al.
+
+
+Training language models to follow instructions with human feedback.
+
+
+Advances in neural information processing systems, 35:27730–27744, 2022.
+
+
+      
+
+Pan et al. (2024a)
+
+Jiayi Pan, Xingyao Wang, Graham Neubig, Navdeep Jaitly, Heng Ji, Alane Suhr, and Yizhe Zhang.
+
+
+Training software engineering agents and verifiers with swe-gym, 2024a.
+
+
+URL https://arxiv.org/abs/2412.21139.
+
+
+      
+
+Pan et al. (2024b)
+
+Jiayi Pan, Yichi Zhang, Nicholas Tomlin, Yifei Zhou, Sergey Levine, and Alane Suhr.
+
+
+Autonomous evaluation and refinement of digital agents, 2024b.
+
+
+URL https://arxiv.org/abs/2404.06474.
+
+
+      
+
+Radford et al. (2018)
+
+Alec Radford, Karthik Narasimhan, Tim Salimans, and Ilya Sutskever.
+
+
+Improving language understanding by generative pre-training.
+
+
+2018.
+
+
+OpenAI.
+
+
+      
+
+Rafailov et al. (2023)
+
+Rafael Rafailov, Aditi Sharma, Eric Mitchell, Christopher D Manning, Stefano Ermon, and Chelsea Finn.
+
+
+Direct preference optimization: Your language model is secretly a reward model.
+
+
+Advances in Neural Information Processing Systems, 36:53728–53741, 2023.
+
+
+      
+
+Saad-Falcon et al. (2024)
+
+Jon Saad-Falcon, Omar Khattab, Christopher Potts, and Matei Zaharia.
+
+
+ARES: an automated evaluation framework for retrieval-augmented generation systems.
+
+
+In Kevin Duh, Helena Gómez-Adorno, and Steven Bethard (eds.), Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), NAACL 2024, Mexico City, Mexico, June 16-21, 2024, pp.  338–354. Association for Computational Linguistics, 2024.
+
+
+doi: 10.18653/V1/2024.NAACL-LONG.20.
+
+
+URL https://doi.org/10.18653/v1/2024.naacl-long.20.
+
+
+      
+
+Saha et al. (2025)
+
+Swarnadeep Saha, Xian Li, Marjan Ghazvininejad, Jason Weston, and Tianlu Wang.
+
+
+Learning to plan & reason for evaluation with thinking-llm-as-a-judge.
+
+
+CoRR, abs/2501.18099, 2025.
+
+
+doi: 10.48550/ARXIV.2501.18099.
+
+
+URL https://doi.org/10.48550/arXiv.2501.18099.
+
+
+      
+
+Schulman et al. (2017)
+
+John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov.
+
+
+Proximal policy optimization algorithms, 2017.
+
+
+URL https://arxiv.org/abs/1707.06347.
+
+
+      
+
+Setlur et al. (2025)
+
+Amrith Setlur, Chirag Nagpal, Adam Fisch, Xinyang Geng, Jacob Eisenstein, Rishabh Agarwal, Alekh Agarwal, Jonathan Berant, and Aviral Kumar.
+
+
+Rewarding progress: Scaling automated process verifiers for LLM reasoning.
+
+
+In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025. OpenReview.net, 2025.
+
+
+URL https://openreview.net/forum?id=A6Y7AqlzLW.
+
+
+      
+
+Shao et al. (2024)
+
+Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang, Y. K. Li, Y. Wu, and Daya Guo.
+
+
+Deepseekmath: Pushing the limits of mathematical reasoning in open language models, 2024.
+
+
+URL https://arxiv.org/abs/2402.03300.
+
+
+      
+
+Shengyu et al. (2023)
+
+Zhang Shengyu, Dong Linfeng, Li Xiaoya, Zhang Sen, Sun Xiaofei, Wang Shuhe, Li Jiwei, Runyi Hu, Zhang Tianwei, Fei Wu, et al.
+
+
+Instruction tuning for large language models: A survey.
+
+
+arXiv preprint arXiv:2308.10792, 2023.
+
+
+doi: 10.48550/ARXIV.2308.10792.
+
+
+URL https://doi.org/10.48550/arXiv.2308.10792.
+
+
+      
+
+Singhi et al. (2025)
+
+Nishad Singhi, Hritik Bansal, Arian Hosseini, Aditya Grover, Kai-Wei Chang, Marcus Rohrbach, and Anna Rohrbach.
+
+
+When to solve, when to verify: Compute-optimal problem solving and generative verification for LLM reasoning.
+
+
+CoRR, abs/2504.01005, 2025.
+
+
+doi: 10.48550/ARXIV.2504.01005.
+
+
+URL https://doi.org/10.48550/arXiv.2504.01005.
+
+
+      
+
+Skalse et al. (2022)
+
+Joar Skalse, Nikolaus H. R. Howe, Dmitrii Krasheninnikov, and David Krueger.
+
+
+Defining and characterizing reward gaming.
+
+
+In Sanmi Koyejo, S. Mohamed, A. Agarwal, Danielle Belgrave, K. Cho, and A. Oh (eds.), Advances in Neural Information Processing Systems 35: Annual Conference on Neural Information Processing Systems 2022, NeurIPS 2022, New Orleans, LA, USA, November 28 - December 9, 2022, 2022.
+
+
+URL http://papers.nips.cc/paper_files/paper/2022/hash/3d719fee332caa23d5038b8a90e81796-Abstract-Conference.html.
+
+
+      
+
+Starace et al. (2025)
+
+Giulio Starace, Oliver Jaffe, Dane Sherburn, James Aung, Jun Shern Chan, Leon Maksin, Rachel Dias, Evan Mays, Benjamin Kinsella, Wyatt Thompson, Johannes Heidecke, Amelia Glaese, and Tejal Patwardhan.
+
+
+Paperbench: Evaluating ai’s ability to replicate ai research, 2025.
+
+
+URL https://arxiv.org/abs/2504.01848.
+
+
+      
+
+Stiennon et al. (2020)
+
+Nisan Stiennon, Long Ouyang, Jeff Wu, Daniel M. Ziegler, Ryan Lowe, Chelsea Voss, Alec Radford, Dario Amodei, and Paul Christiano.
+
+
+Learning to summarize with human feedback.
+
+
+arXiv preprint arXiv:2009.01325, 2020.
+
+
+doi: 10.48550/arXiv.2009.01325.
+
+
+URL https://arxiv.org/abs/2009.01325.
+
+
+NeurIPS 2020.
+
+
+      
+
+Team et al. (2025)
+
+Kimi Team, Angang Du, Bofei Gao, Bowei Xing, Changjiu Jiang, Cheng Chen, Cheng Li, Chenjun Xiao, Chenzhuang Du, Chonghua Liao, Chuning Tang, Congcong Wang, Dehao Zhang, Enming Yuan, Enzhe Lu, Fengxiang Tang, Flood Sung, Guangda Wei, Guokun Lai, Haiqing Guo, Han Zhu, Hao Ding, Hao Hu, Hao Yang, Hao Zhang, Haotian Yao, Haotian Zhao, Haoyu Lu, Haoze Li, Haozhen Yu, Hongcheng Gao, Huabin Zheng, Huan Yuan, Jia Chen, Jianhang Guo, Jianlin Su, Jianzhou Wang, Jie Zhao, Jin Zhang, Jingyuan Liu, Junjie Yan, Junyan Wu, Lidong Shi, Ling Ye, Longhui Yu, Mengnan Dong, Neo Zhang, Ningchen Ma, Qiwei Pan, Qucheng Gong, Shaowei Liu, Shengling Ma, Shupeng Wei, Sihan Cao, Siying Huang, Tao Jiang, Weihao Gao, Weimin Xiong, Weiran He, Weixiao Huang, Wenhao Wu, Wenyang He, Xianghui Wei, Xianqing Jia, Xingzhe Wu, Xinran Xu, Xinxing Zu, Xinyu Zhou, Xuehai Pan, Y. Charles, Yang Li, Yangyang Hu, Yangyang Liu, Yanru Chen, Yejie Wang, Yibo Liu, Yidao Qin, Yifeng Liu, Ying Yang, Yiping Bao, Yulun Du, Yuxin Wu, Yuzhi Wang, Zaida Zhou,
+Zhaoji Wang, Zhaowei Li, Zhen Zhu, Zheng Zhang, Zhexu Wang, Zhilin Yang, Zhiqi Huang, Zihao Huang, Ziyao Xu, and Zonghan Yang.
+
+
+Kimi k1.5: Scaling reinforcement learning with llms, 2025.
+
+
+URL https://arxiv.org/abs/2501.12599.
+
+
+      
+
+Tian et al. (2024)
+
+Katherine Tian, Eric Mitchell, Huaxiu Yao, Christopher D. Manning, and Chelsea Finn.
+
+
+Fine-tuning language models for factuality.
+
+
+In The Twelfth International Conference on Learning Representations, ICLR 2024, Vienna, Austria, May 7-11, 2024. OpenReview.net, 2024.
+
+
+URL https://openreview.net/forum?id=WPZ2yPag4K.
+
+
+      
+
+Trivedi et al. (2024)
+
+Prapti Trivedi, Aditya Gulati, Oliver Molenschot, Meghana Arakkal Rajeev, Rajkumar Ramamurthy, Keith Stevens, Tanveesh Singh Chaudhery, Jahnavi Jambholkar, James Zou, and Nazneen Rajani.
+
+
+Self-rationalization improves llm as a fine-grained judge, 2024.
+
+
+URL https://arxiv.org/abs/2410.05495.
+
+
+      
+
+Wang et al. (2024a)
+
+Haoxiang Wang, Wei Xiong, Tengyang Xie, Han Zhao, and Tong Zhang.
+
+
+Interpretable preferences via multi-objective reward modeling and mixture-of-experts.
+
+
+In Yaser Al-Onaizan, Mohit Bansal, and Yun-Nung Chen (eds.), Findings of the Association for Computational Linguistics: EMNLP 2024, Miami, Florida, USA, November 12-16, 2024, pp.  10582–10592. Association for Computational Linguistics, 2024a.
+
+
+doi: 10.18653/V1/2024.FINDINGS-EMNLP.620.
+
+
+URL https://doi.org/10.18653/v1/2024.findings-emnlp.620.
+
+
+      
+
+Wang et al. (2024b)
+
+Tianlu Wang, Ilia Kulikov, Olga Golovneva, Ping Yu, Weizhe Yuan, Jane Dwivedi-Yu, Richard Yuanzhe Pang, Maryam Fazel-Zarandi, Jason Weston, and Xian Li.
+
+
+Self-taught evaluators, 2024b.
+
+
+URL https://arxiv.org/abs/2408.02666.
+
+
+      
+
+Wang et al. (2024c)
+
+Zhilin Wang, Yi Dong, Jiaqi Zeng, Virginia Adams, Makesh Narsimhan Sreedhar, Daniel Egert, Olivier Delalleau, Jane Polak Scowcroft, Neel Kant, Aidan Swope, and Oleksii Kuchaiev.
+
+
+Helpsteer: Multi-attribute helpfulness dataset for steerlm.
+
+
+In Kevin Duh, Helena Gómez-Adorno, and Steven Bethard (eds.), Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), NAACL 2024, Mexico City, Mexico, June 16-21, 2024, pp.  3371–3384. Association for Computational Linguistics, 2024c.
+
+
+doi: 10.18653/V1/2024.NAACL-LONG.185.
+
+
+URL https://doi.org/10.18653/v1/2024.naacl-long.185.
+
+
+      
+
+Wei et al. (2025)
+
+Yuxiang Wei, Olivier Duchenne, Jade Copet, Quentin Carbonneaux, Lingming Zhang, Daniel Fried, Gabriel Synnaeve, Rishabh Singh, and Sida I. Wang.
+
+
+Swe-rl: Advancing llm reasoning via reinforcement learning on open software evolution, 2025.
+
+
+URL https://arxiv.org/abs/2502.18449.
+
+
+      
+
+Xie et al. (2024)
+
+Jian Xie, Kai Zhang, Jiangjie Chen, Tinghui Zhu, Renze Lou, Yuandong Tian, Yanghua Xiao, and Yu Su.
+
+
+Travelplanner: A benchmark for real-world planning with language agents.
+
+
+In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024. OpenReview.net, 2024.
+
+
+URL https://openreview.net/forum?id=l5XQzNkAOe.
+
+
+      
+
+Xie et al. (2025)
+
+Yiqing Xie, Wenxuan Zhou, Pradyot Prakash, Di Jin, Yuning Mao, Quintin Fettes, Arya Talebzadeh, Sinong Wang, Han Fang, Carolyn Rosé, Daniel Fried, and Hejia Zhang.
+
+
+Improving model factuality with fine-grained critique-based evaluator.
+
+
+arXiv preprint arXiv:2410.18359, 2025.
+
+
+doi: 10.48550/arXiv.2410.18359.
+
+
+URL https://arxiv.org/abs/2410.18359.
+
+
+Version v3, last revised 2025-06-01.
+
+
+      
+
+Yi et al. (2019)
+
+Sanghyun Yi, Rahul Goel, Chandra Khatri, Alessandra Cervone, Tagyoung Chung, Behnam Hedayatnia, Anu Venkatesh, Raefer Gabriel, and Dilek Hakkani-Tür.
+
+
+Towards coherent and engaging spoken dialog response generation using automatic conversation evaluators.
+
+
+In Kees van Deemter, Chenghua Lin, and Hiroya Takamura (eds.), Proceedings of the 12th International Conference on Natural Language Generation, INLG 2019, Tokyo, Japan, October 29 - November 1, 2019, pp.  65–75. Association for Computational Linguistics, 2019.
+
+
+doi: 10.18653/V1/W19-8608.
+
+
+URL https://aclanthology.org/W19-8608/.
+
+
+      
+
+Yu et al. (2025)
+
+Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Tiantian Fan, Gaohong Liu, Lingjun Liu, Xin Liu, Haibin Lin, Zhiqi Lin, Bole Ma, Guangming Sheng, Yuxuan Tong, Chi Zhang, Mofan Zhang, Wang Zhang, Hang Zhu, Jinhua Zhu, Jiaze Chen, Jiangjie Chen, Chengyi Wang, Hongli Yu, Weinan Dai, Yuxuan Song, Xiangpeng Wei, Hao Zhou, Jingjing Liu, Wei-Ying Ma, Ya-Qin Zhang, Lin Yan, Mu Qiao, Yonghui Wu, and Mingxuan Wang.
+
+
+Dapo: An open-source llm reinforcement learning system at scale, 2025.
+
+
+URL https://arxiv.org/abs/2503.14476.
+
+
+      
+
+Yuan et al. (2025)
+
+Weizhe Yuan, Richard Yuanzhe Pang, Kyunghyun Cho, Xian Li, Sainbayar Sukhbaatar, Jing Xu, and Jason Weston.
+
+
+Self-rewarding language models, 2025.
+
+
+URL https://arxiv.org/abs/2401.10020.
+
+
+      
+
+Zeng et al. (2025)
+
+Huaye Zeng, Dongfu Jiang, Haozhe Wang, Ping Nie, Xiaotong Chen, and Wenhu Chen.
+
+
+ACECODER: acing coder RL via automated test-case synthesis.
+
+
+In Wanxiang Che, Joyce Nabende, Ekaterina Shutova, and Mohammad Taher Pilehvar (eds.), Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), ACL 2025, Vienna, Austria, July 27 - August 1, 2025, pp.  12023–12040. Association for Computational Linguistics, 2025.
+
+
+URL https://aclanthology.org/2025.acl-long.587/.
+
+
+      
+
+Zhai et al. (2024)
+
+Yuexiang Zhai, Hao Bai, Zipeng Lin, Jiayi Pan, Shengbang Tong, Yifei Zhou, Alane Suhr, Saining Xie, Yann LeCun, Yi Ma, and Sergey Levine.
+
+
+Fine-tuning large vision-language models as decision-making agents via reinforcement learning, 2024.
+
+
+URL https://arxiv.org/abs/2405.10292.
+
+
+      
+
+Zhang et al. (2025)
+
+Lunjun Zhang, Arian Hosseini, Hritik Bansal, Mehran Kazemi, Aviral Kumar, and Rishabh Agarwal.
+
+
+Generative verifiers: Reward modeling as next-token prediction.
+
+
+In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025. OpenReview.net, 2025.
+
+
+URL https://openreview.net/forum?id=Ccwp4tFEtE.
+
+
+      
+
+Zhao et al. (2025)
+
+Wenting Zhao, Nan Jiang, Celine Lee, Justin T. Chiu, Claire Cardie, Matthias Gallé, and Alexander M. Rush.
+
+
+Commit0: Library generation from scratch.
+
+
+In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025. OpenReview.net, 2025.
+
+
+URL https://openreview.net/forum?id=MMwaQEVsAg.
+
+
+      
+
+Zheng et al. (2023)
+
+Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Siyuan Zhuang, Zhanghao Wu, Yonghao Zhuang, Zi Lin, Zhuohan Li, Dacheng Li, Eric Xing, et al.
+
+
+Judging llm-as-a-judge with mt-bench and chatbot arena.
+
+
+Advances in neural information processing systems, 36:46595–46623, 2023.
+
+
+      
+
+Zhu et al. (2025)
+
+Lianghui Zhu, Xinggang Wang, and Xinlong Wang.
+
+
+Judgelm: Fine-tuned large language models are scalable judges.
+
+
+In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025. OpenReview.net, 2025.
+
+
+URL https://openreview.net/forum?id=xsELpEPn4A.
+
+
+      
+
+Zhuge et al. (2024)
+
+Mingchen Zhuge, Changsheng Zhao, Dylan Ashley, Wenyi Wang, Dmitrii Khizbullin, Yunyang Xiong, Zechun Liu, Ernie Chang, Raghuraman Krishnamoorthi, Yuandong Tian, Yangyang Shi, Vikas Chandra, and Jürgen Schmidhuber.
+
+
+Agent-as-a-judge: Evaluate agents with agents, 2024.
+
+
+URL https://arxiv.org/abs/2410.10934.
+
+
+      
+
+Zhuo et al. (2024)
+
+Terry Yue Zhuo, Minh Chien Vu, Jenny Chim, Han Hu, Wenhao Yu, Ratnadira Widyasari, Imam Nur Bani Yusuf, Haolan Zhan, Junda He, Indraneil Paul, Simon Brunner, Chen Gong, Thong Hoang, Armel Randy Zebaze, Xiaoheng Hong, Wen-Ding Li, Jean Kaddour, Ming Xu, Zhihan Zhang, Prateek Yadav, Naman Jain, Alex Gu, Zhoujun Cheng, Jiawei Liu, Qian Liu, Zijian Wang, David Lo, Binyuan Hui, Niklas Muennighoff, Daniel Fried, Xiaoning Du, Harm de Vries, and Leandro von Werra.
+
+
+Bigcodebench: Benchmarking code generation with diverse function calls and complex instructions, 2024.
+
+
+URL https://arxiv.org/abs/2406.15877.
+
+
+      
+
+Ziegler et al. (2019a)
+
+Daniel M. Ziegler, Nisan Stiennon, Jeffrey Wu, Tom B. Brown, Alec Radford, Dario Amodei, Paul Christiano, and Geoffrey Irving.
+
+
+Fine-tuning language models from human preferences.
+
+
+arXiv preprint arXiv:1909.08593, 2019a.
+
+
+doi: 10.48550/arXiv.1909.08593.
+
+
+URL https://arxiv.org/abs/1909.08593.
+
+
+      
+
+Ziegler et al. (2019b)
+
+Daniel M. Ziegler, Nisan Stiennon, Jeffrey Wu, Tom B. Brown, Alec Radford, Dario Amodei, Paul Christiano, and Geoffrey Irving.
+
+
+Fine-tuning language models from human preferences, 2019b.
+
+
+URL https://arxiv.org/abs/1909.08593.
+
+
+    
+
+
+
+
+
+
+Appendices
+
+
+
+
+Appendix A Prompts
+
+
+
+This section lists the exact prompts used for the generator model and critic model during data creation and training.
+They correspond to the input format described in Section 3.2 of the main paper.
+
+
+
+
+A.1 Generator Prompt
+
+
+
+Factual Text Generation
+⬇
+System message:
+
+You are an AI assistant that provides accurate and concise biographies
+
+of individuals. Each biography should be exactly four sentences
+
+long, highlighting key aspects of the person’s life, achievements, and
+
+significance.
+
+
+
+User message:
+
+Write a biography of {topic}.
+
+
+
+
+
+Code Generation
+⬇
+The generator input exactly matches the problem statement provided in
+
+TIGER-Lab/AceCode-87K-hard without modification.
+
+
+
+User message:
+
+{problem_statement_from_AceCode-87K-hard}
+
+
+
+
+
+
+
+A.2 Critic Prompt
+
+
+
+Factual Text Generation
+⬇
+System message:
+
+You are a factual checker. Based on your existing knowledge,
+
+identify exactly one sentence that contains the most clearly
+
+verifiable factual error in the paragraph.
+
+Return your answer in **exactly three lines**:
+
+reason:  < briefly explaining what is wrong >
+
+sentence: N         N is the number of the most incorrect sentence
+
+(positive integer)
+
+error_fact: F       a brief clause (no more than 8 words) capturing the
+
+wrong claim from that sentence
+
+
+
+User message:
+
+Here is an example to show the task.
+
+Find the sentence that contains the most clearly verifiable factual error
+
+in the paragraph about Albert Einstein.
+
+
+
+Example paragraph:
+
+[1] Albert Einstein was awarded the Nobel Prize in Physics in 1921 for his discovery of the photoelectric effect.
+
+[2] He was born in New York City, United States, and later moved to Europe where he continued his studies.
+
+[3] Einstein developed the theory of relativity, revolutionizing our understanding of space, time, and gravity.
+
+[4] His famous equation describes the equivalence of mass and energy.
+
+
+
+Expected answer:
+
+reason: Einstein was actually born in Ulm, Germany, not New York City.
+
+sentence: 2
+
+error_fact: Albert Einstein was born in New York City.
+
+
+
+Now apply the same procedure to the paragraph below about {topic}.
+
+
+
+Paragraph:
+
+{numbered_paragraph}
+
+
+
+Answer:
+
+
+
+
+
+Code Generation
+⬇
+System message:
+
+You are a code critic. Analyze code for bugs and generate failing test
+
+cases.
+
+Strictly follow the format with <think> and <testcase> tags.
+
+
+
+User message:
+
+Analyze the given problem and the generated code to find a test case that
+
+would cause the code to fail.
+
+
+
+Problem: {question}
+
+
+
+Generated code:
+
+‘‘‘python
+
+{code}
+
+‘‘‘
+
+First, think through potential bugs and edge cases in <think> </think>
+
+tags.
+
+Then output exactly ONE failing test case inside <testcase> tags using
+
+this format:
+
+
+
+Option A (CALL format)
+
+<testcase> CALL: func_name(arg1, arg2, kw=val) </testcase>
+
+Option B (STDIN format)
+
+<testcase> STDIN: <raw input here> </testcase>
+
+
+
+Do NOT include expected outputs or explanations.
+
+{optional_examples_block}
+
+
+
+
+
+
+
+
+Appendix B Validator Implementation Details
+
+
+
+This section provides the detailed design of the validator used in our training pipeline,
+corresponding to Section 3.2 of the main paper.
+
+
+
+
+B.1 Factual Text Generation
+
+
+
+We follow a strict validation process to ensure both authenticity and factual accuracy. In the first stage, the critic outputs both a suspected erroneous fact and the sentence number containing it. To prevent exploitation through information injection, we use textual entailment checking to verify that the proposed fact genuinely appears in the specified sentence. In the second stage, for proposals passing authenticity checks, we reuse FactScore’s atomic fact verification component, which queries Wikipedia knowledge base to provide binary verification of individual factual claims, returning true or false based on external verification.
+
+
+
+
+
+B.2 Code Generation
+
+
+
+Since the AceCoder dataset lacks reference solutions to prevent data contamination, we construct reliable verification anchors by using Qwen2.5-Coder-7B-Instruct to generate solutions. We filter these solutions using original test cases, retaining only those highly accurate answers (achieving 99.7%\% accuracy) to serve as simulated ground truth for test case validation. Our validation first execute the critic’s test case on the reference solution to obtain the expected output, then execute the same test case on the generated code to obtain the actual output. Finally, we compare these outputs and return R(s, a,c) = 1 if outputs match and 0 if they differ, with execution failures also indicating detected errors. The AceCoder dataset contains noise in GPT-4o generated test cases, which introduces some bias in our reference-based validator but reflects realistic imperfections in verification tools.
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

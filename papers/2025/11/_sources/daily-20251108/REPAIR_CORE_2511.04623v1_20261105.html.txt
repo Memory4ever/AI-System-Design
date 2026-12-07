@@ -1,0 +1,745 @@
+PromptSep: Generative Audio Separation via Multimodal Prompting
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Method
+2.1 Separation Condition
+2.2 Model Architecture
+3 Experiments
+3.1 Training Datasets
+3.2 Evaluation Datasets
+3.3 Baselines
+3.4 Objective Metrics
+4 Results
+4.1 Language-queried Target Sound Extraction
+4.2 Language-queried Target Sound Removal
+4.3 Subjective Evaluation
+4.4 Imitation-queried Target Sound Extraction
+5 Conclusion
+References
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.04623v1 [cs.SD] 06 Nov 2025
+PromptSep: Generative Audio Separation via Multimodal Prompting
+Yutong Wen\sthanksWork partly done during an internship at Adobe Research., Ke Chen, Prem Seetharaman, Oriol Nieto, Jiaqi Su, Rithesh Kumar
+Minje Kim, Paris Smaragdis, Zeyu Jin, Justin Salamon
+[abstract1] Abstract
+Recent breakthroughs in language-queried audio source separation (LASS) have shown that generative models can achieve higher separation audio quality than traditional masking-based approaches. However, two key limitations restrict their practical use: (1) users often require operations beyond separation, such as sound removal; and (2) relying solely on text prompts can be unintuitive for specifying sound sources. In this paper, we propose PromptSep to extend LASS into a broader framework for general-purpose sound separation. PromptSep leverages a conditional diffusion model enhanced with elaborated data simulation to enable both audio extraction and sound removal. To move beyond text-only queries, we incorporate vocal imitation as an additional and more intuitive conditioning modality for our model, by incorporating Sketch2Sound as a data augmentation strategy. Both objective and subjective evaluations on multiple benchmarks demonstrate that PromptSep achieves state-of-the-art performance in sound removal and vocal-imitation-guided source separation, while maintaining competitive results on language-queried source separation.
+Index Terms:
+Audio Source Separation, Diffusion Model.
+††address:
+1Adobe Research, USA 2University of Illinois Urbana-Champaign, USA 3MIT, USA
+[S1]
+1 Introduction
+[S1.p1]
+Audio source separation aims to isolate specific sounds from an audio mixture.
+Prior work has approached this task across various domains, where task-specific sound sources needed to be defined, including speech [28, 37], music [5, 33], and general sound events [30, 22]. Target source extraction (TSE) is a variant where a specific source is specified by the users in the form of a conditioning signal for the model, such as class labels [6, 3], reference audio [2, 34], visual cues [24, 11], and other modalities [35, 1]. With recent breakthroughs in machine learning, language-queried audio source separation (LASS) has gradually emerged, where natural language serves as the conditioning input for target audio source separation [7, 26, 25, 43, 38, 14].
+[S1.p2]
+Conventional source separation methods have largely been dominated by mask prediction models that minimize point-wise losses between masked audio and target audio signals [28, 15]. However, masking-based models often introduce distortions, artifacts, and leakages in separation results, as maintaining mask consistency on original audio becomes particularly challenging when multiple sounds overlap. Recently, generative models like diffusion and flow-matching are alternatives to the masking-based methods for separation tasks [45, 44, 29, 36, 39], achieving higher separation audio quality. And such methods are also adopted in the LASS settings [14, 38].
+[S1.p3]
+Despite promising progress, LASS systems still face two major limitations in real-world scenarios. First, most audio separation models only “extract” the target source from audio mixtures, while
+treating separation solely as an extraction operator is restrictive. Users may also wish to remove specific sounds from an audio mixture (i.e., removal), rather than only isolating specific sounds (i.e., extraction). Supporting both extraction and removal within a single framework would better align with real-world needs. Masking-based approaches,
+however, struggle to generalize to such multi-operator use cases, as they often fail to deliver an accurate one-time mask for multiple sound targets for removal purpose [21, 2, 22]. In contrast, generative approaches offer an alternative. It is worth exploring whether generative models can synthesize high-quality audio outputs that support both extraction and removal operators by explicitly modeling the data distribution of high-fidelity audio samples.
+[S1.p4]
+Second, language may not be the most appropriate and effective query for audio sources. Some textual descriptions of sounds, such as “distortion”, “dark transition”, or “light flashing”, are too abstract or ambiguous to precisely specify the target sources. Additionally, a single sound can be described in many different ways, leading to high variability in prompt length, vocabulary, and phrasing. Multiple sources in a mixture may also satisfy a given description (e.g., “distortion” could refer to any harsh or intense sounds), causing unwanted sources to be extracted or removed. Most importantly, this limitation is inherent to language itself, as sounds are naturally perceived by human ears rather than captured by textual descriptions. To overcome this limitation, previous work [2] has explored audio prompts, example samples indicating the target source, to separate similar sounds in the mixture. But this approach is also unintuitive, as users must still provide appropriate reference audio samples.
+[S1.p5]
+To address the above limitations, we propose PromptSep, a latent diffusion model for open-vocabulary target audio source separation with multimodal cues.
+Specifically, we first extend the standard extraction-only separation process with removal operator.
+Second, we incorporate vocal imitation as another conditioning signal beyond text prompts, where users can mimic the target sound to guide the separation target. This makes the system align better with how humans naturally describe sounds. To achieve this, we explore how to augment vocal imitation data by leveraging existing sound effect generation models [12], datasets [17], and modules [39]. With PromptSep, users can perform either sound extraction or removal by leveraging either a textual description or a vocal imitation as a query. Vocal imitation alleviates the need to locate audio samples when the textual description is ambiguous.
+Our contributions are three-fold:
+1.
+[S1.I1.i1.p1]
+We extend extraction-only source separation with a conditional diffusion model and data simulation pipeline to support sound removal, offering more flexible separation operators.
+2.
+[S1.I1.i2.p1]
+We incorporate vocal imitation as an additional query modality via data augmentation and conditional modules, offering a more intuitive source control than text.
+3.
+[S1.I1.i3.p1]
+We provide a thorough evaluation and demonstrate PromptSep achieves superior performance on sound removal and vocal-imitation-guided extraction, and maintains competitive results on standard language-queried separation.
+[S2]
+2 Method
+[S2.p1]
+As shown in Figure 1, PromptSep takes an audio mixture as the primary input, along with two conditions: (1) a textual description of the separation target; and (2) a vocal imitation recording of the separation target. Both conditions can be used separately or jointly. Based on these inputs, the model outputs an audio track containing the sources specified by the conditions. In the following subsections, we introduce the construction of these conditions and the model architecture of PromptSep.
+[S2.SS1]
+2.1 Separation Condition
+[S2.SS1.p1]
+Text Prompt The textual description of sounds varies in complexity. They may consist of just one keyword identifying the sound, or a long sentence containing multiple sound attributes. Consequently, text prompts can range from a single word to several sentences. To prepare the model for such a condition, we include text prompts of different lengths and descriptive styles for the same sounds during training, simulating the user inputs in real-world scenarios.
+[S2.SS1.p2]
+Moreover, we extend support for both the number of target sounds and separation operations. Previous LASS approaches typically rely on text prompts that specify a single target sound, and the models are also designed to handle only one target sound at a time. This constraint reduces practicality in real-world scenarios, where users want to extract multiple sounds simultaneously. In addition, users sometimes want to remove specific sounds rather than extract them. Indeed, such removal cases are particularly common, as it is often easier to describe the sounds to remove while preserving the remaining sounds. Previous approaches do not support this sort of interactions, to the best of our knowledge.
+[S2.SS1.p3]
+To address this gap, we first generalize the target of a single sound source to any subset of sources in the mixture.
+Then we introduce two text-based operators, extraction and removal, and use GPT-5 to generate 100 textual templates that paraphrase extraction or removal operations (50 for each).
+The specification of these templates can be viewed at our accompaniment webpage11
+1
+https://yutongwen.github.io/PromptSep/.
+[S2.SS1.p4]
+We conduct the data simulation pipeline to combine these templates with captions of the target sounds to generate text prompts of either extraction or removal operations. We combine them with corresponding input mixtures and output targets for the language-queried audio separation training.
+[S2.SS1.p5]
+Vocal Imitation As mentioned in Section 1, certain sounds (e.g., “distortion” and “buzzing”) can be too abstract to describe accurately using text alone, or too ambiguous for the model to only identify the single candidate. To enable more flexible and intuitive sound specification, we introduce an additional guidance modality for separation: vocal imitation. PromptSep can be conditioned on reference audio samples in which a user vocally imitates a target sound, thereby guiding the separation process. This approach provides a more natural and accessible way for users to describe the sounds.
+[S2.SS1.p6]
+While a few datasets, such as VimSketch [17], contain pairs of corresponding vocal imitation and sound effect samples,
+these pairs are not temporally aligned, and thus cannot serve as a good vocal imitation condition to identify the target sound in a mixture.
+[S2.SS1.p7]
+To address this, we leverage the sound effect generation model Sketch2Sound [12] for data augmentation.
+It can generate sound effect audio samples that match textual descriptions and are temporally aligned with vocal imitation prompts.
+Using around 12K real vocal imitation samples and their corresponding sound labels from the VimSketch dataset, we use Sketch2Sound to generate around 87K temporally aligned sound effect samples as training data for PromptSep. To better simulate real-world conditions, we apply time-shift and pitch-shift augmentations as imitation variances. We also add ambient noise, from 4.36 hours of static noise data collections [19, 8, 4], to enhance the model generalization capability.
+[S2.SS1.p8]
+We note that the Sketch2Sound training data does not require paired vocal imitations and sound effects.
+Instead, it relies on RMS and pitch curves to guide sound generation, without using actual imitation samples.
+This leads to a possible exploration: whether curve-based features (RMS and pitch) or actual vocal-imitation raw waveform inputs provide more effective conditioning for audio separation. In Section 4, we address this through ablation studies.
+Figure 1: The model architecture of PromptSep. Text and vocal imitation inputs can be used separately or combined.
+[S2.SS2]
+2.2 Model Architecture
+[S2.SS2.p1]
+We implement PromptSep using a latent diffusion model via diffusion Transformer (DiT) with three input types (text, vocal imitation, and audio mixture), following the specifications of [12, 9, 10].
+It contains three main components: (1) a pretrained variational autoencoder (VAE), following the architecture of Descript Audio Codec (DAC) [23], compresses 44.1 kHz mono audio samples into a sequence of continuous 128-dimensional embeddings at a temporal resolution of 40 Hz; (2) a pretrained FLAN-T5 encoder [32] encodes all text prompts; and (3) a DiT model is trained to generate new sequence of embeddings, which are decoded back to waveform via the VAE decoder to reconstruct target separated audio.
+[S2.SS2.p2]
+For conditioning both the mixture and the vocal imitation samples,
+we adopt an in-place addition mechanism following [12, 40, 39] as they have the same latent dimensionality as the separated audio. Specifically, we apply a single MLP layer respectively to mixture and vocal imitation, and add the resulting embeddings to the noisy latent as input to DiT.
+[S2.SS2.p3]
+As we allow the sum of multiple sounds as a target, a trivial solution to the learning objective is to replicate the input mixture to achieve a deceptively low loss. A light noise perturbation to the input can prevent this case, as replicating won’t achieve low loss values.
+[S2.T1.2]
+[S2.T1.2.1]
+Models
+SDRi ↑\uparrow
+L2 Mel ↓\downarrow
+F1 Decision Error ↑\uparrow
+CLAPScore ↑\uparrow
+CLAPScoreA↑\text{CLAPScore}_{A}\uparrow
+FADPANN{}_{\textit{PANN}} ↓\downarrow
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+FlowSep [43]
+-4.26
+2.05
+-2.75
+3.06
+13.80
+4.93
+0.88
+0.45
+0.55
+0.24
+0.11
+0.14
+0.74
+0.45
+0.63
+23.70
+50.39
+38.68
+SoloAudio [38]
+2.42
+14.75
+5.15
+8.35
+2.26
+4.73
+0.74
+0.80
+0.53
+0.26
+0.30
+0.19
+0.62
+0.77
+0.61
+21.17
+5.79
+8.82
+PromptSep
+1.74
+10.89
+5.65
+5.04
+7.60
+4.23
+0.82
+0.60
+0.60
+0.24
+0.22
+0.18
+0.62
+0.58
+0.66
+12.00
+19.75
+3.19
+Table 1: Results under the standard extraction setup, evaluated on AudioCaps + ESC50 (ACESC) [43], FreeSound (FSD) [38], and Adobe Audition Sound Effects (ASFX). Among three benchmarks, ASFX is the only evaluation set that is out-of-domain for all three models.
+[S2.T2.2]
+[S2.T2.2.1]
+SDRi ↑\uparrow
+L2 Mel ↓\downarrow
+F1 Decision Error ↑\uparrow
+CLAPScoreA↑\text{CLAPScore}_{A}\uparrow
+FADPANN↓\text{FAD}_{\textit{PANN}}\downarrow
+Models
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+ACESC
+FSD
+ASFX
+FlowSep [43]
+-4.45
+-12.44
+-9.53
+6.30
+13.27
+5.99
+0.76
+0.70
+0.56
+0.44
+0.55
+0.61
+25.49
+28.74
+20.26
+SoloAudio [38]
+-1.08
+-10.85
+-5.50
+12.40
+37.84
+10.87
+0.59
+0.29
+0.36
+0.30
+0.20
+0.45
+27.20
+87.79
+18.54
+PromptSep
+1.17
+-3.34
+-3.20
+6.40
+9.13
+4.86
+0.80
+0.87
+0.75
+0.54
+0.71
+0.72
+16.27
+15.99
+3.81
+FlowSep* [43]
+-4.35
+-13.14
+-9.36
+3.01
+6.64
+3.34
+0.88
+0.87
+0.73
+0.74
+0.76
+0.74
+24.37
+13.37
+19.78
+SoloAudio* [38]
+2.26
+-9.82
+-3.77
+8.60
+35.31
+8.70
+0.74
+0.44
+0.54
+0.62
+0.32
+0.59
+23.57
+78.45
+14.20
+Table 2: Results under the removal setup using negative text operators. We include a “upper-anchor” setup where models achieve the same removal effect by separating multiple target sounds as an upper bound of previous baselines (marked with * and in gray).
+[S2.SS2.p4]
+During training, we randomly drop condition signals for classifier-free guidance (CFG), with the drop rate 10%10\% for text and mixture, but 90%90\% for vocal imitation, as it gets easier to overfit through our experiments. We use a vv-prediction framework for training and diffusion probabilistic models (DPM) solvers [27] for sampling. During inference, we set the CFG scale to 1.0.
+[S3]
+3 Experiments
+[S3.SS1]
+3.1 Training Datasets
+[S3.SS1.p1]
+Sound Event We train our model using an internal large collection of licensed sound effect datasets and publicly available, CC-licensed general audio corpora. Each sound is accompanied with multiple versions of captions varying in length.
+As described in Section 2, we combine the captions with the text operator templates to form the final text input. Figure 1 shows example final text input.
+[S3.SS1.p2]
+Vocal Imitation We curate a new dataset, VimSketchGen, consisting of 87,17187,171 pairs of aligned vocal imitations and sound effects.
+This dataset originally contains 12,45312,453 vocal imitations sourced from the VimSketch dataset, and each of them is paired with 77 corresponding sound effects generated using Sketch2Sound, with different median filter sizes ∈{0,3,6,9,12,15,19}\in\{0,3,6,9,12,15,19\}.
+All audio samples in VimSketchGen are 8-second stereo tracks sampled at 44.1 kHz. We will release this dataset to support more tasks in audio research.
+[S3.SS1.p3]
+Training Specification The input of PromptSep is a 10-second audio mixture by randomly combining 22 to 55 sound events from different categories
+. The mixing signal-to-noise ratio (SNR) is uniformly sampled between −3-3 and 1010 dB. A random subset of sound events in the mixture is selected as the separation target, with the only exception that if the vocal imitation is chosen as condition, its corresponding sound event alone is used as the target.
+During training, the model is always conditioned on either text or vocal imitation, but not both simultaneously. While both conditions can be provided at inference time, their combined effect is not explored in this work and is left for future investigation.
+[S3.SS2]
+3.2 Evaluation Datasets
+[S3.SS2.p1]
+AudioCaps [18] We follow the evaluation setup from FlowSep[43] to use the AudioCaps test set of 928928 audio clips.
+We treat each audio clip as the target source and mix it with a noise clip randomly selected from the test set at an SNR randomly chosen between −15-15 dB and 1515 dB.
+The first caption associated with the target audio is used as the query for separation.
+[S3.SS2.p2]
+ESC50 [31] It is also from the evaluation setup in FlowSep. We use the ESC50 evaluation set of 20002000 audio clips. Similarly, each clip is mixed with another randomly selected clip at an SNR of 00 dB.
+[S3.SS2.p3]
+FSD-Mix [38] We use the test set of FSD-Mix, which contains 1,4401,440 audio mixtures.
+Each mixture consists of 33 to 55 sound events, mixed at an SNR randomly selected between −10-10 and 1010 dB.
+[S3.SS2.p4]
+Adobe Audition Sound Effects 22
+2
+https://www.adobe.com/products/adobeauditiondlcsfx It serves as a completely out-of-domain benchmark, as both PromptSep and previous baselines are not trained on any training, validation, and test sets of it. We create 20002000 mixtures and each contains 22 to 55 sound events randomly sampled from the test set, with an SNR between −10-10 and 1010 dB.
+[S3.SS2.p5]
+VimSketchGen-Mix We use a subset of the VimSketchGen test split, containing 20002000 sound event samples with their vocal imitation pairs. Each target sound is mixed with 1 to 3 interference sounds randomly selected from the AudioSet test set [13], using a SNR sampled between −3-3 and 1010 dB.
+[S3.SS3]
+3.3 Baselines
+[S3.SS3.p1]
+We compare our model against two generative language-queried audio separation models: FlowSep [43] and SoloAudio [38].
+FlowSep performs separation in the latent space of a Mel-spectrogram VAE using flow matching, and reconstructs audio using a vocoder.
+It employs FLAN-T5 for text conditioning.
+SoloAudio, on the other hand, applies a modified DiT architecture in the VAE latent space and uses CLAP [41] for text embeddings.
+[S3.SS4]
+3.4 Objective Metrics
+[S3.SS4.p1]
+We evaluate the performance of separation models using 6 objective metrics. Signal-to-distortion ratio improvement (SDRi) and L2 multi-resolution Mel-spectrogram distance [23] are the most conventional metrics to measure the signal-level differences between the output and the groundtruth. Following [42, 43, 38], we also include CLAPScore, CLAPScoreA, and Frechet Audio Distance (FAD) [16] with embeddings from PANNs [20], to assess the generation audio quality and the semantic correlation among the text prompt, separation audio, and groundtruth audio.
+[S3.SS4.p2]
+To better evaluate the separation decision error, we propose F1 Decision Error as a new metric to evaluate the ability of the model to identify the correct temporal regions of a target sound. Specifically, to obtain the F1 score of decision errors, we first compute the frame-wise RMS energy on both the separated audio and the groudtruth audio. These values are then binarized using a threshold (0.01) to obtain the activity sequences, determining the sound and unsound frames. Finally, we calculate the F1 score between the predicted activity sequence and the groundtruth activity sequence.
+[S3.T3.2]
+[S3.T3.2.1]
+Model
+Extraction
+Removal
+REL↑\uparrow
+OVL↑\uparrow
+REL↑\uparrow
+OVL↑\uparrow
+Mixture
+2.96 ±\pm 0.08
+3.55 ±\pm 0.07
+2.42 ±\pm 0.08
+3.26 ±\pm 0.08
+GT
+3.94 ±\pm 0.07
+4.17 ±\pm 0.06
+3.27 ±\pm 0.08
+4.06 ±\pm 0.06
+FlowSep [43]
+3.19 ±\pm 0.07
+3.46 ±\pm 0.07
+2.88 ±\pm 0.08
+3.40 ±\pm 0.07
+SoloAudio [38]
+3.31 ±\pm 0.08
+3.64 ±\pm 0.07
+2.99 ±\pm 0.09
+3.59 ±\pm 0.07
+PromptSep
+3.34 ±\pm 0.08
+3.75 ±\pm 0.07
+3.25 ±\pm 0.08
+3.83 ±\pm 0.07
+Table 3: Mean Opinion Scores (MOS) with standard error for text relevance (REL) and overall quality (OVL). Mixture and GroudTruth (GT) serve as the lower-anchor and upper-anchor results.
+[S4]
+4 Results
+[S4.SS1]
+4.1 Language-queried Target Sound Extraction
+[S4.SS1.p1]
+Table 1 presents the results for the language-queried target sound extraction setup. Each model is provided with a text description of the target sounds and evaluated on its ability to extract the sounds from a mixture. We compare PromptSep against two baselines on four benchmarks. Due to the page limitation, we aggregate results from AudioCaps and ESC50 as ACESC using a weighted sum over their metrics, proportional to the number of samples in each dataset.
+[S4.SS1.p2]
+PromptSep achieves the best performance on nearly all metrics on ASFX, with the exception of CLAPScore, where SoloAudio surpasses us by 0.01. This highlights the strong generalization of our model, as ASFX is the only out-of-domain test set for all three models. FlowSep, trained on AudioSet, WavCaps, and VGGSound, which share similar quality and sources with AudioCaps and ESC50, obtains the best L2 Mel distance, F1 decision error, and CLAPScoreA{A} on ACESC. SoloAudio, trained primarily on FreeSound, achieves the best results on FSD. All of AudioCaps, ESC50, and FSD are out-of-domain for PromptSep, but it yields competitive performance: achieving or nearly matching the best scores in FAD, SDRi, F1, CLAPScore, and CLAPScoreA{A} on ACESC, and in SDRi on FSD. These results further demonstrate the strong generalization ability of PromptSep.
+[S4.SS1.p3]
+Finally, we note that FlowSep performs poorly on SDRi. This is likely due to its separation process, which relies on vocoder to reconstruct the generated mel-spectrograms. While its output may preserve acoustic patterns and types of sound events, it can deviate substantially from the ground-truth waveform at the signal level.
+[S4.SS2]
+4.2 Language-queried Target Sound Removal
+[S4.SS2.p1]
+Beyond the standard extraction setup, PromptSep also supports the sound removal. While our baselines were not explicitly trained with removal operations, they have been exposed to large-scale textual descriptions and may have implicitly learned some removal capability. Therefore, we also include their results for comparison.
+As presented in Table 2, PromptSep outperforms the baselines across all datasets and metrics, with the exception of the L2 Mel distance on ACESC. These highlight the strong performance of our model in language-queried target sound removal.
+[S4.SS2.p2]
+To further account for the limitations of baselines on sound removal, we design an alternative setup. Instead of directly removing the target sound, models are prompted to extract the remaining sounds by providing combined text descriptions of all non-target events, as an equivalent operation. Results under this configuration are shown in Table 2 (gray rows, with models marked by *). PromptSep continues to achieve most of the best scores, even compared against FlowSep* and SoloAudio*. This further demonstrates the strong performance of our model in sound removal.
+[S4.T4.2]
+[S4.T4.2.1]
+Conditions
+SDRi ↑\uparrow
+L2 Mel ↓\downarrow
+F1 Decision Error ↑\uparrow
+CLAPScoreA↑\text{CLAPScore}_{A}\uparrow
+FAD ↓\downarrow
+Imitation
+9.99
+0.92
+0.95
+0.87
+2.19
+Pitch+RMS
+7.17
+3.30
+0.84
+0.71
+6.66
+Table 4: Results for the vocal imitation (Imitation) condition, along with the Pitch and RMS condition for ablation analysis.
+[S4.SS3]
+4.3 Subjective Evaluation
+[S4.SS3.p1]
+We further conduct a subjective evaluation for both the extraction and removal setups by following the format of DCASE2024 Task 9 33
+3
+https://dcase.community/challenge2024/task-language-queried-audio-source-separation, using Relevance (REL) and Overall Sound Quality (OVL). The REL score measures how well the separated audio matches the given language query.
+The OVL score evaluates the perceived audio quality of the output, including factors such as clarity, naturalness, and artifacts.
+Both REL and OVL are rated by human annotators using a 5-point Likert scale.
+[S4.SS3.p2]
+We randomly select 100 samples from ASFX test set as it is the only out-of-domain benchmark for all three models. The same mixtures and text descriptions are used across both the extraction and removal setups to ensure consistency. The total number of participants is 100, with each of samples are rated by at least 4 participants.
+Results are shown in Table 3.
+PromptSep achieves the highest scores in both REL and OVL across both setups, demonstrating its strong performance in accurately separating target sounds and maintaining high audio quality.
+[S4.SS4]
+4.4 Imitation-queried Target Sound Extraction
+[S4.SS4.p1]
+To the best of our knowledge, no existing system supports vocal imitations as a conditioning input for open-domain source separation.
+We evaluate our model on the VimSketchGen-Mix with no baseline.
+Results are presented in Table 4, where our model achieves an SDRi of 9.999.99 dB, an L2 multi-resolution Mel-spectrogram distance of 0.920.92, an F1 Decision Error of 0.950.95, a CLAPScoreA{}_{\text{A}} of 0.870.87, and a FAD score of 2.192.19.
+These results indicate strong separation performance and demonstrate that vocal imitation is an effective conditioning signal for source separation.
+[S4.SS4.p2]
+We also evaluate a variant of our model that uses only pitch and RMS features extracted from the vocal imitation as the conditioning input, this setup is trained using the same median filter strategy as in [12], with the median filter size fixed to 8 during inference. While the pitch and RMS-based conditioning yields reasonably strong separation performance, it consistently under-performs the full vocal imitation condition across all evaluation metrics.
+We attribute this to the complexity of the mixtures, where overlapping sounds are common; in such cases, the raw vocal imitation provides richer information than the limited pitch and RMS features alone.
+[S5]
+5 Conclusion
+[S5.p1]
+PromptSep offers a unified framework for sound extraction and removal that overcomes key limitations of existing LASS systems.
+Our approach supports both sound extraction and removal within a single model.
+Furthermore, the integration of vocal imitation as a query modality addresses the ambiguity and limitations of text prompts, offering a more intuitive interface for users.
+Through comprehensive evaluations, PromptSep demonstrates SOTA performance in sound removal and vocal-imitation-guided separation, while remaining competitive in standard LASS settings.
+[bib]
+References
+[1]
+N. J. Bryan, G. J. Mysore, and G. Wang (2014)
+ISSE: an interactive source separation editor.
+In Proc. of the SIGCHI Conference on Human Factors in Computing Systems,
+Cited by: §1.
+[2]
+K. Chen, X. Du, B. Zhu, Z. Ma, T. Berg-Kirkpatrick, and S. Dubnov (2022)
+Zero-shot audio source separation through query-based learning from weakly-labeled data.
+In Proc. AAAI,
+Cited by: §1,
+§1,
+§1.
+[3]
+K. Chen, J. Su, and Z. Jin (2024)
+Mdx-gan: enhancing perceptual quality in multi-class source separation via adversarial training.
+In Proc. ICASSP,
+Cited by: §1.
+[4]
+Z. Chen, X. Hu, and A. Owens (2021)
+Structure from silence: learning scene structure from ambient sound.
+In 5th Annual Conference on Robot Learning,
+Cited by: §2.1.
+[5]
+A. Défossez, N. Usunier, L. Bottou, and F. Bach (2019)
+Music source separation in the waveform domain.
+CoRR abs/1911.13254.
+Cited by: §1.
+[6]
+M. Delcroix, J. B. Vázquez, T. Ochiai, K. Kinoshita, and S. Araki (2021)
+Few-shot learning of new sound classes for target sound extraction.
+CoRR abs/2106.07144.
+Cited by: §1.
+[7]
+H. Dong, N. Takahashi, Y. Mitsufuji, J. McAuley, and T. Berg-Kirkpatrick (2023)
+CLIPSep: learning text-queried sound separation with noisy unlabeled videos.
+Cited by: §1.
+[8]
+J. Eaton, N. D. Gaubitch, A. H. Moore, and P. A. Naylor (2016)
+Estimation of room acoustic parameters: the ace challenge.
+IEEE/ACM Trans. Audio, Speech, Lang. Process. 24 (10), pp. 1681–1693.
+Cited by: §2.1.
+[9]
+Z. Evans, C. Carr, J. Taylor, S. H. Hawley, and J. Pons (2024)
+Fast timing-conditioned latent audio diffusion.
+In Proc. ICML,
+Cited by: §2.2.
+[10]
+Z. Evans, J. D. Parker, C. Carr, Z. Zukowski, J. Taylor, and J. Pons (2024)
+Long-form music generation with latent diffusion.
+CoRR abs/2404.10301.
+Cited by: §2.2.
+[11]
+R. Gao and K. Grauman (2019)
+Co-separating sounds of visual objects.
+In Proc. ICCV,
+Cited by: §1.
+[12]
+H. F. García, O. Nieto, J. Salamon, B. Pardo, and P. Seetharaman (2025)
+Sketch2sound: controllable audio generation via time-varying signals and sonic imitations.
+In Proc. ICASSP,
+Cited by: §1,
+§2.1,
+§2.2,
+§2.2,
+§4.4.
+[13]
+J. F. Gemmeke, D. P. Ellis, D. Freedman, A. Jansen, W. Lawrence, R. C. Moore, M. Plakal, and M. Ritter (2017)
+Audio set: an ontology and human-labeled dataset for audio events.
+In Proc. ICASSP,
+Cited by: §3.2.
+[14]
+J. Hai, H. Wang, D. Yang, K. Thakkar, N. Dehak, and M. Elhilali (2024)
+DPM-tse: a diffusion probabilistic model for target sound extraction.
+In Proc. ICASSP,
+Cited by: §1,
+§1.
+[15]
+T. Hsieh and M. Kim (2025)
+TGIF: talker group-informed familiarization of target speaker extraction.
+CoRR abs/2507.14044.
+Cited by: §1.
+[16]
+K. Kilgour, M. Zuluaga, D. Roblek, and M. Sharifi (2018)
+Frechet audio distance: a metric for evaluating music enhancement algorithms.
+CoRR abs/1812.08466.
+Cited by: §3.4.
+[17]
+B. Kim, M. Cartwright, F. Pishdadian, and B. Pardo (2019)
+VimSketch dataset.
+Zenodo.
+External Links: Link
+Cited by: §1,
+§2.1.
+[18]
+C. D. Kim, B. Kim, H. Lee, and G. Kim (2019)
+Audiocaps: generating captions for audios in the wild.
+In Proc. of Conference of the North American Chapter of the Association for Computational Linguistics,
+Cited by: §3.2.
+[19]
+K. Kinoshita, M. Delcroix, T. Yoshioka, et al. (2013)
+The reverb challenge: a common evaluation framework for dereverberation and recognition of reverberant speech.
+In Proc. WASPAA,
+pp. 1–4.
+Cited by: §2.1.
+[20]
+Q. Kong, Y. Cao, T. Iqbal, Y. Wang, W. Wang, and M. D. Plumbley (2020)
+Panns: large-scale pretrained audio neural networks for audio pattern recognition.
+IEEE/ACM Trans. Audio, Speech, Lang. Process..
+Cited by: §3.4.
+[21]
+Q. Kong, Y. Wang, X. Song, Y. Cao, W. Wang, and M. D. Plumbley (2020)
+Source separation with weakly labelled data: an approach to computational auditory scene analysis.
+In Proc. ICASSP,
+Cited by: §1.
+[22]
+Q. Kong*, K. Chen*, H. Liu, X. Du, T. Berg-Kirkpatrick, S. Dubnov, and M. D. Plumbley (2025)
+Universal source separation with weakly labelled data.
+IEEE/ACM Trans. Audio, Speech, Lang. Process..
+Cited by: §1,
+§1.
+[23]
+R. Kumar, P. Seetharaman, A. Luebs, I. Kumar, and K. Kumar (2023)
+High-fidelity audio compression with improved rvqgan.
+In Proc. NeurIPS,
+Cited by: §2.2,
+§3.4.
+[24]
+C. Li, Y. Qian, Z. Chen, D. Wang, T. Yoshioka, S. Liu, Y. Qian, and M. Zeng (2023)
+Target sound extraction with variable cross-modality clues.
+In Proc. ICASSP,
+Cited by: §1.
+[25]
+X. Liu, Q. Kong, Y. Zhao, H. Liu, Y. Yuan, Y. Liu, R. Xia, Y. Wang, M. D. Plumbley, and W. Wang (2024)
+Separate anything you describe.
+IEEE/ACM Trans. Audio, Speech, Lang. Process..
+Cited by: §1.
+[26]
+X. Liu, H. Liu, Q. Kong, X. Mei, J. Zhao, Q. Huang, M. D. Plumbley, and W. Wang (2022)
+Separate what you describe: language-queried audio source separation.
+In Proc. Interspeech,
+Cited by: §1.
+[27]
+C. Lu, Y. Zhou, F. Bao, J. Chen, C. Li, and J. Zhu (2025)
+Dpm-solver++: fast solver for guided sampling of diffusion probabilistic models.
+Machine Intelligence Research, pp. 1–22.
+Cited by: §2.2.
+[28]
+Y. Luo and N. Mesgarani (2019)
+Conv-tasnet: surpassing ideal time–frequency magnitude masking for speech separation.
+IEEE/ACM Trans. Audio, Speech, Lang. Process..
+Cited by: §1,
+§1.
+[29]
+G. Mariani, I. Tallini, E. Postolache, M. Mancusi, L. Cosmo, and E. Rodolà (2024)
+Multi-source diffusion models for simultaneous music generation and separation.
+In Proc. ICLR,
+Cited by: §1.
+[30]
+T. Ochiai, M. Delcroix, Y. Koizumi, H. Ito, K. Kinoshita, and S. Araki (2020)
+Listen to what you want: neural network-based universal sound selector.
+CoRR abs/2006.05712.
+Cited by: §1.
+[31]
+K. J. Piczak (2015)
+ESC: dataset for environmental sound classification.
+In Proc. ACM Multimed.,
+Cited by: §3.2.
+[32]
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. Liu (2019)
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+CoRR abs/1910.10683.
+Cited by: §2.2.
+[33]
+S. Rouard, F. Massa, and A. Défossez (2023)
+Hybrid transformers for music source separation.
+In Proc. ICASSP,
+Cited by: §1.
+[34]
+P. Seetharaman, G. Wichern, S. Venkataramani, and J. Le Roux (2019)
+Class-conditional embeddings for music source separation.
+In Proc. ICASSP,
+Cited by: §1.
+[35]
+P. Smaragdis (2009)
+User guided audio selection from complex sound mixtures.
+In Proc. of annual ACM symposium on User interface software and technology (UIST),
+Cited by: §1.
+[36]
+Y. C. Subakan and P. Smaragdis (2018)
+Generative adversarial source separation.
+In Proc. ICASSP,
+Cited by: §1.
+[37]
+D. Wang and J. Chen (2018)
+Supervised speech separation based on deep learning: an overview.
+IEEE/ACM Trans. Audio, Speech, Lang. Process..
+Cited by: §1.
+[38]
+H. Wang, J. Hai, Y. Lu, K. Thakkar, M. Elhilali, and N. Dehak (2025)
+Soloaudio: target sound extraction with language-oriented audio diffusion transformer.
+In Proc. ICASSP,
+Cited by: §1,
+§1,
+Table 1,
+Table 1,
+Table 2,
+Table 2,
+§3.2,
+§3.3,
+§3.4,
+Table 3.
+[39]
+Y. Wen, M. Kim, and P. Smaragdis (2025)
+User-guided generative source separation.
+In Proc. ISMIR,
+Cited by: §1,
+§1,
+§2.2.
+[40]
+S. Wu, C. Donahue, S. Watanabe, and N. J. Bryan (2024)
+Music controlnet: multiple time-varying controls for music generation.
+IEEE/ACM Trans. Audio, Speech, Lang. Process..
+Cited by: §2.2.
+[41]
+Y. Wu*, K. Chen*, T. Zhang, Y. Hui, T. Berg-Kirkpatrick, and S. Dubnov (2023)
+Large-scale contrastive language-audio pretraining with feature fusion and keyword-to-caption augmentation.
+In Proc. ICASSP,
+Cited by: §3.3.
+[42]
+F. Xiao, J. Guan, Q. Zhu, X. Liu, W. Wang, S. Qi, K. Zhang, J. Sun, and W. Wang (2024)
+A reference-free metric for language-queried audio source separation using contrastive language-audio pretraining.
+CoRR abs/2407.04936.
+Cited by: §3.4.
+[43]
+Y. Yuan, X. Liu, H. Liu, M. D. Plumbley, and W. Wang (2025)
+Flowsep: language-queried sound separation with rectified flow matching.
+In Proc. ICASSP,
+Cited by: §1,
+Table 1,
+Table 1,
+Table 2,
+Table 2,
+§3.2,
+§3.3,
+§3.4,
+Table 3.
+[44]
+G. Zhu, J. Darefsky, F. Jiang, A. Selitskiy, and Z. Duan (2022)
+Music source separation with generative flow.
+IEEE Signal Process. Lett..
+Cited by: §1.
+[45]
+G. Zhu, Y. Wen, and Z. Duan (2025)
+A review on score-based generative models for audio applications.
+CoRR abs/2506.08457.
+Cited by: §1.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

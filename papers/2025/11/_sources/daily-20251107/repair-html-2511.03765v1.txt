@@ -1,0 +1,433 @@
+0001 LoRA-Edge: Tensor-Train–Assisted LoRA for Practical CNN Fine-Tuning on Edge Devices Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 I Introduction
+
+0008 II PEFT for CNNs: Foundations and Related Work
+
+0009 II-A LoRA: From Linear Layers to Convolutions
+
+0010 II-B TTD and TT-SVD for Efficient Adaptation
+
+0011 TT preliminaries
+
+0012 TT-SVD and truncation
+
+0013 TT-based PEFT in prior work
+
+0014 Observation: gradient-rank bottleneck in multi-core adapters
+
+0015 Takeaways for CNN PEFT
+
+0016 III Proposed LoRA-Edge Method
+
+0017 III-A Overview
+
+0018 III-B Detailed Mechanism of LoRA-Edge PEFT
+
+0019 Module construction (Lines 2–8)
+
+0020 On-device fine-tuning (Lines 9-14)
+
+0021 Merge (Lines 15-19)
+
+0022 III-C Theoretical Analysis
+
+0023 III-C1 Parameter Efficiency
+
+0024 III-C2 Selective Core Training
+
+0025 IV Experimental Evaluation
+
+0026 IV-A Setup and Protocols
+
+0027 IV-B Impact of Initialization
+
+0028 IV-C Selective Core Training Analysis
+
+0029 IV-D Performance Comparison with Other PEFT Methods
+
+0030 IV-E Error Analysis with Confusion Matrices
+
+0031 IV-F Convergence Speed on Edge Devices
+
+0032 V Conclusion
+
+0033 References
+
+0034 License: arXiv.org perpetual non-exclusive license arXiv:2511.03765v1 [cs.CV] 05 Nov 2025
+
+0035 LoRA-Edge: Tensor-Train–Assisted LoRA for Practical CNN Fine-Tuning on Edge DevicesThanks: This paper has been accepted for publication at the Design, Automation and Test in Europe (DATE 2026). This document represents the camera-ready version. ♯ Hyunseok Kwak and Kyeongwon Lee contributed equally to this work. *Woojoo Lee is the corresponding author.
+
+0036 Hyunseok Kwak Kyeongwon Lee Jae-Jin Lee Affiliation: AI Edge SoC Research Section, the Electronics and Telecommunications Research Institute, Deajeon, Korea Woojoo Lee Affiliation: School of Intelligent Semiconductor Engineering, Chung-Ang University, Seoul, Korea Abstract
+
+0037 On-device fine-tuning of CNNs is essential to withstand domain shift in edge applications such as Human Activity Recognition (HAR), yet full fine-tuning is infeasible under strict memory, compute, and energy budgets. We present LoRA-Edge, a parameter-efficient fine-tuning (PEFT) method that builds on Low-Rank Adaptation (LoRA) with tensor-train assistance. LoRA-Edge (i) applies Tensor-Train Singular Value Decomposition (TT-SVD) to pre-trained convolutional layers, (ii) selectively updates only the output-side core with zero-initialization to keep the auxiliary path inactive at the start, and (iii) fuses the update back into dense kernels, leaving inference cost unchanged. This design preserves convolutional structure and reduces the number of trainable parameters by up to two orders of magnitude compared to full fine-tuning. Across diverse HAR datasets and CNN backbones, LoRA-Edge achieves accuracy within 4.7% of full fine-tuning while updating at most 1.49% of parameters, consistently outperforming prior parameter-efficient baselines under similar budgets. On a Jetson Orin Nano, TT-SVD initialization and selective-core training yield 1.4–3.8 [TEX: \times] ×\times faster convergence to target F1. LoRA-Edge thus makes structure-aligned, parameter-efficient on-device CNN adaptation practical for edge platforms.
+
+0038 ††aftertitle:
+
+0039 I Introduction
+
+0040 Edge devices continue to gain richer sensing stacks and higher on-device compute, accelerating the practical adoption of edge-AI. Among edge workloads, Human Activity Recognition (HAR) stands out because it transforms heterogeneous signals from wearable and ambient sensors into actionable context for healthcare, fitness, and smart IoT systems. In-the-wild deployments, however, rarely match the training distribution: user-specific motion patterns, sensor placement and orientation, device-dependent sampling, and other data characteristics frequently drift, producing chronic domain shift and accuracy degradation [1, 2, 3, 4]. Maintaining accuracy therefore requires on-device, continual fine-tuning rather than one-shot offline training [5, 6, 7].
+
+0041 Full fine-tuning is at odds with edge constraints. Updating all weights demands significant memory traffic, compute, and energy under strict latency and power budgets, making this approach impractical on typical edge SoCs. Parameter-Efficient Fine-Tuning (PEFT) is consequently the most realistic path forward. Representative PEFT families include Adapter modules [8], Low-Rank Adaptation (LoRA) [9], Bias-Tuning [10], and Batch Normalization (BN) tuning. Bias-Tuning and BN-Tuning may seem appealing due to their extremely small trainable footprint and ease of application to Convolutional Neural Networks (CNNs). Nevertheless, in many HAR scenarios they fail to recover sufficient accuracy, limiting their practical value. Adapter-based PEFT improves adaptivity but inserts additional modules between backbone layers; those modules persist after training and increase inference-time operations and memory—undesirable in resource-constrained settings.
+
+0042 LoRA has become popular because its low-rank adapters are trained along an auxiliary path and then merged into the base weights post-training, leaving inference cost unchanged. However, LoRA was designed for linear layers (as in Large Language Models, LLMs) and does not directly accommodate the multi-dimensional structure of CNN convolutional layers, which include output channels, input channels, and spatial dimensions. A straightforward workaround flattens a convolutional weight tensor into a matrix and applies LoRA to the reshaped weights (e.g., LoRA-C [11]). This flattening, however, ties the adapter rank to the kernel size (for example, causing trainable parameters to scale with the square of kernel size), which often forces much larger trainable adapters to reach competitive accuracy. From an edge on-device learning perspective, the resulting parameter count and training burden remain too high, especially for HAR where CNNs are the dominant backbone family [12, 13, 14]. In short, directly adopting PEFT methods developed for LLMs into CNN-based models on edge devices is ineffective in practice.
+
+0043 A more structure-aligned alternative is to operate in the native tensor domain of convolutional layers using Tensor-Train Decomposition (TTD). TTD factorizes a high-order tensor into a sequence of 3D cores, with truncation ranks controlling the parameter budget. Recent PEFT methods (e.g., LoRETTA [15] and TT-LoRA [16]) exploit tensor trains for linear layers in LLMs by inserting randomly initialized TT adapters along an auxiliary path. While this leverages multiway structure, random initialization discards the rich feature representations already encoded in pre-trained CNN convolutional layers and requires learning them from scratch. For CNN-based HAR, where fine-tuning must be frequent and lightweight, such cold-start behavior inflates convergence time and energy—directly undermining practicality on edge devices.
+
+0044 This work proposes LoRA-Edge, a PEFT framework that aligns low-rank adaptation with the multi-dimensional structure of CNNs while retaining the operational advantages of LoRA for inference. Instead of inserting a separate, randomly initialized adapter, LoRA-Edge applies Tensor-Train Singular Value Decomposition (TT-SVD) [17] directly to pre-trained convolutional weights to obtain a tensor-train factorization. We then selectively train only a small subset of TT cores while keeping the remaining cores fixed. The number of trainable parameters scales with both TT-rank and kernel mode sizes, and LoRA-Edge further reduces this budget by updating only selected cores. Because initialization derives from the base model, optimization starts from an informed point that preserves useful feature structure, enabling faster convergence compared to randomly initialized TT adapters. After fine-tuning, the updated cores are fused back to dense kernels and replace the original weights; thus, the inference-time FLOPs and memory footprint are identical to the unadapted backbone—retaining the merge-and-run property that makes LoRA attractive, while resolving the dimensional mismatch for CNNs without flattening.
+
+0045 Our goal is a practical on-device fine-tuning method for CNN models that (i) preserves convolutional structure without matrix flattening, (ii) minimizes trainable parameters and SRAM/DRAM pressure, (iii) converges quickly from pre-trained features, and (iv) preserves inference cost after training. To demonstrate generality, we validate LoRA-Edge on diverse CNN backbones (CALANet, T-ResNet, MobileNet) and datasets (Opportunity, DSADS, RealWorld, RealDisp), which exhibit challenging domain shifts.
+
+0046 Our contributions are summarized as follows:
+
+0047 1.
+
+0048 Structure-preserving PEFT for CNNs. We directly decompose multi-dimensional structure with TT-SVD and perform adaptation in the tensor-train domain, eliminating the matrix-flattening mismatch inherent to LoRA for convolutional layers. This preserves pre-trained structure and aligns parameterization with channel and spatial modes.
+
+0049 2.
+
+0050 Selective core training for edge budgets. We introduce a strategy that trains only the most impactful TT cores under explicit rank constraints, sharply reducing trainable parameters and memory traffic while accelerating convergence. Updated cores are merged post hoc, so inference-time compute and memory remain unchanged.
+
+0051 3.
+
+0052 Comprehensive validation. Across Opportunity, DSADS, RealWorld, and RealDisp with CALANet, T-ResNet, and MobileNet backbones, LoRA-Edge performs on-device adaptation using at most [TEX: 1.49\%] 1.49%1.49\% of the parameters updated by full fine-tuning, while limiting the accuracy gap to no more than 4.7% relative to full fine-tuning—demonstrating efficiency and practicality under strict edge budgets.
+
+0053 Overall, LoRA-Edge retains the operational simplicity of merge-after-training adaptation, but replaces matrix-based low-rank updates with a structure-aligned, TT-SVD–initialized pathway tailored to CNNs. By exploiting information already present in pre-trained convolutional layers and updating only selected TT cores, LoRA-Edge achieves fast, low-overhead on-device fine-tuning without altering inference cost. In doing so, this work establishes that on-device learning for CNNs can move from a theoretical possibility to a practical reality on resource-limited edge devices.
+
+0054 II PEFT for CNNs: Foundations and Related Work
+
+0055 II-A LoRA: From Linear Layers to Convolutions
+
+0056 [TEX: M] MM and [TEX: N] NN denote the output and input dimensions of a linear layer, respectively; [TEX: r] rr is the LoRA rank with [TEX: r\ll\min(M,N)] r≪min⁡(M,N)r\ll\min(M,N); and [TEX: \#(\cdot)] #⁡(⋅)\#(\cdot) indicates the number of parameters. LoRA fine-tunes a model by freezing a pre-trained weight [TEX: W_{0}\in\mathbb{R}^{M\times N}] W0∈ℝM×NW_{0}\in\mathbb{R}^{M\times N} and adding a trainable low-rank update [TEX: \Delta W=BA] Δ​W=B​A\Delta W=BA, where [TEX: A\in\mathbb{R}^{r\times N}] A∈ℝr×NA\in\mathbb{R}^{r\times N} and [TEX: B\in\mathbb{R}^{M\times r}] B∈ℝM×rB\in\mathbb{R}^{M\times r}. During training, the layer output is
+
+0057 [TEX: h\;=\;W_{0}x+\Delta Wx=W_{0}x+BAx,] h=W0​x+Δ​W​x=W0​x+B​A​x,h\;=\;W_{0}x+\Delta Wx=W_{0}x+BAx, (1)
+
+0058 where [TEX: x\in\mathbb{R}^{N}] x∈ℝNx\in\mathbb{R}^{N} is the input and [TEX: h\in\mathbb{R}^{M}] h∈ℝMh\in\mathbb{R}^{M} is the output. After training, the merged weight is [TEX: W_{\text{merged}}=W_{0}+\Delta W] Wmerged=W0+Δ​WW_{\text{merged}}=W_{0}+\Delta W, and the auxiliary path is removed, keeping inference-time FLOPs and memory identical to the frozen backbone [9].
+
+0059 Compared to full fine-tuning, which updates [TEX: \#(W_{0})=MN] #⁡(W0)=M​N\#(W_{0})=MN parameters, LoRA trains only [TEX: \#(\text{LoRA})=r(M+N)] #⁡(LoRA)=r⁡(M+N)\#(\text{LoRA})=r(M+N). A common initialization sets [TEX: B{=}0] B=0B{=}0 and samples [TEX: A] AA from a zero-mean Gaussian so that [TEX: \Delta W{=}0] Δ​W=0\Delta W{=}0 at the start. This prevents abrupt output shifts and ensures the same initial output as the pre-trained backbone, but also makes early-stage training sensitive to hyperparameters (e.g., learning rate, variance) [18, 19] and often slows initial accuracy gains [20]. Despite these drawbacks, LoRA is widely adopted due to its strong accuracy–efficiency trade-off.
+
+0060 Extending LoRA to CNNs
+
+0061 LoRA’s matrix assumption aligns naturally with Transformer-style linear layers but not with CNN convolutional layers, in which weights are multi-dimensional tensors. Here, [TEX: C_{\mathrm{out}}] CoutC_{\mathrm{out}} and [TEX: C_{\mathrm{in}}] CinC_{\mathrm{in}} denote the numbers of output and input channels, respectively, and [TEX: k] kk denotes the kernel size (assuming 2D convolutional layers with square kernels [TEX: k\times k] k×kk\times k for simplicity). To bridge this gap, LoRA-C flattens a convolutional weight tensor into a matrix and applies LoRA in the reshaped space [11]. Concretely, for [TEX: W_{\mathrm{conv}}\in\mathbb{R}^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k}] Wconv∈ℝCout×Cin×k×kW_{\mathrm{conv}}\in\mathbb{R}^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k}, LoRA-C introduces
+
+0062 [TEX: A\in\mathbb{R}^{r\times(kC_{\mathrm{in}})},\quad B\in\mathbb{R}^{(kC_{\mathrm{out}})\times r},\quad\Delta W\in\mathbb{R}^{(kC_{\mathrm{out}})\times(kC_{\mathrm{in}})},] A∈ℝr×(k​Cin),B∈ℝ(k​Cout)×r,Δ​W∈ℝ(k​Cout)×(k​Cin),A\in\mathbb{R}^{r\times(kC_{\mathrm{in}})},\quad B\in\mathbb{R}^{(kC_{\mathrm{out}})\times r},\quad\Delta W\in\mathbb{R}^{(kC_{\mathrm{out}})\times(kC_{\mathrm{in}})},
+
+0063 then reshapes [TEX: \Delta W] Δ​W\Delta W back to [TEX: \mathbb{R}^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k}] ℝCout×Cin×k×k\mathbb{R}^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k} for merging.
+
+0064 Empirically, LoRA-C often sets the effective rank proportional to the kernel size; for square kernels with [TEX: r^{\prime}=k\,r] r′=k​rr^{\prime}=k\,r, the trainable parameter count becomes
+
+0065 [TEX: \#(\text{LoRA-C})\;=\;r^{\prime}\big(kC_{\mathrm{out}}+kC_{\mathrm{in}}\big)\;=\;r\,k^{2}\,(C_{\mathrm{out}}+C_{\mathrm{in}}),] #⁡(LoRA-C)=r′​(k​Cout+k​Cin)=r​k2​(Cout+Cin),\#(\text{LoRA-C})\;=\;r^{\prime}\big(kC_{\mathrm{out}}+kC_{\mathrm{in}}\big)\;=\;r\,k^{2}\,(C_{\mathrm{out}}+C_{\mathrm{in}}),
+
+0066 which grows quadratically with the kernel size. As a result, LoRA-C extends LoRA to CNNs, but its quadratic parameter growth leads to substantial training-time memory and compute overhead—limiting practicality for on-device learning.
+
+0067 Fig. 1: LoRA overview with trainable low-rank matrices [TEX: A,B] A,BA,B and the merge into [TEX: W_{0}] W0W_{0}.
+
+0068 II-B TTD and TT-SVD for Efficient Adaptation
+
+0069 TT preliminaries
+
+0070 Tensor Train Decomposition (TTD) factorizes a [TEX: d] dd-way tensor [TEX: \mathcal{W}\in\mathbb{R}^{n_{1}\times\cdots\times n_{d}}] 𝒲∈ℝn1×⋯×nd\mathcal{W}\in\mathbb{R}^{n_{1}\times\cdots\times n_{d}} into cores [TEX: \{\mathcal{G}^{(1)},\ldots,\mathcal{G}^{(d)}\}] {𝒢(1),…,𝒢(d)}\{\mathcal{G}^{(1)},\ldots,\mathcal{G}^{(d)}\} with
+
+0071 [TEX: \mathcal{G}^{(k)}\in\mathbb{R}^{r_{k-1}\times n_{k}\times r_{k}},\qquad r_{0}=r_{d}=1,] 𝒢(k)∈ℝrk−1×nk×rk,r0=rd=1,\mathcal{G}^{(k)}\in\mathbb{R}^{r_{k-1}\times n_{k}\times r_{k}},\qquad r_{0}=r_{d}=1,
+
+0072 where TT-ranks [TEX: \{r_{k}\}] {rk}\{r_{k}\} determine both compression and approximation accuracy. The parameter count reduces from [TEX: \prod_{i=1}^{d}n_{i}] ∏i=1dni\prod_{i=1}^{d}n_{i} to [TEX: \sum_{k=1}^{d}r_{k-1}n_{k}r_{k}] ∑k=1drk−1​nk​rk\sum_{k=1}^{d}r_{k-1}n_{k}r_{k}, and sequential mode-1 contractions reconstruct a tensor with the original order (approximately, when truncated).
+
+0073 TT-SVD and truncation
+
+0074 TT-SVD decomposes a multi-dimensional tensor through a sequence of SVDs with rank truncation [17]. Each step reshapes the current tensor view into a matrix, performs an SVD in the form [TEX: U\Sigma V^{\top}] U​Σ​V⊤U\Sigma V^{\top}, truncates to a target rank, and reshapes [TEX: U] UU into a core while passing [TEX: \Sigma V^{\top}] Σ​V⊤\Sigma V^{\top} to the next step. For stability, at TT-SVD step [TEX: k] kk we set
+
+0075 [TEX: r_{\text{trunc}}\;=\;\min(r_{T},n_{k}),] rtrunc=min⁡(rT,nk),r_{\text{trunc}}\;=\;\min(r_{T},n_{k}),
+
+0076 where [TEX: r_{T}] rTr_{T} is the target TT-rank and [TEX: n_{k}] nkn_{k} is the maximum attainable rank of the step- [TEX: k] kk unfolding. Repeating this from [TEX: k{=}1] k=1k{=}1 to [TEX: d{-}1] d−1d{-}1 yields [TEX: \{\mathcal{G}^{(1)},\ldots,\mathcal{G}^{(d-1)}\}] {𝒢(1),…,𝒢(d−1)}\{\mathcal{G}^{(1)},\ldots,\mathcal{G}^{(d-1)}\}, and at the final step ( [TEX: k{=}d] k=dk{=}d) the residual [TEX: \Sigma V^{\top}] Σ​V⊤\Sigma V^{\top} is reshaped into the last core [TEX: \mathcal{G}^{(d)}] 𝒢(d)\mathcal{G}^{(d)}. Sequential contractions of all cores reconstruct a tensor with the original dimensions and values up to truncation error.
+
+0077 TT-based PEFT in prior work
+
+0078 Recent PEFT studies use tensor trains to alleviate matrix-based LoRA limitations by inserting TT adapters into linear layers of LLMs [15, 16]. Such designs initialize TT cores randomly, discarding information encoded in pre-trained weights and requiring learning from scratch—slowing convergence, which is critical for frequent on-device updates. By contrast, SVD-based initialization in matrix LoRA has been shown to improve early-stage convergence by aligning gradients with dominant weight directions [20]. TT-SVD extends this rationale to tensors by directly initializing cores from the pre-trained parameter tensor.
+
+0079 Observation: gradient-rank bottleneck in multi-core adapters
+
+0080 With small TT-ranks, successive contractions can attenuate the effective rank of gradients before they reach inner or input-side cores, analogous to the information bottleneck observed when training only the input-side matrix in LoRA [21]. This effect partially explains why output-side updates (nearest to [TEX: C_{\mathrm{out}}] CoutC_{\mathrm{out}}) tend to offer stronger early adaptation for CNN convolutions, while keeping the number of trainables small. Another practical consideration is that TT-SVD cores closely approximate the pre-trained weights; if all cores are left active at initialization, the layer’s output can be nearly doubled. This motivates zero-initializing the first core to keep the auxiliary path inactive until training begins.
+
+0081 Takeaways for CNN PEFT
+
+0082 (i) Flatten-and-adapt approaches (e.g., LoRA-C) incur rank coupling to the kernel area and quadratic parameter growth in [TEX: k] kk; (ii) TT adapters capture multiway structure but benefit substantially from pre-trained initialization (TT-SVD) to avoid cold starts; and (iii) when TT-ranks are small (as required on edge devices), focusing updates near the output side helps preserve gradient information while containing compute and memory during training. These insights motivate the structure-preserving, rank-controlled, and selectively trained adaptation pathway developed in our method.
+
+0083 III Proposed LoRA-Edge Method
+
+0084 Fig. 2: Architectural view of LoRA-Edge.
+
+0085 III-A Overview
+
+0086 As discussed in Sec. 2, matrix-based LoRA couples the adapter rank to the kernel size in CNNs, inflating trainable parameters, while TT-based adapters commonly rely on random initialization, slowing early convergence. To address both limitations, we propose LoRA-Edge, which integrates structure-preserving TT-SVD factorization of pre-trained convolutional layer with selective core training.
+
+0087 Fig. 2 illustrates LoRA-Edge on a 2D convolutional layer (Conv2D): a LoRA-Edge module [TEX: \Delta\mathcal{W}] Δ​𝒲\Delta\mathcal{W} is connected in parallel to the frozen 4D weight tensor [TEX: \mathcal{W}_{0}] 𝒲0\mathcal{W}_{0}. During the forward pass, the layer output is the sum of the two convolution paths—one through [TEX: \mathcal{W}_{0}] 𝒲0\mathcal{W}_{0} and the other through [TEX: \Delta\mathcal{W}] Δ​𝒲\Delta\mathcal{W}. Among the TT cores of [TEX: \Delta\mathcal{W}] Δ​𝒲\Delta\mathcal{W}, we freeze all except the output-nearest core and update only [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)}. Since TT-SVD cores closely approximate [TEX: \mathcal{W}_{0}] 𝒲0\mathcal{W}_{0}, directly enabling the parallel path would nearly double the initial layer contribution; we therefore zero-initialize [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} so the auxiliary path is inactive at the start. This design minimizes trainable parameters while preserving the merge-after-training property.
+
+0088 Algorithm 1 LoRA-Edge Fine-Tuning 0: Pre-trained CNN [TEX: \mathcal{M}] ℳ\mathcal{M}, streaming sensor dataset [TEX: D_{\mathrm{SS}}] DSSD_{\mathrm{SS}} 0: Adapted CNN [TEX: \mathcal{M}_{\mathrm{adap}}] ℳadap\mathcal{M}_{\mathrm{adap}} 1: procedure LoRA_EDGE_FINE_TUNE( [TEX: \mathcal{M}] ℳ\mathcal{M}) 2: Construct LoRA-Edge modules with TT-SVD: 3: for each convolutional layer [TEX: \ell] ℓ\ell in [TEX: \mathcal{M}] ℳ\mathcal{M} do 4: Apply TT-SVD to [TEX: \mathcal{W}_{\ell}] 𝒲ℓ\mathcal{W}_{\ell} with target TT-rank [TEX: r_{T}] rTr_{T}; at each SVD step [TEX: k] kk, set [TEX: r_{\mathrm{trunc}}\leftarrow\min(r_{T},n_{k})] rtrunc←min⁡(rT,nk)r_{\mathrm{trunc}}\leftarrow\min(r_{T},n_{k}). 5: Obtain cores [TEX: \{\mathcal{G}_{\ell}^{(1)},\ldots,\mathcal{G}_{\ell}^{(d)}\}] {𝒢ℓ(1),…,𝒢ℓ(d)}\{\mathcal{G}_{\ell}^{(1)},\ldots,\mathcal{G}_{\ell}^{(d)}\} with [TEX: r_{0}=r_{d}=1] r0=rd=1r_{0}=r_{d}=1. 6: Zero-initialize [TEX: \mathcal{G}_{\ell}^{(1)}] 𝒢ℓ(1)\mathcal{G}_{\ell}^{(1)}; mark it trainable; freeze [TEX: \mathcal{G}_{\ell}^{(2)},\ldots,\mathcal{G}_{\ell}^{(d)}] 𝒢ℓ(2),…,𝒢ℓ(d)\mathcal{G}_{\ell}^{(2)},\ldots,\mathcal{G}_{\ell}^{(d)} and [TEX: \mathcal{W}_{\ell}] 𝒲ℓ\mathcal{W}_{\ell}. 7: Define [TEX: \Delta\mathcal{W}_{\ell}\leftarrow\{\mathcal{G}_{\ell}^{(1)},\ldots,\mathcal{G}_{\ell}^{(d)}\}] Δ​𝒲ℓ←{𝒢ℓ(1),…,𝒢ℓ(d)}\Delta\mathcal{W}_{\ell}\leftarrow\{\mathcal{G}_{\ell}^{(1)},\ldots,\mathcal{G}_{\ell}^{(d)}\} and attach in parallel to [TEX: \mathcal{W}_{\ell}] 𝒲ℓ\mathcal{W}_{\ell}. 8: end for 9: On-device fine-tuning under domain shift: 10: for step [TEX: =1] =1=1 to stepmax do 11: Sample a mini-batch [TEX: X] XX from [TEX: D_{\mathrm{SS}}] DSSD_{\mathrm{SS}}; compute [TEX: \hat{Y}\mkern-2.0mu=\mkern-2.0mu\mathcal{M}.\textsc{forward}(X)] Y^=ℳ.forward​(X)\hat{Y}\mkern-2.0mu=\mkern-2.0mu\mathcal{M}.\textsc{forward}(X). 12: Evaluate loss [TEX: L=\mathcal{L}(Y,\hat{Y})] L=ℒ⁡(Y,Y^)L=\mathcal{L}(Y,\hat{Y}). 13: Backpropagate gradients only to [TEX: \mathcal{G}^{(1)}_{\ell}] 𝒢ℓ(1)\mathcal{G}^{(1)}_{\ell} for all layers [TEX: \ell] ℓ\ell; update [TEX: \mathcal{G}^{(1)}_{\ell}] 𝒢ℓ(1)\mathcal{G}^{(1)}_{\ell}. 14: end for 15: Merge LoRA-Edge modules into the backbone: 16: for each convolutional layer [TEX: \ell] ℓ\ell do 17: Reconstruct [TEX: \Delta\mathcal{W}_{\ell}] Δ​𝒲ℓ\Delta\mathcal{W}_{\ell} by mode-1 contractions and set [TEX: \mathcal{W}_{\ell}\mkern-1.0mu\leftarrow\mkern-1.0mu\mathcal{W}_{\ell}\mkern-1.0mu+\mkern-1.0mu\Delta\mathcal{W}_{\ell}] 𝒲ℓ←𝒲ℓ+Δ​𝒲ℓ\mathcal{W}_{\ell}\mkern-1.0mu\leftarrow\mkern-1.0mu\mathcal{W}_{\ell}\mkern-1.0mu+\mkern-1.0mu\Delta\mathcal{W}_{\ell}. 18: end for 19: return [TEX: \mathcal{M}_{\mathrm{adap}}\leftarrow\mathcal{M}] ℳadap←ℳ\mathcal{M}_{\mathrm{adap}}\leftarrow\mathcal{M} 20: end procedure
+
+0089 III-B Detailed Mechanism of LoRA-Edge PEFT
+
+0090 Algorithm 1 organizes the process into three phases: (i) module construction via TT-SVD, (ii) on-device fine-tuning, and (iii) module merge.
+
+0091 TABLE I: Summary of HAR datasets and cross-domain evaluation protocols. Opportunity and DSADS model user variation (LOSO); RealWorld models location variation (LOLO); RealDisp models sensor placement variation (ideal vs. self)
+
+0092 Dataset Subj. Act. Freq. Win. Sensors Domain split / Notes
+
+0093 Opportunity [22] 4 17 30 Hz 90 Wearable, object, ambient; wearable only used By subject (LOSO). Activities include “drinking from a cup” and “opening a door.”
+
+0094 DSADS [23] 8 19 25 Hz 125 Body-worn sensors By subject (LOSO). Includes dynamic (“running”, “cycling”) and static (“sitting”, “standing”) activities.
+
+0095 RealWorld [24] 15 8 50 Hz 500 Seven body locations: chest, forearm, head, thigh, upper arm, waist, shin By location (LOLO). Activities include “walking”, “running”, “climbing stairs”.
+
+0096 RealDisp [25] 17 33 50 Hz 250 Wearable sensors; ideal (predefined) vs. self (user-defined) placement; all locations used Split: ideal [TEX: \rightarrow] →\rightarrow self. Self placement naturally introduces sensor rotation and displacement.
+
+0097 Module construction (Lines 2–8)
+
+0098 For each convolutional layer [TEX: \ell] ℓ\ell with weight tensor [TEX: \mathcal{W}_{\ell}] 𝒲ℓ\mathcal{W}_{\ell}, we apply TT-SVD using a target rank [TEX: r_{T}] rTr_{T} that governs the adaptation capacity and training footprint. At each SVD step [TEX: k] kk, the maximum attainable rank [TEX: n_{k}] nkn_{k} can be smaller than [TEX: r_{T}] rTr_{T}; thus we use [TEX: r_{\mathrm{trunc}}=\min(r_{T},n_{k})] rtrunc=min⁡(rT,nk)r_{\mathrm{trunc}}=\min(r_{T},n_{k}) during truncation. TT-SVD yields TT cores [TEX: \{\mathcal{G}_{\ell}^{(1)},\mathcal{G}_{\ell}^{(2)},\mathcal{G}_{\ell}^{(3)},\mathcal{G}_{\ell}^{(4)}\}] {𝒢ℓ(1),𝒢ℓ(2),𝒢ℓ(3),𝒢ℓ(4)}\{\mathcal{G}_{\ell}^{(1)},\mathcal{G}_{\ell}^{(2)},\mathcal{G}_{\ell}^{(3)},\mathcal{G}_{\ell}^{(4)}\} for a 4D weight tensor. Because these cores closely approximate [TEX: \mathcal{W}_{\ell}] 𝒲ℓ\mathcal{W}_{\ell}, directly enabling the parallel TT path would double the layer’s initial contribution. To avoid this, we zero-initialize [TEX: \mathcal{G}_{\ell}^{(1)}] 𝒢ℓ(1)\mathcal{G}_{\ell}^{(1)} and freeze the remaining cores and [TEX: \mathcal{W}_{\ell}] 𝒲ℓ\mathcal{W}_{\ell}, making only [TEX: \mathcal{G}_{\ell}^{(1)}] 𝒢ℓ(1)\mathcal{G}_{\ell}^{(1)} trainable. The resulting [TEX: \Delta\mathcal{W}_{\ell}] Δ​𝒲ℓ\Delta\mathcal{W}_{\ell} is attached in parallel to the frozen path.
+
+0099 For 1D convolutional layers (Conv1D), the weight tensor is 3-dimensional, of size [TEX: C_{\mathrm{out}}\times C_{\mathrm{in}}\times k] Cout×Cin×kC_{\mathrm{out}}\times C_{\mathrm{in}}\times k; this produces TT cores [TEX: \{\mathcal{G}^{(1)},\mathcal{G}^{(2)},\mathcal{G}^{(3)}\}] {𝒢(1),𝒢(2),𝒢(3)}\{\mathcal{G}^{(1)},\mathcal{G}^{(2)},\mathcal{G}^{(3)}\}. For clarity, we describe the subsequent mechanism using a 2D convolutional layer
+
+0100 On-device fine-tuning (Lines 9-14)
+
+0101 Given streaming data [TEX: D_{\mathrm{SS}}] DSSD_{\mathrm{SS}} under domain shift, we iterate for a fixed number of training steps. Each iteration samples a mini-batch [TEX: X] XX and performs a forward pass to obtain [TEX: \hat{Y}] Y^\hat{Y}. At layer [TEX: \ell] ℓ\ell, the output on input feature map [TEX: X_{\ell}] XℓX_{\ell} is
+
+0102 [TEX: \displaystyle Y_{\ell}] Yℓ\displaystyle Y_{\ell} [TEX: \displaystyle=\mathcal{W}_{\ell}*X_{\ell}+\Delta\mathcal{W}_{\ell}*X_{\ell}] =𝒲ℓ∗Xℓ+Δ​𝒲ℓ∗Xℓ\displaystyle=\mathcal{W}_{\ell}*X_{\ell}+\Delta\mathcal{W}_{\ell}*X_{\ell}
+
+0103 [TEX: \displaystyle=\mathcal{W}_{\ell}*X_{\ell}+\bigl(\mathcal{G}_{\ell}^{(1)}\times_{1}\mathcal{G}_{\ell}^{(2)}\times_{1}\mathcal{G}_{\ell}^{(3)}\times_{1}\mathcal{G}_{\ell}^{(4)}\bigr)*X_{\ell},] =𝒲ℓ∗Xℓ+(𝒢ℓ(1)×1𝒢ℓ(2)×1𝒢ℓ(3)×1𝒢ℓ(4))∗Xℓ,\displaystyle=\mathcal{W}_{\ell}*X_{\ell}+\bigl(\mathcal{G}_{\ell}^{(1)}\times_{1}\mathcal{G}_{\ell}^{(2)}\times_{1}\mathcal{G}_{\ell}^{(3)}\times_{1}\mathcal{G}_{\ell}^{(4)}\bigr)*X_{\ell}, (2)
+
+0104 where [TEX: *] ∗* denotes convolution and [TEX: \times_{1}] ×1\times_{1} denotes mode-1 contraction along adjacent TT ranks. We compute the loss [TEX: L=\mathcal{L}(Y,\hat{Y})] L=ℒ⁡(Y,Y^)L=\mathcal{L}(Y,\hat{Y}) and backpropagate only into [TEX: \mathcal{G}^{(1)}_{\ell}] 𝒢ℓ(1)\mathcal{G}^{(1)}_{\ell}, minimizing gradient compute and parameter updates.
+
+0105 Merge (Lines 15-19)
+
+0106 After fine-tuning, we reconstruct each [TEX: \Delta\mathcal{W}_{\ell}] Δ​𝒲ℓ\Delta\mathcal{W}_{\ell} by successive mode-1 contractions, [TEX: \mathcal{G}_{\ell}^{(1)}\times_{1}\mathcal{G}_{\ell}^{(2)}\times_{1}\mathcal{G}_{\ell}^{(3)}\times_{1}\mathcal{G}_{\ell}^{(4)}] 𝒢ℓ(1)×1𝒢ℓ(2)×1𝒢ℓ(3)×1𝒢ℓ(4)\mathcal{G}_{\ell}^{(1)}\times_{1}\mathcal{G}_{\ell}^{(2)}\times_{1}\mathcal{G}_{\ell}^{(3)}\times_{1}\mathcal{G}_{\ell}^{(4)}, reshape to a 4D weight tensor, and add it to the frozen backbone weight: [TEX: \mathcal{W}_{\ell}\leftarrow\mathcal{W}_{\ell}+\Delta\mathcal{W}_{\ell}] 𝒲ℓ←𝒲ℓ+Δ​𝒲ℓ\mathcal{W}_{\ell}\leftarrow\mathcal{W}_{\ell}+\Delta\mathcal{W}_{\ell}. The auxiliary path is removed, so inference-time compute and memory equal those of the original model. After merging across all layers, the original model [TEX: \mathcal{M}] ℳ\mathcal{M} becomes the domain-adapted model [TEX: \mathcal{M}_{\mathrm{adap}}] ℳadap\mathcal{M}_{\mathrm{adap}}.
+
+0107 III-C Theoretical Analysis
+
+0108 III-C1 Parameter Efficiency
+
+0109 LoRA-Edge achieves high parameter efficiency by combining TT-SVD with selective core training. For a 2D convolutional weight tensor [TEX: \mathcal{W}\in\mathbb{R}^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k}] 𝒲∈ℝCout×Cin×k×k\mathcal{W}\in\mathbb{R}^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k}, full fine-tuning updates [TEX: k^{2}C_{\mathrm{out}}C_{\mathrm{in}}] k2​Cout​Cink^{2}C_{\mathrm{out}}C_{\mathrm{in}} parameters. TT-SVD yields four cores with shapes
+
+0110 [TEX: \begin{array}[]{rlrl}\mathcal{G}^{(1)}&\in\mathbb{R}^{1\times C_{\mathrm{out}}\times r_{T}},&\quad\mathcal{G}^{(2)}&\in\mathbb{R}^{r_{T}\times C_{\mathrm{in}}\times r_{T}},\\ \mathcal{G}^{(3)}&\in\mathbb{R}^{r_{T}\times k\times r_{T}},&\quad\mathcal{G}^{(4)}&\in\mathbb{R}^{r_{T}\times k\times 1}.\end{array}] 𝒢(1)∈ℝ1×Cout×rT,𝒢(2)∈ℝrT×Cin×rT,𝒢(3)∈ℝrT×k×rT,𝒢(4)∈ℝrT×k×1.\begin{array}[]{rlrl}\mathcal{G}^{(1)}&\in\mathbb{R}^{1\times C_{\mathrm{out}}\times r_{T}},&\quad\mathcal{G}^{(2)}&\in\mathbb{R}^{r_{T}\times C_{\mathrm{in}}\times r_{T}},\\ \mathcal{G}^{(3)}&\in\mathbb{R}^{r_{T}\times k\times r_{T}},&\quad\mathcal{G}^{(4)}&\in\mathbb{R}^{r_{T}\times k\times 1}.\end{array} (3)
+
+0111 We train only the first core [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)}, which depends solely on [TEX: C_{\mathrm{out}}] CoutC_{\mathrm{out}} and is therefore unaffected by dynamic input spatial sizes. Thus the trainable count reduces from [TEX: k^{2}C_{\mathrm{out}}C_{\mathrm{in}}] k2​Cout​Cink^{2}C_{\mathrm{out}}C_{\mathrm{in}} to [TEX: r_{T}C_{\mathrm{out}}] rT​Coutr_{T}C_{\mathrm{out}}. For example, with [TEX: C_{\mathrm{out}}=C_{\mathrm{in}}=64] Cout=Cin=64C_{\mathrm{out}}=C_{\mathrm{in}}=64 and [TEX: k=3] k=3k=3, setting [TEX: r_{T}=2] rT=2r_{T}=2 gives [TEX: 36{,}864\rightarrow 128] 36,864→12836{,}864\rightarrow 128 ( [TEX: 0.347\%] 0.347%0.347\% of full fine-tuning). By contrast, flattening the kernel and applying matrix LoRA trains [TEX: r\,k\,(C_{\mathrm{in}}+C_{\mathrm{out}})] r​k​(Cin+Cout)r\,k\,(C_{\mathrm{in}}+C_{\mathrm{out}}) parameters; under the same settings and even with [TEX: r=1] r=1r=1, this is [TEX: 384] 384384, about [TEX: 3\times] 3×3\times larger than LoRA-Edge’s [TEX: 128] 128128. In commonly used LoRA-C configurations where the effective rank scales with [TEX: k] kk (i.e., [TEX: r^{\prime}=k\,r] r′=k​rr^{\prime}=k\,r), the trainables further inflate to [TEX: r\,k^{2}\,(C_{\mathrm{in}}+C_{\mathrm{out}})] r​k2​(Cin+Cout)r\,k^{2}\,(C_{\mathrm{in}}+C_{\mathrm{out}}), exacerbating the edge training burden.
+
+0112 III-C2 Selective Core Training
+
+0113 LoRA-Edge updates only [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} based on both computational and optimization considerations.
+
+0114 Compute and expressivity. Because [TEX: k\ll C_{\mathrm{in}},C_{\mathrm{out}}] k≪Cin,Coutk\ll C_{\mathrm{in}},C_{\mathrm{out}}, the spatial-mode cores [TEX: \mathcal{G}^{(3)}] 𝒢(3)\mathcal{G}^{(3)} and [TEX: \mathcal{G}^{(4)}] 𝒢(4)\mathcal{G}^{(4)} are small and have limited expressivity relative to channel-mode cores [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} and [TEX: \mathcal{G}^{(2)}] 𝒢(2)\mathcal{G}^{(2)} (cf. (3)). Yet backpropagation through a TT path requires separate gradient contractions for each core; making these small cores trainable adds overhead with modest payoff on edge devices.
+
+0115 Gradient information preservation. For matrix LoRA, prior work [21] reported that training only the output-side matrix [TEX: B] BB is more effective than training [TEX: A] AA alone, while yielding performance nearly comparable to training both [TEX: A] AA and [TEX: B] BB.
+
+0116 The reason is that during the update of [TEX: A] AA, the gradient [TEX: \tfrac{\partial L}{\partial Y}] ∂L∂Y\tfrac{\partial L}{\partial Y} is premultiplied by [TEX: B^{\top}\in\mathbb{R}^{r\times d_{\text{out}}}] B⊤∈ℝr×doutB^{\top}\in\mathbb{R}^{r\times d_{\text{out}}}, reducing its effective rank from the output dimension [TEX: d_{\text{out}}] doutd_{\text{out}} to [TEX: r] rr and discarding information. This gradient rank loss is not unique to matrix LoRA, but also arises in tensor-train adapters.
+
+0117 Specifically, from (2), the gradients for the input- and output-nearest cores are
+
+0118 [TEX: \displaystyle\frac{\partial L}{\partial\mathcal{G}_{\ell}^{(1)}}] ∂L∂𝒢ℓ(1)\displaystyle\frac{\partial L}{\partial\mathcal{G}_{\ell}^{(1)}} [TEX: \displaystyle=\frac{\partial L}{\partial Y_{\ell}}\,(X_{\ell}^{\top}\mathcal{G}_{\ell}^{(4)\top}\mathcal{G}_{\ell}^{(3)\top}\mathcal{G}_{\ell}^{(2)\top}),] =∂L∂Yℓ​(Xℓ⊤​𝒢ℓ(4)⊤​𝒢ℓ(3)⊤​𝒢ℓ(2)⊤),\displaystyle=\frac{\partial L}{\partial Y_{\ell}}\,(X_{\ell}^{\top}\mathcal{G}_{\ell}^{(4)\top}\mathcal{G}_{\ell}^{(3)\top}\mathcal{G}_{\ell}^{(2)\top}),
+
+0119 [TEX: \displaystyle\frac{\partial L}{\partial\mathcal{G}_{\ell}^{(4)}}] ∂L∂𝒢ℓ(4)\displaystyle\frac{\partial L}{\partial\mathcal{G}_{\ell}^{(4)}} [TEX: \displaystyle=(\mathcal{G}_{\ell}^{(3)\top}\mathcal{G}_{\ell}^{(2)\top}\mathcal{G}_{\ell}^{(1)\top})\,\frac{\partial L}{\partial Y_{\ell}}\,X_{\ell}^{\top}.] =(𝒢ℓ(3)⊤​𝒢ℓ(2)⊤​𝒢ℓ(1)⊤)​∂L∂Yℓ​Xℓ⊤.\displaystyle=(\mathcal{G}_{\ell}^{(3)\top}\mathcal{G}_{\ell}^{(2)\top}\mathcal{G}_{\ell}^{(1)\top})\,\frac{\partial L}{\partial Y_{\ell}}\,X_{\ell}^{\top}. (4)
+
+0120 Here, [TEX: \tfrac{\partial L}{\partial Y_{\ell}}] ∂L∂Yℓ\tfrac{\partial L}{\partial Y_{\ell}} is the gradient with respect to the layer output. Because TT ranks are intentionally small, repeatedly contracting cores before multiplying by [TEX: \tfrac{\partial L}{\partial Y_{\ell}}] ∂L∂Yℓ\tfrac{\partial L}{\partial Y_{\ell}} diminishes its effective rank—analogous to the bottleneck in matrix LoRA. The same degradation also appears when training only [TEX: \mathcal{G}^{(2)}] 𝒢(2)\mathcal{G}^{(2)} or [TEX: \mathcal{G}^{(3)}] 𝒢(3)\mathcal{G}^{(3)}.
+
+0121 Rationale for training [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)}. Selecting the output-side core [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} avoids the gradient bottleneck and empirically yields the best adaptation performance. Meanwhile, the frozen cores [TEX: \mathcal{G}^{(2)},\mathcal{G}^{(3)},\mathcal{G}^{(4)}] 𝒢(2),𝒢(3),𝒢(4)\mathcal{G}^{(2)},\mathcal{G}^{(3)},\mathcal{G}^{(4)} are initialized by TT-SVD from the pre-trained weight tensor and retain its dominant feature directions [20]. As a result, gradients on [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} are aligned with the base model and informed by dominant directions retained in the TT-SVD–initialized cores, yielding a more structured starting point for updating [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)}.
+
+0122 We next validate LoRA-Edge through experiments on diverse CNNs and HAR datasets.
+
+0123 IV Experimental Evaluation
+
+0124 TABLE II: F1-score and trainable-parameter ratio across four HAR datasets and three CNN backbones. Results are mean [TEX: \pm] ±\pm std for LOSO (Opportunity, DSADS) and LOLO (RealWorld). RealDisp uses a single ideal [TEX: \rightarrow] →\rightarrowself split (std not applicable). Tr. Param. (%) denotes the fraction of trainable parameters relative to full fine-tuning of the same backbone.
+
+0125 Dataset Method Zero-shot Full-FT Bias-Tuning BN-Tuning LoRA-C LoRA-Edge
+
+0126 Model F1-score (%) F1-score (%) F1-score (%) Tr. Param. (%) F1-score (%) Tr. Param. (%) F1-score (%) Tr. Param. (%) F1-score (%) Tr. Param. (%)
+
+0127 Opportunity T-ResNet 58.3 [TEX: \pm] ±\pm 1.8 90.7 [TEX: \pm] ±\pm 2.5 84.8 [TEX: \pm] ±\pm 2.3 0.49 87.2 [TEX: \pm] ±\pm 2.5 0.56 88.4 [TEX: \pm] ±\pm 3.8 1.10 89.9 [TEX: \pm] ±\pm 2.2 0.41
+
+0128 MobileNet 63.7 [TEX: \pm] ±\pm 6.9 90.6 [TEX: \pm] ±\pm 1.5 85.7 [TEX: \pm] ±\pm 2.3 1.16 86.8 [TEX: \pm] ±\pm 2.4 1.15 87.6 [TEX: \pm] ±\pm 2.4 2.77 88.1 [TEX: \pm] ±\pm 0.9 1.15
+
+0129 CALANet 52.5 [TEX: \pm] ±\pm 9.1 87.8 [TEX: \pm] ±\pm 1.6 68.9 [TEX: \pm] ±\pm 4.3 0.20 70.5 [TEX: \pm] ±\pm 3.8 0.16 - - 83.1 [TEX: \pm] ±\pm 0.4 0.24
+
+0130 DSADS T-ResNet 81.4 [TEX: \pm] ±\pm 8.6 99.4 [TEX: \pm] ±\pm 0.6 98.9 [TEX: \pm] ±\pm 1.2 0.51 99.2 [TEX: \pm] ±\pm 1.1 0.57 98.5 [TEX: \pm] ±\pm 1.6 1.08 99.3 [TEX: \pm] ±\pm 0.6 0.43
+
+0131 MobileNet 79.5 [TEX: \pm] ±\pm 10.6 99.5 [TEX: \pm] ±\pm 0.3 98.8 [TEX: \pm] ±\pm 0.5 1.32 99.3 [TEX: \pm] ±\pm 0.5 1.31 98.8 [TEX: \pm] ±\pm 0.6 2.93 99.1 [TEX: \pm] ±\pm 0.4 1.31
+
+0132 CALANet 80.3 [TEX: \pm] ±\pm 8.6 99.1 [TEX: \pm] ±\pm 0.3 98.5 [TEX: \pm] ±\pm 1.3 0.21 98.3 [TEX: \pm] ±\pm 1.3 0.17 - - 99.0 [TEX: \pm] ±\pm 0.6 0.24
+
+0133 RealWorld T-ResNet 44.9 [TEX: \pm] ±\pm 8.7 93.7 [TEX: \pm] ±\pm 2.8 84.5 [TEX: \pm] ±\pm 4.3 0.52 88.5 [TEX: \pm] ±\pm 4.0 0.58 87.8 [TEX: \pm] ±\pm 4.1 1.06 89.5 [TEX: \pm] ±\pm 0.6 0.45
+
+0134 MobileNet 33.5 [TEX: \pm] ±\pm 7.8 92.1 [TEX: \pm] ±\pm 2.3 28.7 [TEX: \pm] ±\pm 3.0 1.50 87.9 [TEX: \pm] ±\pm 1.9 1.49 87.7 [TEX: \pm] ±\pm 3.1 3.17 89.8 [TEX: \pm] ±\pm 2.0 1.49
+
+0135 CALANet 52.1 [TEX: \pm] ±\pm 8.4 93.5 [TEX: \pm] ±\pm 4.4 86.4 [TEX: \pm] ±\pm 6.9 0.05 87.6 [TEX: \pm] ±\pm 7.2 0.05 - - 91.4 [TEX: \pm] ±\pm 4.7 0.06
+
+0136 RealDisp T-ResNet 24.89 96.2 78.9 0.48 89.6 0.55 94.0 1.11 94.8 0.40
+
+0137 MobileNet 37.28 96.1 82.7 1.08 85.2 1.07 89.3 2.64 93.6 1.07
+
+0138 CALANet 62.59 97.8 88.6 0.09 87.5 0.08 - - 95.6 0.11
+
+0139 We evaluate LoRA-Edge across four HAR datasets and three CNN backbones, analyzing initialization, selective core training, and comparisons against PEFT baselines.
+
+0140 IV-A Setup and Protocols
+
+0141 We evaluate LoRA-Edge on four public HAR datasets: Opportunity, DSADS, RealWorld, and RealDisp, under cross–domain settings that reflect typical deployment shifts. User variation is captured by Opportunity and DSADS, while location variation is captured by RealWorld and RealDisp. Dataset characteristics and cross-domain splits are summarized in Table I.
+
+0142 In all experiments, training data serve as the source domain, and fine-tuning/validation data serve as the target domain. For user variation (Opportunity, DSADS), we adopt the Leave-One-Subject-Out (LOSO) protocol: one subject is held out as target, and the remaining subjects form the source; this is repeated across all subjects. For location variation (RealWorld), we use Leave-One-Location-Out (LOLO): one location is treated as the target while the others form the source; this is repeated across all locations. For RealDisp, data recorded at the ideal placement are used as source, and data from the self placement—naturally introducing rotation and displacement—are used as target.
+
+0143 To cover both Conv1D- and Conv2D-based HAR models, we use CALANet [14] (Conv1D), MobileNet [26] (Conv2D), and T-ResNet [12] (Conv2D). Since all datasets are imbalanced across classes, we report macro F1-score as the primary evaluation metric.
+
+0144 All methods use Adam [27]. The learning rate is [TEX: 0.01] 0.010.01 for all methods except Full fine-tuning (Full-FT), which uses [TEX: 0.001] 0.0010.001. Target-domain data are split [TEX: 80\%] 80%80\%/ [TEX: 20\%] 20%20\% into training/test sets. Performance is measured at the granularity of optimization steps; batch size is fixed to 64. When constructing LoRA-Edge via TTD/TT-SVD, we set the TT-rank of each core to [TEX: r_{T}{=}2] rT=2r_{T}{=}2.
+
+0145 (a) MobileNet
+
+0146 (b) T‑ResNet
+
+0147 Fig. 3: Average F1 difference ( [TEX: \Delta] Δ\DeltaF1, %) between the proposed TT-SVD init. and random init. at the same learning rate [TEX: \eta] η\eta, across [TEX: \sigma^{2}] σ2\sigma^{2} on Opportunity dataset.
+
+0148 IV-B Impact of Initialization
+
+0149 Random initialization is sensitive to the variance hyperparameter [TEX: \sigma^{2}] σ2\sigma^{2}. To quantify the effect, we compare the TT-SVD initialization used by LoRA-Edge against random initialization under LOSO on Opportunity, sweeping [TEX: \sigma^{2}] σ2\sigma^{2} and learning rate [TEX: \eta] η\eta. Fig. 3 visualizes the mean F1 difference (proposed minus random) averaged over all held-out subjects. In the figure, when [TEX: \eta] η\eta is small the color variation along the horizontal axis (i.e., across [TEX: \sigma^{2}] σ2\sigma^{2}) is relatively muted; with larger [TEX: \eta] η\eta, the horizontal color change becomes pronounced, indicating stronger sensitivity of random initialization to [TEX: \sigma^{2}] σ2\sigma^{2}. Across the entire grid, the average [TEX: \Delta] Δ\DeltaF1 is positive, showing that the proposed initialization achieves higher F1 than random under the same [TEX: \eta] η\eta and [TEX: \sigma^{2}] σ2\sigma^{2}. These results indicate that LoRA-Edge’s initialization strategy is stable and confers a consistent performance advantage.
+
+0150 IV-C Selective Core Training Analysis
+
+0151 We empirically verify the benefits of selective core training and the initialization strategy of LoRA-Edge. Specifically, we evaluate six variants: [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} only (the LoRA-Edge default), [TEX: \mathcal{G}^{(2)}] 𝒢(2)\mathcal{G}^{(2)} only, [TEX: \mathcal{G}^{(3)}] 𝒢(3)\mathcal{G}^{(3)} only, [TEX: \mathcal{G}^{(4)}] 𝒢(4)\mathcal{G}^{(4)} only, All (train all TT cores initialized by TT-SVD), and All & zero-init [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} (zero-initialize [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} and then train all cores). We report step-wise F1 over 50 steps on RealWorld with MobileNet and T-ResNet.
+
+0152 (a) MobileNet
+
+0153 (b) T-ResNet
+
+0154 Fig. 4: F1 over 50 steps for TT-core training strategies on RealWorld.
+
+0155 As shown in Fig. 4, [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} only (red) and All & zero-init [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} (green) achieve similarly strong performance and clearly outperform the other variants on both backbones. Given that [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)} constitutes only a small fraction of all TT-core parameters, this demonstrates the parameter-effectiveness of the LoRA-Edge update. By contrast, training only the other cores yields weaker gains, which aligns with the limited expressivity and gradient bottlenecks discussed in Sec. III-C2. Moreover, the All strategy (blue) starts from noticeably lower F1, consistent with the output amplification described in Sec. III-B when enabling the TT path without zero-initializing [TEX: \mathcal{G}^{(1)}] 𝒢(1)\mathcal{G}^{(1)}.
+
+0156 IV-D Performance Comparison with Other PEFT Methods
+
+0157 We compare LoRA-Edge to Zero-shot (source-only), Full-FT (full fine-tuning), and CNN-compatible PEFT baselines: Bias-Tuning, BN-Tuning, and LoRA-C. Because LoRA-C is designed for Conv2D, it is not applied to CALANet (Conv1D). For comparability of trainable budgets, the LoRA-C rank is set to [TEX: r{=}1] r=1r{=}1. As a realistic edge constraint, all fine-tuning runs are limited to 50 steps. Note that typical fine-tuning in prior work often uses hundreds of steps [28, 29, 30], but we restrict to 50 to reflect edge-device constraints.
+
+0158 Table II reports F1-score and the ratio of trainable parameters. Results for Opportunity and DSADS (LOSO) and RealWorld (LOLO) are presented as mean [TEX: \pm] ±\pm std across folds, while RealDisp (ideal [TEX: \rightarrow] →\rightarrowself) is reported as a single F1 value without variance because only one split exists. Zero-shot performance corresponds to applying the source-trained model directly to the target domain without fine-tuning. As expected, Full-FT achieves the highest F1 across datasets and models, serving as an upper bound but requiring updates to all parameters—impractical on resource-constrained devices. Among PEFT methods, LoRA-Edge attains the highest F1 in all cases except MobileNet on DSADS, while preserving a small trainable footprint.
+
+0159 Results for Opportunity (LOSO) show that all PEFT methods (except LoRA-C) use [TEX: \leq 1.16\%] ≤1.16%\leq 1.16\% trainables. LoRA-Edge achieves the highest mean F1 among PEFT methods and shows smaller standard deviations than most alternatives, indicating subject-to-subject consistency. For DSADS (LOSO), Zero-shot F1 is already relatively high (at least [TEX: 79.5\%] 79.5%79.5\%), reflecting stronger subject similarity. All PEFT methods exceed [TEX: 97\%] 97%97\% F1 on all backbones, and LoRA-Edge provides competitive means with the smallest or among-the-smallest standard deviations, demonstrating stable adaptation.
+
+0160 In the RealWorld (LOLO) scenario, LoRA-Edge uses [TEX: \leq 1.49\%] ≤1.49%\leq 1.49\% trainables across backbones and yields the highest mean F1 for T-ResNet, MobileNet, and CALANet. Bias-Tuning produces notably low F1 on MobileNet ( [TEX: 28.7\%] 28.7%28.7\%), consistent with its limited capacity when only bias terms are updated [31]. While BN-Tuning slightly reduces the standard deviation on MobileNet, LoRA-Edge achieves the lowest standard deviation on T-ResNet and CALANet, underscoring overall consistency across locations. For RealDisp (ideal [TEX: \rightarrow] →\rightarrowself), LoRA-Edge uses [TEX: \leq 1.07\%] ≤1.07%\leq 1.07\% trainables and attains at least [TEX: 93.6\%] 93.6%93.6\% F1 on all backbones, outperforming Bias-Tuning (min. [TEX: 78.9\%] 78.9%78.9\%) and BN-Tuning (min. [TEX: 85.2\%] 85.2%85.2\%) at similar parameter ratios. This indicates that LoRA-Edge narrows the gap to Full-FT while retaining parameter efficiency under sensor displacement and rotation.
+
+0161 (a) MobileNet.
+
+0162 (b) T-ResNet.
+
+0163 Fig. 5: Confusion matrices of LoRA-Edge on Opportunity.
+
+0164 IV-E Error Analysis with Confusion Matrices
+
+0165 Fig. 5 shows confusion matrices on the Opportunity dataset (A1–A17) when applying LoRA-Edge with MobileNet and T-ResNet. The x-axis denotes predicted labels and the y-axis denotes ground truth. Per-subject matrices are computed and aggregated across subjects. Both models exhibit strong diagonal structure, indicating stable classification performance. Notably, A5 (Open Fridge) and A16 (Drink from Cup) exceed [TEX: 95\%] 95%95\% accuracy. A pronounced mutual confusion is observed between A7 (Open Dishwasher) and A15 (Clean Table), indicating that certain activity pairs are inherently difficult to separate. Nevertheless, LoRA-Edge overall demonstrates effective class discrimination across the 17 activities.
+
+0166 IV-F Convergence Speed on Edge Devices
+
+0167 To demonstrate the practicality of LoRA-Edge on real edge devices, we compare the convergence time of different PEFT methods using an NVIDIA Jetson Orin Nano development kit [32]. The Jetson Orin Nano is equipped with an Ampere GPU with 1,024 CUDA cores and 8 GB of memory, providing a realistic edge-AI computing environment for HAR applications.
+
+0168 For clarity of comparison, convergence-time analysis is reported on the RealDisp dataset. Unlike other datasets (e.g., Opportunity, DSADS, RealWorld), which involve many possible target domains depending on subject or location splits, RealDisp in our setup provides a single ideal [TEX: \rightarrow] →\rightarrowself partition, avoiding confounding effects from target-domain selection. A broader evaluation across multi-domain settings is left outside the scope of this analysis.
+
+0169 (a) 85% of Full-FT
+
+0170 (b) 90% of Full-FT
+
+0171 Fig. 6: Convergence time of PEFT methods on the Jetson Orin Nano at 85% and 90% of Full-FT.
+
+0172 Using the Full-FT F1 in Table II as the upper bound, we measure the time required for each PEFT method to reach 85% and 90% of this bound. Fig. 6(a) and Fig. 6(b) show the convergence times on RealDisp with three CNN backbones: T-ResNet, MobileNet, and CALANet. We compare against Bias-Tuning, BN-Tuning, and LoRA-C; note that LoRA-C was originally designed for Conv2D layers and is therefore excluded from experiments with CALANet, which is based on Conv1D.
+
+0173 Fig. 6(a) presents the time to reach 85% of the Full-FT upper bound. Across all CNN backbones, LoRA-Edge converges the fastest: on average, it achieves the target performance within one second, whereas the other PEFT baselines require approximately [TEX: 1.4\times] 1.4×1.4\times to [TEX: 3.5\times] 3.5×3.5\times longer. This advantage is consistently observed at the 90% threshold in Fig. 6(b). In particular, Bias-Tuning requires about [TEX: 3.8\times] 3.8×3.8\times more time than LoRA-Edge to reach 90%, highlighting its limited practicality when higher accuracy is required.
+
+0174 Through this convergence-time comparison on a representative off‑the‑shelf edge-AI platform, we verify that LoRA-Edge converges faster and more stably than previously proposed PEFT methods. These results demonstrate that LoRA-Edge is a feasible on-device PEFT approach capable of achieving effective real-time domain adaptation even under strict computational and power constraints.
+
+0175 V Conclusion
+
+0176 We presented LoRA-Edge, a structure-preserving PEFT framework for CNNs that applies TT-SVD to pre-trained convolutional layers, selectively updates only the output-side core with zero-initialization, and merges the update post-training to preserve inference efficiency. Across four HAR datasets and three CNN backbones, LoRA-Edge achieved accuracy within 4.7% of full fine-tuning while training at most 1.49% of parameters. On-device evaluation further confirmed its practicality: LoRA-Edge converged up to 3.8 [TEX: \times] ×\times faster on a Jetson Orin Nano, demonstrating both training efficiency and deployment feasibility under strict edge budgets. These results highlight that merge-and-run adaptation, aligned with the tensor structure of CNN weights, turns parameter-efficient fine-tuning into a practical mechanism for real-world on-device learning.
+
+0177 References
+
+0178 [1] J. Zhao, F. Deng, H. He, and J. Chen (2020) Local domain adaptation for cross-domain activity recognition. IEEE Transactions on Human-Machine Systems 51 (1), pp. 12–21. Cited by: §I.
+
+0179 [2] A. A. Khaked, N. Oishi, D. Roggen, and P. Lago (2023) Investigating the effect of orientation variability in deep learning-based human activity recognition. In Adjunct Proceedings of the 2023 ACM International Joint Conference on Pervasive and Ubiquitous Computing & the 2023 ACM International Symposium on Wearable Computing, pp. 480–485. Cited by: §I.
+
+0180 [3] S. Kasim and J. W. Sheppard (2023) Cross-domain similarity in domain adaptation for human activity recognition. In 2023 International Joint Conference on Neural Networks (IJCNN), pp. 1–8. Cited by: §I.
+
+0181 [4] Z. Hong, Z. Li, S. Zhong, W. Lyu, H. Wang, Y. Ding, T. He, and D. Zhang (2024) Crosshar: generalizing cross-dataset human activity recognition via hierarchical self-supervised pretraining. Proceedings of the ACM on Interactive, Mobile, Wearable and Ubiquitous Technologies 8 (2), pp. 1–26. Cited by: §I.
+
+0182 [5] X. Li, F. Song, M. Luo, K. Li, L. Chang, X. Chen, and Z. Wang (2023) : Towards collaborative and cross-domain wi-fi sensing: a case study for human activity recognition. IEEE Transactions on Mobile Computing 23 (2), pp. 1674–1688. Cited by: §I.
+
+0183 [6] J. Liu, D. Zeng, L. Li, H. Lin, and X. Tian (2024) Source-free domain adaptation for millimeter wave radar based human activity recognition. In ICASSP 2024-2024 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP), pp. 7120–7124. Cited by: §I.
+
+0184 [7] H. Kang, Q. Hu, and Q. Zhang (2024) Sf-adapter: computational-efficient source-free domain adaptation for human activity recognition. Proceedings of the ACM on Interactive, Mobile, Wearable and Ubiquitous Technologies 7 (4), pp. 1–23. Cited by: §I.
+
+0185 [8] N. Houlsby, A. Giurgiu, S. Jastrzebski, B. Morrone, Q. De Laroussilhe, A. Gesmundo, M. Attariyan, and S. Gelly (2019) Parameter-efficient transfer learning for nlp. In International conference on machine learning, pp. 2790–2799. Cited by: §I.
+
+0186 [9] E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen, et al. (2022) Lora: low-rank adaptation of large language models.. ICLR 1 (2), pp. 3. Cited by: §I, §II-A.
+
+0187 [10] E. Ben-Zaken, S. Ravfogel, and Y. Goldberg (2022) BitFit: simple parameter-efficient fine-tuning for transformer-based masked language-models. In 60th Annual Meeting of the Association for Computational Linguistics, ACL 2022, pp. 1–9. Cited by: §I.
+
+0188 [11] C. Ding, X. Cao, J. Xie, L. Fan, S. Wang, and Z. Lu (2024) LoRA-c: parameter-efficient fine-tuning of robust cnn for iot devices. arXiv preprint arXiv:2410.16954. Cited by: §I, §II-A.
+
+0189 [12] Z. Wang, W. Yan, and T. Oates (2017) Time series classification from scratch with deep neural networks: a strong baseline. In 2017 International joint conference on neural networks (IJCNN), pp. 1578–1585. Cited by: §I, §IV-A.
+
+0190 [13] K. Chen, D. Zhang, L. Yao, B. Guo, Z. Yu, and Y. Liu (2021) Deep learning for sensor-based human activity recognition: overview, challenges, and opportunities. ACM Computing Surveys (CSUR) 54 (4), pp. 1–40. Cited by: §I.
+
+0191 [14] J. Park, D. Kim, and J. Lee (2024) CALANet: cheap all-layer aggregation for human activity recognition. Advances in Neural Information Processing Systems 37, pp. 69419–69444. Cited by: §I, §IV-A.
+
+0192 [15] Y. Yang, J. Zhou, N. Wong, and Z. Zhang (2024) LoRETTA: low-rank economic tensor-train adaptation for ultra-low-parameter fine-tuning of large language models. In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pp. 3161–3176. Cited by: §I, §II-B.
+
+0193 [16] A. Anjum, M. E. Eren, I. Boureima, B. Alexandrov, and M. Bhattarai (2024) Tensor train low-rank approximation (tt-lora): democratizing ai with accelerated llms. In 2024 International Conference on Machine Learning and Applications (ICMLA), pp. 583–590. Cited by: §I, §II-B.
+
+0194 [17] I. V. Oseledets (2011) Tensor-train decomposition. SIAM Journal on Scientific Computing 33 (5), pp. 2295–2317. Cited by: §I, §II-B.
+
+0195 [18] S. Hayou, N. Ghosh, and B. Yu (2024) The impact of initialization on lora finetuning dynamics. Advances in Neural Information Processing Systems 37, pp. 117015–117040. Cited by: §II-A.
+
+0196 [19] S. Li, X. Luo, X. Tang, H. Wang, H. Chen, W. Luo, Y. Li, X. He, and R. Li (2025) Beyond zero initialization: investigating the impact of non-zero initialization on lora fine-tuning dynamics. In The Forty-Second International Conference on Machine Learning, ICML 2025, Vancouver, Canada, 13th-19th July, 2025, Cited by: §II-A.
+
+0197 [20] F. Meng, Z. Wang, and M. Zhang (2024) Pissa: principal singular values and singular vectors adaptation of large language models. Advances in Neural Information Processing Systems 37, pp. 121038–121072. Cited by: §II-A, §II-B, §III-C2.
+
+0198 [21] J. Zhu, K. Greenewald, K. Nadjahi, H. S. De Ocáriz Borde, R. B. Gabrielsson, L. Choshen, M. Ghassemi, M. Yurochkin, and J. Solomon (2024) Asymmetry in low-rank adapters of foundation models. In Proceedings of the 41st International Conference on Machine Learning, pp. 62369–62385. Cited by: §II-B, §III-C2.
+
+0199 [22] R. Chavarriaga, H. Sagha, A. Calatroni, S. T. Digumarti, G. Tröster, J. d. R. Millán, and D. Roggen (2013) The opportunity challenge: a benchmark database for on-body sensor-based activity recognition. Pattern Recognition Letters 34 (15), pp. 2033–2042. Cited by: TABLE I.
+
+0200 [23] B. Barshan and M. C. Yüksek (2014) Recognizing daily and sports activities in two open source machine learning environments using body-worn sensor units. The Computer Journal 57 (11), pp. 1649–1667. Cited by: TABLE I.
+
+0201 [24] T. Sztyler and H. Stuckenschmidt (2016) On-body localization of wearable devices: an investigation of position-aware activity recognition. In 2016 IEEE international conference on pervasive computing and communications (PerCom), pp. 1–9. Cited by: TABLE I.
+
+0202 [25] O. Baños, M. Damas, H. Pomares, I. Rojas, M. A. Tóth, and O. Amft (2012) A benchmark dataset to evaluate sensor displacement in activity recognition. In Proceedings of the 2012 ACM Conference on Ubiquitous Computing, pp. 1026–1035. Cited by: TABLE I.
+
+0203 [26] A. G. Howard, M. Zhu, B. Chen, D. Kalenichenko, W. Wang, T. Weyand, M. Andreetto, and H. Adam (2017) Mobilenets: efficient convolutional neural networks for mobile vision applications. arXiv preprint arXiv:1704.04861. Cited by: §IV-A.
+
+0204 [27] D. P. Kingma and J. Ba (2014) Adam: a method for stochastic optimization. arXiv preprint arXiv:1412.6980. Cited by: §IV-A.
+
+0205 [28] O. Honovich, T. Scialom, O. Levy, and T. Schick (2023) Unnatural instructions: tuning language models with (almost) no human labor. In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp. 14409–14428. Cited by: §IV-D.
+
+0206 [29] K. Liu, B. Price, J. Kuen, Y. Fan, Z. Wei, L. Figueroa, K. Geras, and C. Fernandez-Granda (2024) Uncertainty-aware fine-tuning of segmentation foundation models. Advances in Neural Information Processing Systems 37, pp. 53317–53389. Cited by: §IV-D.
+
+0207 [30] S. Gupta, Y. Nandwani, A. Yehudai, D. Khandelwal, D. Raghu, and S. Joshi (2025) Selective self-to-supervised fine-tuning for generalization in large language models. In Findings of the Association for Computational Linguistics: NAACL 2025, pp. 6240–6249. Cited by: §IV-D.
+
+0208 [31] H. Cai, C. Gan, L. Zhu, and S. Han (2020) Tinytl: reduce activations, not trainable parameters for efficient on-device learning. arXiv preprint arXiv:2007.11622. Cited by: §IV-D.
+
+0209 [32] Nvidia (Accessed 13 09. 2025) . Note: https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-orin/nano-super-developer-kit Cited by: §IV-F.
+
+0210 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0211 Instructions for reporting errors
+
+0212 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0213 Click the "Report Issue" ( ) button, located in the page header.
+
+0214 Tip: You can select the relevant text first, to include it in your report.
+
+0215 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0216 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0217 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

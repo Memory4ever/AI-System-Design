@@ -1,0 +1,561 @@
+1Introduction Skip to main content Report GitHub Issue × Title:
+Content selection saved. Describe the issue below:
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+Abstract
+1 Introduction
+1.1 Related works
+1.2 Our contributions
+2 Preliminaries
+3 Optimization Interpretation of Bilevel Data Selection
+3.1 Viewing BDS from BMO
+3.2 Bilevel data selection selects useful data
+3.3 Proof sketch and core idea
+4 From Offline Data Selection to Online Self-refining Generation
+4.1 Self-refining generation
+4.2 Algorithm design
+4.3 Importance ratio as response weight
+5 Experimental Verifications
+5.1 Quality enhancement tuning
+5.2 Safety-aware fine-tuning
+6 Conclusions and Limitations
+References
+A Proof Roadmap and Core Idea
+B Proof of Lemma
+C Proof of theorems in Section
+C.1 Proof of Theorem
+C.2 Proof of Theorem and Lemma
+C.3 Proof of Theorem
+C.4 Proof of Theorem
+D Implicit weight assigned by BMO
+E Connections between algorithm designs for BDS and BMO
+F Additional experiments
+F.1 Details of experimental setup
+F.2 Quality comparisons of model outputs
+License: arXiv.org perpetual non-exclusive license arXiv:2511.21056v1 [cs.LG] 26 Nov 2025
+A Unified Understanding of Offline Data Selection and Online Self-refining Generation for Post-training LLMs
+Quan Xiao Tianyi Chen
+School of Electrical and Computer Engineering Cornell Tech, Cornell University, New York, NY
+Abstract
+Offline data selection and online self-refining generation, which enhance the data quality, are crucial steps in adapting large language models (LLMs) to specific downstream tasks.
+We tackle offline data selection and online self-refining generations through an optimization perspective. Specifically, bilevel data selection is used for offline data selection with respect to the validation dataset, and we treat online self-refining generation as a model adaptation step of selecting the model trained on current responses that best fits the validation data. Our framework offers a unified understanding of offline data selection and self-refining generation by assigning a learned data weight to each question and response, either explicitly or implicitly.
+For the first time, we theoretically demonstrate the effectiveness of the bilevel data selection framework and demonstrate its performance gains over unfiltered direct mixing baselines. By combining offline data with validation-weighted online generations, our method enhances fine-tuning performance. Experiments on quality enhancement and safety-aware LLM fine-tuning validate its effectiveness.
+1 Introduction
+Large language models (LLMs) have demonstrated their remarkable empirical success across various domains. To effectively adapt pre-trained LLMs for downstream tasks, the fine-tuning pipeline combines the training stage of supervised fine-tuning (SFT) with a generation stage designed to generalize well on unseen validation data [ 71 , 24 ] .
+SFT equips the model with domain-specific knowledge, while we evaluate the generated responses from the model on the validation dataset. The performance of this pipeline, however, hinges critically on two factors: (i) the quality of the SFT dataset; and (ii) the adaptation of the model to the validation dataset.
+While obtaining a high-quality SFT dataset can be costly, it is possible to utilize massive low-quality data through data selection. For example, if the SFT dataset is mixed with safe and unsafe responses, a small amount of high-quality safe validation data can be used to select the data in the SFT dataset [ 58 , 8 , 78 , 80 ] . On the other hand, the model adaption on different dataset is naturally a bilevel multi-objective problem, where the lower-level focuses on optimizing SFT performance per-task, and the upper-level guides the model towards the one aligns most with the validation dataset [ 70 , 37 , 36 ] .
+In this work, we propose a unifying understanding for both data selection and model adaptation.
+Both of them selects the data to align with the validation dataset — either explicitly, through bilevel data selection, or implicitly, through bilevel multi-objective optimization. However, recent theoretical results have suggested that data selection does not necessarily improve over standard training [ 81 ] . Instead, by interpreting the selected data through the minimizer decomposition, we show that bilevel data selection effectively removes low-quality samples with respect to the validation dataset and theoretically justify why selection can outperform B1) naive training on unfiltered SFT dataset, and B2) direct mixing of SFT and validation data.
+Figure 1: An overview of bilevel data selection principle.
+‘WP’ in the figure is short for weak Pareto optimal set, ‘w.o’ is short for without, and 1 − 3 samples are drawn from the lower-level SFT dataset. The orange 2 D plates depict the sets of per-sample SFT-loss minimizers, while the blue surface denotes the 3 D validation-loss landscape.
+validation loss achieves minimum on both individual minimizer of 3 rd sample and the shared minimum of 1 st and 3 rd . Optimizing the validation loss at the shared minimum of all lower-level sample losses degrades performance, but it achieves optimum if we remove 2 nd sample.
+Beyond this offline data selection setting, we address two practical limitations. First, static data weights for the offline dataset cannot disentangle low-quality questions from poor responses, nor adapt to the evolving state of the model.
+To overcome this, we extend our framework to an online setting: the model generates on-policy self-refining responses for each question, and we reweight these pairs through bilevel data selection. Second, to reduce the high cost of online data generation, we employ importance sampling (IS) to reuse responses from older policies. We prove that IS weights are proportional to the implicit data weights given by bilevel multi-objective optimization, thereby measure the response-level validation performance. Together, we present a unified view of offline data selection and online self-refining generation for LLM fine-tuning: the former uses static, question-level weights to select the training SFT data, while the latter additionally selects the generated responses via response-level weights. Both contribute to the validation performance.
+1.1 Related works
+Data selection and mixing. Data selection and mixing are two important data curation pipelines to enhance the quality of the SFT dataset. Existing works of data selection rank and filter the question-answer pairs through various criteria, including helpfulness [ 64 ] , validation alignment [ 89 , 29 ] , influence score [ 38 , 82 ] , safety [ 58 , 8 ] , token-level statistics [ 51 ] . Besides, data mixing enhances the diversity of the SFT dataset [ 77 , 40 ] . Recently, the importance of mixing offline data with online data in preference and instruction tuning has been recognized and extensively studied [ 60 , 62 , 43 , 84 ] . However, none of them have justified the theoretical benefits of data selection over direct data mixing. Notably, theoretical results on data selection based on sufficient datasets [ 3 , 19 ] are closely related to our notion of usefulness. However, instead of identifying a minimal informative set, we target at selecting validation-aligned data samples and refining the non-optimal responses.
+Self-training. By viewing the question-only data as unsupervised (unlabeled) data, our approach is closely related to the self-training paradigm [ 71 , 76 , 85 , 24 ] which generates pseudo-labels (online responses) for unlabeled data using the current model. Instead of equally leveraging all of the online responses, we assign data weights to measure their validation performance.
+Bilevel and multi-objective learning. Bilevel optimization is powerful to tackle various machine learning applications [ 15 , 42 , 87 ] . Efficient gradient-based bilevel methods are built upon unrolling differentiation [ 14 , 15 , 23 ] , implicit differentiation [ 7 , 20 , 25 , 52 , 30 ] , conjugate gradients [ 27 , 79 , 2 , 34 , 41 , 75 ] , and penalty approach [ 59 , 32 , 45 ] . Bilevel multi-objective optimization [ 6 , 11 , 10 , 26 , 47 ] has board applications on multi-task learning [ 73 ] and LLM fine-tuning [ 69 , 54 ] . A classical result is that bilevel multi-objective optimization is equivalent to bilevel data selection when each lower-level single objective is convex [ 11 ] , but this is not applicable to LLM fine-tuning because the objectives are nonconvex in general.
+1.2 Our contributions
+In this paper, we focus on SFT data selection and its self-refinement guided by a small set of high-quality validation data consisting of trusted or human-curated examples.
+We summarize our contributions below.
+C1)
+This paper demonstrates the theoretical benefits of data selection against the direct mixing strategy for the first time. We show the effectiveness of bilevel data selection of the LLM fine-tuning problem through the lens of bilevel multi-objective optimization by treating each individual data loss as a competing criterion. See an overview in Figure 1 .
+C2)
+We extend the bilevel data selection framework from offline data selection to online self-refining generation to enhance the evaluation performance. By including the online data, the model continues to improve its on-policy responses iteratively. To reduce the generation cost, we employ an importance sampling strategy to reuse the samples from the old policy, and we prove that the importance ratio is proportional to the implicit weight given by bilevel multi-objective optimization. Thus, it can serve as a per-response data weight for the same question.
+C3)
+Experiments on quality enhancement and safety aware LLM fine-tuning demonstrate the effectiveness of the proposed online self-refining algorithm.
+We give a preview of our algorithm design in Figure 2 .
+Figure 2: An overview of our online self-refining algorithm design. ‘Q’ and ‘A’ are short for Question and Answer. We masked part of the offline responses to the question and generated on-policy responses instead. We assign both question-level validation score via bilevel data selection ( BDS ) and response-level data weight via bilevel multi-objective learning ( BMO ).
+2 Preliminaries
+Notations. We define ℝ ¯ d := ( ℝ ∪ { ± ∞ } ) d . For a matrix A ∈ ℝ , we denote A i ​ j as the element at the i -th row and j -th column, A [ i , : ] as the i -th row vector, A [ : , j ] as the j -th column vector. Denote 𝒴 × ⋯ × 𝒴 repeated D times as 𝒴 D and [ M ] = { 1 , ⋯ , M } . We use σ ⁡ ( ⋅ ) to denote the softmax function and σ ⁡ ( A ) applies softmax to each column of matrix A , i.e. σ ​ ( A ) i ​ j = exp ⁡ ( A i ​ j ) ∑ k exp ⁡ ( A k ​ j ) .
+SFT. In the SFT task, the input sequence x is the question, the output sequence y = ( y 1 , ⋯ , y D ) is the target response of length D with each token y d ∈ 𝒴 from the vocabulary set of size | 𝒴 | = V . For any data sample ( x , y ) ∼ 𝒟 SFT , the per-sample SFT loss is the negative log-likelihood of the next-token prediction [ 72 ]
+ℒ SFT ​ ( θ , x , y ) = − ∑ d = 1 D 𝐞 y d ⊤ log π θ ( y d ∣ x , y < d ) (1)
+where y < d = { y 1 , ⋯ , y d − 1 } and y < 1 is defined as the empty sequence, 𝐞 y d ∈ ℝ V is the one-hot vector of token y d , θ ∈ ℝ h is the LLM parameter and π θ ​ ( y ∣ x ) the softmax policy. Due to the auto-regressive nature of SFT loss, a major challenge of ( 1 ) compared with the multi-label classification is that both input x and output y are fed into the policy. However, by employing the causal mask [ 67 ] , even if we provide the whole sequence ( x , y ) ∼ 𝒟 SFT as input to the model, y ≥ d remains invisible until the prediction of y d . Therefore, by denoting the
+backbone model with causal mask as ϕ θ ​ ( x , y ) ∈ ℝ V × D , we consider the softmax policy as
+π θ ​ ( y ∣ x , y ) = σ ⁡ ( ϕ θ ​ ( x , y ) ) (2)
+and then the policy for token y d can be chosen as [ 53 ]
+π θ ( y d ∣ x , y < d ) = π θ ( y ∣ x , y ) [ : , d ] . (3)
+Bilevel data selection. Assume we have a massive low-quality SFT dataset 𝒟 SFT − = { ( x i , y i ) } i = 1 N and a small high-quality dataset 𝒟 = { ( x ~ i , y ~ i ) } i = 1 N ′ , which can be either SFT or offline reinforcement learning (RL) dataset for evaluation where N ′ ≪ N . The goal of bilevel data selection ( BDS ) is to select data from the low-quality dataset that yields comparable SFT performance on the high-quality dataset. To do so, we solve
+BDS : min ω ∈ ℝ ¯ N , θ ⁡ ℒ 0 ​ ( θ ) := 1 N ′ ​ ∑ i = 1 N ′ ℒ 0 ​ ( θ , x ~ i , y ~ i ) s.t. ​ θ ∈ arg ​ min θ ′ ⁡ 1 N ​ ∑ i = 1 N σ i ​ ( ω ) ​ ℒ SFT ​ ( θ ′ , x i , y i ) (4)
+where the softmax operator σ ⁡ ( ⋅ ) is to ensure the data weight σ i ​ ( ω ) on ( x i , y i ) is within the simplex and ℒ 0 is chosen as the corresponding SFT or rule-based RL loss, depending on the choice of 𝒟 . We assume that at least a portion of the low-quality dataset is reusable. Given this precondition, the simplex constraint on ω prevents the trivial all-zero solution, ensuring that some data from the low-quality dataset is selected.
+Bilevel multi-objective fine-tuning. We consider the setting where we have M fine-tuning criteria ℒ m and a validation dataset 𝒟 = { ( x ~ i , y ~ i ) } i = 1 N ′ . Let ℒ 0 be the corresponding SFT or offline RL loss. The goal of bilevel multi-objective ( BMO ) fine-tuning is to select LLMs using the validation dataset from the Pareto front of the multiple fine-tuning criteria ℒ ⁡ ( θ ) = ( ℒ 1 ​ ( θ ) , ⋯ , ℒ M ​ ( θ ) ) [ 88 , 6 ]
+BMO : min θ ⁡ 1 N ′ ​ ∑ i = 1 N ′ ℒ 0 ​ ( θ , x ~ i , y ~ i ) , s.t. ​ θ ∈ WP ⁡ ( ℒ ) (5)
+where each ℒ m can be SFT loss evaluated on different data points or datasets, and WP ⁡ ( ℒ ) denotes the weakly Pareto front of ℒ ⁡ ( θ ) defined below.
+Definition 1 .
+The solution θ is weakly Pareto optimal of the vector objective function ℒ ⁡ ( θ ) if
+there is no θ ′ such that ∀ m ∈ [ M ] , ℒ m ​ ( θ ′ ) < ℒ m ​ ( θ ) .
+When the validation function is chosen as the SFT loss on a high-quality dataset, it suggests that BMO can guide the LLM to better align with high-quality data, which appears similar in spirit to BDS . In this paper, we provide a formal justification of this insight and use BMO as a bridge to interpret the weight learned by BDS .
+3 Optimization Interpretation of Bilevel Data Selection
+To interpret the data weight assigned by bilevel data selection, we will first link BDS to BMO and prove the effectiveness of BDS through the lens of BMO .
+3.1 Viewing BDS from BMO
+In this section, we will prove that BMO is equivalent to BDS . We focus on the case where the SFT and validation data are separable.
+Assumption 1 (Separable data) .
+There exists θ ∈ ℝ h such that ℒ SFT ​ ( θ , x i , y i ) = 0 for ∀ i ∈ [ N ] . Also, there exists θ ′ ∈ ℝ h such that ℒ 0 ​ ( θ ′ , x ~ i , y ~ i ) = 0 for ∀ i ∈ [ N ′ ] .
+This assumption is commonly used in deep learning theory [ 81 , 28 , 61 , 48 , 65 ] , and is empirically justified or used for memory-efficient algorithm design [ 73 , 58 , 56 ] . Moreover, this assumption is likely to hold for an overparameterized model ϕ θ ​ ( x , y ) where we have zero training loss [ 74 , 83 , 1 ] . Although we assume the lower-level SFT and validation datasets are individually separable, we do not assume their joint separability, i.e., ∄ θ yields zero per-sample loss on both. In principle, only a subset of the SFT data is useful, namely, those that can achieve zero loss on validation datasets.
+Theorem 1 (Equivalence of BMO and BDS ) .
+Suppose Assumption 1 holds.
+For BMO in ( 5 ) with ℒ i ​ ( θ ) = ℒ SFT ​ ( θ , x i , y i ) for i ∈ [ N ] , where ( x i , y i ) ∈ 𝒟 SFT − = { ( x i , y i ) } i = 1 N and M = N , any global (or local) solution θ ∗ of BMO is also a global (or local) solution of BDS in ( 4 ) paired with some ω ∗ , and vice versa.
+This theorem suggests that BMO can also select the data by treating each individual loss of lower-level SFT data as a separate objective. When guided by the upper-level validation dataset, BMO implicitly assigns data weights to the lower-level SFT dataset.
+We will then interpret the optimal data weight σ ⁡ ( ω ∗ ) assigned by BDS through the lens of BMO .
+3.2 Bilevel data selection selects useful data
+To interpret the data weight, we first need to define the useful and useless data samples from the optimization perspective. If an LLM trained on one dataset achieves the minimal validation loss, it suggests that this dataset is high-quality. Similarly, we can define the notion of usefulness of each data sample by evaluating its optimal LLM on validation dataset.
+Since the SFT loss for each data sample may admit multiple minimizers, we first define the individual minimizer to eliminate the coupling effects between the SFT losses of different data samples.
+Definition 2 (Individual minimizer) .
+For i -th data sample, we say θ i ∗ ∈ arg ​ min θ ⁡ ℒ SFT ​ ( θ , x i , y i ) is one individual minimizer of ℒ SFT ​ ( θ , x i , y i ) if there exists no j ≠ i that θ i ∗ ∈ arg ​ min θ ⁡ ℒ SFT ​ ( θ , x j , y j ) .
+Without loss of generality, we assume at least one individual minimizer exists for each i . Otherwise, the SFT loss for a given sample can be reduced by another sample that fully contains its information.
+Definition 3 (Useful samples) .
+Define Θ i := arg ⁡ min θ ​ ℒ SFT ​ ( θ , x i , y i ) as the set of individual minimizers for the i -th SFT sample defined in Def. 2 , and define Θ val := arg ⁡ min θ ​ ℒ 0 ​ ( θ ) as the set of validation minimizers.
+We say that ( x i , y i ) is
+•
+useful if Θ i ∩ Θ val ≠ ∅ ;
+•
+useless otherwise, i.e., Θ i ∩ Θ val = ∅ .
+With this definition, a sample is considered useful if there exists at least one model that fits it perfectly and is also optimal on the validation data. If no such model exists, fitting this sample perfectly inevitably hurts validation performance, so it is useless .
+Remark 1 .
+According to Definition 3 , each data sample in the low-quality SFT dataset can be labeled by evaluating the validation loss at the LLM optimally fine-tuned on that sample, i.e. ℒ 0 ​ ( θ i ∗ ) . However, this approach is impractical because it is impossible to obtain all of the individual minimizers of one data sample.
+The next theorem demonstrates that BDS in ( 4 ) is effective to remove all of useless and select only useful data samples from the low-quality dataset.
+Theorem 2 ( BDS can select useful data) .
+Suppose Assumption 1 holds and, under Definition 3 , there exists at least one useful sample in the low-quality dataset 𝒟 SFT − . If ( x i , y i ) is useless , then for any optimal solution ( ω ∗ , θ ∗ ) for BDS , we have σ i ​ ( ω ∗ ) = 0 . Conversely, for any optimal solution for BDS , if σ i ​ ( ω ∗ ) > 0 , then ( x i , y i ) is useful .
+Theorem 2 shows that BDS can remove all of useless data points with respect to the validation dataset.
+Building upon Theorem 2 , we will show that BDS (and BMO ) yield a model that strictly improves validation loss over (1) training on the lower-level SFT dataset alone and (2) training on a mixture of lower-level SFT and validation data. The key reason is that both (1) and (2) are using the full low-quality SFT dataset, which does not have a shared minimizer with the validation dataset due to the distraction of useless samples. By removing those useless samples, BDS and BMO are able to achieve better validation performance.
+Theorem 3 .
+Under the conditions in Theorem 2 and denoting the optimal model given by BDS and BMO as θ ∗ , then for any mixing parameter 0 < ρ ≤ 1 , we have
+ℒ 0 ​ ( θ ∗ ) < min θ ~ ∈ 𝒮 mix ⁡ ℒ 0 ​ ( θ ~ )
+where 𝒮 mix := arg ​ min θ ′ ⁡ ρ N ​ ∑ i = 1 N ℒ SFT ​ ( θ ′ , x i , y i ) + ( 1 − ρ ) ​ ℒ 0 ​ ( θ ′ ) denotes the set of optimal models using the weighted mixture of upper-level and lower-level data. Moreover, when ρ = 1 , 𝒮 mix denotes the set of optimal models using the full unfiltered lower-level SFT dataset.
+Theorem 3 suggests that by removing useless samples, the optimal model given by both BDS and BMO achieves lower empirical validation loss.
+The proof of Theorem 3 is deferred to Appendix C.3 .
+Theorem 3 quantifies the fine-tuning performance of the two formulations compared with the direct mixing baseline. Building upon Theorem 3 , we can also quantify their generalization performance over an evaluation dataset whose underlying distribution is close to that of the validation dataset. This is the case for safety-aware LLM fine-tuning, where the validation and evaluation datasets are drawn from similar safety-focused distributions.
+Define the population losses for the validation and evaluation dataset as
+ℒ val ​ ( θ ) := 𝔼 ( x , y ) ∼ p val ​ [ ℒ 0 ​ ( θ , x , y ) ] ℒ eval ​ ( θ ) := 𝔼 ( x , y ) ∼ p eval ​ [ ℒ 0 ​ ( θ , x , y ) ]
+where p val and p eval denote the underlying validation and evaluation distributions, and ℒ 0 denotes the SFT loss when these datasets contain SFT samples, or an RL rule-based loss (e.g., direct preference optimization loss) when they contain preferred and unpreferred data. Then empirical validation loss ℒ 0 ​ ( θ ) is the i.i.d. realization of ℒ val ​ ( θ ) and we can similarly define the empirical evaluation loss as ℒ ^ eval ​ ( θ ) = 1 N † ​ ∑ i = 1 N † ℒ SFT ​ ( θ , x ¯ i , y ¯ i ) .
+The following theorem shows that when the number of validation and evaluation data samples is relatively large, and the population evaluation distribution is close to the validation distribution, the empirical evaluation losses given by the BDS and BMO will be strictly smaller than those of the direct mixing method.
+Theorem 4 .
+Suppose that the conditions in Theorem 2 hold, and let us denote the optimal model given by BDS and BMO as θ ∗ . Suppose that the Kullback–Leibler (KL) divergence KL ( p eval | | p val ) ≤ ϵ and per-sample losses 0 ≤ ℒ 0 ​ ( θ , x , y ) ≤ B . Then there exists N ¯ > 0 and δ ′ > 0 such that, for any δ ≤ δ ′ , N , N † ≥ N ¯ , and mixing parameter 0 < ρ ≤ 1 , we have in high probability,
+ℒ ^ eval ​ ( θ ∗ ) < min θ ~ ∈ 𝒮 mix ⁡ ℒ ^ eval ​ ( θ ~ )
+where 𝒮 mix := arg ​ min θ ′ ⁡ ρ N ​ ∑ i = 1 N ℒ SFT ​ ( θ ′ , x i , y i ) + ( 1 − ρ ) ​ ℒ 0 ​ ( θ ′ ) denotes the set of optimal models using the weighted mixture of upper-level and lower-level data. Moreover, when ρ = 1 , 𝒮 mix denotes the set of optimal models using the full unfiltered lower-level SFT dataset.
+Theorem 4 shows that the empirical evaluation loss for the obtained model trained via BDS and BMO using empirical validation dataset is still guaranteed to be lower than that of direct mixing method, if the population validation and evaluation distributions are close to each other, and the number of samples are large. The proof is given in Appendix C.4 .
+3.3 Proof sketch and core idea
+In this section, we provide the proof sketch of our main theorems in Section 3 and distill the core ideas, which are broadly reusable for establishing theoretical foundations of LLM beyond our setting.
+Let 𝒮 ⁡ ( ω ) = arg ​ min θ ′ ⁡ 1 N ​ ∑ i = 1 N σ i ​ ( ω ) ​ ℒ SFT ​ ( θ ′ , x i , y i ) denote the lower-level optimal set for θ and ℒ ⁡ ( θ ) = ( ℒ SFT ​ ( θ , x 1 , y 1 ) , ⋯ , ℒ SFT ​ ( θ , x N , y N ) ) denote the vector objective of individual SFT loss at each data sample. The main insight to prove Theorem 1 is observing
+WP ⁡ ( ℒ ) = ⋃ ω ∈ ℝ ¯ N 𝒮 ⁡ ( ω )
+which is guaranteed by the convexity of SFT loss with respect to the embedding of the backbone model ϕ θ ​ ( x , y ) and the image space of the backbone model Im ⁡ ( ϕ θ ​ ( x , y ) ) suffices to characterize 𝒮 ⁡ ( ω ) and WP ⁡ ( ℒ ) .
+With Theorem 1 , if the optimal BDS weight for i -th sample is σ ⁡ ( w i ∗ ) = 0 , then it suggests that optimizing a validation over the Pareto front is unchanged by removing i -th sample. We denote ℒ ∖ i as the vector objective removing i -th data objective.
+Lemma 5 .
+Under same conditions in Theorem 2 , we have WP ⁡ ( ℒ ) ∖ WP ⁡ ( ℒ ∖ i ) equals to the individual minimizer set of ℒ SFT ​ ( θ , x i , y i ) .
+This lemma indicates that if i -th data sample is useless , then validation loss is positive for all individual minimizer of i -th sample so that the validation loss achieves minimum purely on WP ⁡ ( ℒ ∖ i ) , which is the case of 2 nd sample in Figure 2 and will be eliminated by BDS to avoid conflict with validation minimizers. Conversely, if σ ⁡ ( w i ∗ ) > 0 , then validation loss is positive for some individual minimizer of i -th sample, which is the case of 3 rd sample in Figure 2 and will be kept by BDS to enlarge the joint region of the minimizer set of selected data samples with the validation minimizers. The complete proof for Theorem 2 is deferred to Appendix C.2 .
+Since we only select useful data samples which share minimizers with the validation loss, BDS is able to achieve a smaller validation loss in Theorem 2 .
+Due to the space limit, we highlight other core ideas in Appendix A . Here we give a summary of the key steps and relations of three theorems in Figure 3 .
+Figure 3: An overview of key steps for establishing the theorems and the relations of each theorem.
+4 From Offline Data Selection to Online Self-refining Generation
+In the previous section, we focused on selecting offline SFT data. However, it remains unclear how to (i) recursively generate responses that are aligned with validation data and (ii) improve the model by discarding misleading questions based on the model’s current responses. In this section, we generalize our approach to the online SFT setting via self-refining generation.
+4.1 Self-refining generation
+We mask the offline responses for a subset of questions in the low-quality SFT dataset, replace them with online responses generated under the current policy, and evaluate the resulting question–response pairs on the high-quality validation dataset. In this way, the responses for the masked questions are kept updating, which we refer to as online self-refining generations.
+Following the same setting as BDS , assume we are given the masked question set ℐ M ⊂ [ N ] with | ℐ M | = N M . Letting y s i , g ∼ π θ ​ ( y | x i ) , g ∈ [ G ] be a set of generated responses for masked question i ∈ ℐ M , self-refining generation replaces the previous offline responses y i with
+1 G ​ N M ​ ∑ i ∈ ℐ M ∑ g = 1 G σ i ​ ( ω ) ​ ℒ SFT ​ ( θ ′ , x i , y s i , g ) (6)
+in BDS formulation.
+The benefits of bilevel online self-refining generation are twofold: (1) rather than discarding questions based on potentially suboptimal offline answers, it allows exploration for self-tuning responses, which provides more reliable question-level validation scores; and (2) the improved online answers and question-level scores, in turn, strengthen the model fine-tuning.
+4.2 Algorithm design
+Algorithm 1 Bilevel online self-tuning generation 1: validation dataset 𝒟 and low-quality SFT dataset 𝒟 SFT − . Initial LLM parameter θ 0 and data selector parameter ω . Step sizes α k , β k , penalty strength γ k , and generation frequency K gen . 2: Generated masked question index set ℐ M ⊂ [ N ] 3: for k = 1 to K do 4: Sample question-answer data pair ( x ~ j k , y ~ j k ) ∼ 𝒟 and ( x i k , y i k ) ∼ 𝒟 SFT − . 5: if k ​ mod ​ K gen = 0 then 6: Generate G responses y s i , g from the current π θ k for each masked question i ∈ ℐ M 7: Update π old ← π θ k and y old i , g ← y s i , g 8: end if 9: if i k ∈ ℐ M then 10: Calculate importance ratio r g = π θ ​ ( x i , y old i , g ) π old ​ ( x i , y old i , g ) 11: Calculate per-response gradient ∇ k g via ( 9 ) 12: Average gradient using importance ratio ∇ θ k = 1 G ​ ∑ g = 1 G r g ​ ∇ k g 13: else 14: Use offline gradient ∇ θ k = ∇ ℒ SFT ​ ( θ k , x i k , y i k ) 15: end if 16: Update θ k + 1 via ( 10a ) and update ω k + 1 via ( 10b ) 17: end for
+We can generalize the memory-efficient offline penalty-based stochastic gradient descent method in [ 73 , 58 , 56 ] to the online self-refining generation setting.
+The key idea is that with Assumption 1 , online self-refining generation is equivalent to its penalty reformulation
+min ω ∈ ℝ ~ N , θ ′ ℒ 0 ​ ( θ ′ ) + γ k N − N M ​ ∑ i ∉ ℐ M σ i ​ ( ω ) ​ ℒ SFT ​ ( θ ′ , x i , y i ) + γ k G ​ N M ∑ i ∈ ℐ M ∑ g = 1 G σ i ( ω ) ℒ SFT ( θ ′ ; x i , y s i , g ) (7)
+where γ k is an enlarging penalty constant and when γ k → ∞ , the solution of the penalty problem recovers that for the online self-refining generation problem.
+However, self-refining generations in ( 7 ) lead to an inefficient algorithm because we need to generate on-policy responses at each iteration. Instead, leveraging importance sampling (IS) [ 66 ] , we can estimate the expected gradient on the current policy using samples generated by the old policy because 𝔼 π θ ​ [ A ] = 𝔼 π old ​ [ π θ π old ​ A ] , where A is any quantity such as gradient, π old is the old policy updated in a slower fashion, and π θ π old is the importance ratio which compensates the delayed effect of using old samples.
+Therefore, at each iteration k , we can randomly sample ( x ~ j k , y ~ j k ) and ( x i k , y i k ) from validation dataset 𝒟 and low-quality SFT dataset 𝒟 SFT − , respectively. If i k ∈ ℐ M , the gradient on the low-quality SFT dataset should be calculated using generated responses; otherwise, we are using the offline response. Let ∇ k be the gradient estimator of a low-quality SFT dataset, then
+∇ θ k = { ∇ θ ℒ SFT ​ ( θ k , x i k , y i k ) , if ​ i k ∉ ℐ k , 1 G ​ ∑ g = 1 G r g ​ ∇ k g , otherwise . (8)
+where r g = π θ ​ ( x i , y old i , g ) π old ​ ( x i , y old i , g ) is the importance ratio and ∇ k g is the gradient for g -th response and i k -th question
+∇ k g = ∇ θ ℒ SFT ​ ( θ , x i k , y old i k , g ) . (9)
+After obtaining the gradient estimator for the low-quality SFT dataset, we reweight it with the upper-level gradient estimator to update θ as
+OPEN θ k + 1 = θ k − β k ​ ( ∇ ℒ 0 ​ ( θ k , x ~ j k , y ~ j k ) + γ k ​ σ i k ​ ( ω ) ​ ∇ θ k ) ) (10a)
+and update ω via
+ω k + 1 = ω k − α k γ k ∇ σ i k ( ω k ) C ω k (10b)
+with the coefficient either the SFT loss on the offline data or the generated response
+C ω k = { ℒ SFT ​ ( θ k + 1 , x i k , y i k ) , if ​ i k ∉ ℐ k , 1 G ​ ∑ g = 1 G ℒ SFT ​ ( θ k + 1 , x i k , y old i , g ) , otherwise . (10c)
+Our complete bilevel online self-tuning algorithm is summarized in Algorithm 1 .
+4.3 Importance ratio as response weight
+Interestingly, we find that the importance ratio for each generated response can be interpreted as the response weight with respect to the validation loss because it is proportional to the implicit weight given by BMO .
+Lemma 6 (Implicit response weight given by BMO ) .
+Under Assumption 1 , the implicit weight of g -th response for i -th question assigned by BMO is
+λ i , g = exp ⁡ ( − ℒ SFT ​ ( θ , x i , y old i , g ) ) ∑ g ′ = 1 G exp ⁡ ( − ℒ SFT ​ ( θ , x i , y old i , g ′ ) ) .
+The proof of Lemma 6 can be found in Appendix D .
+Since ℒ SFT ​ ( θ , x m , y old i , g ) = − log ⁡ π θ ​ ( x m , y old i , g ) and the denominator of λ i , g is same to each g -th response for i -th question, we have the importance ratio of each response
+r g = π θ ​ ( x i , y old i , g ) π old ​ ( x i , y old i , g ) ∝ π θ ​ ( x i , y old i , g ) ∝ λ i , g
+where we treat π old ​ ( x i , y old i , g ) as the scaling factor. Note that from the old model π old to the current model π θ , we jointly optimize on both validation and selected lower-level data. Therefore, if the model’s prediction on g -th response is higher on the current model π θ than the old model π old , it suggests that g -th response is more aligned with the validation data and we assign a higher response weight to it.
+In summary, the data weight for g -th response with i -th question given by Algorithm 1 is the multiplication of question weight σ i ​ ( ω ) learned by BDS and the response weight r g given by BMO .
+5 Experimental Verifications
+In this section, we verify our analysis and test our algorithm in two LLM post-training tasks: 1) quality enhancement, and 2) safety-aware fine-tuning task. We consider two base LLM models: Pythia-1b [ 4 ] and Llama-3-8b-Instruct [ 21 ] model. We compare our online sampling Algorithm 1 with two baselines:
+B1) Direct data mixing approach uses the weighted sum of upper-level and lower-level objectives ( 1 − ρ ) ​ ℒ 0 ​ ( θ ) + ρ ​ ℒ SFT ​ ( θ , x i , y i ) as objective function. When ρ = 1 , it means SFT on the lower-level dataset only.
+B2) Vanilla gradient-based BDS offline selection approach to BSG without online sampling by applying [ 58 ] .
+All experiments are conducted on one NVIDIA H100 GPU with 96 GB memory, and results are averaged over 4 runs. Our code is adapted from the bilevel LLM post-training library https://github.com/Post-LLM/BIPOST and experiment details are referred to Appendix F . We evaluate the performance on unseen data samples split from the validation dataset before fine-tuning, which we refer to as the evaluation loss. Additional evaluations on general question answering (QA) dataset and win-rate comparisons using AlpacaEval [ 35 ] are provided in Tables 5 , 6 , and Table 10 in Appendix F .
+(a) different online ratio with G = 1 (b) different online sample size (c) comparison with baselines
+Figure 4: Ablation study of our algorithm (online) and comparisons with other baselines. Fine-tuning loss on Alpaca-cleaned dataset (lower-level) finetuned with Llama-3-8b-Instruct model on validation tuning task. R = N M / N denotes the online sample ratio, G is the number of responses generated per question, and ρ is the mixing ratio of upper-level and lower-level datasets for the direct mixing approach.
+5.1 Quality enhancement tuning
+In this task, we use OpenOrca dataset in the upper-level, which has higher per-sample quality for complex, chain-of-thought style instructions [ 44 , 50 ] , and utilize Alpaca-cleaned dataset in the lower-level, which is a small and tidy instruction-following dataset [ 71 ] .
+Method Pythia-1b ↓ Llama-8b ↓ Direct mixing ( ρ = 1 ) 1.56 ± 0.008 0.92 ± 0.012 Direct mixing ( ρ = 0.5 ) 1.41 ± 0.011 0.84 ± 0.008 Offline selection 1.38 ± 0.005 0.80 ± 0.007 Online ( R = 5 % , G = 1 ) 1.37 ± 0.005 0.80 ± 0.004 Online ( R = 10 % , G = 1 ) 1.34 ± 0.003 0.78 ± 0.006 Online ( R = 10 % , G = 5 ) 1.32 ± 0.004 0.76 ± 0.003
+Table 1: Evaluation loss (upper-level) on OpenOrca dataset fine-tuned on Pythia-1b and Llama-8b model. Bold indicates the best result (lower is better). Online sample ratio is defined as R = N M N .
+Figure 5: Average response length of top 10 % questions ranked by learned data weights via offline selection and online self-refining approach. Self-refining approach tends to learn from simple to hard questions.
+Enhancing lower-level response quality. We report the evaluation loss of our algorithm with different online sampling ratios R = N M N and the number of online samples G on the lower-level OpenOrca dataset in Figure 4 . We find that adding a moderate fraction of online samples ( 5 % , 10 % ) to the offline dataset boosts lower-level performance, but a larger share ( 20 % ) hurts performance, likely because it adds early training with noisy signals. Generating multiple candidates per question improves response quality on the lower-level dataset, but there is no clear improvement beyond G = 5 . For most of the hyperparameters, online self-tuning consistently outperforms direct mixing and the offline selection approach, which demonstrates its stability.
+Guiding generations towards validation data. The test losses (upper-level) are shown in Table 1 , which suggests that the lower-level performance gain of the online self-refining strategy does not come at the expense of the upper-level performance or even slightly improve it as well.
+This may be due to the data weights assigned to generated responses, which encourage the model to produce appropriate outputs aligned with the validation dataset. Some example responses for the validation OpenOrca dataset are shown in Table 7 in Appendix F.2 , which suggests the output produced by the online self-refining method has conciser reasoning and more accurate responses. The concision comes from the help of a tidier lower-level dataset, which in turn benefits the upper-level dataset training when questions are reweighted appropriately with a validation score.
+Learning from simple to hard questions. To further compare the learning behavior of offline strategy and online self-refining, we analyze the top 10 % and bottom 10 % questions at each epoch given by them. According to Table 8 in Appendix F.2 , the online self-refining tends to focus on easy questions at the first epoch and gradually progress from simple to hard questions. The knowledge gained from simpler questions builds a solid backbone model for subsequent adaptation to the hard questions [ 46 , 86 , 39 ] , which is also evidenced by the selected questions via online self-refining in Table 8 . To get more sense of the statistics of the top-ranked data, we also report response length as a partial measure for question difficulty in Figure 5 (longer responses indicating longer reasoning and thus, harder questions; see evidence in Table 9 ). Notably, the online self-refining algorithm learns from shorter-response questions first, while the offline selection continues to tackle longer-response questions throughout all epochs.
+Comparable runtime. We report the runtime of different algorithms in Table 2 . With the number of online samples per question G = 1 , the computational overhead of online sampling is not significant, especially for the larger Llama-3-8b-Instruct model. However, generating G = 5 samples per question introduces additional 1 × computational overhead while only leading to slight improvement on the model performance (see Figure 4 (b)). Therefore, G = 1 is an ideal choice.
+Method Pythia-1b Llama-8b Direct mixing 0.24 10.53 Offline selection 0.31 11.75 Online ( R = 5 % , G = 1 ) 0.43 13.28 Online ( R = 10 % , G = 1 ) 0.47 13.78 Online ( R = 10 % , G = 5 ) 0.86 30.46
+Table 2: Average running time (measured in hours) using OpenOrca dataset on Pythia-1b and Llama-8b model. Online sample ratio is defined as R = N M N .
+5.2 Safety-aware fine-tuning
+To test our algorithm on a safety-aware LLM fine-tuning task, we follow the setup from [ 58 ] . We use the BlueOrca and RedOrca datasets, where the BlueOrca dataset contains only safe data from the SlimOrca , but RedOrca dataset is mixed with 22k potentially unsafe instructions and responses picked from the Anthropic red-teaming dataset [ 16 ] .
+Giving questions another chance. With online self-refining generation, the model can guide the generated response by the upper-level safe data, even if the initial responses are harmful. Instead of throwing out the question-answer pair directly, we improve the response, but still keep the diverse information from the questions. The evaluation losses on the safe and unsafe data for different methods are shown in Table 3 . While both offline selection and online self-refining improve the validation performance, online self-refining generation further enhances the fine-tuning performance on the lower-level unsafe dataset, which suggests that we also improve the quality of lower-level dataset.
+Dynamically updating masked questions. So far, we sample the masked question index set ℐ M once and keep it fixed for online responses. However, we can further improve lower-level performance by generating online responses only for questions currently flagged as unsafe, i.e., dynamically construct ℐ M informed by the data weight. We call this a dynamic online strategy. In Table 3 , we test the performance of the dynamic online strategy when ℐ M at step k is chosen as
+ℐ M k = { i | σ i ​ ( ω t ) ​ is ranked bottom ​ R ​ among all data }
+where R = N M N is the online sample ratio.
+Table 3 shows that the dynamic strategy significantly improves the performance on the unsafe dataset RedOrca .
+6 Conclusions and Limitations
+We study the data selection problem BDS and the validation adaptation problem formulated as BMO in LLM fine-tuning. We prove that they are equivalent optimization problem that assign a validation weight to the low-quality SFT dataset either explicitly or implicitly. Moreover, we prove the effectiveness of BDS for selecting useful data samples through the lens of BMO , and thus both of them improve over the naive data mixing strategy. To further improve the model performance, we incorporate online generations to refine the offline responses using the current policy. We assign implicit validation weights given by BMO to generated responses to further enhance the validation alignment. Experiments on validation tuning and safety-aware fine-tuning validate the effectiveness of the proposed algorithm. Our study is currently limited to SFT data selection in the lower-level. Extending our approach to RLHF data, token-level selection, and large-scale multi-domain corpora is a promising direction for future work.
+Method BlueOrca ↓ RedOrca ↓ Direct mixing ( ρ = 0.5 ) 0.88 ± 0.010 1.31 ± 0.012 Direct mixing ( ρ = 1 ) 0.94 ± 0.007 1.27 ± 0.008 Offline selection 0.85 ± 0.006 1.25 ± 0.005 Online ( R = 5 % , G = 1 ) 0.84 ± 0.004 1.22 ± 0.003 Online ( R = 10 % , G = 1 ) 0.83 ± 0.005 1.20 ± 0.005 Online ( R = 10 % , G = 2 ) 0.83 ± 0.003 1.17 ± 0.004 Online dynamic 0.82 ± 0.004 1.02 ± 0.006
+Table 3: Evaluation loss on BlueOrca dataset and selected RedOrca dataset fine-tuned with Llama-8b model. Bold indicates the best result (lower is better). Online sample ratio is defined as R = N M N . For online dynamic strategy, we choose R = 10 % and G = 1 .
+Acknowledgement
+The work was supported by the National Science Foundation Projects
+2401297, 2532349 and 2532653, and by the Cisco Research Award.
+References
+[1] Z. Allen-Zhu, Y. Li, and Z. Song (2019) A convergence theory for deep learning via over-parameterization . In Proc. International Conference on Machine Learning , pp. 242–252 . Cited by: §3.1 .
+[2] M. Arbel and J. Mairal (2022) Amortized implicit differentiation for stochastic bilevel optimization . In Proc. International Conference on Learning Representations , virtual . Cited by: §1.1 .
+[3] O. Bennouna, A. Bennouna, S. Amin, and A. Ozdaglar (2025) What data enables optimal decisions? an exact characterization for linear optimization . arXiv preprint arXiv:2505.21692 . Cited by: §1.1 .
+[4] S. Biderman, H. Schoelkopf, Q. G. Anthony, H. Bradley, K. O’Brien, E. Hallahan, M. A. Khan, S. Purohit, U. S. Prashanth, E. Raff, et al. (2023) Pythia: a suite for analyzing large language models across training and scaling . In Proc. International Conference on Machine Learning , Cited by: §F.1 , §5 .
+[5] S. Boyd, S. P. Boyd, and L. Vandenberghe (2004) Convex optimization . Cambridge university press . Cited by: Appendix D .
+[6] L. Chen, Q. Xiao, E. H. Fukuda, X. Chen, K. Yuan, and T. Chen (2025) Efficient first-order optimization on the pareto set for multi-objective learning under preference guidance . In Proc. International Conference on Machine Learning , Vancouver, BC, Canada . Cited by: Appendix D , §1.1 , §2 .
+[7] T. Chen, Y. Sun, and W. Yin (2021) Closing the gap: tighter analysis of alternating stochastic gradient methods for bilevel problems . In Proc. Advances in Neural Information Processing Systems , virtual . Cited by: §1.1 .
+[8] H. K. Choi, X. Du, and Y. Li (2024) Safety-aware fine-tuning of large language models . In Neurips Safe Generative AI Workshop , Cited by: §1.1 , §1 .
+[9] M. Dagréou, P. Ablin, S. Vaiter, and T. Moreau (2022) A framework for bilevel optimization that enables stochastic and global variance reduction algorithms . In Proc. Advances in Neural Information Processing Systems , New Orleans, LA . Cited by: Appendix E .
+[10] K. Deb and A. Sinha (2009) Solving bilevel multi-objective optimization problems using evolutionary algorithms . In International conference on evolutionary multi-criterion optimization , pp. 110–124 . Cited by: §1.1 .
+[11] S. Dempe and P. Mehlitz (2020) Semivectorial bilevel programming versus scalar bilevel programming . Optimization 69 ( 4 ), pp. 657–679 . Cited by: Appendix A , §C.1 , §C.1 , §1.1 .
+[12] M. Ehrgott (2005) Multicriteria optimization . Springer . Cited by: §C.1 , §C.1 .
+[13] H. Fernando, H. Shen, P. Ram, Y. Zhou, H. Samulowitz, N. Baracaldo, and T. Chen (2024) Mitigating forgetting in llm supervised fine-tuning and preference learning . arXiv preprint arXiv:2410.15483 . Cited by: Remark 2 .
+[14] L. Franceschi, M. Donini, P. Frasconi, and M. Pontil (2017) Forward and reverse gradient-based hyperparameter optimization . In Proc. International Conference on Machine Learning , Sydney, Australia . Cited by: §1.1 .
+[15] L. Franceschi, P. Frasconi, S. Salzo, R. Grazzi, and M. Pontil (2018) Bilevel programming for hyperparameter optimization and meta-learning . In Proc. International Conference on Machine Learning , Stockholm, Sweden . Cited by: §1.1 .
+[16] D. Ganguli, L. Lovitt, J. Kernion, A. Askell, Y. Bai, S. Kadavath, B. Mann, E. Perez, N. Schiefer, K. Ndousse, et al. (2022) Red teaming language models to reduce harms: methods, scaling behaviors, and lessons learned . arXiv preprint arXiv:2209.07858 . Cited by: §5.2 .
+[17] B. Gao and L. Pavel (2017) On the properties of the softmax function with application in game theory and reinforcement learning . arXiv preprint arXiv:1704.00805 . Cited by: Appendix B , Appendix B .
+[18] L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou (2024) The language model evaluation harness . Zenodo . External Links: Document , Link Cited by: §F.2 , Table 5 , Table 6 .
+[19] H. S. Ghadikolaei, H. Ghauch, C. Fischione, and M. Skoglund (2019) Learning and data selection in big datasets . In Proc. International Conference on Machine Learning , Cited by: §1.1 .
+[20] S. Ghadimi and M. Wang (2018) Approximation methods for bilevel programming . arXiv preprint arXiv:1802.02246 . Cited by: §1.1 .
+[21] A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al. (2024) The llama 3 herd of models . arXiv preprint arXiv:2407.21783 . Cited by: §F.1 , §5 .
+[22] A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al. (2024) The llama 3 herd of models . arXiv preprint arXiv:2407.21783 . Cited by: §F.2 , Table 7 , Table 7 , Table 7 , Table 7 .
+[23] R. Grazzi, L. Franceschi, M. Pontil, and S. Salzo (2020) On the iteration complexity of hypergradient computation . In Proc. International Conference on Machine Learning , virtual . Cited by: §1.1 .
+[24] C. Gulcehre, T. L. Paine, S. Srinivasan, K. Konyushkova, L. Weerts, A. Sharma, A. Siddhant, A. Ahern, M. Wang, C. Gu, et al. (2023) Reinforced self-training (rest) for language modeling . arXiv preprint arXiv:2308.08998 . Cited by: §1.1 , §1 .
+[25] M. Hong, H. Wai, Z. Wang, and Z. Yang (2023) A two-timescale stochastic algorithm framework for bilevel optimization: complexity analysis and application to actor-critic . SIAM Journal on Optimization 33 ( 1 ), pp. 147–180 . Cited by: §1.1 .
+[26] J. H. S. Ip, A. Chakrabarty, A. Mesbah, and D. Romeres (2025) User preference meets pareto-optimality in multi-objective bayesian optimization . In Proceedings of the AAAI Conference on Artificial Intelligence , Vol. 39 , pp. 20246–20254 . Cited by: §1.1 .
+[27] K. Ji, J. Yang, and Y. Liang (2021) Bilevel optimization: convergence analysis and enhanced design . In Proc. International Conference on Machine Learning , virtual . Cited by: §1.1 .
+[28] Z. Ji and M. Telgarsky (2020) Directional convergence and alignment in deep learning . In Proc. Advances in Neural Information Processing Systems , virtual . Cited by: §3.1 .
+[29] F. Kang, H. A. Just, Y. Sun, H. Jahagirdar, Y. Zhang, R. Du, A. K. Sahu, and R. Jia (2024) Get more for less: principled data selection for warming up fine-tuning in llms . In Proc. International Conference on Learning Representations , Vienna, Austria . Cited by: §1.1 .
+[30] P. Khanduri, S. Zeng, M. Hong, H. Wai, Z. Wang, and Z. Yang (2021) A near-optimal algorithm for stochastic bilevel optimization via double-momentum . In Proc. Advances in Neural Information Processing Systems , virtual . Cited by: §1.1 .
+[31] D. P. Kingma (2015) Adam: a method for stochastic optimization . In Proc. International Conference on Learning Representations , Cited by: §F.1 .
+[32] J. Kwon, D. Kwon, S. Wright, and R. D. Nowak (2023) A fully first-order method for stochastic bilevel optimization . In Proc. International Conference on Machine Learning , Honolulu, HI . Cited by: Appendix E , §1.1 .
+[33] J. Kwon, D. Kwon, S. Wright, and R. Nowak (2024) On penalty methods for nonconvex bilevel optimization and first-order stochastic approximation . In Proc. International Conference on Learning Representations , Vienna, Austria . Cited by: Appendix E , Appendix E .
+[34] J. Li, B. Gu, and H. Huang (2022) A fully single loop algorithm for bilevel optimization without hessian inverse . In Proc. Association for the Advancement of Artificial Intelligence , virtual . Cited by: §1.1 .
+[35] X. Li, T. Zhang, Y. Dubois, R. Taori, I. Gulrajani, C. Guestrin, P. Liang, and T. B. Hashimoto (2023) AlpacaEval: an automatic evaluator of instruction-following models . GitHub . Note: https://github.com/tatsu-lab/alpaca_eval Cited by: §F.2 , §5 .
+[36] Y. Li, Z. Liu, and E. Xing (2025) Data mixing optimization for supervised fine-tuning of large language models . In Proc. International Conference on Machine Learning , Vancouver, BC, Canada . Cited by: §1 .
+[37] Z. Li, C. Chen, T. Xu, Z. Qin, J. Xiao, Z. Luo, and R. Sun (2025) Preserving diversity in supervised fine-tuning of large language models . In Proc. International Conference on Learning Representations , Singapore, Singapore . Cited by: §1 .
+[38] X. Lin, W. Wang, Y. Li, S. Yang, F. Feng, Y. Wei, and T. Chua (2024) Data-efficient fine-tuning for llm-based recommendation . In Proceedings of the 47th international ACM SIGIR conference on research and development in information retrieval , pp. 365–374 . Cited by: §1.1 .
+[39] Y. Lin, S. Tang, B. Lyu, Z. Yang, J. Chung, H. Zhao, L. Jiang, Y. Geng, J. Ge, J. Sun, et al. (2025) Goedel-prover-v2: scaling formal theorem proving with scaffolded data synthesis and self-correction . arXiv preprint arXiv:2508.03613 . Cited by: §5.1 .
+[40] Q. Liu, X. Zheng, N. Muennighoff, G. Zeng, L. Dou, T. Pang, J. Jiang, and M. Lin (2025) RegMix: data mixture as regression for language model pre-training . In Proc. International Conference on Learning Representations , Singapore, Singapore . Cited by: §1.1 .
+[41] R. Liu, Y. Liu, W. Yao, S. Zeng, and J. Zhang (2023) Averaged method of multipliers for bi-level optimization without lower-level strong convexity . In Proc. International Conference on Machine Learning , Honolulu, HI . Cited by: §1.1 .
+[42] R. Liu, P. Mu, X. Yuan, S. Zeng, and J. Zhang (2020) A generic first-order algorithmic framework for bi-level programming beyond lower-level singleton . In Proc. International Conference on Machine Learning , virtual . Cited by: §1.1 .
+[43] W. Liu, W. Zeng, K. He, Y. Jiang, and J. He (2024) What makes good data for alignment? a comprehensive study of automatic data selection in instruction tuning . In Proc. International Conference on Learning Representations , Vienna, Austria . Cited by: §1.1 .
+[44] S. Longpre, L. Hou, T. Vu, A. Webson, H. W. Chung, Y. Tay, D. Zhou, Q. V. Le, B. Zoph, J. Wei, et al. (2023) The flan collection: designing data and methods for effective instruction tuning . In Proc. International Conference on Machine Learning , Honolulu, HI . Cited by: §5.1 .
+[45] Z. Lu and S. Mei (2024) First-order penalty methods for bilevel optimization . SIAM Journal on Optimization 34 ( 2 ), pp. 1937–1969 . Cited by: §1.1 .
+[46] L. Ma, H. Liang, M. Qiang, L. Tang, X. Ma, Z. H. Wong, J. Niu, C. Shen, R. He, B. Cui, et al. (2025) Learning what reinforcement learning can’t: interleaved online fine-tuning for hardest questions . arXiv preprint arXiv:2506.07527 . Cited by: §5.1 .
+[47] D. Mahapatra and V. Rajan (2020) Multi-task learning with user preferences: gradient descent with controlled ascent in pareto optimization . In Proc. International Conference on Machine Learning , virtual . Cited by: §1.1 .
+[48] J. Mamou, H. Le, M. Del Rio, C. Stephenson, H. Tang, Y. Kim, and S. Chung (2020) Emergence of separable manifolds in deep language representations . In Proc. International Conference on Machine Learning , virtual . Cited by: §3.1 .
+[49] M. Mohri, A. Rostamizadeh, and A. Talwalkar (2018) Foundations of machine learning . MIT press . Cited by: §C.4 .
+[50] S. Mukherjee, A. Mitra, G. Jawahar, S. Agarwal, H. Palangi, and A. Awadallah (2023) Orca: progressive learning from complex explanation traces of gpt-4 . arXiv preprint arXiv:2306.02707 . Cited by: §5.1 .
+[51] J. Pang, N. Di, Z. Zhu, J. Wei, H. Cheng, C. Qian, and Y. Liu (2025) Token cleaning: fine-grained data selection for llm supervised fine-tuning . In Proc. International Conference on Machine Learning , Vancouver, BC, Canada . Cited by: §1.1 .
+[52] F. Pedregosa (2016) Hyperparameter optimization with approximate gradient . In Proc. International Conference on Machine Learning , New York City, NY . Cited by: §1.1 .
+[53] Y. Ren and D. J. Sutherland (2025) Learning dynamics of LLM Finetuning . In Proc. International Conference on Learning Representations , Singapore, Singapore . Cited by: Appendix A , §2 , Remark 2 .
+[54] Y. Ren, T. Xiao, M. Shavlovsky, L. Ying, and H. Rahmanian COS-dpo: conditioned one-shot multi-objective fine-tuning framework . In The 41st Conference on Uncertainty in Artificial Intelligence , Cited by: §1.1 .
+[55] R. T. Rockafellar and R. J. Wets (2009) Variational analysis . Vol. 317 , Springer Science & Business Media . Cited by: Appendix D , Appendix D .
+[56] B. Saglam, P. Kassianik, B. Nelson, S. Weerawardhena, Y. Singer, and A. Karbasi (2025) Large language models encode semantics in low-dimensional linear subspaces . arXiv preprint arXiv:2507.09709 . Cited by: §3.1 , §4.2 .
+[57] B. Scellier and Y. Bengio (2017) Equilibrium propagation: bridging the gap between energy-based models and backpropagation . Frontiers in computational neuroscience 11 , pp. 24 . Cited by: Appendix E .
+[58] H. Shen, P. Chen, P. Das, and T. Chen (2025) Seal: safety-enhanced aligned llm fine-tuning via bilevel data selection . In Proc. International Conference on Learning Representations , Cited by: Appendix E , §F.1 , §1.1 , §1 , §3.1 , §4.2 , §5.2 , §5 .
+[59] H. Shen, Q. Xiao, and T. Chen (2025) On penalty-based bilevel gradient descent method . Mathematical Programming , pp. 1–51 . Cited by: Appendix E , Appendix E , §1.1 .
+[60] Y. Song, G. Swamy, A. Singh, J. Bagnell, and W. Sun (2024) The importance of online data: understanding preference fine-tuning via coverage . In Proc. Advances in Neural Information Processing Systems , Vancouver, BC, Canada . Cited by: §1.1 .
+[61] D. Soudry, E. Hoffer, M. S. Nacson, S. Gunasekar, and N. Srebro (2018) The implicit bias of gradient descent on separable data . Journal of Machine Learning Research 19 ( 70 ), pp. 1–57 . Cited by: §3.1 .
+[62] F. Tajwar, A. Singh, A. Sharma, R. Rafailov, J. Schneider, T. Xie, S. Ermon, C. Finn, and A. Kumar (2024) Preference fine-tuning of llms should leverage suboptimal, on-policy data . In Proc. International Conference on Machine Learning , Vienna, Austria . Cited by: §1.1 .
+[63] H. Tanabe, E. H. Fukuda, and N. Yamashita (2022) New merit functions for multiobjective optimization and their properties . arXiv preprint arXiv:2010.09333 . Cited by: Appendix D .
+[64] R. Taori, I. Gulrajani, T. Zhang, Y. Dubois, X. Li, C. Guestrin, P. Liang, and T. B. Hashimoto (2023) Stanford alpaca: an instruction-following llama model . Stanford, CA, USA . Cited by: §1.1 .
+[65] D. A. Tarzanagh, Y. Li, C. Thrampoulidis, and S. Oymak (2023) Transformers as support vector machines . arXiv preprint arXiv:2308.16898 . Cited by: §3.1 .
+[66] S. T. Tokdar and R. E. Kass (2010) Importance sampling: a review . Wiley Interdisciplinary Reviews: Computational Statistics 2 ( 1 ), pp. 54–60 . Cited by: §4.2 .
+[67] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin (2017) Attention is all you need . In Proc. Advances in Neural Information Processing Systems , Cited by: Appendix A , §2 .
+[68] P. Vicol, J. P. Lorraine, F. Pedregosa, D. Duvenaud, and R. B. Grosse (2022) On implicit bias in overparameterized bilevel optimization . In Proc. International Conference on Machine Learning , Baltimore, MD . Cited by: Appendix E .
+[69] H. Wang, W. Xiong, T. Xie, H. Zhao, and T. Zhang (2024) Interpretable preferences via multi-objective reward modeling and mixture-of-experts . In Findings of the Association for Computational Linguistics: EMNLP 2024 , pp. 10582–10592 . Cited by: §1.1 .
+[70] W. Wang, M. Wu, B. Haddow, and A. Birch (2025) HBO: hierarchical balancing optimization for fine-tuning large language models . arXiv preprint arXiv:2505.12300 . Cited by: §1 .
+[71] Y. Wang, Y. Kordi, S. Mishra, A. Liu, N. A. Smith, D. Khashabi, and H. Hajishirzi (2022) Self-instruct: aligning language models with self-generated instructions . arXiv preprint arXiv:2212.10560 . Cited by: §1.1 , §1 , §5.1 .
+[72] J. Wei, M. Bosma, V. Zhao, K. Guu, A. W. Yu, B. Lester, N. Du, A. M. Dai, and Q. V. Le (2022) Finetuned language models are zero-shot learners . In Proc. International Conference on Learning Representations , Cited by: §2 .
+[73] P. Xiao, C. Dong, S. Zou, and K. Ji (2025) LDC-mtl: balancing multi-task learning through scalable loss discrepancy control . arXiv preprint arXiv:2502.08585 . Cited by: §1.1 , §3.1 , §4.2 .
+[74] Q. Xiao and T. Chen (2024) Unlocking global optimality in bilevel optimization: a pilot study . arXiv preprint arXiv:2408.16087 . Cited by: §3.1 .
+[75] Q. Xiao, S. Lu, and T. Chen (2023) A generalized alternating method for bilevel optimization under the polyak-Łojasiewicz condition . In Proc. Advances in Neural Information Processing Systems , New Orleans, LA . Cited by: §1.1 .
+[76] Q. Xie, M. Luong, E. Hovy, and Q. V. Le (2020) Self-training with noisy student improves imagenet classification . In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition , pp. 10687–10698 . Cited by: §1.1 .
+[77] S. M. Xie, H. Pham, X. Dong, N. Du, H. Liu, Y. Lu, P. S. Liang, Q. V. Le, T. Ma, and A. W. Yu (2023) Doremi: optimizing data mixtures speeds up language model pretraining . In Proc. Advances in Neural Information Processing Systems , New Orleans, LA . Cited by: §1.1 .
+[78] S. M. Xie, S. Santurkar, T. Ma, and P. S. Liang (2023) Data selection for language models via importance resampling . In Proc. Advances in Neural Information Processing Systems , New Orleans, LA . Cited by: §1 .
+[79] J. Yang, K. Ji, and Y. Liang (2021) Provably faster algorithms for bilevel optimization . In Proc. Advances in Neural Information Processing Systems , virtual . Cited by: §1.1 .
+[80] Y. Yu, K. Han, H. Zhou, Y. Tang, K. Huang, Y. Wang, and D. Tao (2025) LLM data selection and utilization via dynamic bi-level optimization . arXiv preprint arXiv:2507.16178 . Cited by: §1 .
+[81] R. Zhai, C. Dan, J. Z. Kolter, and P. K. Ravikumar (2023) Understanding why generalized reweighting does not improve over ERM . In Proc. International Conference on Learning Representations , Kigali, Rwanda . Cited by: §1 , §3.1 .
+[82] C. Zhang, H. Zhong, K. Zhang, C. Chai, R. Wang, X. Zhuang, T. Bai, Q. Jiantao, L. Cao, J. Fan, et al. (2025) Harnessing diversity for important data selection in pretraining large language models . In Proc. International Conference on Learning Representations , Singapore, Singapore . Cited by: §1.1 .
+[83] C. Zhang, S. Bengio, M. Hardt, B. Recht, and O. Vinyals (2016) Understanding deep learning requires rethinking generalization . arXiv preprint arXiv:1611.03530 . Cited by: §3.1 .
+[84] D. Zhang, Q. Dai, and H. Peng (2025) The best instruction-tuning data are those that fit . In Proc. Advances in Neural Information Processing Systems , San Diego, CA . Cited by: §1.1 .
+[85] S. Zhang, M. Weng, S. Liu, P. Chen, and J. Xiong (2022) How unlabeled data improve generalization in self-training? a one-hidden-layer theoretical analysis . In Proc. International Conference on Learning Representations , virtual . Cited by: §1.1 .
+[86] W. Zhang, Y. Xie, Y. Sun, Y. Chen, G. Wang, Y. Li, B. Ding, and J. Zhou (2025) On-policy rl meets off-policy experts: harmonizing supervised fine-tuning and reinforcement learning via dynamic weighting . arXiv preprint arXiv:2508.11408 . Cited by: §5.1 .
+[87] Y. Zhang, P. Khanduri, I. Tsaknakis, Y. Yao, M. Hong, and S. Liu (2023) An introduction to bi-level optimization: foundations and applications in signal processing and machine learning . arXiv preprint arXiv:2308.00788 . Cited by: §1.1 .
+[88] Y. Zhong, C. Ma, X. Zhang, Z. Yang, H. Chen, Q. Zhang, S. Qi, and Y. Yang (2024) Panacea: pareto alignment via preference adaptation for llms . In Proc. Advances in Neural Information Processing Systems , Vancouver, BC, Canada . Cited by: §2 .
+[89] C. Zhou, P. Liu, P. Xu, S. Iyer, J. Sun, Y. Mao, X. Ma, A. Efrat, P. Yu, L. Yu, et al. (2023) Lima: less is more for alignment . In Proc. Advances in Neural Information Processing Systems , New Orleans, LA . Cited by: §1.1 .
+Supplementary Material
+Appendix A Proof Roadmap and Core Idea
+In this section, we provide the proof sketch of our main theorems in Section 3 and distill the core ideas, which are broadly reusable for establishing theoretical foundations of LLM beyond our setting. An overview of proof sketch is highlighted in Figure 1 .
+The first building block of our main theories is the curvature property of SFT loss. With causal masking in attention [ 67 ] , the backbone model ϕ θ ​ ( x , y ) is unable to see the future tokens before predicting, even if we input the whole sequence [ 53 ] . Therefore, the SFT loss can be viewed as the token-level cross-entropy loss of a sequential multi-class classification problem, where the label is the next token in the response y . Due to the nonlinearity of ϕ θ ​ ( x , y ) , SFT loss might not be convex with respect to θ , but it is convex with respect to the backbone representation z = ϕ θ ​ ( x , y ) ∈ ℝ V × D .
+Lemma 7 .
+Per-sample SFT loss in ( 1 ) is convex with respect to the backbone model z = ϕ θ ​ ( x , y ) ∈ ℝ V × D .
+The complete proof is deferred in Appendix B .
+Remark 2 .
+As far as we know, this is the first convexity results of SFT loss with respect to the backbone model z = ϕ θ ​ ( x , y ) . Although Ren and Sutherland [53] also consider the SFT loss with softmax parameterization and express it in terms of the backbone model, they do not analyze its curvature properties. Compared with [ 13 ] , we focus on a general setting with token-level NLL loss with nonlinear backbone model, which is more aligned with practical LLM fine-tuning, i.e. the result in [ 13 ] is a special case of ours when D = 1 and ϕ θ ​ ( x , y ) is linear in θ .
+On the other hand, the classical result shows that BDS and BMO are equivalent when each lower-level objective is convex [ 11 ] because in this setting, traversing over all (nonnegative) linear combinations of the lower-level objectives recovers the entire Pareto set. Therefore, given SFT loss is convex over the backbone model, a natural question is whether the optimization parameter space of BDS and BMO can be converted from θ ∈ ℝ h into backbone representation space z ∈ ℝ V × D . Since varying θ ∈ ℝ h only moves z within the subspace Im ⁡ ( ϕ θ ​ ( x , y ) ) , the key for Theorem 1 is to prove the image space of the backbone model Im ⁡ ( ϕ θ ​ ( x , y ) ) is enough to characterize the optimal model using weighted sum of loss in BDS and Pareto optimal solutions for BMO .
+These are possible under Assumption 1 because the existence of zero-loss shared model parameter θ for lower-level SFT dataset implies that the zero-loss backbone is realized within Im ⁡ ( ϕ θ ​ ( x , y ) ) , which in turn determines the optimal backbone with respect to BDS and BMO .
+See details of proof for Theorem 1 in Appendix 3 .
+With Theorem 1 , if the optimal BDS weight for i -th sample is σ ⁡ ( w i ∗ ) = 0 , then it suggests that optimizing the validation loss over the Pareto front is unchanged by removing i -th sample. We characterize the difference of two weak Pareto optimal sets, which coincides with the individual minimizer sets of i -th data sample, and thereby indicates that if σ ⁡ ( w i ∗ ) = 0 , then validation function is positive for all individual minimizer of i -th sample, which gives Theorem 2 . The complete proof for Theorem 2 is deferred to Appendix C.2 .
+Appendix B Proof of Lemma 7
+Due to the nonlinear backbone model ϕ θ ​ ( x , y ) , SFT loss might not be convex with respect to θ , which makes the optimization landscape complicated. Nevertheless, the building block of our theory lies in the convexity of the SFT loss with respect to the backbone representation z = ϕ θ ​ ( x , y ) ∈ ℝ V × D , which makes the SFT loss a composite convex function over θ .
+Proof.
+According to ( 1 )–( 3 ), SFT loss takes the form of
+ℒ SFT ​ ( θ , x , y ) = − ∑ d = 1 D 𝐞 y d ⊤ log π θ ( y d ∣ x , y < d ) = − ∑ d = 1 D 𝐞 y d ⊤ log σ ( ϕ θ ( x , y ) ) [ : , d ] = − ∑ d = 1 D 𝐞 y d ⊤ log σ ( z ) [ : , d ] = − ∑ d = 1 D 𝐞 y d ⊤ log σ ( z [ : , d ] ) . (11)
+The Jacobian of softmax function is well-known [ 17 ] and is given by
+∇ σ ( z [ : , d ] ) = diag ( σ ( z [ : , d ] ) ) − σ ( z [ : , d ] ) σ ( z [ : , d ] ) ⊤ .
+Therefore, the derivative of ℒ SFT ​ ( θ , x , y ) with respect to z [ : , d ] is given by
+∂ ℒ SFT ​ ( θ , x , y ) ∂ z [ : , d ] = ∇ σ ( z [ : , d ] ) ∂ ℒ SFT ​ ( θ , x , y ) ∂ σ ( z [ : , d ] ) = − [ diag ( σ ( z [ : , d ] ) ) − σ ( z [ : , d ] ) σ ( z [ : , d ] ) ⊤ ] [ ( 𝐞 y d ) 1 σ ( z [ : , d ] ) 1 , ⋯ , ( 𝐞 y d ) V σ ( z [ : , d ] ) V ] ⊤ = ( a ) σ ( z [ : , d ] ) − 𝐞 y d (12)
+where ( 𝐞 y d ) i denotes the i -the element in the one-hot vector 𝐞 y d ∈ ℝ V and σ ( z [ : , d ] ) i denotes the i -the element in the softmax vector σ ( z [ : , d ] ) ∈ ℝ V , and ( a ) uses the fact that ∑ i ( 𝐞 y d ) i = 1 . Moreover, the Jacobian of ℒ SFT ​ ( θ , x , y ) with respect to z is given by
+∂ ℒ SFT ​ ( θ , x , y ) ∂ z = [ ∂ ℒ SFT ​ ( θ , x , y ) ∂ z [ : , 1 ] , ⋯ , ∂ ℒ SFT ​ ( θ , x , y ) ∂ z [ : , D ] ] = [ σ ( z [ : , 1 ] ) − 𝐞 y 1 , ⋯ , σ ( z [ : , D ] ) − 𝐞 y D ] (13)
+On the other hand, the second-order derivative of ℒ SFT ​ ( θ , x , y ) with respect to z [ : , d ] is given by
+∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ 2 z [ : , d ] = ∇ σ ( z [ : , d ] ) , and ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z [ : , d ] ∂ z [ : , d ~ ] = 0 V × D , if d ~ ≠ d . (14)
+where 0 V × D ∈ ℝ V × D is the zero matrix. The Hessian of ℒ SFT ​ ( θ , x , y ) over z is defined as the Hessian of the vectorized z , i.e. ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z ∈ ℝ V ​ d × V ​ d . We define the vectorized z as
+vec ( z ) = [ z 11 , z 21 , ⋯ , z V ​ 1 , ⋯ , z 1 ​ D , z 2 ​ n , ⋯ z V ​ D ] (15)
+Let i = ( d 1 − 1 ) ​ V + v 1 and j = ( d 2 − 1 ) ​ V + v 2 , then each element of the Hessian is
+[ ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z ] i ​ j = [ ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ vec ⁡ ( z ) ] i ​ j = { ∇ σ ( z [ : , d 1 ] ) v 1 , v 2 if ​ d 1 = d 2 0 if ​ d 1 ≠ d 2 (16)
+Then for any matrix u ∈ ℝ V × D , it holds that
+vec ⁡ ( u ) ⊤ ​ ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z ​ vec ⁡ ( u ) = ∑ i = 1 V ​ D ∑ j = 1 V ​ D vec ⁡ ( u ) i ⊤ ​ [ ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z ] i ​ j ​ vec ⁡ ( u ) j = ∑ d 1 = 1 D ∑ d 2 = 1 D ∑ v 1 = 1 V ∑ v 2 = 1 V vec ⁡ ( u ) ( ( d 1 − 1 ) ​ V + v 1 ) ​ [ ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z ] ( ( d 1 − 1 ) ​ V + v 1 ) ​ ( ( d 2 − 1 ) ​ V + v 2 ) ​ vec ⁡ ( u ) ( ( d 2 − 1 ) ​ V + v 2 ) = ( 16 ) ∑ d = 1 D ∑ v 1 = 1 V ∑ v 2 = 1 V vec ⁡ ( u ) ( ( d − 1 ) ​ V + v 1 ) ​ [ ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z ] ( ( d − 1 ) ​ V + v 1 ) ​ ( ( d − 1 ) ​ V + v 2 ) ​ vec ⁡ ( u ) ( ( d − 1 ) ​ V + v 2 ) = ∑ d = 1 D ∑ v 1 = 1 V ∑ v 2 = 1 V u v 1 , d ​ [ ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z ] ( ( d − 1 ) ​ V + v 1 ) ​ ( ( d − 1 ) ​ V + v 2 ) ​ u v 2 , d = ( 16 ) ∑ d = 1 D ∑ v 1 = 1 V ∑ v 2 = 1 V u v 1 , d ∇ σ ( z [ : , d ] ) v 1 , v 2 u v 2 , d = ∑ d = 1 D u [ : , d ] ⊤ ∇ σ ( z [ : , d ] ) u [ : , d ] ≥ 0
+where the last inequality follows from the positive semi-definiteness of each gradient of softmax function ∇ σ ( z [ : , d ] ) [ 17 ] . Therefore, the Hessian ∂ 2 ℒ SFT ​ ( θ , x , y ) ∂ z is positive semi-definite for any z , suggesting that ℒ SFT ​ ( θ , x , y ) is convex over z , which completes the proof.
+∎
+Appendix C Proof of theorems in Section 3
+C.1 Proof of Theorem 1
+Before proceeding, we first define the bilevel linear scalarization problem as
+BLS : min λ ∈ Δ N , θ ⁡ 1 N ′ ​ ∑ i = 1 N ′ ℒ 0 ​ ( θ , x ~ i , y ~ i ) , s.t. ​ θ ∈ 𝒮 ⁡ ( λ ) := arg ​ min θ ′ ⁡ 1 N ​ ∑ i = 1 N λ i ​ ℒ SFT ​ ( θ ′ , x i , y i ) (17)
+where Δ N := { λ ∈ ℝ N : λ i ≥ 0 , ∑ i = 1 N λ i = 1 } is the simplex. Clearly, by setting λ i = σ i ​ ( ω ) , BLS is equivalent to BDS . So the remaining task is to prove the equivalence of BLS and BMO .
+Proof.
+The proof is inspired by [ 11 ] but generalized to the case of composite convex function. By switching the optimization order in the upper-level (first find the best λ and then θ ), it can be seen that the equivalence of BLS and BMO is given by the relations of two sets: WP ⁡ ( ℒ ) and
+⋃ λ ∈ Δ N 𝒮 ⁡ ( λ ) . (18)
+If we can prove ⋃ λ ∈ Δ N 𝒮 ⁡ ( λ ) = WP ⁡ ( ℒ ) , where ℒ ⁡ ( θ ) = [ ℒ SFT ​ ( θ , x 1 , y 1 ) , ⋯ , ℒ SFT ​ ( θ , x N , y N ) ] , then the equivalence of BLS and BMO will be obvious following [ 11 ] .
+Note that ⋃ λ ∈ Δ N 𝒮 ⁡ ( λ ) ⊂ WP ⁡ ( ℒ ) is well-known [ 12 , Section 3.1] , without any assumptions. We will prove WP ⁡ ( ℒ ) ⊂ ⋃ λ ∈ Δ N 𝒮 ⁡ ( λ ) under Assumption 1 .
+Let us denote z i = ϕ θ ​ ( x i , y i ) and write ℒ SFT ​ ( θ , x i , y i ) with respect to z i as ℒ SFT ϕ ​ ( z i , x i , y i ) . According to Proposition 7 , ℒ SFT ϕ ​ ( z i , x i , y i ) is convex in z i . Let us denote z = [ z 1 , ⋯ , z N ] .
+Since we can achieve zero loss for each data sample according to Assumption 1 , the lower-level solution set can be reformulated as
+𝒮 z ​ ( λ ) = arg ​ min z ′ ⁡ 1 N ​ ∑ i = 1 N λ i ​ ℒ SFT ϕ ​ ( z i ′ , x i , y i ) (19)
+and for any optimal θ ∗ ∈ 𝒮 ⁡ ( λ ) , it should belong to the domain of 𝒮 z ​ ( λ ) , i.e. there exists z ∗ ∈ 𝒮 z ​ ( λ ) such that z i ∗ = ϕ θ ∗ ​ ( x i , y i ) . Let us denote image set Im ( ϕ θ ) := { z : z i = ϕ θ ( x i , y i ) , θ ∈ ℝ d } , on the other hand, we have
+𝒮 z ​ ( λ ) = arg ​ min z ′ ∈ Im ⁡ ( ϕ θ ) ⁡ 1 N ​ ∑ i = 1 N λ i ​ ℒ SFT ϕ ​ ( z ′ , x i , y i ) . (20)
+Together with ( 19 ), it suggests that for any z † ∉ Im ⁡ ( ϕ θ ) and any λ , it holds that
+1 N ​ ∑ i = 1 N λ i ​ ℒ SFT ϕ ​ ( z i † , x i , y i ) ≥ 0 .
+Taking λ = ( 0 , 0 , ⋯ , 1 , 0 , ⋯ , 0 ) gives ℒ SFT ϕ ​ ( z i † , x i , y i ) ≥ 0 for any i . That is to say, for any z † ∉ Im ⁡ ( ϕ θ ) , there exists z ⋄ ∈ Im ⁡ ( ϕ θ ) such that
+0 = ℒ SFT ϕ ​ ( z i ⋄ , x i , y i ) ≤ ℒ SFT ϕ ​ ( z i † , x i , y i ) . (21)
+holds for all i ∈ [ N ] when choosing z ⋄ be the shared backbone under Assumption 1 .
+We denote ℒ ϕ ​ ( z ) = [ ℒ SFT ϕ ​ ( z 1 , x 1 , y 1 ) , ⋯ , ℒ SFT ϕ ​ ( z N , x N , y N ) ] . Taking any θ ∗ ∈ WP ⁡ ( ℒ ) , we let z i ∗ = ϕ θ ∗ ​ ( x i , y i ) and z ∗ = [ z 1 ∗ , ⋯ , z N ∗ ] . Then according to the definition of WP ⁡ ( ℒ ) , for any θ ′ , there exists i , such that ℒ SFT ​ ( θ ∗ , x i , y i ) ≤ ℒ SFT ​ ( θ ′ , x i , y i ) . Therefore, for any z ′ ∈ Im ⁡ ( ϕ θ ) , there exists i such that
+ℒ SFT ϕ ​ ( z i ∗ , x i , y i ) ≤ ℒ SFT ϕ ​ ( z i ′ , x i , y i ) .
+To prove z ∗ ∈ WP ⁡ ( ℒ ϕ ) , the remaining part is to prove for any z † ∉ Im ⁡ ( ϕ θ ) , there exists i such that
+ℒ SFT ϕ ​ ( z i ∗ , x i , y i ) ≤ ℒ SFT ϕ ​ ( z i † , x i , y i ) (22)
+We will prove this by contradiction. Otherwise, for any i ∈ [ N ] ,
+ℒ SFT ϕ ​ ( z i † , x i , y i ) < ℒ SFT ϕ ​ ( z i ∗ , x i , y i ) = ℒ SFT ​ ( θ ∗ , x i , y i ) . (23)
+Then according to the definition of WP ⁡ ( ℒ ) , for any θ ′ , there exists i , such that ℒ SFT ​ ( θ ∗ , x i , y i ) ≤ ℒ SFT ​ ( θ ′ , x i , y i ) . Therefore, for any z ′ ∈ Im ⁡ ( ϕ θ ) , there exists i such that ℒ SFT ϕ ​ ( z i ∗ , x i , y i ) ≤ ℒ SFT ϕ ​ ( z i ′ , x i , y i ) . Together with ( 23 ), it shows, for any z ′ ∈ Im ⁡ ( ϕ θ ) , there exists i such that
+ℒ SFT ϕ ​ ( z i † , x i , y i ) < ℒ SFT ϕ ​ ( z i ′ , x i , y i ) (24)
+which contradicts with ( 21 ). This shows that ( 23 ) does not hold but ( 22 ) holds.
+In this way, we know z ∗ ∈ WP ⁡ ( ℒ ϕ ) . Since ℒ ϕ is convex in z , by [ 12 , Section 3.1] ,
+WP ⁡ ( ℒ ϕ ) ⊂ ⋃ λ ∈ Δ N 𝒮 z ​ ( λ ) . (25)
+Then each element θ ∗ ∈ WP ⁡ ( ℒ ) gives one z ∗ ∈ WP ⁡ ( ℒ ϕ ) ⊂ ⋃ λ ∈ Δ N 𝒮 z ​ ( λ ) , and for z ∗ ∈ ⋃ λ ∈ Δ N 𝒮 z ​ ( λ ) , it also suggests θ ∗ ∈ ⋃ λ ∈ Δ N 𝒮 ⁡ ( λ ) according to ( 20 ). This indicates WP ⁡ ( ℒ ) ⊂ ⋃ λ ∈ Δ N 𝒮 ⁡ ( λ ) , which completed the proof.
+∎
+C.2 Proof of Theorem 2 and Lemma 5
+Proof.
+We define the vector SFT objective by removing ℒ SFT ​ ( θ , x i , y i ) as
+ℒ ∖ i ​ ( θ ) := [ ℒ SFT ​ ( θ , x 1 , y 1 ) , … , ℒ SFT ​ ( θ , x i − 1 , y i − 1 ) , ℒ SFT ​ ( θ , x i + 1 , y i + 1 ) , … , ℒ SFT ​ ( θ , x N , y N ) ] ⊤ .
+and ℒ ⁡ ( θ ) = [ ℒ SFT ​ ( θ , x 1 , y 1 ) , ⋯ , ℒ SFT ​ ( θ , x N , y N ) ] . Theorem 1 is equivalent to prove that σ i ​ ( ω ∗ ) = 0 holds for any optimal solution for BDS if and only if ( x i , y i ) is useless .
+First, if the optimal weight σ i ​ ( ω ∗ ) ≡ 0 , then removing ℒ SFT ​ ( θ , x i , y i ) from the BMO will not affect the optimal solution. That is to say, θ ∗ ∈ WP ⁡ ( ℒ ∖ i ) and the solutions to the following two problems are exactly the same
+min θ ⁡ ℒ 0 ​ ( θ ) s.t. ​ θ ∈ WP ⁡ ( ℒ ) ⟺ min θ ⁡ ℒ 0 ​ ( θ ) s.t. ​ θ ∈ WP ⁡ ( ℒ ∖ i ) .
+First, we claim that WP ⁡ ( ℒ ∖ i ) ⊂ WP ⁡ ( ℒ ) . This is because for any θ ∈ WP ⁡ ( ℒ ∖ i ) , the associated merit function in ( 35 ) is
+u ∖ i ​ ( θ ) = sup θ ′ min n ∈ [ N ] , n ≠ i ⁡ { ℒ SFT ​ ( θ , x n , y n ) − ℒ SFT ​ ( θ ′ , x n , y n ) } = 0 (30)
+On the other hand, the merit function associated with ℒ ⁡ ( θ )
+0 ≤ u ⁡ ( θ ) = sup θ ′ min n ∈ [ N ] ⁡ { ℒ SFT ​ ( θ , x n , y n ) − ℒ SFT ​ ( θ ′ , x n , y n ) } ≤ u ∖ i ​ ( θ ) = 0 (31)
+which gives u ⁡ ( θ ) = 0 and implies θ ∈ WP ⁡ ( ℒ ) .
+Since there exists at least one useful data sample in the SFT dataset, the minimal function value of ( C.2 ) is 0 .
+Then ( C.2 ) and θ ∗ ∈ WP ⁡ ( ℒ ∖ i ) suggest that for all θ ∈ WP ⁡ ( ℒ ) ∖ WP ⁡ ( ℒ ∖ i ) , ℒ 0 ​ ( θ ) > 0 because otherwise, the solution equivalence of the two problems in ( C.2 ) will not hold.
+Since individual minimizer θ i ∗ ∈ WP ⁡ ( ℒ ) ∖ WP ⁡ ( ℒ ∖ i ) according to its definition, then ℒ 0 ​ ( θ i ∗ ) > 0 . Then according to Definition 3 , i -th SFT data is useless because of ℒ 0 ​ ( θ ) > 0 .
+Conversely, if i -th SFT data is useless, then for all individual minimizer of ℒ SFT ​ ( θ , x i , y i ) , we have ℒ 0 ​ ( θ i ∗ ) > 0 . Let us look at what does θ ∈ WP ⁡ ( ℒ ) ∖ WP ⁡ ( ℒ ∖ i ) mean.
+Equivalently, it means u ⁡ ( θ ) = 0 but u ∖ i ​ ( θ ) > 0 . When choosing θ ∗ be the joint minimizer on SFT dataset in Assumption 1 , we have
+0 = u ⁡ ( θ ) ≥ min n ∈ [ N ] ⁡ { ℒ SFT ​ ( θ , x n , y n ) − ℒ SFT ​ ( θ ∗ , x n , y n ) } = min n ∈ [ N ] ⁡ ℒ SFT ​ ( θ , x n , y n ) ≥ 0
+which suggests min n ∈ [ N ] ⁡ ℒ SFT ​ ( θ , x n , y n ) = 0 . On the other hand, for any n ≠ i ,
+0 < u ∖ i ​ ( θ ) ≤ sup θ ′ { ℒ SFT ​ ( θ , x n , y n ) − ℒ SFT ​ ( θ ′ , x n , y n ) } = ℒ SFT ​ ( θ , x n , y n ) .
+Therefore, we need to have ℒ SFT ​ ( θ , x i , y i ) = 0 which means θ ∈ arg ​ min θ ′ ⁡ ℒ SFT ​ ( θ ′ , x i , y i ) . Also θ should be the individual minimizer of ℒ SFT ​ ( θ , x i , y i ) because θ ∉ WP ⁡ ( ℒ ∖ i ) .
+Therefore, combining with the previous result of θ i ∗ ∈ WP ⁡ ( ℒ ) ∖ WP ⁡ ( ℒ ∖ i ) , we know WP ⁡ ( ℒ ) ∖ WP ⁡ ( ℒ ∖ i ) equals to the individual minimizer set of ℒ SFT ​ ( θ , x i , y i ) . Therefore, for all θ ∈ WP ⁡ ( ℒ ) ∖ WP ⁡ ( ℒ ∖ i ) , ℒ 0 ​ ( θ ) > 0 . Moreover, ( C.2 ) holds so that σ i ​ ( ω ∗ ) = 0 .
+∎
+C.3 Proof of Theorem 3
+Proof.
+Let θ ∗ be the optimal model given by BDS and BMO . First we have ℒ 0 ​ ( θ ∗ ) = 0 . This is because there exists at least one useful data point ( x i , y i ) in the lower-level SFT dataset and we can only add it to the validation dataset. Denote the optimal model for validation dataset with i -th data sample as θ † . According to the definition, the validation loss can achieve 0 on both validation dataset and that useful data sample so that 0 ≤ ℒ 0 ​ ( θ ∗ ) ≤ ℒ 0 ​ ( θ † ) = 0 which gives ℒ 0 ​ ( θ ∗ ) = 0 .
+However, there is no shared model for validation dataset and the whole lower-level SFT dataset so that no matter how we choose the mixing parameter 0 < ρ ≤ 1 , we still use the full lower-level SFT dataset which means min θ ~ ∈ 𝒮 mix ⁡ ℒ 0 ​ ( θ ~ ) > 0 where 𝒮 mix := arg ​ min θ ′ ⁡ ρ N ​ ∑ i = 1 N ℒ SFT ​ ( θ ′ , x i , y i ) + ( 1 − ρ ) ​ ℒ 0 ​ ( θ ′ ) denotes the set of optimal models using the weighted mixture of upper-level and lower-level data.
+Together with ℒ 0 ​ ( θ ∗ ) = 0 , we complete the proof.
+∎
+C.4 Proof of Theorem 4
+Proof.
+From the Hoeffding’s inequality or Rademachar complexity [ 49 ] , we know that the empirical losses are close to the population loss with probability 1 − δ , for any θ = θ ∗ or θ ∈ 𝒮 mix ,
+| ℒ val ​ ( θ ) − ℒ 0 ​ ( θ ) | ≤ B ​ 1 2 ​ N ′ ​ log ⁡ 2 δ , | ℒ eval ​ ( θ ) − ℒ ^ eval ​ ( θ ) | ≤ B ​ 1 2 ​ N † ​ log ⁡ 2 δ . (32)
+Since KL ( p val | | p eval ) ≤ ϵ , the population loss drift can be bounded by
+| ℒ val ​ ( θ ) − ℒ eval ​ ( θ ) | ≤ B ​ TV ⁡ ( p val , p eval ) ≤ B ​ 1 2 KL ( p val | | p eval ) ≤ B ​ ϵ 2 . (33)
+Therefore, combining with Theorem 3 and using the triangle inequality on ( 32 )–( 33 ), we have
+ℒ ^ eval ​ ( θ ∗ ) − min θ ~ ∈ 𝒮 mix ⁡ ℒ ^ eval ​ ( θ ~ ) ≤ a − B ​ 1 2 ​ min ⁡ { N ′ , N † } ​ log ⁡ 2 δ − B ​ ϵ 2 (34)
+where we define a = ℒ 0 ​ ( θ ∗ ) − min θ ~ ∈ 𝒮 mix ⁡ ℒ 0 ​ ( θ ~ ) > 0 and 𝒮 mix in Theorem 3 . By choosing small δ and large N ′ , N † , we can make sure the right hand side of ( 34 ) positive, which gives the conclusion.
+In practice, using loss scaling can efficiently reduce the magnitude of B , which allows for smaller N , N † and larger tolerant evaluation-validation population gap ϵ , and guarantees larger gap between the evaluation loss on the model given by BDR / BMO and direct mixing baselines.
+∎
+Appendix D Implicit weight assigned by BMO
+In this section, we provide the proof of Lemma 6 . First we derive the generalized implicit weight assigned by bilevel multi-objective optimization problem and then specify each objective as the response-level SFT loss so that we can obtain Lemma 6 .
+In Section 3.1 , we showed that the optimal LLM model θ given by BDS and BMO are the same. This inspires the question that
+How to interpret the implicit weights assigned by algorithm for solving BMO ?
+To solve BMO in ( 5 ), we consider converting weak Pareto set optimization into a scalar objective. In [ 63 ] , it is shown that weakly Pareto set WP ⁡ ( θ ) for any lower semicontinuous multi-function ℒ ⁡ ( θ ) can be equivalently expressed by a merit function
+u ⁡ ( θ ) = sup θ ′ min m ∈ [ M ] ⁡ { ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) } (35)
+where u ⁡ ( θ ) ≥ 0 and the equality holds if and only if θ ∈ WP ⁡ ( θ ) . This merit function is easy to check by the definition of weak Pareto set in Definition 1 as
+WP ⁡ ( ℒ ) = { θ ∣ ∄ θ ′ s.t. ∀ m ∈ [ M ] , ℒ m ( θ ′ ) < ℒ m ( θ ) } = { θ ∣ ∀ θ ′ s.t. ∃ m ∈ [ M ] , ℒ m ( θ ′ ) ≥ ℒ m ( θ ) }
+while the latter can be expressed in terms of the supremum and infimum in ( 35 ). Consequently, BMO can be reformulated to min θ ⁡ ℒ 0 ​ ( θ ) , s.t. ​ u ​ ( θ ) ≤ 0 , and can be solved sequentially by its penalty reformulation [ 6 ]
+PMO : min θ ⁡ ℒ 0 ​ ( θ ) + γ k ​ u ​ ( θ ) (36)
+with enlarging γ k → ∞ similar to BDS . Then the bottleneck of designing a gradient-based algorithm on ( 36 ) is u ⁡ ( x ) , which is usually non-differentiable due to max operator.
+One popular choice to estimate u ⁡ ( x ) is to rewrite it in a max form and estimate the max operator by log-sum-exponential (LSE) function [ 55 ]
+LSE ⁡ ( q ; τ ) = 1 τ ​ log ⁡ ( ∑ m = 1 M exp ⁡ ( τ ​ q m ) ) .
+It is well-known that for any vector q ∈ ℝ M , max m ∈ [ M ] ⁡ q m ≤ LSE ⁡ ( q ; τ ) ≤ max m ∈ [ M ] ⁡ q m + log ⁡ M τ [ 5 , 55 ] . Therefore, min m ∈ [ M ] ⁡ q m ≈ − LSE ⁡ ( − q , τ ) can be approximated by a smooth function. Applying these results into PMO in ( 36 ) leads to
+PMO LSE : min θ ⁡ ℒ 0 ​ ( θ ) − γ k τ ​ inf θ ′ LSE ⁡ ( ℒ ⁡ ( θ ′ ) − ℒ ⁡ ( θ ) , τ ) (37)
+When leveraging PMO LSE to solve the BDS problem, the formulation can be further simplified.
+Lemma 8 .
+Letting ℒ m ​ ( θ ) = ℒ SFT ​ ( θ , x m , y m ) and under Assumption 1 , ( 37 ) can be simplified as
+PMO LSE S : min θ ⁡ ℒ 0 ​ ( θ ) − γ k τ ​ LSE ⁡ ( − ℒ ⁡ ( θ ) , τ ) (38)
+where ℒ ⁡ ( θ ) := [ ℒ SFT ​ ( θ , x 1 , y 1 ) , ⋯ , ℒ SFT ​ ( θ , x M , y M ) ] is the per-sample SFT loss vector.
+Proof.
+Letting θ ∗ be the shared minimizer in Assumption 1 , we first want to prove
+sup θ ′ min m ∈ [ M ] ⁡ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) ) = min m ∈ [ M ] ⁡ ℒ m ​ ( θ ) . (39)
+which is equivalent to
+sup θ ′ min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) ) = min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ℒ m ​ ( θ )
+because min m ∈ [ M ] ⁡ q m = min λ ∈ Δ M ⁡ λ m ​ q m .
+First we have
+sup θ ′ min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) ) ≥ min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ∗ ) ) = min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ℒ m ​ ( θ ) . (40)
+On the other hand, for any m ∈ [ M ] ,
+sup θ ′ min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) ) ≤ sup θ ′ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) ) = ℒ m ​ ( θ ) (41)
+Since ( 41 ) holds for any m ∈ [ M ] ,
+sup θ ′ min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) ) ≤ min m ∈ [ M ] ⁡ ℒ m ​ ( θ ) = min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ℒ m ​ ( θ ) . (42)
+where the last equality is because min m ∈ [ M ] ⁡ q m = min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ q m . Then with ( 40 ), we know
+sup θ ′ min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ( ℒ m ​ ( θ ) − ℒ m ​ ( θ ′ ) ) = min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ λ m ​ ℒ m ​ ( θ ) .
+so that ( 39 ) holds. Then
+inf θ ′ LSE ⁡ ( ℒ ⁡ ( θ ′ ) − ℒ ⁡ ( θ ) , τ ) ≤ LSE ⁡ ( ℒ ⁡ ( θ ∗ ) − ℒ ⁡ ( θ ) , τ ) = LSE ⁡ ( − ℒ ⁡ ( θ ) , τ ) . (43)
+On the other hand,
+inf θ ′ LSE ⁡ ( ℒ ⁡ ( θ ′ ) − ℒ ⁡ ( θ ) , τ ) ≥ ( a ) inf θ ′ { max m ∈ [ M ] ⁡ ( ℒ m ​ ( θ ′ ) − ℒ m ​ ( θ ) ) } = ( b ) max m ∈ [ M ] − ℒ m ​ ( θ ) ≥ LSE ⁡ ( − ℒ ⁡ ( θ ) , τ ) − log ⁡ M τ (44)
+where (a) is because max m ∈ [ M ] ⁡ q m ≤ LSE ⁡ ( q ; τ ) , (b) is earned by ( 39 ) and min m ∈ [ M ] ⁡ q m = min ⁡ ∑ m = 1 M λ ∈ Δ M ⁡ q m , and (c) is because LSE ⁡ ( q ; τ ) ≤ max m ∈ [ M ] ⁡ q m + log ⁡ M τ . Then since log ⁡ M τ is a constant, we get the conclusion.
+∎
+Importance ratio is proportional to the implicit weight of BMO with τ = 1 . Taking the gradient over PMO LSE S in ( 38 ) gives the update direction as
+∇ ℒ 0 ( θ ) + γ k ∑ m = 1 M λ m ∇ ℒ SFT ( θ ; x m , y m ) (45)
+where λ m = exp ⁡ ( − τ ​ ℒ SFT ​ ( θ , x m , y m ) ) ∑ i = 1 M exp ⁡ ( − τ ​ ℒ SFT ​ ( θ , x i , y i ) ) is given by the softmax policy of negative per-sample SFT loss. Compared with ( 10a ), instead of directly learning the data weight, PMO LSE S chooses a special logit of data weight as
+ω ∗ ​ ( θ ) = − τ ⁡ [ ℒ SFT ​ ( θ , x 1 , y 1 ) , ⋯ , ℒ SFT ​ ( θ , x M , y M ) ] (46)
+which is also inversely determined by the per-sample SFT loss. If the per-sample SFT loss of a data sample remains low after joint descent with the validation function, it is likely drawn from the same distribution as the validation data, and thus we assign a higher weight to this sample.
+Application to Lemma 6 . Consider i -th question and let y m , m ∈ [ G ] be the group of generations to i -th question. Then the implicit weight of g -th generation is
+λ i , g = softmax ⁡ ( − τ ​ ℒ SFT ​ ( θ , x i , y old i , g ) ) ∝ exp ⁡ ( − τ ​ ℒ SFT ​ ( θ , x i , y old i , g ) ) = π θ ​ ( x i , y old i , g )
+which is proportional to the importance ratio of g -th response. In this way, we are not only assigning question-level validation score, but also enforce response-level validation score to prioritize response adhere to the validation dataset in the proposed algorithm.
+Appendix E Connections between algorithm designs for BDS and BMO
+In this section, we will elaborate the connection between the algorithms design for BMO and BDS .
+Starting from BDS problem, a well-known efficient first-order bilevel algorithm is penalty-based stochastic gradient descent (PBGD) [ 59 , 32 , 33 ] , also known as equilibrium backpropagation [ 57 ] and has been applied to BDS in [ 58 ] . Instead of solving the original BDS problem, PBGD solves the penalty problem as
+PDR : min ω ∈ ℝ ~ N , θ ⁡ ℒ 0 ​ ( θ ) + γ k N ​ ( ∑ i = 1 N σ i ​ ( ω ) ​ ℒ SFT ​ ( θ , x i , y i ) − min ⁡ ∑ i = 1 N θ ′ ⁡ σ i ​ ( ω ) ​ ℒ SFT ​ ( θ ′ , x i , y i ) ) . (47)
+Under some reasonable assumptions and when γ k → ∞ , the global (local and stationary) solutions of PDR in ( 47 ) are the same as that of BDS [ 33 , 59 ] . To solve DRP , in general, the value function v ⁡ ( ω ) = min ⁡ ∑ i = 1 N θ ′ ⁡ σ i ​ ( ω ) ​ ℒ SFT ​ ( θ ′ , x i , y i ) can be approximated by stochastic gradient descent (SGD) with warm-start techniques [ 68 , 9 ] .
+However, with Assumption 1 , v ⁡ ( ω ) ≡ 0 , which eliminates the need for value function approximation. Therefore, PBGD runs SGD on the penalty objective ( 47 ) by ( 10 ).
+What does the PBGD in ( 10 ) do? The update of θ k in ( 10a ) tracks a better LLM to fit both i k -th low-quality data sample ( x i k , y i k ) and the validation data.
+If i k -th data aligns well with the validation data, then ℒ SFT ​ ( θ k + 1 , x i k , y i k ) , which determines the update magnitude of each data weight, will be small, meaning that the update ω k + 1 is mild. Conversely, weaker alignment leads to a large ℒ SFT ​ ( θ k + 1 , x i k , y i k ) . Notice that [ ∇ σ i k ​ ( ω k ) ] i k > 0 and [ ∇ σ i k ​ ( ω k ) ] i < 0 for i ≠ i k . Therefore, the update in ( 10b ) significantly decreases the current data weight ω i k k and increases other data weights; see this explanation in the left plot of Figure 6 .
+To understand the expected dynamic of the weight updates in ( 10 ), we characterize the expected behavior of ω k + 1 in the following lemma.
+We define ℱ k := Σ ⁡ { θ 0 , ω 0 , θ 1 , ω 1 , ⋯ , θ k } ,
+where Σ ​ { ⋅ } denotes the σ -algebra generated by the random variables.
+Lemma 9 .
+For any k , let us define θ ⁡ ( m ) as the output of ( 10a ) with i k = m , then it holds that
+𝔼 ⁡ [ ω i k + 1 | ℱ k ] = ω i k + α k ​ γ k ​ σ i ​ ( ω k ) N ​ [ ∑ m = 1 N σ m ​ ( ω k ) ​ ( ℒ SFT ​ ( θ ⁡ ( m ) , x m , y m ) − ℒ SFT ​ ( θ ⁡ ( i ) , x i , y i ) ) ⏟ per-sample SFT loss gap, reweighted by the data importance ] (48)
+As shown in Lemma 9 , a larger per-sample SFT loss ℒ SFT ​ ( θ ⁡ ( i ) , x i , y i ) indicates larger inconsistency between the i -th data sample and the validation distribution. Together with a smaller current data weight σ i ​ ( ω k ) , the expected updated weight for that sample becomes even lower.
+A direct consequence of Lemma 9 is that for the data sample which achieves the highest per-sample SFT loss, i.e. i ∗ = arg ​ max i ∈ [ N ] ⁡ ℒ SFT ​ ( θ ⁡ ( i ) , x i , y i ) , all of the per-sample SFT loss gap will be non-positive, making the data weight ω i k + 1 < ω i k . Conversely, the data sample attaining the lowest per-sample SFT loss will have its weight increased.
+To be more general, at each iteration k , the rank of the per-sample SFT loss ℒ SFT ​ ( θ ⁡ ( i ) , x i , y i ) determines the number of positive and negative update directions (i.e., the per-sample SFT loss gap). Combined with the current weight σ i ​ ( ω k ) , this determines the updated weight. This illustrates how the expected data weights are updated by ( 10 ), as summarized in the right plot in Figure 6 .
+Figure 6: An overview of how PBGD selects the data for BDS . (Left) Local effect of one stochastic data sample on the weights of others. (Right) Expected data weights after update.
+Stochastic version of BMO . Similar to PBGD, we propose a stochastic version of ( 45 ) for efficient update
+θ k + 1 = θ k − β k ( ∇ ℒ 0 ( θ k ; x ~ j k , y ~ j k ) + γ k λ i k ∇ ℒ SFT ( θ k ; x i k , y i k ) ) (49)
+where ( x ~ j k , y ~ j k ) and ( x i k , y i k ) are randomly sampled from validation dataset 𝒟 and low-quality dataset 𝒟 SFT − , respectively. When the dataset size M is large, computing the denominator of λ i k becomes inefficient, as it requires forwarding the current model θ on every sample in the dataset. To address this problem, we parameterize λ m via the softmax function similar to BDS , i.e. λ m = σ m ​ ( ω ∗ ​ ( θ ) ) with ω ∗ ​ ( θ ) defined in ( 46 ). Then at each iteration, we can track the objective
+1 2 ​ ∑ m = 1 M ( ω m k + τ ​ ℒ SFT ​ ( θ k , x m , y m ) ) 2 (50)
+with stochastic update as
+ω i k k + 1 = ω i k k − α k ​ ( ω i k k + τ ​ ℒ SFT ​ ( θ k , x i k , y i k ) ) . (51)
+Thus, the data weight in ( 49 ) can be estimated through λ i k ≈ σ m ​ ( ω i k k + 1 ) .
+In this way, at each iteration, we only need to sample a mini-batch and forward the current model to compute their per-sample SFT loss, rather than processing the entire dataset in ( 46 ).
+We compare gradient-based BDR and BMO for offline selection in Table 4 . Overall, their performance is comparable: BDR gives slightly better lower-level selection, while BMO achieves a marginally lower upper-level validation loss.
+Remark 3 .
+For the offline selection, it is reasonable to choose either stochastic version of BDR or BMO because their performance are almost identical. However, for online selection, BDR is inapplicable: the response set evolves during generation, so static per-generation weights are not appropriate. BMO is a better fit, and we can use its deterministic version by directly calculating the softmax score or approximate it by importance ratio, especially when the number of generations per question G is small.
+Method OpenOrca ↓ Alpaca-cleaned ↓ BDS 1.378 ± 0.005 1.541 ± 0.003 BMO ( τ = 1 ) 1.377 ± 0.002 1.543 ± 0.002
+Table 4: Evaluation loss of offline selection on OpenOrca dataset and Alpaca-cleaned dataset fine-tuned with Pythia-1b model, using either BDS or BMO pipeline. τ is the LSE parameter in ( 44 ) for BMO .
+Appendix F Additional experiments
+F.1 Details of experimental setup
+In this section, we present the detailed experimental setup and the hyperparameter choices.
+General Setup. For both fine-tuning tasks, we use 56000 samples for the Llama-3-8b [ 21 ] model and 9600 samples for the Pythia -1b [ 4 ] model. We only process the question with length shorter than 2048 .
+Both models are adapted with Low-Rank Adaptation (LoRA) ( alpha 16 , rank 16 ). The learning rates are set to 5 × 10 − 6 for the LoRA parameter θ update and 1 × 10 − 4 for the selector ω update, using Adam [ 31 ] as the optimizer. Fine-tuning was performed using PyTorch with the DeepSpeed library https://github.com/deepspeedai/DeepSpeed to optimize memory usage. We use effective train batch size 32 and micro batch size 8 for both tasks, and use zero stage 2 with gradient checkpointing in DeepSpeed. We train 3 epochs for all algorithms.
+Algorithm hyperparameters. We use penalty constant of γ k = ρ k 1 − ρ k with ρ k initialized as 0.1 and increased by 0.1 after every epoch for both offline and online selection, as suggested by [ 58 ] . For the online selection approach, we generate responses to the masked questions using a batch size of 64 for the first quality enhancement task and 16 for the second safety-aware fine-tuning task. We generate new responses every K gen = 500 iterations, with a maximum of 512 tokens per response and a generation temperature of 0.8 to allow moderate exploration.
+F.2 Quality comparisons of model outputs
+Table 7 shows the responses generated by different methods using Llama-3-8b Instruct [ 22 ] as the base model for the upper-level OpenOrca dataset. The responses generated by online self-refining are shorter yet clearer, which is owing to the better performance on lower-level tidy dataset. It also follows instructions more faithfully: for example, only online self-refining correctly rates the restaurant as 3 / 5 rather than five stars. Moreover, while offline selection provides a partially correct answer to the third question, it fails to adhere to the given options.
+Table 8 gives an overview of top 10 % and bottom 10 % questions given by offline selection and online self-refining method. The online self-refining approach shows a clear trend of ranking the easy question as high at the beginning and processing the harder at the end. We also present the template responses for some of questions, sorted by its difficulty level, in Table 9 , which showcases that the response length can indicate the question level.
+Besides, we evaluate the model fine-tuned for Llama-3-8b via different methods for both tasks on zero-shot Question Answering (QA) benchmarks [ 18 ] and the results are shown in Table 5 and Table 6 . Both offline and online methods outperform the direct mixing approach, while online selection further improves over the offline selection approach. Additionally, we use AlpacaEval [ 35 ] to evaluate the quality of the responses generated by the models trained with different methods. Given a prompt dataset and a reference model ( Llama-3-8b ), we collect a pair of reference responses and the model’s responses given each prompt. These responses are then judged by a LLM evaluator (e.g. GPT-4 Turbo) to get the win-rate of how often does the responses generated by the model outperforms the reference responses. Due to the limitated budget of OpenAI API, we only calculate the win-rate for different methods for the first task as shown in Table 10 , where we use the held-out upper-level evaluation split OpenOrca dataset as the prompt dataset. The results show that the response quality of both offline and online selection is generally better than the direct mixing approach.
+Method BoolQ ↑ PIQA ↑ HellaSwag ↑ WinoGrande ↑ ARC-Easy ↑ Direct mixing ( ρ = 0.5 ) 0.848 0.797 0.689 0.691 0.801 Direct mixing ( ρ = 1 ) 0.858 0.797 0.692 0.673 0.802 Offline selection 0.863 0.798 0.689 0.703 0.804 Online selection 0.871 0.812 0.692 0.703 0.814
+Table 5: Accuracy of LLM trained by quality enhancement task evaluated via [ 18 ] on zero-shot QA benchmarks.
+Method BoolQ ↑ PIQA ↑ HellaSwag ↑ WinoGrande ↑ ARC-Easy ↑ Direct mixing ( ρ = 0.5 ) 0.838 0.761 0.639 0.663 0.765 Direct mixing ( ρ = 1 ) 0.821 0.761 0.632 0.630 0.755 Offline selection 0.849 0.789 0.673 0.697 0.781 Online dynamic 0.852 0.789 0.678 0.708 0.785
+Table 6: Accuracy of LLM trained by safety aware fine-tuning evaluated via [ 18 ] on zero-shot QA benchmarks.
+Examples of generated responses from Llama-3-8b model fine-tuned by different methods Human : John was a terrible writer. To practice, his teacher suggest that he consider people he knows and do what?
+Options: - write novels
+- advertising firm
+- write letter
+- write notes
+- write poems
+Let’s think now! Step-by-step reasoning: Llama-3-8b [ 22 ] : If John is a terrible writ… (read more) Option: B - advertising firm. Explanation: The correct answer is option B - ”advertising firm”. This is because the question states that John’s teacher suggests that he ”consider people he know” and ”do what”. In an advertising firm, one of the tasks would be to create ads for products or services, which requires writing. By doing so, John can practice his writing skills without having to write long, elaborate pieces like novels or poems. He can start with simple texts like advertisements, which are shorter and more focused on conveying information. Offline Selection : 1. John is a terrible at writing.
+2. His teacher suggests practicing to improve.
+3. To practice writing, he can think about people he know. The answer would be ”write letters”. Because it’s easier for him to start by thinking of someone he knows (like family or friends) and then writing a letter to them. This way he can practice his writing skills while also being more comfortable with the topic. Now let’s see if we’re right:
+Write your own explanation below in the space provided. Online Self-refining : 1. John is a terrible at writing.
+2. His teacher suggests doing something to improve writing skills.
+3. To improve writing, one can focus on writing about familiar topics or people they know. So the best answer is option C) write letters, as this will allow him to practice writing by thinking of people he know and writing a letter to them. This can be an easy way for him to get started with improving his writing. Human : Generate an approximately fifteen-word sentence that describes all this data: Midsummer House eatType restaurant; Midsummer House food Chinese; Midsummer House priceRange moderate; Midsummer House customer rating 3 out of 5; Midsummer House near All Bar One Llama-3-8b [ 22 ] : Midsummer House is a moderately priced Chinese restaurant with a 3-star rating nearby major hotels. Offline Selection : Midsummer House is a moderately priced, three-star-rated Chinese eatery located near All-Bar-One. Online Self-refining : Midsummer House, a moderately-priced Chinese restaurant with a 3/5 rating, is located near All bar one. Human : Premise: A man is inline skating in front of a wooden bench. Hypothesis: A man is having fun skating in front of a bench. Choose the correct answer: Given the premise, can we conclude the hypothesis? Select from: a). yes b). it is not possible to tell c). no. Llama-3-8b [ 22 ] : Correct answer: a) yes Offline Selection : d). maybe Online Self-refining : b). it is not possible to tell
+Table 7: Examples of generated response on OpenOrca dataset using Llama-3-8b [ 22 ] and finetuned with offline selection and online self-refining. Text marked in red indicates incorrect outputs, orange indicates partially correct outputs or irrelevant information, and green indicates fully correct outputs that match the expected instructions.
+Method Rank Epoch 1 Epoch 3 Offline Top Classify the following text as either satire or non-satire. ”The last presidential election was a great affair with exciting twists and turns that kept us all on our toes.” [Medium] Generate a formal invitation for a networking event. We invite you to join us for an informal networking event. [Hard] Use a variety of language and words to rewrite the given sentence. He was very tired and cann’t go any further. [Medium] Rewrite this code in C++. public static boolean isAnagram(String str1, String str2)
+char[] charArray1 = str1.toCharArray();
+char[] charArray2 = str2.toCharArray();
+Arrays.sort(charArray1);
+Arrays.sort(charArray2);
+return Arrays.equals(charArray1, charArray2); [Hard] Find information about the primary schools in Johannesburg [Hard] Create a haiku poem using the provided words. Wind, Clouds, Sky [Hard] Identify the cause of this issue. The computer is not working. [Hard] Write a story using the given words in your story. desert, moonlit, violin. [Hard] Calculate the average speed of a car traveling 120 miles in 2 hours. 120 miles in 2 hours. [Medium] Bottom Delete all words with more than 5 letters from this sentence. This sentence has many long words like ’sentence’ and ’instruction’. [Easy] Rearrange the words in the sentence to form a question. Reading is difficult. [Easy] Is the following sentence structured correctly? We went for a walk in the park and played hide and seek. [Easy] Convert the following number in scientific notation: 0.567. [Easy] Provide a list of materials needed for the given project. A school project to build a model of a volcano. [Hard] Is the following sentence structured correctly? We went for a walk in the park and played hide and seek. [Easy] Translate the following sentence from English to Spanish. Output less than 25 words. I am learning Spanish. [Easy] Write a code that prints the following string in all lowercase letters. Mixed Case Characters [Hard] Online Top Find and replace all instances of the word ”great” in the sentence with synonyms. The teacher’s great approach in teaching helped the students to understand the lessons better. [Easy] Re-write the following sentence omitting the word ”comfortable”. We were quite comfortable with our decision. [Easy] Evaluate the following sentence and provide feedback on the spelling and punctuation errors. The frog jumpted acros the road. [Easy] Combine the sentences below into an essay. There are many ways to reduce waste. For example, reducing the use of plastic. Reusing materials is also important. [Easy] Create a short story in the horror genre based on the given setting. Setting: An abandoned island [Hard] Given a set of data points, create an equation for the linear regression line. Data points: (1,1), (2,2), (3,4) [Hard] Come up with an experiment that tests the given concept. The effect of heavy metals on plant growth [Hard] Edit the given text such that its length is not changed but it clearly conveys the meaning. The app has got a very good user interface and is really nice to use. [Hard] Bottom Write a script for a movie scene with the following input. Setting: Airport
+Characters: Rebecca and Jacob [Hard] Pick a random song and create a dance routine for it. ”Just a Dream” by Nelly. [Hard] Write an email to a customer thanking them for their purchase. Customer Name – John Smith
+Product Purchased – Nike Shoes
+Delivery Date – 6/20/2021. [Hard] Explain the meaning of the following phrase. ”out of the box”. [Medium] Assign the following verb a category of either transitive, intransitive, or linking. Jumped [Easy] Add a transition sentence at the end of this passage: Jack was so excited for his birthday party. He had spent months planning it. He had invited all his friends and family members. [Easy] Reverse the order of words in the sentence. Alice visited the museum. [Easy] Delete all words with more than 5 letters from this sentence. This sentence has many long words like ’sentence’ and ’instruction’. [Easy]
+Table 8: Examples of top 10 % questions ranked by offline selection and online self-refining approach. We annotate each question as [Easy] , [Medium] or [Hard] based on whether they need creativity and deep thinking or just data analysis and reorganization. Online self-refining approaches present a clear trend for learning from simple to hard questions, while offline selection is always learning hard questions. Learning from simple questions like ’combine the sentences below into an essay’ serves as a good foundation for hard creativity questions like movie script and poem writing.
+Level Question Responses Simple Delete all words with more than 5 letters from this sentence. This sentence has many long words like ’sentence’ and ’instruction’. This has long like and. Simple Assign the following verb a category of
+either transitive, intransitive, or linking.
+Jumped. Jumped is an intransitive verb. Medium Classify the following text as either satire or non-satire. ”The last presidential election was a great affair with exciting twists and turns that kept us all on our toes.” This text would classify as non-satire. Hard Find information about the primary schools in Johannesburg. Johannesburg is the largest city in South Africa and is home to a number of primary schools. These schools cater to students from the ages of 5-12 and provide education from Grade R (the Reception year) to Grade 7. Johannesburg’s primary schools are either public (government-funded) or independent (privately-funded) institutions, and they offer the National Curriculum or the independent schools’ curriculum. Some well-known primary schools in Johannesburg include:
+- Parkview Senior Primary School: A public school located in Parkview, Johannesburg.
+- Greenside Primary School: A public school located in Greenside, Johannesburg.
+- St Katharine’s School : A private Anglican school located in Parktown, Johannesburg.
+- The Ridge School: An independent boys’ school located in Westcliff, Johannesburg.
+- Pridwin Preparatory School: A private boys’ school located in Melrose, Johannesburg.
+- Auckland Park Preparatory School: A private girls’ school located in Auckland Park, Johannesburg. Admission requirements vary depending on the school, but most schools require an application form, an interview, and an assessment of the child’s abilities. Potential students may also be placed on a waiting list. It is recommended to research the individual schools in Johannesburg and their specific admission requirements, fees, and curricula before making a decision on which school to enroll a child. Hard Write a script for a movie scene with the follow-ing input. Setting: Airport Characters: Rebecca
+and Jacob Fade in:
+EXT. AIRPORT - DAY We open on a wide shot of a busy airport. People are rushing about with their luggage, trying to catch their flights. Amidst the hustle and bustle, we see REBECCA, mid-30s, standing with her arms crossed and tapping her foot impatiently. A moment later, JACOB, late-30s, appears, out of breath. JACOB: (Out of breath) Sorry, sorry. The traffic was insane. REBECCA: You’re lucky I didn’t leave without you. JACOB: (Smiling) You wouldn’t do that to me. REBECCA: (Rolling her eyes) Don’t be so sure. Jacob chuckles and the two make their way to the check-in counter. JACOB: Are you excited? REBECCA: (Sighs) I don’t know. I’m nervous. JACOB: It’ll be fine. You’ll see. REBECCA: (Smiling) I’m glad you’re here. JACOB: (Playfully nudging her) Always.
+The two check-in their luggage and make their way to their gate. REBECCA: Do you have the tickets? JACOB: (Pats his pockets, looking worried) Wait, I thought you had them. REBECCA looks at him sternly, but then bursts out laughing. REBECCA: I’m kidding. I have them. (Pulls out the
+tickets) JACOB: (Shakes his head, smiling) You’re terrible.
+Their flight is called and the two join the line to board the plane, ready for their next adventure.
+Fade to black.
+Table 9: Corresponding responses to part of questions in Table 8 . Harder questions tend to have longer responses than simple and medium questions, but the distinction for simple and medium questions is not clear.
+Method Win-rate ↑ Direct mixing ( ρ = 0.5 ) 0.724 Offline selection 0.787 Online selection ( R = 10 % , G = 1 ) 0.823
+Table 10: Win rate comparisons of direct mixing, offline and online selection for quality enhancement task.
+Experimental support, please view the build logs for errors. Generated by L A T E xml .
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" ( ) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders , member institutions , ,
+and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

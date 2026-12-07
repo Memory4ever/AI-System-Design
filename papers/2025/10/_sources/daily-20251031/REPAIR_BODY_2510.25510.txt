@@ -1,0 +1,365 @@
+MTIR-SQL: Multi-turn Tool-Integrated Reasoning Reinforcement Learning for Text-to-SQL Skip to main content
+Report GitHub Issue
+× Title:
+Content selection saved. Describe the issue below:
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 RL for Tool-Integrated Reasoning
+2.2 Text-to-SQL
+3 Methodology
+3.1 SQL-Integrated RL with GRPO-Filter
+3.2 Interaction with SQL Execution Environment
+3.3 Reward Design
+Format Reward.
+Execution Reward.
+Result Reward.
+4 Experiments
+4.1 Experimental Setup
+4.2 Main Result
+4.3 Ablation Study
+5 conclusion
+References
+A Use of LLMs
+B LLM Response Rollout with Multi-Turn Sql Excursions Calls
+C Prompt and Case Study
+C.1 System Prompt
+C.2 User Prompt
+C.3 Case study
+License: CC BY-NC-ND 4.0 arXiv:2510.25510v1 [cs.AI] 29 Oct 2025
+MTIR-SQL: Multi-turn Tool-Integrated Reasoning Reinforcement Learning for Text-to-SQL
+Zekun Xu ††thanks: Equal contribution. Affiliation: Meituan Siyu Xia11footnotemark: 1 Affiliation: Institute of Automation, Chinese Academy of Sciences Affiliation: School of Artificial Intelligence, University of Chinese Academy of Sciences Chuhuai Yue Affiliation: Beijing Institute of Technology Jiajun Chai ††thanks: Project Leader Affiliation: Meituan Mingxue Tian Affiliation: Shanghai Jiao Tong University Xiaohan Wang Affiliation: Meituan Wei Lin Affiliation: Meituan Haoxuan Li Affiliation: Peking University Guojun Yin ††thanks: Corresponding author.Contact: xuzekun02@meituan.com, yinguojun02@meituan.com Affiliation: Meituan Abstract
+As large language models (LLMs) are increasingly used in Text-to-SQL tasks, Reinforcement Learning (RL) has become a common method for improving performance. Existing methods primarily rely on static execution feedback, which restricts real-time error correction. However, integrating multi-turn tool invocation along with dynamic feedback could significantly improve adaptability and robustness, ultimately enhancing model performance. To address these issues, we propose MTIR-SQL, an innovative Multi-turn Tool-Integrated Reasoning reinforcement learning framework for Text-to-SQL. Our approach introduces an execution-aware multi-turn reasoning paradigm that seamlessly incorporates database execution feedback at each reasoning step, enabling context-sensitive query generation and progressive refinement throughout the reasoning process. The framework extends the GRPO algorithm to accommodate complex multi-turn interaction scenarios. Considering the training instability characteristics of MTIR and the potential for significant Deviation of model distribution from the initial model, we enhance the GRPO algorithm by adding a trajectory filtering mechanism and removing KL loss constraints. Experimental results demonstrate that MTIR-SQL, with 4B parameters, achieves 64.4% accuracy in the BIRD Dev and 84.6% execution accuracy in the SPIDER Dev, significantly outperforming existing approaches.
+|
+1 Introduction
+Text-to-SQL, the task of automatically translating natural language questions into executable SQL queries, is a key technique for lowering the barrier to database access (Liu et al., 2025). By enabling non-technical users to query structured data in natural language, it has found wide applications in business intelligence, data analytics, and interactive question answering (Hong et al., 2025).
+Existing approaches to Text-to-SQL generally fall into three paradigms: (i) Supervised Fine-Tuning (SFT) of domain-specific open-source models (Li et al., 2025b; Li et al., 2024b); (ii) prompting closed-source large language models (LLMs) with advanced reasoning strategies such as chain-of-thought (Li et al., 2025a; Zhai et al., 2025; Pourreza et al., 2024); and (iii) Reinforcement Learning (RL)-based methods that optimize model reasoning with algorithms such as PPO and GRPO (Pourreza et al., 2025; Ma et al., 2025; Yao et al., 2025; Dai et al., 2025). In particular, RL methods leverage final SQL execution results as reward signals for policy optimization. However, current practices treat execution feedback merely as scalar rewards, wasting rich tool information and leaving static LLMs unable to adapt their reasoning dynamically.
+Recently, Multi-turn Tool-Integrated Reasoning (MTIR) has emerged as a promising paradigm for enhancing the reasoning capabilities of LLMs. By interleaving model reasoning with external tools—such as search engines, Python interpreters, and SQL executors—MTIR enables LLMs to overcome intrinsic limitations in computation, retrieval, and structured manipulation. Several studies have demonstrated the benefits of RL-based optimization in tool use: Search-R1 (Jin et al., 2025) explores dynamic tool invocation for question answering, while ToRL (Li et al., 2025c) and Effective CIR (Bai et al., 2025) design tailored RL recipes for mathematical reasoning. More recently, the ReEx-SQL (Dai et al., 2025) framework extends TIR to Text-to-SQL, providing early evidence of its potential in structured query tasks.
+Despite this progress, three fundamental challenges remain. On the tool side, SQL-oriented MTIR remains underexplored; existing efforts often rely on ad-hoc token mechanisms for tool invocation, limiting interoperability, extensibility, and compatibility with diverse database operations (Jin et al., 2025; Dai et al., 2025). On the RL side, dominant methods such as GRPO suffer from reward collapse and difficulty in modeling long-horizon dependencies, leading to instability in multi-turn tool interaction. On the framework side, current Text-to-SQL studies adopt heterogeneous, non-standardized implementations that lack modularity and generality (Dai et al., 2025; Ma et al., 2025; Yao et al., 2025; Gajjar et al., 2025).
+To address these issues, we propose MTIR-SQL, a reinforcement learning framework for Multi-turn Tool-Integrated Reasoning in Text-to-SQL (Figure 1). MTIR-SQL extends GRPO to handle complex multi-turn interactions and introduces two key modifications: (i) a trajectory filtering mechanism to discard invalid rollouts and (ii) the removal of KL regularization to mitigate distributional collapse during training. Built on top of RL-Factory (Chai et al., 2025) with standardized MCP-compatible tool invocation, our framework ensures extensibility and interoperability.
+Our contributions are summarized as follows:
+•
+MTIR-SQL Framework. We introduce a novel RL framework for Text-to-SQL that enables LLMs to reason interactively and directly optimize via SQL execution feedback. It incorporates retrieval-based token masking for stable training and supports multi-turn iterative reasoning and execution verification.
+•
+GRPO Extensions. We extend GRPO with SQL execution rollout expansion and trajectory filtering to stabilize training in multi-turn tool-use scenarios, effectively mitigating reward collapse.
+•
+Strong Empirical Results. On the BIRD dataset, MTIR-SQL trained on Qwen-3-4B achieves a 16% absolute improvement over baselines, matching the performance of recent 7B-coder models. It attains competitive execution accuracy, demonstrating its robustness and effectiveness.
+Figure 1: Overview of the MTIR-SQL framework. The framework integrates multi-turn reasoning with execution feedback and extends GRPO with trajectory filtering to enable dynamic correction and stable training, thereby enhancing SQL generation accuracy in complex scenarios.
+2 Related Work
+2.1 RL for Tool-Integrated Reasoning
+Tool-Integrated Reasoning (TIR) has emerged as a key paradigm for augmenting large language models by enabling interaction with external tools and APIs (Zhang et al., 2025). Early work focused on single-turn tool invocation through supervised fine-tuning approaches, demonstrating effectiveness across domains, including mathematical reasoning, code generation (Mai et al., 2025), and search integration (Jin et al., 2025). Multi-turn TIR enables iterative reasoning through sequential tool interactions, where models repeatedly generate tool calls, execute it, and refine based on results (Mai et al., 2025; Shang et al., 2025; Fu et al., 2025; Yue et al., 2025; Lin et al., 2025; Wang et al., 2025; Zeng et al., 2025; Zhao et al., 2025). However, training stability remains a critical challenge due to distribution drift from external tool outputs and error accumulation across reasoning rounds, often leading to training instability and entropy collapse. Recent work like SimpleTIR (Xue et al., 2025) addresses these issues by filtering empty rounds in multi-turn reasoning, achieving state-of-the-art performance on mathematical tasks. Despite these advances, optimizing Multi-turn TIR for complex tasks remains challenging (Lin & Xu, 2025; Dong et al., 2025a; Dong et al., 2025b; Yu et al., 2025). We apply recent MTIR advancements, including filtering and handling invalid turns, to the Text-to-SQL domain, improving execution feedback management, multi-table relationship handling, and ensuring SQL semantic correctness across iterations.
+2.2 Text-to-SQL
+Text-to-SQL aims to automatically convert natural language questions into executable SQL query statements, enabling natural language interfaces for databases. The field has evolved through three main paradigms: supervised fine-tuning methods that train specialized models on domain-specific datasets (Li et al., 2024b; Li et al., 2025b; Yang et al., 2024; Qin et al., 2025), using closed-source large models with prompt engineering and chain-of-thought reasoning to handle complex multi-table joins and nested queries (Li et al., 2025a; Zhai et al., 2025; Pourreza et al., 2024; Pourreza et al., 2025; Lyu et al., 2025; Pourreza & Rafiei, 2023; Xie et al., 2024; Cao et al., 2024), and reinforcement learning approaches using algorithms such as GRPO to enhance reasoning capabilities and generalization (Dai et al., 2025). Despite recent advancements, current RL-based methods exhibit significant limitations. They rely on static context during generation and lack mechanisms for validating or correcting intermediate reasoning steps, resulting in errors that cannot be self-corrected (Ma et al., 2025; Yao et al., 2025; Gajjar et al., 2025). Execution feedback is treated as a reward signal rather than dynamically integrated, hindering the model’s ability to adapt to complex scenarios. The challenge persists in incorporating execution feedback while managing database results, multi-table relationships, and ensuring SQL semantic correctness. To address these issues, we introduce Multi-turn Tool-Integrated Reasoning in the Text-to-SQL domain, enabling the model to improve performance through iterative use of external tools.
+Figure 2: Compared to vanilla GRPO, our framework removes the KL constraint, introduces quality-aware rollout filtering, and extends to multi-turn reasoning with SQL execution feedback for more stable and accurate policy optimization.
+3 Methodology
+We propose an SQL-integrated reinforcement learning framework with GRPO-Filter, which combines unconstrained optimization, selective rollout filtering, and multi-turn reasoning to improve decision-making. The model dynamically interacts with SQL execution, refining its output through iterative feedback. A reward mechanism focused on format, execution, and result correctness guides the generation of high-quality SQL queries.
+3.1 SQL-Integrated RL with GRPO-Filter
+We formulate the reinforcement learning framework with SQL execution tool \mathcal{E} as follows:
+| | \max_{\pi_{\theta}}\mathbb{E}_{x\sim D,y\sim\pi_{\theta}(\cdot|x;\mathcal{E})}[r_{\phi}(x,y)], | | (1)
+where \pi_{\theta} is the LLM policy and r_{\phi} is the reward function. Unlike prior reinforcement learning methods that primarily rely on the policy LLM \pi_{\theta}(\cdot|x) to generate rollout sequences, our framework explicitly incorporates SQL execution-guided reasoning via \pi_{\theta}(\cdot|x;\mathcal{E}) , which can be formulated as \pi_{\theta}(\cdot|x)\otimes\mathcal{E} , where \otimes denotes the interleaved SQL generation and execution feedback. This enables more effective decision-making in SQL generation tasks by leveraging real-time execution results to guide the model’s reasoning process.
+Our approach introduces GRPO-Filter, an enhanced variant of Group Relative Policy Optimization (GRPO) specifically designed for complex multi-turn interactive scenarios. GRPO-Filter incorporates three key innovations:
+Unconstrained Optimization: Unlike standard GRPO, we remove the KL divergence constraint between the policy and reference model, allowing for more flexible policy updates:
+| | \mathcal{L}_{\textnormal{GRPO-Filter}}=-\mathbb{E}_{(x,y)\sim\mathcal{D}}\left[\frac{\pi_{\theta}(y|x;R)}{\pi_{\textnormal{ref}}(y|x;R)}\cdot A(x,y)\right], | | (2)
+where A(x,y) represents the advantage function, eliminating the traditional KL penalty term \beta\cdot\text{KL}(\pi_{\theta}||\pi_{ref}) .
+Selective Rollout Filtering: We implement a quality-aware filtering mechanism during rollout generation, where only high-quality trajectories satisfying predefined criteria are retained for training:
+| | \mathcal{T}_{\textnormal{filtered}}=\{(x,y)\in\mathcal{T}_{\textnormal{rollout}}:\mathcal{F}(x,y)>\tau\}, | | (3)
+where \mathcal{F}(\cdot) is the filtering function and \tau is the quality threshold.
+Multi-turn Extension: GRPO-Filter extends the original framework to handle complex multi-turn interactions by maintaining conversation context and enabling iterative reasoning across multiple dialogue turns:
+| | \pi_{\theta}(y_{t}|x,h_{<t};R)=\pi_{\theta}(y_{t}|\text{concat}(x,h_{<t});R), | | (4)
+where h_{<t} represents the conversation history up to turn t , and y_{t} is the response at turn t .
+This multifaceted approach allows GRPO-Filter to effectively optimize policies for reasoning-intensive tasks while maintaining training stability and improving sample efficiency through selective learning from high-quality experiences.
+3.2 Interaction with SQL Execution Environment
+The integration of SQL and its execution interface with large language models (LLMs), which are capable of comprehending and generating query intentions, can significantly enhance the automation of complex database operations. In an LLM-based SQL tool invocation environment, the system should exhibit human-like interactive and reasoning behaviors. These behaviors include generating syntactically correct and logically sound SQL queries from natural language questions, invoking database execution interfaces at appropriate moments, and executing queries safely. Additionally, the system should carefully interpret query results, verify their correctness, and refine subsequent problem decomposition or query generation strategies based on feedback. This capability is cultivated through guiding the model via multi-turn interaction and reflective learning with the SQL execution environment. Detailed prompt of sql Execution can be found in Appendix C.1.
+With the support of SQL tools, the model dynamically incorporates database query results into the reasoning process through multi-turn execution, as illustrated in Figure 1. Unlike conventional methods that generate a complete SQL query until an end-of-sequence (EOS) token is produced, our approach constructs the full reasoning trajectory through continuous interaction with the SQL execution environment. The first interaction begins with a system prompt followed by the user’s question, with detailed content available in Appendix C.1. The model, acting as the assistant, generates an initial response until it outputs an EOS token. If no SQL tool call is detected, the process terminates. When an SQL query is identified, the environment service extracts and safely executes it, then appends the execution result to the dialogue context in the user role. The model subsequently continues its reasoning as the assistant based on the updated context, producing the next turn of response. This multi-turn process iterates until the model returns a final answer or a maximum number of turns, denoted as T , is reached. Detailed content can be found in Appendix B.
+3.3 Reward Design
+To optimize policy effectively, we introduce a streamlined reward mechanism that focuses on critical elements of SQL query quality. This framework incorporates three key factors—syntax validity, execution feasibility, and semantic precision—each providing distinct guidance to ensure the model generates SQL queries that are syntactically correct, executable, and semantically meaningful.
+Format Reward.
+We guide the model to maintain a specific sequence of tags, ensuring a structured response. The response should follow a strict order: starting with <think>...</think>, followed optionally by <tool_call>...</tool_response>, and concluding with the <answer>...</answer> tag. Additionally, all tools must be used within <tool_call>...</tool_call> and <tool_response>...</tool_response> tags to maintain a standardized flow.
+| | R_{f}=\begin{cases}0.1,&\text{if the format is correct},\\ -0.1,&\text{if the format is incorrect}.\end{cases} | | (5)
+Execution Reward.
+This reward evaluates the syntactic correctness and executability of the generated SQL. It prevents the model from producing invalid or overly complex queries. If the SQL statement fails to execute, the model will not receive subsequent rewards. Furthermore, the execution time is constrained to discourage the generation of unnecessarily complex queries:
+| | R_{e}=\begin{cases}0.1,&\text{if the SQL query is executable},\\ 0,&\text{if the format is incorrect},\\ -0.1,&\text{if the SQL query is not executable}.\end{cases} | | (6)
+Result Reward.
+The correctness of query results is a crucial measure of semantic fidelity. To encourage faithful reasoning, we design the result reward to strongly differentiate between correct and incorrect outputs:
+| | R_{r}=\begin{cases}1,&\text{if the query result is correct},\\ 0,&\text{if the format is incorrect or the SQL is not executable},\\ -1,&\text{if the query result is incorrect}.\end{cases} | | (7)
+Table 1: Comparison between MTIR-SQL and other models (Under 10B parameters)
+| Model | Size | BIRD Dev (EX%)
+| Granite-8B-Code-Instruct Mishra et al. (2024) | 8B | 27.6
+| Granite-31.8B-InstructMishra et al. (2024) | 8B | 36.0
+| OpenCoder-8B-Instruct Huang et al. (2025) | 8B | 37.5
+| Meta-Llama-3.1B-Instruct Team (2024) | 8B | 42.0
+| DPSK-Coder-6.7B-Instruct Guo et al. (2024) | 6.7B | 43.1
+| Qwen2.5-Coder-3B-Instruct Hui et al. (2024) | 3B | 48.1
+| Qwen2.5-Coder-7B-Instruct Hui et al. (2024) | 7B | 50.9
+| SFT Code5-7B Li et al. (2024b) | 7B | 57.17
+| Think2SQL-7B Papicchio et al. (2025) | 7B | 56.1
+| SQL-R1 + Qwen2.5-Coder-3B Ma et al. (2025) | 3B | 54.6
+| SQL-R1 + Qwen2.5-Coder-7B Ma et al. (2025) | 7B | 63.1
+| CogniSQL-R1-Zero + Qwen2.5-Coder-7BGajjar et al. (2025) | 7B | 59.17
+| MTIR-SQL + Qwen3-4B(Ours) | 4B | 64.4
+4 Experiments
+4.1 Experimental Setup
+Datasets. We train and evaluate our model on two Text-to-SQL benchmarks, SPIDER (Yu et al., 2019) and BIRD (Li et al., 2023), which assess different aspects of the task. SPIDER is a large-scale, cross-domain benchmark focused on SQL complexity, with 10,181 questions and 5,693 unique queries across 200 databases. BIRD addresses real-world scenarios, featuring 12,751 question-SQL pairs on 95 large-scale databases with ”dirty” data and evaluating both accuracy and efficiency.To ensure both training efficiency and SQL generation accuracy, this study follows the principles of ”high quality, executable, and low redundancy” for data filtering and optimization. For the training of the BIRD and SPIDER benchmarks, we prioritize execution validity checks. Batch execution of reference SQL queries revealed that some samples returned empty results, which, if used for RL training, would fail to provide valid reward signals and could lead to learning biases or ”reward hacking.”
+Baselines. We compare our MTIR-SQL framework against two primary categories of baseline methods. For supervised fine-tuning, we evaluate Qwen2.5-Coder-7B-Instruct (Hui et al., 2024) , a state-of-the-art code generation model fine-tuned on Text-to-SQL datasets using standard cross-entropy loss. For reinforcement learning without tool integration, we implement GRPO on the Qwen3-4B model, using execution accuracy as the reward signal to optimize SQL generation through policy gradient methods. Both baselines use identical training procedures and computational budgets as our proposed framework but lack access to intermediate execution feedback during generation, allowing us to isolate the contribution of Multi-turn Tool-Integrated Reasoning.
+Experimental Details. We conduct experiments using the Qwen3-Instruct model. During training and inference, we adopt database prompts from CodeS (Li et al., 2024b) and SQL-R1 (Ma et al., 2025), which provide curated schema components, values, and metadata, and have demonstrated competitive performance on the BIRD benchmark. We employ algorithms such as PPO and GRPO within the RL-Factory framework (Chai et al., 2025).The training configuration uses a batch size of 64 and a learning rate of 1e-6. During the rollout phase, we sample 5 outputs for each input at temperature T = 0.6, set the maximum sequence length to 8192, and the maximum number of interactions to N = 6. During inference, we apply greedy decoding (T = 0.0). We use SQLite as the SQL executor to obtain execution feedback. The feedback includes column headers and cell values for up to 10 rows. All experiments are conducted on a system equipped with 8 NVIDIA A100 GPUs.
+Table 2: Comparison between MTIR-SQL and other models (10B–30B parameters)
+| Model | Size | BIRD Dev (EX%)
+| Granite-20B-Code-Instruct (Mishra et al., 2024) | 20B | 34.0
+| Starcoder-15B-Instruct (Lozhkov et al., 2024) | 15B | 38.5
+| DPSK-Coder-V2-Instruct (MoE) (DeepSeek-AI et al., 2024) | 16B | 44.6
+| Codestral-22B (team, 2024) | 22B | 52.7
+| Qwen2.5-14B-Instruct (Hui et al., 2024) | 14B | 56.7
+| SFT Code5-15B (Li et al., 2024b) | 15B | 58.47
+| MTIR-SQL + Qwen3-4B (Ours) | 4B | 64.4
+Table 3: Comparison between MTIR-SQL and large-scale models
+| Model | Size | BIRD Dev (EX%)
+| Open-source Models
+| Granite-34B-Code-Instruct (Mishra et al., 2024) | 34B | 33.8
+| Codestral Base (Li et al., 2023) | 175B | 34.35
+| Mixtral-8x7B-Instruct (MoE) (Jiang et al., 2024) | 47B | 35.3
+| Proprietary Models
+| ChatGPT Baseline (Li et al., 2023) | – | 37.22
+| Claude-3 (Li et al., 2023) | – | 42.70
+| GPT-4 Baseline (Li et al., 2023) | – | 46.35
+| ChatGPT-4 Baseline (DeepSeek-AI et al., 2024) | – | 49.2
+| Mistral Baseline (Li et al., 2023) | 123B | 53.52
+| DeepSeek Baseline (Li et al., 2023) | 236B | 56.13
+| SuperSQL (NLSQL-1360) (Li et al., 2024a) | – | 58.50
+| ChatGPT + CoT (Li et al., 2023) | – | 64.64
+| MTIR-SQL + Qwen3-4B (Ours) | 4B | 64.4
+Table 4: Performance comparison of reasoning paradigms on benchmarks with pass@1.
+| Reasoning Paradigm | Training Type | BIRD Dev | SPIDER Dev | SPIDER Test
+| | | EX (%) | EX (%) | EX (%)
+| Direct Output | – | 46.9 | 69.2 | 70.8
+| Standard Reasoning | – | 48.1 | 72.5 | 72.9
+| Tool-Integrated Reasoning | – | 47.6 | 71.1 | 73.6
+| Standard Reasoning | GRPO | 58.9 | 78.2 | 79.1
+| Multi-turn TIR | PPO | 58.2 | 77.2 | 79.2
+| Multi-turn TIR | GRPO | 60.3 | 80.1 | 81.4
+| Multi-turn TIR | GRPO-Filter | 63.1 | 82.4 | 83.4
+4.2 Main Result
+Performance on Main Benchmarks. In the first set of comparisons (Tables 1, 2, and 3), we evaluate MTIR-SQL against models with different parameter sizes, ranging from under 10B to large-scale models. As shown in Table 1, our MTIR-SQL model (4B) achieves 64.4% on the BIRD Dev set, which is significantly higher than the other models under 10B parameters. The next best-performing model, SFT Code5-7B, achieves 57.17%, marking a clear advantage for our model despite its smaller size.
+In Table 2, MTIR-SQL (4B) continues to outperform all models in the 10B-30B parameter range, where the best result from SFT Code5-15B is 58.47%. This demonstrates the efficiency of MTIR-SQL in achieving competitive performance even with a smaller model size. Similarly, in Table 3, we compare MTIR-SQL to large-scale models, including both open-source and proprietary models. Despite the large model sizes (up to 236B parameters), MTIR-SQL (4B) achieves comparable performance to models such as ChatGPT + CoT (64.64%) and SuperSQL (58.50%), showing the robustness and scalability of our approach in handling complex Text-to-SQL tasks.
+Performance on Reasoning Paradigms. In Table 4, we evaluate the performance of different reasoning paradigms on Text-to-SQL benchmarks, specifically focusing on Pass@1 performance across the SPIDER and BIRD datasets. The results highlight the effectiveness of multiturn tool-integrated reasoning. Among the reasoning paradigms, multi-turn TIR with GRPO-Filter leads to the highest performance on both the BIRD and SPIDER benchmarks. The BIRD Dev score of 63.1% represents a significant improvement over standard reasoning and tool-integrated reasoning paradigms, which score 48.1% and 47.6%, respectively. In SPIDER Dev and Test, multi-turn TIR with GRPO filter also excels, achieving 82.4% and 83.4%, respectively, marking a clear advantage over other paradigms.
+This reinforces the importance of incorporating execution feedback through multi-turn reasoning for enhancing performance in real-world Text-to-SQL tasks, particularly when dealing with complex databases like SPIDER and BIRD.
+4.3 Ablation Study
+Ablation Study of RL Methods. To assess the effectiveness of MTIR-SQL, we conducted comparisons against PPO, GRPO, and our improved GRPO-Filter using the Qwen3-4B model. As illustrated in Figure 3 and summarized in Table 4, GRPO converges more rapidly than PPO due to the absence of a critic warm-up phase, but it often suffers from reward collapse in later training stages. PPO, in contrast, provides greater stability but at the cost of slower convergence. Crucially, GRPO-Filter addresses these limitations by selectively filtering low-quality rollouts and removing the KL constraint, thereby stabilizing multi-turn training while achieving substantial performance gains. This demonstrates that our modifications are not merely incremental but essential for enabling robust reinforcement learning in execution-aware Text-to-SQL tasks.
+Figure 3: Comparing the impact of different RL Methods on training and performance.
+Figure 4: Comparing the impact of different max turns on training and performance.
+Ablation Study on Max Turns. We further analyzed the impact of maximum tool calling turns by conducting experiments with settings of 1, 3, and 6. The training curves are shown in Figure 4, and the quantitative results are summarized in Table 4. The main findings are as follows: (1) Larger Max Turns generally lead to higher final rewards and stronger overall performance. More turns provide the model with additional opportunities to explore, optimize responses, and execute complex tasks; (2) However, excessive turns (such as 6) may also result in training instability, occasionally causing reward saturation or collapse phenomena; (3) Although Max Turns = 1 demonstrates faster convergence, due to severely limited interaction flexibility, there exists a gap between the final performance and optimal values.
+| Reward Components | BIRD Dev (EX %)
+| MTIR-SQL | 63.1
+| w/o R_{\text{format}} | 62.3 \downarrow (0.8)
+| w/o R_{\text{exec}} | 59.4 \downarrow (3.9)
+| w/o R_{\text{result}} | 58.8 \downarrow (4.3)
+Table 5: Ablation of Reward Components for MTIR-SQL on BIRD Dev.
+Figure 5: Ablation of Reward Components for MTIR-SQL on BIRD Dev Reward.
+Ablation Study on Reward Design. This ablation study evaluates the impact of removing each reward component on the model’s performance using the BIRD Development set:
+•
+R_{\text{f}} (Exploration Reward): Removing the exploration reward shows that a moderate increase in its value (from 0 to 0.1) improves performance from 62.3% to 63.1%, a 0.8% increase. However, further increases (to 0.2) cause a significant drop in performance, from 63.1% to 60.5% (a 4.1% decline), indicating that excessive exploration rewards can negatively impact performance. A slight recovery is observed at 0.3 (60.5% to 61.2%, a 1.2% increase), suggesting that a balanced exploration reward is beneficial, but it should not be overemphasized.
+•
+R_{\text{e}} (Execution Reward): Removing the execution reward results in the largest performance drop, from 63.1% to 59.4% (a 3.9% decrease), highlighting its crucial role in the natural language-to-SQL conversion process. Without execution-based feedback, the model struggles to make accurate predictions.
+•
+R_{\text{r}} (Result Reward): Excluding the result reward leads to a smaller decline in performance, from 63.1% to 58.8% (a 4.3% drop), underlining its importance in ensuring the functional correctness of the model’s SQL queries.
+In conclusion, removing any reward—particularly R_{\text{e}} —significantly hampers the model’s performance. This underscores the necessity of a balanced reward system that integrates execution feedback, exploration, and result accuracy for optimal performance.
+5 conclusion
+We propose MTIR-SQL, a novel reinforcement learning framework for complex multi-turn SQL generation tasks. MTIR-SQL’s central innovation resides in its feedback-driven reasoning approach, where execution results inform subsequent reasoning iterations, creating a self-correcting mechanism that substantially improves generation stability and query accuracy. We extend GRPO with trajectory filtering to mitigate distribution drift and remove KL divergence constraints to enhance learning efficiency. Experimental results demonstrate MTIR-SQL’s effectiveness: achieving 64.4% accuracy on BIRD-SQL and 84.6% execution accuracy on SPIDER with a 4B-parameter model, significantly outperforming baseline methods and advancing state-of-the-art in Text-to-SQL generation.
+References
+Bai et al. (2025) Fei Bai, Yingqian Min, Beichen Zhang, Zhipeng Chen, Wayne Xin Zhao, Lei Fang, Zheng Liu, Zhongyuan Wang, and Ji-Rong Wen. Towards effective code-integrated reasoning, 2025. URL https://arxiv.org/abs/2505.24480.
+Cao et al. (2024) Zhenbiao Cao, Yuanlei Zheng, Zhihao Fan, Xiaojin Zhang, Wei Chen, and Xiang Bai. RSL-SQL: Robust Schema Linking in Text-to-SQL Generation, 2024. URL https://arxiv.org/abs/2411.00073.
+Chai et al. (2025) Jiajun Chai, Guojun Yin, Zekun Xu, Chuhuai Yue, Yi Jia, Siyu Xia, Xiaohan Wang, Jiwen Jiang, Xiaoguang Li, Chengqi Dong, Hang He, and Wei Lin. Rlfactory: A plug-and-play reinforcement learning post-training framework for llm multi-turn tool-use, 2025. URL https://arxiv.org/abs/2509.06980.
+Dai et al. (2025) Yaxun Dai, Wenxuan Xie, Xialie Zhuang, Tianyu Yang, Yiying Yang, Haiqin Yang, Yuhang Zhao, Pingfu Chao, and Wenhao Jiang. Reex-sql: Reasoning with execution-aware reinforcement learning for text-to-sql, 2025. URL https://arxiv.org/abs/2505.12768.
+DeepSeek-AI et al. (2024) DeepSeek-AI, Qihao Zhu, Daya Guo, Zhihong Shao, Dejian Yang, Peiyi Wang, Runxin Xu, Y. Wu, Yukun Li, Huazuo Gao, Shirong Ma, Wangding Zeng, Xiao Bi, Zihui Gu, Hanwei Xu, Damai Dai, Kai Dong, Liyue Zhang, Yishi Piao, Zhibin Gou, Zhenda Xie, Zhewen Hao, Bingxuan Wang, Junxiao Song, Deli Chen, Xin Xie, Kang Guan, Yuxiang You, Aixin Liu, Qiushi Du, Wenjun Gao, Xuan Lu, Qinyu Chen, Yaohui Wang, Chengqi Deng, Jiashi Li, Chenggang Zhao, Chong Ruan, Fuli Luo, and Wenfeng Liang. Deepseek-coder-v2: Breaking the barrier of closed-source models in code intelligence, 2024. URL https://arxiv.org/abs/2406.11931.
+Dong et al. (2025a) Guanting Dong, Yifei Chen, Xiaoxi Li, Jiajie Jin, Hongjin Qian, Yutao Zhu, Hangyu Mao, Guorui Zhou, Zhicheng Dou, and Ji-Rong Wen. Tool-star: Empowering llm-brained multi-tool reasoner via reinforcement learning, 2025a. URL https://arxiv.org/abs/2505.16410.
+Dong et al. (2025b) Guanting Dong, Hangyu Mao, Kai Ma, Licheng Bao, Yifei Chen, Zhongyuan Wang, Zhongxia Chen, Jiazhen Du, Huiyang Wang, Fuzheng Zhang, Guorui Zhou, Yutao Zhu, Ji-Rong Wen, and Zhicheng Dou. Agentic reinforced policy optimization, 2025b. URL https://arxiv.org/abs/2507.19849.
+Fu et al. (2025) Yuqian Fu, Tinghong Chen, Jiajun Chai, Xihuai Wang, Songjun Tu, Guojun Yin, Wei Lin, Qichao Zhang, Yuanheng Zhu, and Dongbin Zhao. Srft: A single-stage method with supervised and reinforcement fine-tuning for reasoning, 2025. URL https://arxiv.org/abs/2506.19767.
+Gajjar et al. (2025) Kushal Gajjar, Harshit Sikchi, Arpit Singh Gautam, Marc Hammons, and Saurabh Jha. Cognisql-r1-zero: Lightweight reinforced reasoning for efficient sql generation, 2025. URL https://arxiv.org/abs/2507.06013.
+Guo et al. (2024) Daya Guo, Qihao Zhu, Dejian Yang, Zhenda Xie, Kai Dong, Wentao Zhang, Guanting Chen, Xiao Bi, Y. Wu, Y. K. Li, Fuli Luo, Yingfei Xiong, and Wenfeng Liang. Deepseek-coder: When the large language model meets programming – the rise of code intelligence, 2024. URL https://arxiv.org/abs/2401.14196.
+Hong et al. (2025) Zijin Hong, Zheng Yuan, Qinggang Zhang, Hao Chen, Junnan Dong, Feiran Huang, and Xiao Huang. Next-generation database interfaces: A survey of llm-based text-to-sql, 2025. URL https://arxiv.org/abs/2406.08426.
+Huang et al. (2025) Siming Huang, Tianhao Cheng, J. K. Liu, Jiaran Hao, Liuyihan Song, Yang Xu, J. Yang, Jiaheng Liu, Chenchen Zhang, Linzheng Chai, Ruifeng Yuan, Zhaoxiang Zhang, Jie Fu, Qian Liu, Ge Zhang, Zili Wang, Yuan Qi, Yinghui Xu, and Wei Chu. Opencoder: The open cookbook for top-tier code large language models, 2025. URL https://arxiv.org/abs/2411.04905.
+Hui et al. (2024) Binyuan Hui, Jian Yang, Zeyu Cui, Jiaxi Yang, Dayiheng Liu, Lei Zhang, Tianyu Liu, Jiajun Zhang, Bowen Yu, Keming Lu, Kai Dang, Yang Fan, Yichang Zhang, An Yang, Rui Men, Fei Huang, Bo Zheng, Yibo Miao, Shanghaoran Quan, Yunlong Feng, Xingzhang Ren, Xuancheng Ren, Jingren Zhou, and Junyang Lin. Qwen2.5-coder technical report, 2024. URL https://arxiv.org/abs/2409.12186.
+Jiang et al. (2024) Albert Q. Jiang, Alexandre Sablayrolles, Antoine Roux, Arthur Mensch, Blanche Savary, Chris Bamford, Devendra Singh Chaplot, Diego de las Casas, Emma Bou Hanna, Florian Bressand, Gianna Lengyel, Guillaume Bour, Guillaume Lample, Lélio Renard Lavaud, Lucile Saulnier, Marie-Anne Lachaux, Pierre Stock, Sandeep Subramanian, Sophia Yang, Szymon Antoniak, Teven Le Scao, Théophile Gervet, Thibaut Lavril, Thomas Wang, Timothée Lacroix, and William El Sayed. Mixtral of experts, 2024. URL https://arxiv.org/abs/2401.04088.
+Jin et al. (2025) Bowen Jin, Hansi Zeng, Zhenrui Yue, Jinsung Yoon, Sercan Arik, Dong Wang, Hamed Zamani, and Jiawei Han. Search-r1: Training llms to reason and leverage search engines with reinforcement learning, 2025. URL https://arxiv.org/abs/2503.09516.
+Li et al. (2024a) Boyan Li, Yuyu Luo, Chengliang Chai, Guoliang Li, and Nan Tang. The dawn of natural language to sql: Are we fully ready? Proceedings of the VLDB Endowment, 17(11):3318–3331, July 2024a. ISSN 2150-8097. doi: 10.14778/3681954.3682003. URL http://dx.doi.org/10.14778/3681954.3682003.
+Li et al. (2025a) Boyan Li, Jiayi Zhang, Ju Fan, Yanwei Xu, Chong Chen, Nan Tang, and Yuyu Luo. Alpha-sql: Zero-shot text-to-sql using monte carlo tree search, 2025a. URL https://arxiv.org/abs/2502.17248.
+Li et al. (2024b) Haoyang Li, Jing Zhang, Hanbing Liu, Ju Fan, Xiaokang Zhang, Jun Zhu, Renjie Wei, Hongyan Pan, Cuiping Li, and Hong Chen. Codes: Towards building open-source language models for text-to-sql, 2024b. URL https://arxiv.org/abs/2402.16347.
+Li et al. (2025b) Haoyang Li, Shang Wu, Xiaokang Zhang, Xinmei Huang, Jing Zhang, Fuxin Jiang, Shuai Wang, Tieying Zhang, Jianjun Chen, Rui Shi, Hong Chen, and Cuiping Li. Omnisql: Synthesizing high-quality text-to-sql data at scale, 2025b. URL https://arxiv.org/abs/2503.02240.
+Li et al. (2023) Jinyang Li, Binyuan Hui, Ge Qu, Jiaxi Yang, Binhua Li, Bowen Li, Bailin Wang, Bowen Qin, Rongyu Cao, Ruiying Geng, Nan Huo, Xuanhe Zhou, Chenhao Ma, Guoliang Li, Kevin C. C. Chang, Fei Huang, Reynold Cheng, and Yongbin Li. Can llm already serve as a database interface? a big bench for large-scale database grounded text-to-sqls, 2023. URL https://arxiv.org/abs/2305.03111.
+Li et al. (2025c) Xuefeng Li, Haoyang Zou, and Pengfei Liu. Torl: Scaling tool-integrated rl, 2025c. URL https://arxiv.org/abs/2503.23383.
+Lin & Xu (2025) Heng Lin and Zhongwen Xu. Understanding tool-integrated reasoning, 2025. URL https://arxiv.org/abs/2508.19201.
+Lin et al. (2025) Zihan Lin, Xiaohan Wang, Jie Cao, Jiajun Chai, Guojun Yin, Wei Lin, and Ran He. Rest: Reshaping token-level policy gradients for tool-use large language models, 2025. URL https://arxiv.org/abs/2509.21826.
+Liu et al. (2025) Xinyu Liu, Shuyu Shen, Boyan Li, Peixian Ma, Runzhi Jiang, Yuxin Zhang, Ju Fan, Guoliang Li, Nan Tang, and Yuyu Luo. A survey of text-to-sql in the era of llms: Where are we, and where are we going?, 2025. URL https://arxiv.org/abs/2408.05109.
+Lozhkov et al. (2024) Anton Lozhkov, Raymond Li, Loubna Ben Allal, Federico Cassano, Joel Lamy-Poirier, Nouamane Tazi, Ao Tang, Dmytro Pykhtar, Jiawei Liu, Yuxiang Wei, Tianyang Liu, Max Tian, Denis Kocetkov, Arthur Zucker, Younes Belkada, Zijian Wang, Qian Liu, Dmitry Abulkhanov, Indraneil Paul, Zhuang Li, Wen-Ding Li, Megan Risdal, Jia Li, Jian Zhu, Terry Yue Zhuo, Evgenii Zheltonozhskii, Nii Osae Osae Dade, Wenhao Yu, Lucas Krauß, Naman Jain, Yixuan Su, Xuanli He, Manan Dey, Edoardo Abati, Yekun Chai, Niklas Muennighoff, Xiangru Tang, Muhtasham Oblokulov, Christopher Akiki, Marc Marone, Chenghao Mou, Mayank Mishra, Alex Gu, Binyuan Hui, Tri Dao, Armel Zebaze, Olivier Dehaene, Nicolas Patry, Canwen Xu, Julian McAuley, Han Hu, Torsten Scholak, Sebastien Paquet, Jennifer Robinson, Carolyn Jane Anderson, Nicolas Chapados, Mostofa Patwary, Nima Tajbakhsh, Yacine Jernite, Carlos Muñoz Ferrandis, Lingming Zhang, Sean Hughes, Thomas Wolf, Arjun Guha, Leandro von Werra, and Harm de Vries. Starcoder 2 and the stack v2: The next generation, 2024. URL https://arxiv.org/abs/2402.19173.
+Lyu et al. (2025) Shuai Lyu, Haoran Luo, Ripeng Li, Zhonghong Ou, Jiangfeng Sun, Yang Qin, Xiaoran Shang, Meina Song, and Yifan Zhu. Sql-o1: A self-reward heuristic dynamic search method for text-to-sql, 2025. URL https://arxiv.org/abs/2502.11741.
+Ma et al. (2025) Peixian Ma, Xialie Zhuang, Chengjin Xu, Xuhui Jiang, Ran Chen, and Jian Guo. Sql-r1: Training natural language to sql reasoning model by reinforcement learning, 2025. URL https://arxiv.org/abs/2504.08600.
+Mai et al. (2025) Xinji Mai, Haotian Xu, Zhong-Zhi Li, Xing W, Weinong Wang, Jian Hu, Yingying Zhang, and Wenqiang Zhang. Agent rl scaling law: Agent rl with spontaneous code execution for mathematical problem solving, 2025. URL https://arxiv.org/abs/2505.07773.
+Mishra et al. (2024) Mayank Mishra, Matt Stallone, Gaoyuan Zhang, Yikang Shen, Aditya Prasad, Adriana Meza Soria, Michele Merler, Parameswaran Selvam, Saptha Surendran, Shivdeep Singh, Manish Sethi, Xuan-Hong Dang, Pengyuan Li, Kun-Lung Wu, Syed Zawad, Andrew Coleman, Matthew White, Mark Lewis, Raju Pavuluri, Yan Koyfman, Boris Lublinsky, Maximilien de Bayser, Ibrahim Abdelaziz, Kinjal Basu, Mayank Agarwal, Yi Zhou, Chris Johnson, Aanchal Goyal, Hima Patel, Yousaf Shah, Petros Zerfos, Heiko Ludwig, Asim Munawar, Maxwell Crouse, Pavan Kapanipathi, Shweta Salaria, Bob Calio, Sophia Wen, Seetharami Seelam, Brian Belgodere, Carlos Fonseca, Amith Singhee, Nirmit Desai, David D. Cox, Ruchir Puri, and Rameswar Panda. Granite code models: A family of open foundation models for code intelligence, 2024. URL https://arxiv.org/abs/2405.04324.
+Papicchio et al. (2025) Simone Papicchio, Simone Rossi, Luca Cagliero, and Paolo Papotti. Think2sql: Reinforce llm reasoning capabilities for text2sql, 2025. URL https://arxiv.org/abs/2504.15077.
+Pourreza & Rafiei (2023) Mohammadreza Pourreza and Davood Rafiei. Din-sql: Decomposed in-context learning of text-to-sql with self-correction, 2023. URL https://arxiv.org/abs/2304.11015.
+Pourreza et al. (2024) Mohammadreza Pourreza, Hailong Li, Ruoxi Sun, Yeounoh Chung, Shayan Talaei, Gaurav Tarlok Kakkar, Yu Gan, Amin Saberi, Fatma Ozcan, and Sercan O. Arik. Chase-sql: Multi-path reasoning and preference optimized candidate selection in text-to-sql, 2024. URL https://arxiv.org/abs/2410.01943.
+Pourreza et al. (2025) Mohammadreza Pourreza, Shayan Talaei, Ruoxi Sun, Xingchen Wan, Hailong Li, Azalia Mirhoseini, Amin Saberi, and Sercan ”O. Arik. Reasoning-sql: Reinforcement learning with sql tailored partial rewards for reasoning-enhanced text-to-sql, 2025. URL https://arxiv.org/abs/2503.23157.
+Qin et al. (2025) Yang Qin, Chao Chen, Zhihang Fu, Ze Chen, Dezhong Peng, Peng Hu, and Jieping Ye. Route: Robust multitask tuning and collaboration for text-to-sql, 2025. URL https://arxiv.org/abs/2412.10138.
+Shang et al. (2025) Ning Shang, Yifei Liu, Yi Zhu, Li Lyna Zhang, Weijiang Xu, Xinyu Guan, Buze Zhang, Bingcheng Dong, Xudong Zhou, Bowen Zhang, Ying Xin, Ziming Miao, Scarlett Li, Fan Yang, and Mao Yang. rstar2-agent: Agentic reasoning technical report, 2025. URL https://arxiv.org/abs/2508.20722.
+Team (2024) Llama Team. The llama 3 herd of models, 2024. URL https://arxiv.org/abs/2407.21783.
+team (2024) Mistral AI team. Codestral — mistral ai, May 2024. URL https://mistral.ai/news/codestral.
+Wang et al. (2025) Renxi Wang, Rifo Ahmad Genadi, Bilal El Bouardi, Yongxin Wang, Fajri Koto, Zhengzhong Liu, Timothy Baldwin, and Haonan Li. Agentfly: Extensible and scalable reinforcement learning for lm agents, 2025. URL https://arxiv.org/abs/2507.14897.
+Xie et al. (2024) Wenxuan Xie, Gaochen Wu, and Bowen Zhou. Mag-sql: Multi-agent generative approach with soft schema linking and iterative sub-sql refinement for text-to-sql, 2024. URL https://arxiv.org/abs/2408.07930.
+Xue et al. (2025) Zhenghai Xue, Longtao Zheng, Qian Liu, Yingru Li, Xiaosen Zheng, Zejun Ma, and Bo An. Simpletir: End-to-end reinforcement learning for multi-turn tool-integrated reasoning, 2025. URL https://arxiv.org/abs/2509.02479.
+Yang et al. (2024) Jiaxi Yang, Binyuan Hui, Min Yang, Jian Yang, Junyang Lin, and Chang Zhou. Synthesizing text-to-sql data from weak and strong llms, 2024. URL https://arxiv.org/abs/2408.03256.
+Yao et al. (2025) Zhewei Yao, Guoheng Sun, Lukasz Borchmann, Zheyu Shen, Minghang Deng, Bohan Zhai, Hao Zhang, Ang Li, and Yuxiong He. Arctic-text2sql-r1: Simple rewards, strong reasoning in text-to-sql, 2025. URL https://arxiv.org/abs/2505.20315.
+Yu et al. (2025) Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Weinan Dai, Tiantian Fan, Gaohong Liu, Lingjun Liu, Xin Liu, Haibin Lin, Zhiqi Lin, Bole Ma, Guangming Sheng, Yuxuan Tong, Chi Zhang, Mofan Zhang, Wang Zhang, Hang Zhu, Jinhua Zhu, Jiaze Chen, Jiangjie Chen, Chengyi Wang, Hongli Yu, Yuxuan Song, Xiangpeng Wei, Hao Zhou, Jingjing Liu, Wei-Ying Ma, Ya-Qin Zhang, Lin Yan, Mu Qiao, Yonghui Wu, and Mingxuan Wang. Dapo: An open-source llm reinforcement learning system at scale, 2025. URL https://arxiv.org/abs/2503.14476.
+Yu et al. (2019) Tao Yu, Rui Zhang, Kai Yang, Michihiro Yasunaga, Dongxu Wang, Zifan Li, James Ma, Irene Li, Qingning Yao, Shanelle Roman, Zilin Zhang, and Dragomir Radev. Spider: A large-scale human-labeled dataset for complex and cross-domain semantic parsing and text-to-sql task, 2019. URL https://arxiv.org/abs/1809.08887.
+Yue et al. (2025) Chuhuai Yue, Chengqi Dong, Yinan Gao, Hang He, Jiajun Chai, Guojun Yin, and Wei Lin. Promoting efficient reasoning with verifiable stepwise reward, 2025. URL https://arxiv.org/abs/2508.10293.
+Zeng et al. (2025) Siliang Zeng, Quan Wei, William Brown, Oana Frunza, Yuriy Nevmyvaka, and Mingyi Hong. Reinforcing multi-turn reasoning in llm agents via turn-level credit assignment, 2025. URL https://arxiv.org/abs/2505.11821.
+Zhai et al. (2025) Bohan Zhai, Canwen Xu, Yuxiong He, and Zhewei Yao. Excot: Optimizing reasoning for text-to-sql with execution feedback, 2025. URL https://arxiv.org/abs/2503.19988.
+Zhang et al. (2025) Guibin Zhang, Hejia Geng, Xiaohang Yu, Zhenfei Yin, Zaibin Zhang, Zelin Tan, Heng Zhou, Zhongzhi Li, Xiangyuan Xue, Yijiang Li, Yifan Zhou, Yang Chen, Chen Zhang, Yutao Fan, Zihu Wang, Songtao Huang, Yue Liao, Hongru Wang, Mengyue Yang, Heng Ji, Michael Littman, Jun Wang, Shuicheng Yan, Philip Torr, and Lei Bai. The landscape of agentic reinforcement learning for llms: A survey, 2025. URL https://arxiv.org/abs/2509.02547.
+Zhao et al. (2025) Weikang Zhao, Xili Wang, Chengdi Ma, Lingbin Kong, Zhaohua Yang, Mingxiang Tuo, Xiaowei Shi, Yitao Zhai, and Xunliang Cai. Mua-rl: Multi-turn user-interacting agent reinforcement learning for agentic tool use, 2025. URL https://arxiv.org/abs/2508.18669.
+Appendix A Use of LLMs
+In this work, we use Large Language Models (LLMs) for text refinement and grammar checking. LLMs help improve the clarity, coherence, and grammatical accuracy of the generated content, ensuring the final text meets academic standards. Their use is limited to enhancing written content, without influencing the research methodology or decision-making process.
+Appendix B LLM Response Rollout with Multi-Turn Sql Excursions Calls
+The algorithm describes the response generation process of a generative model (e.g., LLM) based on multi-turn interactions. The core idea of the algorithm is to progressively generate a response sequence based on the user’s input and previous responses. In each generation step, the model evaluates the current output and interacts with external tools for validation (e.g., executing SQL queries). The results returned by the tool are then integrated into the generated response. The entire process is conducted within a maximum action budget to ensure that the final output meets the problem’s requirements and is validated for accuracy. After each round, the model adjusts its output based on the results, continuing until a complete response is achieved or the budget limit is reached.
+Algorithm 1 LLM Response Rollout with Multi-Turn SQL Execution Tool Calls
+Require: Input query x , policy model \pi_{\theta} , SQL execution tool \mathcal{T} , maximum action budget B . Ensure: Final response y .
+1: Initialize rollout sequence y\leftarrow\emptyset 2: Initialize action count b\leftarrow 0 3: while b<B do 4: Initialize current action LLM rollout sequence y_{b}\leftarrow\emptyset 5: while True do 6: Generate response token y_{t}\sim\pi_{\theta}(\cdot|x,y,y_{b}) 7: Append y_{t} to rollout sequence y_{b}\leftarrow y_{b}+y_{t} 8: if y_{t}\in\langle\text{tool call}\rangle,\langle\text{tool response}\rangle,\langle\text{eos}\rangle then 9: break 10: end if 11: end while 12: y\leftarrow y+y_{b} 13: if \langle\text{tool call}\rangle detected in y_{b} then 14: Extract SQL query q\leftarrow\text{Parse}(y_{b},\langle\text{tool call}\rangle,\langle\text{tool call}\rangle) 15: Retrieve SQL query results d\leftarrow\mathcal{T}(q) 16: Insert d into rollout y\leftarrow y+\langle\text{tool response}\rangle d\langle\text{tool response}\rangle 17: else if \langle\text{tool response}\rangle detected in y_{b} then 18: return final generated response y 19: else 20: Ask for rethink y\leftarrow y+\langle\text{My action is not correct. Let me rethink.}\rangle 21: end if 22: Increment action count b\leftarrow b+1 23: end while 24: return final generated response y
+Appendix C Prompt and Case Study
+Prompts used while training and several cases are presented as follows.
+C.1 System Prompt
+System Prompt of Tool ##Tools You may call one or more functions to assist with the user query. You are provided with function signatures within <tools></tools> XML tags: ⬇ <tools> {"name": "sql-execute_sql_query", "description": "Execute SQL query and return partial results containing column names (maximum 10 records). Args:db_name (str): The name of the database. sql (str): The SQL query to execute. Returns:Dict[str, Union[List[Dict], Dict, None]]: A dictionary containing ’columns’ and ’data’ of the query (maximum of 10 records). Raises: TimeoutError: If the query execution exceeds the timeout. sqlite3.Error: If an error occurs during the query execution. ", "parameters": { "type": "object", "properties": { "db_name": {"title": "Db Name", "type": "string"}, "sql": {"title": "Sql", "type": "string"} }, "required": ["db_name", "sql"] } } </tools> For each function call, return a JSON object with function name and arguments within <tool_call></tool_call> XML tags: ⬇ <tool_call> {"name": <function-name>, "arguments": <args-json-object>} </tool_call}
+C.2 User Prompt
+Prompts used while training and evaluating You are a helpful SQL expert assistant. You should first think about how to write the SQL query by analyzing the question, database schema, and external knowledge, then validate your SQL with the tool until it is correct. Finally, you provide the final SQL query in <answer> </answer>. Task Configuration Database Engine: SQLite Database: {db_id} Database Schema: {schema} User Question: {external_knowledge} + {question}? Requirements 1. Precision: Make sure you only output the information that is asked in the question. If the question asks for a specific column, make sure to only include that column in the SELECT clause, nothing more. 2. Completeness: The generated query should return all of the information asked in the question without any missing or extra information. 3. Correctness: Before generating the final SQL query, please think through the steps of how to write the query. Validate your SQL through tool testing. Output Format: Important: Use EITHER thinking + tool calls OR thinking + final answer. Do not mix the structures. Option A (when validation needed): ⬇ <think> Your analysis... </think> [Tool calls for validation] Option B (final answer): ⬇ <think> Your final analysis... </think> <answer> ‘‘‘sql YOUR_SQL_QUERY </answer>
+C.3 Case study
+Case1 Single Turn
+User Question
+Exclusively virtual refers to Virtual = ’F’. How many schools with an average score in Math greater than 400 in the SAT test are exclusively virtual?
+Model Response
+<think>
+Okay, let’s tackle this problem. The user is asking for the number of schools that are exclusively virtual (Virtual = ’F’) and have an average math score greater than 400 in the SAT test…. So the query should be correct.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "california_schools", "sql": "SELECT COUNT(*) FROM satscores JOIN schools ON satscores.cds = schools.CDSCode WHERE schools.Virtual = ’F’ AND satscores.AvgScrMath > 400;" } }
+</tool_call>
+<tool_response>
+⬇ The result is:{ "columns": [ "COUNT(*)" ], "data": [ { "COUNT(*)": 4 } ] }
+</tool_response>
+<think>
+Okay, let me check the user’s question again. They want the number of schools that are exclusively virtual (Virtual = ’F’) and have an average math score greater than 400 in the SAT…..The result from the tool is 4, so that’s the answer.
+</think>
+<answer>
+“‘sql
+⬇ SELECT COUNT(*) FROM satscores JOIN schools ON satscores.cds = schools.CDSCode WHERE schools.Virtual = ’F’ AND satscores.AvgScrMath > 400;
+“‘
+</answer>
+Case2 Multi-Turn
+User Question
+calcium refers to element = ’ca’; label = ’+’ mean molecules are carcinogenic; label = ’-’ means molecules are non-carcinogenic; MAX(label).Among the molecules with element Calcium, are they mostly carcinogenic or non carcinogenic?
+Model Response
+Turn 1
+<think>
+Alright, let’s solve this problem. The user wants to know whether molecules containing calcium element (element ’Ca’) are mostly carcinogenic or not. Label ’+’ means carcinogenic, ’-’ means non-carcinogenic. So, we need to find the maximum label value for molecules containing calcium… So the final SQL query will be to select the maximum label from molecules that contain calcium atoms.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "toxicology", "sql": "SELECT MAX(m.label) AS max_label FROM molecule m JOIN atom a ON m.molecule_id = a.molecule_id WHERE a.element = ’Ca’;" } }
+</tool_call>
+<tool_response>
+⬇ The result is:: { "columns": [ "max_label" ], "data": [ { "max_label": null } ] }
+</tool_response>
+Turn 2
+<think>
+Hmm, the SQL query result returns max_label as null. This is unexpected. Let me check the query again. Maybe the label in the molecule table is stored as a string, but perhaps the query didn’t correctly select the label… Let me try the corrected query.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "toxicology", "sql": "SELECT MAX(m.label) AS max_label FROM molecule m JOIN atom a ON m.molecule_id = a.molecule_id WHERE a.element = ’CA’;" } }
+</tool_call>
+<tool_response>
+⬇ The result is: { "columns": [ "max_label" ], "data": [ { "max_label": null } ] }
+</tool_response>
+Turn 3
+<think>
+Wait, the result is still null. Let me think again. Maybe the label is stored as a string in the molecule table, but the query didn’t select it correctly. Let me try the corrected query.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "toxicology", "sql": "SELECT MAX(m.label) AS max_label FROM molecule m JOIN atom a ON m.molecule_id = a.molecule_id WHERE a.element = ’ca’;" } }
+</tool_call>
+<tool_response>
+⬇ The result is: { "columns": [ "max_label" ], "data": [ { "max_label": "-" } ] }
+</tool_response>
+Turn 4
+<think>
+Okay, so after adjusting the query to use ‘ca’ as the element, the result is that the max_label is ‘-’. That means among the molecules with calcium atoms, the maximum label is ‘-’, which indicates they are non-carcinogenic. Therefore, the answer should be that they are mostly non-carcinogenic.
+</think>
+<answer>
+“‘sql
+⬇ SELECT MAX(m.label) AS max_label FROM molecule m JOIN atom a ON m.molecule_id = a.molecule_id WHERE a.element = ’ca’;
+“‘
+</answer>
+Case3 Multi-Turn
+User Question
+What is the number of SAT test takers of the schools with the highest FRPM count for K-12 students?
+Model Response
+Turn 1
+<think>
+Alright, let me solve this problem. The user is asking about the number of SAT test takers at schools with the highest FRPM count for K-12 students. First, I need to determine which tables are involved…. Let me verify using the tool.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "california_schools", "sql": "SELECT SUM(s.NumTstTakr) FROM satscores s JOIN frpm f ON s.cds = f.CDSCode WHERE f.\"FRPM Count (K-12)\" = (SELECT MAX(\"FRPM Count (K-12)\") FROM frpm);" } }
+</tool_call>
+<tool_response>
+⬇ { "columns": [ "SUM(s.NumTstTakr)" ], "data": [ { "SUM(s.NumTstTakr)": null } ] }
+</tool_response>
+Turn 2
+<think>
+Hmm, the SQL query returned a sum result of null. This is not right. Let me check the query again. Maybe there’s an error in the column names or table names… Let me test again.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "california_schools", "sql": "SELECT SUM(s.NumTstTakr) FROM satscores s JOIN frpm f ON s.cds = f.CDSCode WHERE f.\"FRPM Count (K-12)\" = (SELECT MAX(\"FRPM Count (K-12)\") FROM frpm);" } }
+</tool_call>
+<tool_response>
+⬇ { "columns": [ "SUM(s.NumTstTakr)" ], "data": [ { "SUM(s.NumTstTakr)": null } ] }
+</tool_response>
+Turn 3
+<think>
+Hmm, the result is still null. This is strange. Maybe there’s an issue with the query structure. I need to check if the column name in the frpm table is really named ”FRPM Count (K-12)” or if there’s a spelling error. Let me try again.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "california_schools", "sql": "SELECT SUM(s.NumTstTakr) FROM satscores s JOIN frpm f ON s.cds = f.CDSCode WHERE f.\"FRPM Count (K-12)\" = (SELECT MAX(\"FRPM Count (K-12)\") FROM frpm);" } }
+</tool_call>
+<tool_response>
+⬇ { "columns": [ "SUM(s.NumTstTakr)" ], "data": [ { "SUM(s.NumTstTakr)": null } ] }
+</tool_response>
+Turn 4
+<think>
+Maybe I should first check what the maximum value of FRPM Count (K-12) in the frpm table is. Let me write a query to get that value.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "california_schools", "sql": "SELECT SUM(s.NumTstTakr) FROM satscores s JOIN frpm f ON s.cds = f.CDSCode WHERE f.\"FRPM Count (K-12)\" = (SELECT MAX(\"FRPM Count (K-12)\") FROM frpm);" } }
+</tool_call>
+<tool_response>
+⬇ { "columns": [ "SUM(s.NumTstTakr)" ], "data": [ { "SUM(s.NumTstTakr)": null } ] }
+</tool_response>
+<think>
+Maybe there’s an issue with the column names or the tables not joining correctly. Let me think again. Maybe I should check if the satscores table has data for schools in the frpm table…. I think this should work. Let me use this as the final query.
+</think>
+<tool_call>
+⬇ { "name": "sql-execute_sql_query", "arguments": { "db_name": "california_schools", "sql": "SELECT SUM(s.NumTstTakr) FROM satscores s JOIN (SELECT CDSCode FROM frpm WHERE \"FRPM Count (K-12)\" = (SELECT MAX(\"FRPM Count (K-12)\") FROM frpm)) AS top_frpm ON s.cds = top_frpm.CDSCode;" } }
+</tool_call>
+<tool_response>
+⬇ { "columns": [ "SUM(s.NumTstTakr)" ], "data": [ { "SUM(s.NumTstTakr)": 217547 } ] }
+</tool_response>
+Turn 5
+<think>
+The tool response shows a result of 217547, which seems to be a valid number.
+</think>
+<answer>
+“‘sql
+⬇ SELECT SUM(s.NumTstTakr) FROM satscores s JOIN (SELECT CDSCode FROM frpm WHERE "FRPM␣Count␣(K-12)" = (SELECT MAX("FRPM␣Count␣(K-12)") FROM frpm)) AS top_frpm ON s.cds = top_frpm.CDSCode;
+“‘
+</answer>
+Experimental support, please view the build logs for errors. Generated by L A T E xml .
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+Click the "Report Issue" ( ) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

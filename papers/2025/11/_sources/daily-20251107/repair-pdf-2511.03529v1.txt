@@ -1,0 +1,5089 @@
+## PDF page 1
+Preprint
+BYZANTINE-ROBUSTFEDERATEDLEARNING
+WITHLEARNABLEAGGREGATIONWEIGHTS
+Javad Parsa∗
+Uppsala University
+javad.parsa@it.uu.se
+Amir Hossein Daghestani∗
+KTH Royal Institute of Technology
+ahda@kth.se
+Andr´e M. H. Teixeira
+Uppsala University
+andre.teixeira@it.uu.se
+Mikael Johansson
+KTH Royal Institute of Technology
+mikaelj@kth.se
+ABSTRACT
+Federated Learning (FL) enables clients to collaboratively train a global model without sharing their
+private data. However, the presence of malicious (Byzantine) clients poses significant challenges
+to the robustness of FL, particularly when data distributions across clients are heterogeneous. In
+this paper, we propose a novel Byzantine-robust FL optimization problem that incorporates adaptive
+weighting into the aggregation process. Unlike conventional approaches, our formulation treats
+aggregation weights aslearnable parameters, jointly optimizing them alongside the global model
+parameters. To solve this optimization problem, we develop an alternating minimization algorithm
+with strong convergence guarantees under adversarial attack. We analyze the Byzantine resilience
+of the proposed objective. We evaluate the performance of our algorithm against state-of-the-art
+Byzantine-robust FL approaches across various datasets and attack scenarios. Experimental results
+demonstrate that our method consistently outperforms existing approaches, particularly in settings
+with highly heterogeneous data and a large proportion of malicious clients.
+1 INTRODUCTION
+Federated Learning (FL) is a distributed machine learning framework that enables multiple clients to collaboratively
+train a shared global model without transferring their private data to a central location (Li et al., 2020a; Bonawitz et al.,
+2019; Li et al., 2020b; McMahan et al., 2017). Instead of centralizing data, FL only exchanges model updates such
+as gradients or parameters, between the clients and the central server. This architecture mitigates privacy risks and
+supports applications with distributed data that is too costly or too sensitive to share (Li et al., 2020a).
+In a typical FL workflow, a central server initializes a global model and sends it to the clients. Each client trains
+the model locally on its private dataset and transmits only the resulting updates back to the server (Li et al., 2020a;
+McMahan et al., 2017). The server aggregates these updates to improve the global model, and this cycle repeats
+across multiple communication rounds. Federated Averaging (FedAvg), one of the most widely adopted FL algorithms,
+computes a weighted average of client updates, accounting for the size of each client’s dataset (McMahan et al., 2017).
+A significant challenge in FL arises from the presence of malicious clients, often referred to as Byzantine clients.
+Previous studies (Baruch et al., 2019; Fang et al., 2020) have highlighted that the global model trained using FedAvg can
+be compromised when malicious clients deliberately send malicious model updates. Detecting such malicious behavior
+is inherently challenging due to the decentralized nature of FL, where the server has limited visibility into individual
+clients’ local data and training processes. This challenge is further exacerbated in scenarios with heterogeneous data
+distributions, where each client’s local dataset may differ significantly from others in terms of represented classes,
+feature distributions, or data volumes. These variations in data distributions make it difficult to differentiate between
+benign updates influenced by data heterogeneity and corrupted updates sent by malicious clients (Cao et al., 2021; Liu
+et al., 2023b).
+Various studies (Yin et al., 2018; Blanchard et al., 2017; Liu et al., 2023b; Guerraoui et al., 2018; Pillutla et al., 2022;
+Karimireddy et al., 2021) have proposed Byzantine-robust FL strategies to defend against malicious clients. Generally,
+robust aggregation methods can be clustered in three categories: distance-based (Blanchard et al., 2017), statistic-based
+∗Equal contribution.
+1
+arXiv:2511.03529v1  [cs.LG]  5 Nov 2025
+
+## PDF page 2
+Preprint
+0 50 100 150 2000
+20
+40
+60
+80
+Test acc. (%)
+Inverse Gradient Attack
+FedLA W (Ours) Bulyan Bulyan + Bucketing
+Krum Trimmed Mean Coordinate-wise Median
+Huber Aggregator
+0 20 40 60 80 100
+0
+0.05
+0.1
+0.15
+0.2
+Client weight
+FedLA W – Inverse Gradient
+Benign Malicious
+Epoch (global model update)
+Figure 1: Test accuracy and weight evolution on MNIST under theinverse gradient attack(setting: q= 0.9 , 40%
+malicious; see Section 5).Left:Average test accuracy ±1 std over 200 epochs and 5 runs, evaluated across multiple
+methods with 200 clients.Right:Aggregation weights of individual clients during the first 100 epochs (10 clients;
+MLP, batch size 64, 3 local epochs). Benign clients quickly converge to stable, non-trivial weights, while malicious
+clients are consistently suppressed.
+(Yin et al., 2018; Farhadkhani et al., 2022; Liu et al., 2023a), and performance-based approaches (Xie et al., 2019).
+Krum, which is a distance-based method, filters outliers by selecting updates with the smallest cumulative Euclidean
+distance to their neighbors (Blanchard et al., 2017), while Median is a statistical method that replaces the mean operator
+with the median when aggregating local updates (Yin et al., 2018). Trimmedmean removes a fraction of the largest
+and smallest values for each parameter before computing the mean of the remaining values (Yin et al., 2018). Bulyan
+combines Krum to select consistent updates and Median to refine them (Guerraoui et al., 2018).
+Defending against Byzantine attacks in heterogeneous settings presents substantial challenges (Karimireddy et al.,
+2020; Liu et al., 2023b). To the best of our knowledge, all existing Byzantine-robust FL methods typically follow a
+similar approach: after identifying and removing malicious clients, they assign uniform aggregation weights to the
+benign clients, akin to FedAvg (Blanchard et al., 2017; Shejwalkar & Houmansadr, 2021; Karimireddy et al., 2020;
+Liu et al., 2023b; Mhamdi et al., 2018). While this approach simplifies the aggregation process, it poses a significant
+drawback in heterogeneous data settings. Specifically, after removing the malicious clients, the distribution of data
+examples with specific labels may become imbalanced among the remaining benign clients. Assigning uniform weights
+in such a scenario fails to adapt to this imbalance, potentially degrading accuracy by not giving sufficient attention to all
+labels. This challenge becomes increasingly critical as the degree of data heterogeneity increases and label imbalance
+among benign clients becoming more pronounced. Addressing this challenge requires aggregation weights adjusted to
+the underlying data distribution. Figure 1 illustrates this phenomenon, showing how the aggregation weights of benign
+and malicious clients evolve under an inverse gradient attack and how adaptive weighting influences test accuracy.
+We further demonstrate this relationship through empirical results in Section 5.
+Contributions.In this paper, we propose a novel method for secure and robust FL that integrates adaptive weighting
+into the aggregation process. Unlike conventional methods, our approach treats aggregation weight selection as a part
+of the learning procedure, akin to global model parameters.
+• First, we formulate the proposed optimization problem of jointly learning the global model parameters and
+the aggregation weights. Subsequently, we propose an algorithm to solve this problem using an alternating
+minimization approach that involves two key steps: first, minimizing the objective with respect to aggregation
+weights, and second, minimizing it with respect to the model parameters.
+• We provide theoretical analyses demonstrating both the Byzantine resilience and convergence properties of
+our method. Theorem 2 shows that the proposed objective is robust to malicious agents. In Theorem 1, we
+establish convergence guarantees for learning the aggregation weights step. In Theorem 3, we further prove
+that, under adversarial settings, the sequences generated by our algorithm, including both the aggregation
+weights and global model parameters, converge to a neighborhood of the optimum of the cost function.
+• We evaluate the performance of our method against state-of-the-art Byzantine-robust FL approaches, consider-
+ing five types of attacks and two different datasets under varying levels of heterogeneity.
+2
+
+## PDF page 3
+Preprint
+Structure of the paper.The remainder of this paper is organized as follows: Section 2 introduces the notation and
+model framework used throughout. Section 3 presents our novel approach for Byzantine-robust FL, along with the
+corresponding solution algorithm. Section 4 analyzes the Byzantine resilience of the proposed method and provides
+convergence results. Finally, Section 5 evaluates our method through comprehensive numerical experiments comparing
+it against state-of-the-art Byzantine-robust FL algorithms.
+2 NOTATION ANDMODEL
+2.1 NOTATION
+Vectors and matrices are denoted by bold lowercase and uppercase letters, respectively. The support of a vector w,
+denoted by supp(w), is the set of indices corresponding to the non-zero elements in w. The symbols ∥w∥0 and ∥w∥2
+denote the ℓ0 pseudo-norm (i.e., the number of non-zero elements in w) and the ℓ2 norm of w, respectively. The inner
+product of two vectors x and y is represented by ⟨x,y⟩ . Additionally, ∇wf denotes the gradient of the function f with
+respect to w. The vector xΛ is a subset of the vector x, which contains only the elements indexed by the entries in the
+vector Λ. The i-th element of the vector x is denoted by xi. Finally, vk,i denotes the vector associated with client i at
+synchronous roundk.
+2.2 MODEL
+We consider a federated learning system with a parameter server and n clients, up to bf of which may be Byzantine
+(acting arbitrarily). In each synchronous round k, the server broadcasts the global model parameters θk ∈R d to all
+clients. Each honest client i computes a mini-batch gradient ˜vk,i := 1
+B
+P
+z∈ξk,i
+∇θfi(θk;z) based on a random sample
+ξk,i of B data points drawn from its local distribution. This mini-batch gradient is an unbiased estimate of the client’s
+true population gradient, vk,i, satisfying: Eξk,i {˜vk,i}=v k,i =∇ θfi(θk). Each Byzantine client j may submit an
+arbitrary gradient vector bk,j and loss ˜fk,i. Attackers have full knowledge of the system and can collaborate (Lynch,
+1996). The server receives n gradient vectors, applies a robust aggregation rule to compute a single aggregated gradient
+Fk, and updates the model via the ruleθ k+1 =θ k −αF k.
+3 BYZANTINE-ROBUSTFEDERATEDLEARNING WITHLEARNABLEWEIGHTS
+3.1 PROBLEMFORMULATION
+Traditional FL aims of finding a set of global model parametersθ∈R d minimizing the training lossf(θ) =
+nP
+i=1
+wifi(θ),
+where n is the number of clients andfi :R d 7→R represents the loss function of thei-th client. The aggregation weights
+wi are fixed and satisfy wi ≥0 andPn
+i=1 wi = 1. Byzantine resilience is typically introduced by adding functionality
+for detecting malicious clients and removing them from the learning process, effectively setting the corresponding wi’s
+to zero.
+The key idea in our approach is to transform the binary detection and removal of suspicious clients into a continuous
+weight optimization process, effectively embedding the Byzantine defense into the learning objective itself. We do so
+by treating the weightsw= [w 1, . . . , wn]as decision variables and jointly optimize them withθ:
+min
+θ∈Rd,w∈∆+
+t,ℓ0
+nX
+i=1
+wifi(θ)(1)
+where
+∆+
+t,ℓ0
+={w∈R n |
+nX
+i=1
+wi = 1, wi ≥0, w i ≤t,∥w∥ 0 ≤s}.(2)
+Here ∆+
+t,ℓ0
+denotes a sparse unit-capped simplex, and the ℓ0 pseudo norm of w is utilized to achieve Byzantine
+robustness. Notably, if we set t= 1/(n−b f) and s=n−b f , the only feasible weight vectors in ∆+
+t,ℓ0
+are those
+where bf clients are excluded and all others are weighted equally in the objective (see Proposition 2 in § A of the
+Supplementary).
+3
+
+## PDF page 4
+Preprint
+3.2 PROPOSEDALGORITHM
+Several techniques for solving (1) already exist, including the BSUM algorithm by Razaviyayn et al. (2013) and the
+prox-linear approach introduced in (Drusvyatskiy et al., 2019). These algorithms rely on alternating between updating
+the weights for fixed model parameters, and revising the model parameters for fixed weights. In our experience (see § B
+in the Supplementary), such updates tend to be too aggressive, and miss important couplings between the two variable
+blocks that are helpful for detecting malicious clients. To address these challenges, we propose a new algorithm based
+on rewriting (1) as a nested optimization problem (Dempe, 2002):
+min
+w∈∆+
+t,ℓ0
+min
+θ∈Rd
+nX
+i=1
+wifi(θ)(3)
+To solve the inner optimization problem, we use a quadratic approximation ˆfi(θ)off i(θ)
+ˆfi(θ;θ k) =f i(θk) +⟨∇ θfi(θk),θ−θ k⟩+ 1
+2α ∥θ−θ k∥2
+2.(4)
+Substituting this quadratic approximation into the inner optimization problem in (3) leads to:
+θk+1(w) = argmin
+θ∈Rd
+nX
+i=1
+wi ˆfi(θ;θ k) =θ k −α
+nX
+i=1
+wi∇fi(θk) =θ k −αG kw,(5)
+where α is a step size and Gk = [∇θf1(θk),· · ·,∇ θfn(θk)]. Note that the model update depends on the aggregation
+weights. This dependence is accounted for in the outer optimization, which becomes
+wk+1 = argmin
+w∈∆+
+t,ℓ0
+nX
+i=1
+wifi(θk+1(w)) = argmin
+w∈∆+
+t,ℓ0
+nX
+i=1
+wifi(θk −αG kw),(6)
+The optimization in (6) minimizes the global objective by adjusting the weights w∈∆ +
+t,ℓ0
+considering the effect
+that they have on the parameter update θk+1(w) =θ k −αG kw. In particular, the weighted combination of client
+gradients in Gkw shapes the parameter update, coupling the choice of weights to the losses fi(θk+1(w)). This
+formulation prioritizes clients whose gradients, represented by the columns of Gk, align with the descent direction
+of fi(θk −αG kw), as benign client gradients typically form a coherent cluster in the parameter space. In contrast,
+Byzantine clients tend to submit updates that deviate from this direction or behave inconsistently due to adversarial
+perturbations, making them outliers. The sparsity constraint ∆+
+t,ℓ0
+ensures that up to n−s misaligned clients, including
+Byzantines, are excluded, enhancing robustness of the learning process.
+While (5) is a simple gradient descent step, the optimization in (6) is more challenging since both its objective and
+constraint set are non-convex. Nevertheless, it can be approached by first approximating
+Φk(w) =
+nX
+i=1
+wifi(θ−αG kw)(7)
+by the following quadratic function
+ˆΦk(w) = Φk(wk) +⟨∇ wΦk(wk),w−w k⟩+ 1
+2β ∥w−w k∥2
+2
+for some positive step-sizeβ. We then replace (6) by
+wk+1 = argmin
+w
+ˆΦk(w) +δ ∆+
+t,ℓ0
+(w)(8)
+where δ∆+
+t,ℓ0
+(w) is the indicator function of the set ∆+
+t,ℓ0
+. By completing the square and dropping constant terms, the
+above update is equivalent to
+wk+1 = argmin
+w
+1
+2 ∥w−h k∥2
+2 +δ ∆+
+t,ℓ0
+(w) =prox ∆+
+t,ℓ0
+(hk),(9)
+where hk =w k −β∇ wΦk(wk) and the final equality follows from the definition of the proximal mapping in(16) (see
+§ A in the Supplementary). Thus, wk+1 is the projection of hk onto the sparse unit capped simplex ∆+
+t,ℓ0
+. Although
+this set is non-convex, the next result shows how the projection can be performed efficiently.
+4
+
+## PDF page 5
+Preprint
+Theorem 1.Denote PLs(hk) as the operator selecting the s largest elements of the vector hk, and let P∆+
+t
+be the
+projection operator onto the unit-capped simplex ∆+
+t ={w∈R n |Pn
+i=1 wi = 1, wi ≥0, w i ≤t} , which has an
+efficient solution provided in Algorithm 3 (see Section C in the Supplementary).
+The problem(9)is exactly solved by the three-step projection method below:
+1.Sparsity enforcementh λ =P Ls(hk)
+2.Support selection:S ∗ =supp(h λ)(10)
+3.Unit capped simplex projection:w k+1S ∗ =P ∆+
+t
+(hλS ∗),w k+1(S ∗)∁ = 0.
+Proof.See Section D in the Supplementary.
+After having updated the weights wk+1 based on (9), the parameter vector θk can be updated by substituting w=w k+1
+into (5), yielding:
+θk+1 =θ k −αG kwk+1.(11)
+The pseudo-code of the final algorithm is summarized in Algorithm 2 (see Supplementary).
+To translate our algorithm procedure in the FL framework, at epochk+1 , the server broadcasts θk to clients, who return
+∇θfi(θk). The server constructs Gk, computes ˜θk+1 =θ k −αG kwk, and sends ˜θk+1 to clients. Clients respond with
+fk+1 = [f1(˜θk+1), . . . , fn(˜θk+1)]⊤ and ˜Gk+1 = [∇θf1(˜θk+1), . . . ,∇θfn(˜θk+1)]. The server then updates wk+1 via
+(10), with hk =w k +αβG ⊤
+k ˜Gk+1wk −βf k+1, and computes θk+1 via (11). This requires two communication
+rounds: one forθ k and gradients, another for ˜θk+1 and client responses.
+Remark 1.While our method requires two communication rounds per training epoch, this does not necessarily imply a
+doubling of total communication rounds compared to standard FL. We highlight a key factor that mitigate this cost.
+Introducing w as a decision variable offers additional flexibility in minimizing the loss (see (6)), which accelerates
+convergence of the global model parameters (see Figure 8 in the Supplementary). To fairly compare methods, we
+evaluate performance based on total communication rounds. Figure 8 shows that FedLAW achieves higher test accuracy
+within the same communication round. As a result, the total number of rounds required to reach a target accuracy by
+our method may be only marginally higher, or even lower than that of competing methods.
+We conclude this section by discussing the server-side overhead relative to standard FL. The only extra step in our
+method is the aggregation weight update (10), while the model update remains identical to that in standard FL. The
+following proposition quantifies the complexity of the extra step.
+Proposition 1.The memory complexity of server-side aggregation weight update based on (10) is O(dn) per round,
+and the computational complexity of the projection(10) in the server is O(nmin(s,logn) +s 2), where d is the number
+of model parameters,nis the number of clients, andsis the sparsity level.
+Proof.See Section H.5 in the Supplementary.
+4 THEORETICALANALYSES
+4.1 BYZANTINE-RESILIENTANALYSIS
+The main method proposed in (6) is designed for Byzantine-resilient federated learning through optimized aggregation
+weights. The following theorem establishes its resilience property, as formalized in Definition 5 (Section A in the
+Supplementary).
+The first step in our resilience analysis is to make the objective in(6) analytically tractable. We use Taylor’s theorem
+with an exact remainder to reformulate it, revealing that it is governed by the quadratic form wT GT
+k Gkw. By denoting
+vk,i =∇ θfi(θk), we can show this term is equivalent to an expression involving pairwise gradient distances:
+wT GT
+k Gkw=−
+nX
+i=1
+wi∥vk,i∥2
+2 +
+nX
+i=1
+nX
+j=1
+wiwj∥vk,i −v k,j ∥2
+2.
+5
+
+## PDF page 6
+Preprint
+From here, the proof exploits the terms ∥vk,i −v k,j ∥2
+2 with a novel, especially tailored approach to establish Byzantine
+resilience. Although gradient differences are exploited in other Byzantine-resilient methods, here they appear naturally
+from the structure of (6) using our novel derivations. Note that the nested structure of (3), leading to (6), is an essential
+building block.
+It is important to highlight that, unlike Definition 5, we consider a more general setting where population losses and
+gradients are non-iid. To improve practicality, our analysis also focuses on the case where the aggregator relies on
+mini-batch gradients rather than full-batch gradients, which is a more realistic scenario.
+We now state the formal assumptions for our theoretical analysis.
+Assumption 1(Formal Setup for Theoretical Analysis).We analyze the setting where each honest client i∈ H provides
+a mini-batch gradient ˜vk,i of size B. Let vk,i =∇ θfi(θk) be the full batch population gradient. We assume the
+following:
+(A) Client loss functions
+(A1) (Smoothness) Each client loss functionf i(θ)isL i-smooth, withL max = max1≤i≤n Li.
+(A2) The weight objective functionΦ k(w)in(7)with respect towisL w-smooth.
+(B) Step-size Schedule
+(B1) Algorithm 2 employs a hybrid schedule where the step-size α is a fixed constant 0< α <1/L max, and
+the weight step-size {βk} is an adaptive schedule satisfying the standard Robbins-Monro conditions (βk >
+0, βk →0, P βk =∞, P β2
+k <∞) andβ k <1/L w.
+(C) Stochastic Gradient Model
+(C1) The deviation of any single-sample gradient from its full batch population is bounded by∥∇fi(θk;z)−v k,i∥ ≤
+Rk on one single data pointz.
+(D) Population Heterogeneity
+(D1) We assume the population gradients and losses at round k, {fi(θk),v k,i}i∈H is vk,i ∼G k,i, E{vk,i}=g k,i
+withg= 1
+|H|
+P
+i∈H gk,i,m k,i =E{f i(θk)}withm avg = 1
+|H|
+P
+i∈H
+mk,i, and
+•Directional Heterogeneity: 1
+|H|
+P
+i∈H
+∥gk,i −g∥ 2 ≤H 2
+k.
+•Magnitude Heterogeneity:
+∥gk,i∥2 − ∥g∥2
+ ≤K 2
+k.
+•Inter-Client Variance:E{∥v k,i −g k,i∥2
+2} ≤dσ 2
+k.
+•Loss Heterogeneity: 1
+|H|
+P
+i∈H |mk,i −m avg | ≤ε k.
+(E) Byzantine Clients and Aggregator
+(E1) Attackers submit arbitrary gradients bk,i and non-negative losses ˜fk,i ≥0 , subject to the norm constraint
+∥bk,i∥ ≤max
+j∈H
+∥˜vk,j ∥2.
+Theorem 2(High-Probability Byzantine Resilience).Under Assumption 1 (excluding A2 and B1) and let assume bf
+min-batch gradient updates ˜vk,i are replaced with their Byzantine counterparts bk,j at any round k with 2bf + 2≤n .
+Let the aggregator ˜Fbe computed as follows
+˜F=
+X
+i∈H
+wk,i˜vk,i +
+X
+j∈H∁
+wk,j bk,j (12)
+wherew k represents the optimal weight vector obtained from(6), for a step-size0< α≤α max in which
+αmax = min
+n 1
+Lmax
+, Chet
+2Lmax∥g∥2
+o
+, ε S =
+r
+2R2
+k log(2d/δ)
+B ,(13)
+Chet := 4K2
+kbf
+n−b f
++ 2H2
+k + 2dσ2
+k(2n−b f −2)
+n−b f
++ 2ε2
+Sbf
+n−b f
+6
+
+## PDF page 7
+Preprint
+Then, with probability at least 1−δ , the aggregator ˜F is Byzantine-resilient. Specifically, its expected bias with respect
+to the true global meangis bounded by:
+∥E{ ˜F} −g∥ ≤η k,(14)
+where the error boundη k is explicitly decomposed into the distinct sources of error:
+ηk =
+r
+2bf
+ εk
+α +C het +L maxα( H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S)
+
++ 2bfp
+n−b f
+Hk +ε S (15)
+Furthermore, if the signal-to-noise condition ηk <∥g∥ holds, then the angle ζ between the expected aggregated
+gradientE{ ˜F}and the true global gradientgis bounded bysinζ≤ ηk
+∥g∥ .
+Proof.See Section E in the Supplementary.
+Theorem 2 provides a comprehensive resilience guarantee for the proposed method. The key insight is the error
+decomposition in Eq. (15), which shows that the total error η2
+k is a sum of four distinct and well-characterized sources:
+loss heterogeneity, gradient heterogeneity, inter-client variance, and mini-batch sampling noise. The bound explicitly
+shows that the sampling noise is controllable, as it vanishes when the mini-batch sizeBincreases.
+The assumptions underpinning this result are standard and practically justifiable. The condition ∥bk,i∥ ≤max
+j∈H
+∥˜vk,j ∥2
+is enforced in practice by a standard gradient clipping mechanism on the server side: each incoming update is projected
+onto an ℓ2-ball of radius C. Honest updates remain untouched when C exceeds their typical norm, whereas malicious
+updates cannot exceed the threshold. This adds no extra communication and is already commonplace in FedAvg,
+DP-Fed, and similar protocols. Similarly, assuming bounded heterogeneity ( H2
+k , K2
+k) is a standard prerequisite for
+any non-IID analysis. In addition, in practice εk is typically very small even under a high heterogeneity, thereby
+mitigating the effect of the 1/α scaling in (15). Additionally, Byzantine resilience under the scenario where both the
+losses and gradients are replaced with Byzantine versions is established separately in Theorem 9 (see Section F in the
+Supplementary).
+4.2 CONVERGENCEANALYSIS
+A key difficulty in Algorithm 2 is the arbitrary behavior of the adversary, which complicates the convergence analysis
+of our alternating minimization scheme to optimize θ and w jointly. We tackle this by viewing the method through the
+lens of a hybrid step-size schedule. This perspective yields a strong stability guarantee: even under attack, the adaptive
+weights not only stabilize, but their limit is a critical point of the exact (non-approximated) objective in (6). Building on
+this result, the following theorem establishes convergence to a neighborhood of the optimum of problem(1) in both
+non-convex and strongly convex regimes under adversarial conditions.
+Theorem 3.Let the sequences {(θk,w k)}∞
+k=1 be generated by Algorithm 2. Let the aggregator be Fk(w) =G kw
+with bounded variance Var
+ 
+Fk(wk)
+
+≤σ 2
+F,k, where Gk contain mini-batch honest gradients as well as arbitrary
+Byzantine gradients. Assume Assumption 1 holds and suppose:
+•∥E{F k(wk)} −g k∥ ≤ζ k whereg k =Pn
+i=1 wk,iE{vk,i}.
+•Ask→ ∞, we haveζ k →ζ ∞,σ 2
+F,k →σ 2
+F,∞, andσ 2
+k →σ 2
+∞.
+Then, the aggregation weights satisfy wk+1 →w k as k→ ∞ with limits point w⋆, which is a critical point of (6) for
+k→ ∞. Moreover, the following convergence guarantees hold:
+1. (L-smooth, Non-Convex Case)The sequence generated by our algorithm converges to a neighborhood of a
+stationary point of the main loss function (1). In particular, with probability at least 1−δ , the time-averaged
+squared gradient norm is bounded as:
+lim
+T→∞
+sup 1
+T
+T−1X
+k=0
+∥gk∥2 ≤lim
+T→∞
+TP
+k=1
+C2,k
+T C1
+=O
+ 
+ζ2
+∞ +σ 2
+F,∞
+
+whereC 1 = 1
+4(1−αL max)>0,ε S =
+q
+2R2
+k log(2d/δ)
+B , and
+C2,k = 2ζk+1
+q
+K2
+k +dσ 2
+k +ε 2
+S +
+
+ζ2
+k +σ 2
+F,k +σ k
+√
+d
+q
+ζ2
+k +σ 2
+F,k
+
++ (2ζk+1 +ζ k + 4C1ζk)2
+4C1
+.
+7
+
+## PDF page 8
+Preprint
+2. (Strongly Convex and L-smooth Case)If the client loss functions fi are µ-strongly convex, then the algorithm
+converges to a neighborhood of the global optimum. Moreover, with probability at least1−δ, we have
+lim
+k→∞
+supE{Q(θ k,w k)−Q ⋆} ≤dσ 2
+∞ + C2,∞
+2µC1
+=O
+ 
+ζ2
+∞ +σ 2
+F,∞ +σ 2
+∞
+
+.
+in which Q(θ,w) denotes loss function in (1). Also, Q⋆ is its global minimum when w=w ⋆, evaluated under
+honest gradients.
+In addition, the bound ζ∞ ≤η ∞ holds, where η∞ is the upper bound from (14) in Theorem 2, representing the
+Byzantine resilience guarantee of the update rule(6)ask→ ∞.
+Proof.See Section G in the Supplementary.
+Theorem 3 establishes that our algorithm converges to a bounded neighborhood of the optimum, with the error radius
+scaling directly with the adversary’s influence. The final error bound is determined by the asymptotic bias and variance
+of the aggregator (ζ∞, σF,∞), highlighting a powerful property: as the aggregator improves (e.g.,ζk →0 ), the algorithm
+converges to increasingly precise solutions.
+The key insight of our work lies in the formal link between these two results. Theorem 2 provides a per-iteration
+resilience guarantee (ηk), while Theorem 3 strengthens this by showing that the asymptotic bias is bounded by the same
+guarantee, ζ∞ ≤η ∞. Together, they establish that the long-term bias of the converged system is controlled by the
+same mechanism that ensures step-wise robustness. This unifies the static resilience of the aggregator with the dynamic
+convergence of the algorithm, demonstrating that robustness at the aggregation level directly translates into stability and
+convergence at the system level.
+This theoretical foundation is strongly supported by our empirical results. Our experiments (e.g., Figs. 1 and 4) show
+the practical outcome of this theory: the algorithm effectively neutralizes attackers by learning to assign them zero
+weight, which is empirical evidence that the bias ζk converges to zero. Furthermore, the theoretical insights in Section B
+explain the mechanism by which our objective function enables the detection of malicious clients, providing a clear
+rationale for the algorithm’s observed success.
+Furthermore, in Appendix G.3, we show that if each fi is Li-smooth and has bounded gradients with upper bound C,
+then∇ wΦk(w)isL w-Lipschitz continuous with
+Lw ≤αC 2
+
+n3/2 +n+αnL max + αn2Lmaxϱ
+2
+
+,
+whereϱ=
+√
+kt2 +r 2 withk=⌊1/t⌋andr= 1−kt∈[0, t).
+5 NUMERICALSTUDY
+In this section, we evaluate the performance of the proposed FedLAW algorithm, and compare it against state-of-the-art
+Byzantine-robust FL baselines on diverse attack scenarios and datasets.
+5.1 EXPERIMENTALSETUP
+Datasets and Models:We conduct experiments on the MNIST (LeCun & Cortes, 2010) and CIFAR10 (Krizhevsky
+et al., 2009) datasets. We train a 3-layer fully connected network on MNIST, and a 4-layer convolutional neural network
+with group normalization on CIFAR10.
+Data Distribution and Client Configuration:We simulate a federated setting with 200 clients and distribute the data
+in a non-IID fashion using the method from Cao et al. (2021). To control the degree of data heterogeneity, we introduce
+a concentration parameter q: each training example with label l is assigned to the l-th group with probability q, and
+to the remaining L−1 groups with probability 1−q
+L−1, where L= 10 is the total number of labels in our experiments.
+Within each group, data is uniformly distributed to clients. We consider q∈ {0.6,0.9} to simulate moderate and high
+levels of data heterogeneity, respectively. The proportion of malicious clients varies across{0.1,0.2,0.3,0.4}.
+Attack Types and Baselines:We evaluate robustness under five adversarial attacks: label-flipping, inverse-gradient,
+backdoor, a combined (double) attack, and the LIE (Little Is Enough) attack. For comparison, we consider several
+baseline defenses: Krum, Trimmed Mean, Bulyan, Coordinate-wise Median (CwMed), CCLIP (Centered CLIPping
+(Karimireddy et al., 2020)), RFA (Robust Federated Averaging (Pillutla et al., 2022)), Huber aggregator (Zhao et al.,
+8
+
+## PDF page 9
+Preprint
+2024) and Bucketing combined with Bulyan, RFA, or CCLIP. As a non-robust reference, we also include FedAvg, the
+standard aggregation without defense.
+Evaluation Protocol:Each dataset is split into 80% training, 10% validation, and 10% testing. We report average test
+accuracy and malicious client detection accuracy over five independent runs. Standard deviations are provided in tables
+(not included here) for completeness.
+Additional experimental details, including computational complexity, hyperparameter settings, and sensitivity analysis,
+are provided in Section H of the Supplementary.
+5.2 EXPERIMENTALRESULTS
+Results on MNIST (see Figure 2.a and Table 3):Our experiments show that FedLAW delivers consistently strong
+results, typically surpassing robust baselines. The advantage is especially pronounced under severe contamination
+and heterogeneity; for example, under the inverse-gradient attack with 40% malicious clients, FedLAW attains a
+test accuracy 3.6% higher than the next-best defense. While several methods remain competitive at low attack rates,
+defenses such as RFA, RFA-bucketing, CClip, and CClip-bucketing deteriorate markedly as the attacker fraction grows,
+with some even diverging. For example, under the double attack, the accuracy of RFA and RFA-bucketing decreases by
+more than 31% with rising heterogeneity, and both CClip and CClip-bucketing diverge, whereas FedLAW maintains
+robustness.
+A defining strength of FedLAW is its stability. Whereas competing defenses degrade sharply, FedLAW’s accuracy
+remains notably consistent across attacker fractions, exhibiting graceful degradation. This robustness stems from
+a two-pronged design: it (i) identifies and removes malicious clients and (ii) adaptively reweights the remaining
+honest updates. Unlike traditional approaches that revert to uniform weights after filtering suspected clients, FedLAW
+continuously learns optimal weights, enhancing both robustness and representational fairness.
+Results on CIFAR10 (see Figure 2.b and Table 4):The more complex CIFAR10 dataset presents additional challenges
+due to its higher dimensionality and visual diversity. Nevertheless, FedLAW consistently shows strong resilience across
+all attack types and configurations. Under label flipping with q= 0.6 and 40% adversaries, FedLAW reaches70.5%
+accuracy, an +8.3 percentage-point gain over the best baseline (Bulyan at 62.2%). For inverse-gradient attacks with
+q= 0.9 and 40% adversaries, it delivers a +3.1 percentage-point improvement over the best baseline ( 59.38% vs.
+56.24%), while RFA and CClip variants diverge. In the challenging Double attack, FedLAW delivers the best results
+among state-of-the-art methods. Likewise, in Lie Attack, FedLAW performs on par with the strongest baselines, while
+substantially outperforming many others that suffer severe accuracy degradation.
+A key observation is the rapid convergence of the weights. In our experiments, the weights w typically stabilize within
+the first 20 rounds, after which further updates have negligible effect.
+6 CONCLUSION
+This paper introduces FedLAW, a Byzantine-robust Federated Learning framework that treats aggregation weights as
+learnable parameters, optimized alongside the global model. By enforcing a sparsity constraint, our method effectively
+neutralizes the influence of malicious clients while adaptively balancing contributions from benign clients. To solve
+the resulting joint optimization problem, we develop an alternating minimization algorithm that updates weights and
+model parameters in tandem. We prove convergence guarantees and establish theoretical resilience to adversarial
+behavior. Extensive empirical results on MNIST and CIFAR10 datasets under multiple attack scenarios demonstrate
+the robustness and effectiveness of FedLAW. Compared to existing Byzantine-robust algorithms, our method achieves
+consistently higher accuracy, especially in highly non-IID and adversarial environments. These findings highlight the
+benefits of integrating adaptive aggregation into the learning process, paving the way for more secure and equitable FL
+deployments.
+REFERENCES
+Hedy Attouch and J´erˆome Bolte. On the convergence of the proximal algorithm for nonsmooth functions involving
+analytic features.Mathematical Programming, 116:5–16, 2009.
+Hedy Attouch, J´erˆome Bolte, and Benar Svaiter. Convergence of descent methods for semi-algebraic and tame problems:
+Proximal algorithms, forward-backward splitting, and regularized gauss-seidel methods.Mathematical Programming,
+137, 01 2011. doi: 10.1007/s10107-011-0484-9.
+9
+
+## PDF page 10
+Preprint
+0.1 0.2 0.3 0.4
+80
+90
+Flipping label,q=0.6
+0.1 0.2 0.3 0.4
+60
+70
+80
+90
+Flipping label,q=0.9
+0.1 0.2 0.3 0.4
+20
+40
+60
+Flipping label,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+Flipping label,q=0.9
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+100
+Inverse gradient,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+Inverse gradient,q=0.9
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+Inverse gradient,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+Inverse gradient,q=0.9
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+100
+Backdoor attack,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+Backdoor attack,q=0.9
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+Backdoor attack,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+Backdoor attack,q=0.9
+0.1 0.2 0.3 0.4
+80
+85
+90
+95
+Double attack,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+Double attack,q=0.9
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+Double attack,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+Double attack,q=0.9
+0.1 0.2 0.3 0.4
+40
+60
+80
+LIE attack,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+LIE attack,q=0.9
+0.1 0.2 0.3 0.4
+20
+40
+60
+80
+LIE attack,q=0.6
+0.1 0.2 0.3 0.4
+20
+40
+60
+LIE attack,q=0.9
+FedLA W (Ours) Bulyan Bulyan + Bucketing Krum Trimmed Mean CClip
+CClip + Bucketing RFA RFA + Bucketing Coordinate-wise Median Huber Aggregator No Defence
+Fraction of Malicious Clients
+Test Accuracy (%)
+(a)MNIST: Defense performance (left two columns). (b)CIFAR10: Defense performance (right two columns).
+Figure 2: Defending against attacks on MNIST and CIFAR10
+Gilad Baruch, Moran Baruch, and Yoav Goldberg. A little is enough: Circumventing defenses for distributed learning.
+Advances in Neural Information Processing Systems, 32, 2019.
+Peva Blanchard, El Mahdi El Mhamdi, Rachid Guerraoui, and Julien Stainer. Machine learning with adversaries:
+Byzantine tolerant gradient descent.Advances in neural information processing systems, 30, 2017.
+Jerome Bolte, Shoham Sabach, and Marc Teboulle. Proximal alternating linearized minimization for nonconvex and
+nonsmooth problems.Mathematical Programming, 146(1-2):459–494, 2014. doi: 10.1007/s10107-013-0701-9.
+URLhttps://inria.hal.science/hal-00916090.
+10
+
+## PDF page 11
+Preprint
+K. A. Bonawitz, Hubert Eichner, Wolfgang Grieskamp, Dzmitry Huba, Alex Ingerman, Vladimir Ivanov, Chlo´e M
+Kiddon, Jakub Kone ˇcn´y, Stefano Mazzocchi, Brendan McMahan, Timon Van Overveldt, David Petrou, Daniel
+Ramage, and Jason Roselander. Towards federated learning at scale: System design. InSysML 2019, 2019. URL
+https://arxiv.org/abs/1902.01046. To appear.
+Xiaoyu Cao, Jinyuan Jia, and Neil Zhenqiang Gong. Provably secure federated learning against malicious clients. In
+Proceedings of the AAAI conference on artificial intelligence, volume 35, pp. 6885–6893, 2021.
+Stephan Dempe.Foundations of Bilevel Programming, volume 61 ofNonconvex Optimization and Its Applications.
+Springer Science & Business Media, 2002. doi: 10.1007/978-1-4615-1503-8.
+Dmitriy Drusvyatskiy, Adrian S Lewis, and Catherine A Paquette. Efficiency of the prox-linear algorithm for composite
+optimization.Mathematical Programming, 178:503–558, 2019.
+Minghong Fang, Xiaoyu Cao, Jinyuan Jia, and Neil Gong. Local model poisoning attacks to {Byzantine-Robust}
+federated learning. In29th USENIX security symposium (USENIX Security 20), pp. 1605–1622, 2020.
+Sadegh Farhadkhani, Rachid Guerraoui, Nirupam Gupta, Rafael Pinot, and John Stephan. Byzantine machine learning
+made easy by resilient averaging of momentums. InInternational Conference on Machine Learning, pp. 6246–6283.
+PMLR, 2022.
+Rachid Guerraoui, S ´ebastien Rouault, et al. The hidden vulnerability of distributed learning in byzantium. In
+International Conference on Machine Learning, pp. 3521–3530. PMLR, 2018.
+Sai Praneeth Karimireddy, Lie He, and Martin Jaggi. Byzantine-robust learning on heterogeneous datasets via bucketing.
+InInternational Conference on Learning Representations, 2020. URL https://api.semanticscholar.
+org/CorpusID:238856649.
+Sai Praneeth Karimireddy, Lie He, and Martin Jaggi. Learning from history for byzantine robust optimization. In
+Marina Meila and Tong Zhang (eds.),Proceedings of the 38th International Conference on Machine Learning,
+volume 139 ofProceedings of Machine Learning Research, pp. 5311–5319. PMLR, 18–24 Jul 2021. URL https:
+//proceedings.mlr.press/v139/karimireddy21a.html.
+Alex Krizhevsky, Geoffrey Hinton, et al. Learning multiple layers of features from tiny images. 2009.
+Anastasios Kyrillidis, Stephen Becker, V olkan Cevher, and Christoph Koch. Sparse projections onto the simplex. In
+Proceedings of the 30th International Conference on Machine Learning - Volume 28, ICML’13, pp. II–235–II–243.
+JMLR.org, 2013.
+Yann LeCun and Corinna Cortes. MNIST handwritten digit database. 2010. URL http://yann.lecun.com/
+exdb/mnist/.
+Tian Li, Anit Kumar Sahu, Ameet Talwalkar, and Virginia Smith. Federated learning: Challenges, methods, and future
+directions.IEEE Signal Processing Magazine, 37(3):50–60, 2020a. doi: 10.1109/MSP.2020.2975749.
+Tian Li, Anit Kumar Sahu, Manzil Zaheer, Maziar Sanjabi, Ameet Talwalkar, and Virginia Smith. Federated optimization
+in heterogeneous networks.Proceedings of Machine learning and systems, 2:429–450, 2020b.
+Yuchen Liu, Chen Chen, Lingjuan Lyu, Fangzhao Wu, Sai Wu, and Gang Chen. Byzantine-robust learning on
+heterogeneous data via gradient splitting. InProceedings of the 40th International Conference on Machine Learning,
+ICML’23. JMLR.org, 2023a.
+Yuchen Liu, Chen Chen, Lingjuan Lyu, Fangzhao Wu, Sai Wu, and Gang Chen. Byzantine-robust learning on
+heterogeneous data via gradient splitting. InInternational Conference on Machine Learning, pp. 21404–21425.
+PMLR, 2023b.
+Nancy A. Lynch.Distributed Algorithms. Morgan Kaufmann, 1st edition, 1996. ISBN 1558603484. URL
+http://www.amazon.com/Distributed-Algorithms-Kaufmann-Management-Systems/dp/
+1558603484.
+Brendan McMahan, Eider Moore, Daniel Ramage, Seth Hampson, and Blaise Aguera y Arcas. Communication-
+Efficient Learning of Deep Networks from Decentralized Data. In Aarti Singh and Jerry Zhu (eds.),Proceedings of
+the 20th International Conference on Artificial Intelligence and Statistics, volume 54 ofProceedings of Machine
+Learning Research, pp. 1273–1282. PMLR, 20–22 Apr 2017. URL https://proceedings.mlr.press/
+v54/mcmahan17a.html.
+11
+
+## PDF page 12
+Preprint
+El Mahdi El Mhamdi, Rachid Guerraoui, and S´ebastien Rouault. The hidden vulnerability of distributed learning in
+byzantium. InInternational Conference on Machine Learning, 2018. URL https://api.semanticscholar.
+org/CorpusID:3473997.
+N. Parikh and S. Boyd. Proximal algorithms.Foundations and Trends in Optimization, 1(3):123–231, 2014.
+Krishna Pillutla, Sham M. Kakade, and Zaid Harchaoui. Robust aggregation for federated learning.IEEE Transactions
+on Signal Processing, 70:1142–1154, 2022. doi: 10.1109/TSP.2022.3153135.
+Meisam Razaviyayn, Mingyi Hong, and Zhi-Quan Luo. A unified convergence analysis of block successive minimization
+methods for nonsmooth optimization.SIAM Journal on Optimization, 23(2):1126–1153, 2013.
+Virat Shejwalkar and Amir Houmansadr. Manipulating the byzantine: Optimizing model poisoning attacks and
+defenses for federated learning.Proceedings 2021 Network and Distributed System Security Symposium, 2021. URL
+https://api.semanticscholar.org/CorpusID:231861235.
+Weiran Wang and Canyi Lu. Projection onto the capped simplex, 2015. URL https://arxiv.org/abs/1503.
+01002.
+Cong Xie, Sanmi Koyejo, and Indranil Gupta. Zeno: Distributed stochastic gradient descent with suspicion-based
+fault-tolerance. InInternational Conference on Machine Learning, pp. 6893–6901. PMLR, 2019.
+Dong Yin, Yudong Chen, Ramchandran Kannan, and Peter Bartlett. Byzantine-robust distributed learning: Towards
+optimal statistical rates. InInternational conference on machine learning, pp. 5650–5659. Pmlr, 2018.
+Puning Zhao, Fei Yu, and Zhiguo Wan. A huber loss minimization approach to byzantine robust federated learning.
+InProceedings of the Thirty-Eighth AAAI Conference on Artificial Intelligence and Thirty-Sixth Conference on
+Innovative Applications of Artificial Intelligence and Fourteenth Symposium on Educational Advances in Artificial
+Intelligence, AAAI’24/IAAI’24/EAAI’24. AAAI Press, 2024. ISBN 978-1-57735-887-9. doi: 10.1609/aaai.v38i19.
+30181. URLhttps://doi.org/10.1609/aaai.v38i19.30181.
+12
+
+## PDF page 13
+Contents
+1 Introduction. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .1
+2 Notation and Model. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .3
+2.1 Notation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+2.2 Model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+3 Byzantine-Robust Federated Learning with Learnable Weights. . . . . . . . . . . . . . . . . . . . . .3
+3.1 Problem Formulation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+3.2 Proposed Algorithm . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+4 Theoretical Analyses. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .5
+4.1 Byzantine-resilient Analysis . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4.2 Convergence Analysis . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+5 Numerical Study. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .8
+5.1 Experimental Setup . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+5.2 Experimental Results . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+6 Conclusion. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .9
+A Mathematical Foundations. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .14
+B Optimizing the Joint Loss Function: FedLA W and BSUM. . . . . . . . . . . . . . . . . . . . . . . . .16
+B.1 BSUM: A Baseline for Comparison . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+B.2 FedLAW vs. BSUM: Capturing Joint Optimization Dynamics . . . . . . . . . . . . . . . . . . . . . 17
+C Projection onto the unit-capped simplex. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .18
+D Proof of Theorem 1. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .20
+E Proof of Theorem 2. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .20
+E.1 Optimal solution of (6) . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+E.2 High-Probability Bound via Hoeffding’s Inequality . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+E.3 Decomposing the Error with the Triangle Inequality . . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+F Byzantine Resilience Against Adversarial Loss and Gradient. . . . . . . . . . . . . . . . . . . . . . .30
+G Proof of Theorem 3 and Determining Lipschitz ConstantL w . . . . . . . . . . . . . . . . . . . . . . .31
+G.1 Proof of Theorem 3 for L-smooth (Item 1) . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+G.2 Proof of Theorem 3 for L-smooth and strongly convex (Item 2) . . . . . . . . . . . . . . . . . . . . . 39
+G.3 Determining Lipschitz ConstantL w . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 41
+H Additional Experimental Setups and Results. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .43
+H.1 Experimental Framework Overview . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 43
+H.2 Hyperparameter Settings . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 44
+H.3 FedLAW: Client-weight dynamics under four adversarial settings. . . . . . . . . . . . . . . . . . . . 45
+H.4 Evaluation of Malicious Client Detection . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 47
+H.5 Computational Complexity . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 52
+13
+
+## PDF page 14
+Preprint
+Algorithm 1CLIENTUPDATE
+Require:current global modelθ; learning-rateα; local epochsE; batch-sizeB; private dataD i
+1:ψ i ←θ▷initialize local model parameters
+2:fore= 1toEdo▷full local epochs
+3:for allmini-batchesB ⊂ D i of sizeBdo
+4:ψ i ←ψ i −α∇ ψfi(ψi,B)
+5:end for
+6:end for
+7:g i ← − ψi −θ
+α ▷gradient atθ
+8:f i ←f i(ψi)
+9:return(g i, fi)
+Algorithm 2FedLAW (Federated Learning with Learnable Aggregation Weights)
+Require: initial model θ0; learning rates α, β; total epochs T ; local epochs E; batch-size B; sparsity level s; cap t;
+number of clientsn
+1:initialize weightsw 0 ← 1
+n 1
+2:fork= 0toT−1do
+// ——– collect client updates ——– //
+3:broadcastθ k to all clients
+4:for allclientsi=1:nin parallel do
+5:(g i, fi)←CLIENTUPDATE(θ k, α, E, B)
+6:end for
+// ——– server step 1 ——– //
+7:g agg ←Pn
+i=1 wk,i gi
+8: ˜θk+1 ←θ k −αg agg
+9:broadcast ˜θk+1 and collect( ˜gi, ˜fi)via CLIENTUPDATE
+// ——– server step 2 (weight update) ——– //
+10:G= [g 1,· · ·,g n], ˜G= [ ˜g1,· · ·, ˜gn]
+11: ˜f= [ ˜f1, . . . , ˜fn]⊤
+12:h k ←w k +αβG ⊤ ˜G wk −β ˜f
+13:w k+1 ←Proj ∆+
+t,ℓ0
+(hk)withsvia (10)
+// ——– server step 3 (second model update) ——– //
+14:g agg ←Pn
+i=1 wk+1,i gi
+15:θ k+1 ←θ k −αg agg
+16:end for
+17:returnθ T
+A MATHEMATICALFOUNDATIONS
+In this section, we first introduce key mathematical concepts used throughout the paper. We then present specific
+structural properties and feasibility results related to our proposed optimization framework.
+We begin with the definition of proximal mapping.
+Definition 1.(Parikh & Boyd, 2014) Let p:dom p →(−∞,+∞] be a proper and lower semi-continuous (PLSC)
+function. Then the proximal mapping ofpatx∈R n is defined as
+proxp(x) = argmin
+u∈domp
+1
+2 ∥x−u∥ 2
+2 +p(u)
+
+.(16)
+Definition 2.(Attouch et al., 2011) The subdifferential of a PLSC functiongatx∈R n is defined as
+∂g(x)
+△
+={ζ∈R n | ∃x k →x, g(x k)→g(x), ζ k →ζ∈∂ˆg(x k)}
+where∂ˆg(xk)is the Fr ´echet subdifferential ofgatx k ∈R n, defined as
+∂ˆg(xk) =
+
+ζ∈R n |lim inf
+v̸=x,v→x
+1
+∥v−x∥ 2
+2
+[g(v)−g(x)− ⟨v−x, ζ⟩]≥0
+
+.(17)
+14
+
+## PDF page 15
+Preprint
+Definition 3.(Attouch et al., 2011) A pointx ∗ is called a critical point of a PLSC functionf(x)if0∈∂f(x ∗).
+Definition 4(Operator PLs).The operator PLs(w) leaves the s largest elements (based on their values, not magnitudes)
+of the vectorwunaltered and sets all other entries to zero.
+Lemma 4(Descent lemma (Bolte et al., 2014)).Let f:R n →R be a continuously differentiable function whose
+gradient∇fis L-Lipschitz continuous. Then, for allx,y∈R n:
+f(y)≤f(x) +⟨∇f(x),y−x⟩+ L
+2 ∥y−x∥ 2
+2.(18)
+Definition 5(( ζ, bf )-Byzantine Resilience (Blanchard et al., 2017)).Let ζ be any angular value in the interval
+[0, π/2), and bf be any integer in {0,1, . . . , n}. Consider n independent identically distributed (i.i.d.) random vectors
+v1, . . . ,vn in Rd with vi ∼G where E{G}=g , and bf random vectors b1, . . . ,bbf in Rd, possibly dependent on the
+vi’s. A choice functionFis said to be(ζ, b f)-Byzantine resilient if, for any1≤j 1 <· · ·< j bf ≤n, the vector
+F=F(v 1, . . . ,bj1 , . . . ,bjbf
+, . . . ,vn)(19)
+satisfies:
+1. It maintains alignment with the expected gradient:
+⟨E{F}, g⟩ ≥(1−sinα)∥g∥ 2 >0.
+2.E{∥F∥ r}(forr= 2,3,4) satiates the following condition:
+E{∥F∥ r} ≤C
+X
+E{∥G∥ri },where
+X
+ri =r.
+Definition 6(Kurdyka- Łojasiewicz Property (Attouch & Bolte, 2009)).A function f:R d →R∪ {+∞} satisfies
+the Kurdyka-Łojasiewicz (KL) property at a point ¯x∈dom(∂f) if there exist η >0 , a neighborhood U of ¯x, and a
+continuous concave function ϕ: [0, η)→[0,+∞) with ϕ(0) = 0, ϕ differentiable, and ϕ′(s)>0 for s∈(0, η) , such
+that for allx∈Uwithf(¯x)< f(x)< f(¯x) +η,
+ϕ′(f(x)−f(¯x))·dist(0, ∂f(x))≥1,
+where dist(0, ∂f(x)) = inf{∥v∥ |v∈∂f(x)} . A function satisfying the KL property at all points in dom(∂f) is called
+a KL function.
+Proposition 2.Consider the sparse-unit capped simplex
+∆+
+t,ℓ0
+=
+(
+w∈R n |
+nX
+i=1
+wi = 1, wi ≥0, w i ≤t,∥w∥ 0 ≤s
+)
+(20)
+with t= 1
+n−bf
+and s=n−b f . Then any weight vector w∈∆ +
+t,ℓ0
+has exactly n−b f non-zero weights, each equal to
+1
+n−bf
+, and the remainingb f weights are zero.
+Proof. Let w have k≤n−b f non-zero weights indexed by S, soP
+i∈S wi = 1, 0< w i ≤ 1
+n−bf
+for all i∈ S . If
+k < n−b f , we have:
+nX
+i=1
+wi ≤k· 1
+n−b f
+<(n−b f)· 1
+n−b f
+= 1,
+which cannot satisfyPn
+i=1 wi = 1. Thus,k=n−b f . Suppose at least one weight, sayw 1 < 1
+n−bf
+. Then:
+n−bfX
+i=2
+wi = 1−w 1 >1− 1
+n−b f
+= n−b f −1
+n−b f
+.
+The maximum sum for the remaining n−b f −1 weights, each capped at 1
+n−bf
+, is n−bf −1
+n−bf
+. Since the required
+sumPn−bf
+i=2 wi > n−bf −1
+n−bf
+exceeds the maximum possible sum, this is impossible. Thus, w1 < 1
+n−bf
+leads to a
+contradiction. Similarly,w i > 1
+n−bf
+violates the upper boundw i ≤ 1
+n−bf
+.
+Hence, all n−b f non-zero weights must be 1
+n−bf
+, and the remaining bf weights are zero, satisfying all constraints.
+15
+
+## PDF page 16
+Preprint
+In the following lemma, we determine when the sparse, unit-sum, t-capped simplex is non-empty, a key condition
+for selecting valid sparsity and cap parameters in the proposed method (1). We also compute an upper bound of the
+Euclidean distance between any two vectors in this set that we will use in later results.
+Lemma 5(Feasibility and Distance in Sparse Unit-Capped Simplex).Consider the sparse unit-capped simplex (20) in
+which,n≥2,s∈ {1, . . . , n}, andt∈(0,1]. Then∆ +
+t,ℓ0
+̸=∅iffst≥1, and for anyw 1,w 2 ∈∆ +
+t,ℓ0
+,
+∥w1 −w 2∥2 ≤
+p
+2 (kt2 +r 2).(21)
+wherek=⌊1/t⌋andr= 1−kt∈[0, t). If1/t∈N, the bound simplifies to∥w 1 −w 2∥2 ≤
+√
+2t.
+Proof. (⇒) If ∆+
+t,ℓ0
+̸=∅ , then there exists a t-capped, s-sparse vector summing to 1. Since each nonzero entry is at
+mostt, we must havest≥1.
+(⇐) Ifst≥1, we can construct a feasible vector by settingk=⌊1/t⌋,r= 1−kt, and defining
+w⋆ = [t, . . . , t| {z }
+ktimes
+, r,0, . . . ,0],
+which has at mostsnonzero entries and sums to1, sow ⋆ ∈∆ +
+t,ℓ0
+.
+The maximum ℓ2 norm in ∆+
+t,ℓ0
+is achieved by w⋆ = [t, . . . , t| {z }
+ktimes
+, r,0, . . . ,0] with ∥w⋆∥2
+2 =kt 2 +r 2. For any
+w1,w 2 ∈∆ +
+t,ℓ0
+, we have
+∥w1 −w 2∥2
+2 =∥w 1∥2
+2 +∥w 2∥2
+2 −2⟨w 1,w 2⟩ ≤2(kt 2 +r 2),
+because⟨w 1,w 2⟩ ≥0(all entries are non-negative). Taking square roots yields the result.
+B OPTIMIZING THEJOINTLOSSFUNCTION: FEDLAWANDBSUM
+A core contribution of this paper is to address Byzantine-robust federated learning by formulating and solving the
+following joint optimization problem over global model parametersθ∈R d and aggregation weights w= [w 1, . . . , wn]:
+min
+θ∈Rd,w∈∆+
+t,ℓ0
+nX
+i=1
+wifi(θ),(22)
+where∆ +
+t,ℓ0
+={w∈R n |Pn
+i=1 wi = 1, wi ≥0, w i ≤t,∥w∥ 0 ≤s}.
+As detailed in Section 3.2, our primary solution to this problem is the FedLAW algorithm, whose pseudocode is
+provided in Algorithm 2. As another contribution, we adapt theBlock Successive Upper-bound Minimization (BSUM)
+method (Razaviyayn et al., 2013) to solve (22), providing a baseline for our novel algorithm. By comparing FedLAW
+and BSUM, we demonstrate that FedLAW’s integrated use of loss and gradient information results in more robust and
+efficient learning under adversarial conditions. Below, we detail both methods and their comparative performance.
+B.1 BSUM: A BASELINE FORCOMPARISON
+BSUM alternates between updating the global model parameters θ and client weights w, minimizing a local upper
+bound approximation of the objective for each block while fixing the other. At iteration k+ 1 , it performs the following
+operations:
+1.Updateθ: Withw=w k, solve:
+min
+θ∈Rd
+nX
+i=1
+wk,ifi(θ).(23)
+Assuming differentiablef i(θ), we provide a quadratic upper bound ˆfi(θ)off i(θ)
+ˆfi(θ;θ k) =f i(θk) +⟨∇ θfi(θk),θ−θ k⟩+ 1
+2α ∥θ−θ k∥2
+2.(24)
+16
+
+## PDF page 17
+Preprint
+whereα >0is a step size. Substituting this quadratic upper bound into (23) gives
+˜θk+1 = argmin
+θ∈Rd
+nX
+i=1
+wi ˆfi(θ;θ k) =θ k −αG kwk,(25)
+in whichG k = [∇θf1(θk),· · ·,∇ θfn(θk)].
+2.Updatew: Withθ= ˜θk+1, solve:
+wk+1 = argmin
+w∈∆+
+t,ℓ0
+nX
+i=1
+wifi(˜θk+1).(26)
+This is a linear program in w, constrained by the sparse unit-capped simplex ∆+
+t,ℓ0
+. To ensure a fair comparison with
+our method, which uses the most recent weights to update θ for enhanced robustness, we apply an extrapolation step,
+updating:
+θk+1 =θ k −αG kwk+1.
+This extrapolation aligns BSUM’sθ update with our method’s strategy, using the latest weightswk+1 optimized at
+˜θk+1 to reflect current client reliability assessments. By incorporating wk+1, which downweights malicious clients
+via the sparse capped simplex, the update improves robustness against Byzantine attacks, ensuring that performance
+differences arise from the algorithm design rather than the precise ordering of updates.
+B.2 FEDLAWVS. BSUM: CAPTURINGJOINTOPTIMIZATIONDYNAMICS
+A key difference distinguishes our method (Equation (6)) from BSUM. In BSUM, ˜θk+1 is fixed when updating w,
+simplifying (26) to a linear objective. In contrast, our method minimizes:
+nX
+i=1
+wifi(θk −αG kw).(27)
+When the weight vector w inside fi is fixed to wk, our method (Equation (6)) reduces to BSUM’s linear program
+(Equation (26)), revealing that BSUM is a suboptimal approximation. This raises a key question: how does our method
+compare to BSUM in Byzantine-robust federated learning? BSUM updatesw by minimizingPn
+i=1 wifi(˜θk+1), relying
+solely on client losses fi(˜θk+1) to detect malicious clients. However, attacks like the inverse gradient attack, where
+malicious clients submit flipped gradients but benign losses, are not immediately detectable in losses, delaying BSUM’s
+exclusion of malicious clients and slowing convergence. In contrast, our method optimizesPn
+i=1 wifi(θk −αG kw),
+leveraging both losses and gradients to enhance robustness.
+Our algorithm solves (6) via the projection in Equation (9), where wk+1 =prox ∆+
+t,ℓ0
+(hk) and hk =w k +
+βαGT
+k ˜Gk+1wk −βf(θ k −αG kwk). Here, ˜Gk+1 = [∇ θf1(θk −αG kwk), . . . ,∇θfn(θk −αG kwk)] and
+f(θ k −αG kwk) = [f 1(θk −αG kwk), . . . , fn(θk −αG kwk)]. The vector hk incorporates two factors for de-
+tecting malicious clients:
+1. Losses( f(θ k −αG kwk)): This term, similar to BSUM, assesses client losses. It is effective against attacks
+like data poisoning, which directly alter losses, but is less reliable when losses remain benign despite malicious
+gradients.
+2. Gradient Alignment( GT
+keGk+1): This inner product quantifies the alignment between gradients at θk and
+θk −αG kwk across consecutive rounds. In attacks such as the inverse gradient attack, malicious gradients
+typically misalign in direction relative to benign ones, enabling early detection and exclusion through the
+sparsity constraint∥w∥ 0 ≤s.
+To substantiate this comparison, we provide an empirical evaluation of our method against BSUM (labeled as ”FedLAW-
+BSUM” in the figures), offering evidence to support the theoretical advantages.
+Empirical comparison.Figures 3 and 4 compare our method with BSUM under four adversarial attack scenarios on
+MNIST: flipping label, inverse gradient, backdoor, and double attack.
+17
+
+## PDF page 18
+Preprint
+0 50 100 150 20030
+40
+50
+60
+70
+80
+90
+100
+Flipping label
+0 50 100 150 20030
+40
+50
+60
+70
+80
+90
+100
+Inverse gradient
+0 50 100 150 20030
+40
+50
+60
+70
+80
+90
+100
+Backdoor attack
+0 50 100 150 20030
+40
+50
+60
+70
+80
+90
+100
+Double attack
+FedLA W FedLA W-BSUM
+Test accuracy (%)
+Epoch
+Figure 3: Test accuracy on MNIST for four attack settings ( q=0.9, 10 clients, 40% malicious), contrasting
+FedLA W-BSUM(solid blue) withFedLA W(dashed green).
+Figure 3shows the test accuracy over 200 epochs. Across all attack settings, our method (FedLAW, dashed green)
+either matches or surpasses the performance of BSUM (solid blue), with the most significant improvements observed
+under gradient-based attacks. In particular, under the inverse gradient and double attack scenarios, FedLAW converges
+faster and reaches a higher final accuracy, highlighting its enhanced robustness in detecting and mitigating subtle
+gradient manipulations.
+Figure 4further illustrates the client-weight evolution under these adversarial conditions. The top two rows correspond
+to FedLAW, and the bottom two rows to BSUM. Each subplot displays how the aggregation weight of each client evolves
+across 100 epochs. While both methods eventually suppress malicious clients (red/orange), FedLAW consistently
+achieves this suppression earlier, especially under inverse gradient and double attacks, due to its reliance on both loss
+and gradient information. In contrast, BSUM, which only considers losses, fails to immediately detect malicious clients
+whose losses remain close to benign ones, delaying their exclusion.
+These findings demonstrate that FedLAW more effectively captures the joint optimization dynamics in (22) by
+incorporating both loss and gradient-based alignment into the weight update process compared to BSUM. FedLAW
+not only detects malicious behavior earlier but also maintains better model accuracy and stability in the presence of
+sophisticated adversaries.
+C PROJECTION ONTO THE UNIT-CAPPED SIMPLEX
+The purpose here is to solve the following optimization problem:
+x∆+
+t
+=P ∆+
+t
+(y) = argmin
+x∈∆+
+t
+1
+2 ∥x−y∥ 2
+2 (28)
+where ∆+
+t ={w∈R n |Pn
+i=1 wi = 1, wi ≥0, w i ≤t} . In Wang & Lu (2015), using Karush–Kuhn–Tucker (KKT)
+conditions, a solution for the above projection is determined which is formulated in Algorithm 3.
+For more details on this algorithm, see Wang & Lu (2015).
+18
+
+## PDF page 19
+Preprint
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W- Flipping label
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W- Inverse gradient
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W- Backdoor attack
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W- Double attack
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W-BSUM- Flipping label
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W-BSUM- Inverse gradient
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W-BSUM- Backdoor attack
+0 20 40 60 80 100
+0
+5·10 −2
+0.1
+0.15
+0.2
+FedLA W-BSUM- Double attack
+Benign Malicious (Flipping label/Inverse gradient/Backdoor attack) Malicious (Global parameter attack)
+Client weight
+Epoch
+Figure 4: Client-weight dynamics on MNIST under four adversarial settings (q=0.9, 10 clients, 40% malicious).Two
+top row:FedLAW.Two bottom row:FedLAW -BSUM. Each panel tracks the aggregation weight of every client
+during the first 100 global epochs for a three-layer MLP (batch size 64, three local epochs). Across all attacks, benign
+clients (grey) quickly converge to a stable weight, while malicious clients (red/orange) are pushed towards negligible
+influence. Notably, FedLAW suppresses attackersfasterthan BSUM, especially for the gradient -based attacks (inverse
+gradient, double attack), illustrating its stronger resilience.
+19
+
+## PDF page 20
+Preprint
+Algorithm 3Projection onto the unit capped simplex
+Require:y∈R n is sorted in ascending order:y 1 ≤y 2 ≤ · · · ≤y n
+1:Sety 0 =−∞andy n+1 =∞
+2:Compute partial sumsT 0 = 0andT k = 1
+t
+kP
+j=1
+yj fork= 1, . . . , n
+3:fora= 0,1, . . . , ndo
+4:if( 1
+t ==n−a)and(y a+1 −y a ≥t)then
+5:Setb=a
+6:break
+7:end if
+8:forb=a+ 1, . . . , ndo
+9:Computeγ=
+1
+t +b−n+Ta−Tb
+b−a
+10:if( ya
+t +γ≤0)and( ya+1
+t +γ >0)and( yb
+t +γ <1)and( yb+1
+t ≥1)then
+11:break
+12:end if
+13:end for
+14:end for
+15:Output:x= [0, . . . ,0, y a+1 +tγ, . . . , y b +tγ, t, . . . , t]
+D PROOF OFTHEOREM1
+To prove Theorem 1, we draw inspiration from the analysis used in the proof of Theorem 2 in Kyrillidis et al. (2013).
+However, it is crucial to highlight a key difference: while Kyrillidis et al. (2013) establishes convergence for the sparse
+projection onto the unit simplex, our goal is to demonstrate the convergence of the proposed method for the sparse
+unit-capped simplex, which introduces additional constraints.
+To prove Theorem 1, we use the following two steps.
+STEP1: THEs-LARGEST ELEMENTS SHOULD BE IN THE SOLUTION
+Let w be an optimal projection of hk onto ∆+
+t,ℓ0
+, and assume that there exists an index i among thes-largestentries of
+hk such that wi = 0. Suppose also that there exists an index j̸∈supp(P Ls(hk)) where wj >0 . Define a new vector
+˜wby setting˜wj = 0and˜wi =w j, while keeping all other entries unchanged. Consequently
+∥w−h k∥2
+2 =∥ ˜w−h k∥2
+2 + 2wj(hi
+k −h j
+k)(29)
+Since wj(hi
+k −h j
+k)≥0 , it follows that ∥w−h k∥2
+2 ≥ ∥ ˜w−h k∥2
+2, contradicting the assumption that w is the optimal
+projection. Thus, thes-largest coordinates ofwshould be in the solution.
+STEP2: ENSURING THE SIMPLEX CONSTRAINT IS SATISFIED
+Once the support set S ∗ (of size s) in (10) is determined, the optimal solution is obtained by projecting wS ∗ onto the
+unit-capped simplex. For the projection we utilized the proposed method in Wang & Lu (2015) and established in
+Algorithm 3. Since the proposed method used the KKT conditions for this projection, using (10) and (28), we have
+∥wk+1S ∗ −h λS ∗∥2 ≤ ∥ ˜w−h λS ∗∥2,∀ ˜w∈∆ +
+t (30)
+This guarantees thatw k+1S ∗ is the optimal projection ofh λS ∗onto∆ +
+t .
+At the final step we show that solutions with support |S|=s are as good as any other solutions with |S|< s .
+Suppose there exists a solution w with support |S|< s . Consider extending |S| to a set |S ′|=s by adding any
+elements and its protection onto unit-capped simplex results inw 2. Since according to (30), the new solution satisfies
+∥w′S ′ −h λS ′∥2 ≤ ∥w S −h λS ∥2. This results in∥w ′ −h λ∥2 ≤ ∥w−h λ∥2.
+E PROOF OFTHEOREM2
+In this section, we present the proof of Theorem 2.
+20
+
+## PDF page 21
+Preprint
+To simplify the notation, we omit the iteration index k throughout this proof, as the analysis holds for any arbitrary
+round k. We thus denote the true gradient of client i as vi :=∇ θfi(θk) (instead of vk,i) and its mini-batch estimate as
+˜vi (instead of ˜vk,i).
+E.1 OPTIMAL SOLUTION OF(6)
+To make the objective in(6) analytically tractable, our first step is to use Taylor’s theorem with an exact remainder to
+reformulate the cost function. For any clienti, we can express the projected loss as:
+fi(θk −αG kw) =f i(θk) +⟨∇f i(θk),−αG kw⟩+R i(w)(31)
+where the remainder termR i(w)is bounded by:
+|Ri(w)| ≤ Lmax
+2 ∥αGkw∥2 = Lmax
+2 α2∥Gkw∥2
+Using (31), we have
+nX
+i=1
+wifi(θk −αG kw) =
+nX
+i=1
+wifi(θk)−α⟨
+nX
+i=1
+wi∇fi(θk),G kw⟩+
+nX
+i=1
+wiRi(w)
+=
+nX
+i=1
+wifi(θk)−αw T GT
+k Gkw+
+nX
+i=1
+wiRi(w).(32)
+UsingG k = [v1,· · ·,v n], in whichv i =∇ θfi(θk), we have
+GT
+k Gk =
+
+
+vT
+1 v1 vT
+1 v2 · · ·v T
+1 vn
+vT
+1 v2 vT
+2 v2 · · ·v T
+2 vn
+... ...· · · ...
+vT
+1 vn vT
+2 vn · · ·v T
+n vn
+
+ .(33)
+Substitutingv T
+i vj = ∥vi∥2
+2+∥vj ∥2
+2−∥vi−vj ∥2
+2
+2 in the above matrix yields
+˜Gk =G T
+k Gk = 1
+2
+˜Gm
+k − 1
+2
+˜Gd
+k,(34)
+in which ˜Gm
+k and ˜Gd
+k are given by
+˜Gd
+k =
+
+
+0∥v 1 −v 2∥2
+2 · · · ∥v 1 −v n∥2
+2
+∥v1 −v 2∥2
+2 0· · · ∥v 2 −v n∥2
+2
+... ...· · · ...
+∥v1 −v n∥2
+2 ∥vn −v 2∥2
+2 · · ·0
+
+ ,
+˜Gm
+k =
+
+
+2∥v1∥2
+2 ∥v1∥2
+2 +∥v 2∥2
+2 · · · ∥v 1∥2
+2 +∥v n∥2
+2
+∥v1∥2
+2 +∥v 2∥2
+2 2∥v2∥2
+2 · · · ∥v n∥2
+2 +∥v 2∥2
+... ...· · · ...
+∥v1∥2
+2 +∥v n∥2
+2 ∥v2∥2
+2 +∥v n∥2
+2 · · ·2∥v n∥2
+2
+
+ .(35)
+By definingk= [∥v 1∥2
+2,· · ·,∥v n∥2
+2]T and1 n = [1,· · ·,1] T , the matrix ˜Gm
+k can be written by
+˜Gm
+k =1 n ⊗k T +k⊗1 n
+T .(36)
+Using the above representation and the property
+nP
+i=1
+wi = 1, we have
+wT ˜Gm
+k w= 2
+nX
+i=1
+wi∥vi∥2
+2.(37)
+21
+
+## PDF page 22
+Preprint
+Replacing (34) in (32) and using the above equation, we obtain
+nX
+i=1
+wifi(θk −αG kw) =
+nX
+i=1
+wifi(θk) + α
+2 wT ˜Gd
+kw− α
+2 wT ˜Gm
+k w+
+nX
+i=1
+wiRi(w)
+=
+nX
+i=1
+wifi(θk) + α
+2
+nX
+i=1
+nX
+j=1
+wiwj∥vi −v j∥2
+2 −α
+nX
+i=1
+wi∥vi∥2
+2 +
+nX
+i=1
+wiRi(w)(38)
+=
+nX
+i=1
+wi(fi(θk)−α∥v i∥2
+2) + α
+2
+nX
+i=1
+nX
+j=1
+wiwj∥vi −v j∥2
+2 +
+nX
+i=1
+wiRi(w).
+Let J(w) =Pn
+i=1 wifi(θk −αG kw) be the true objective function and Japprox(w) =Pn
+i=1 wi(fi(θk)−α∥v i∥2
+2) +
+α
+2
+Pn
+i=1
+Pn
+j=1 wiwj∥vi −v j∥2
+2 be the approximate objective from (32). Consequently,
+J(w) =J approx(w) +
+nX
+i=1
+wiRi(w) =J approx(w) +E taylor(w),
+whereE taylor(w) =Pn
+i=1 wiRi(w).
+Substituting the cost function in (6) with the above expression, we obtain the optimal weights expressed as
+wo = argmin
+w∈∆+
+t,ℓ0
+nX
+i=1
+wi(fi(θk)−α∥v i∥2
+2) + α
+2
+nX
+i=1
+nX
+j=1
+wiwj∥vi −v j∥2
+2 +E taylor(w).(39)
+To excludeb f clients, based on Proposition 2, it requires settingt= 1
+n−bf
+ands=n−b f in the constraint set∆ +
+t,ℓ0
+:
+wo
+i =
+
+
+
+1
+n−bf
+,ifi∈Λ w
+0,ifi∈Λ ∁
+w.
+(40)
+where Λw =supp(w o) and its complement is denoted byΛ∁
+w. The indices in Λw corresponding to benign and Byzantine
+clients are denoted byΛ c andΛ b, respectively.
+Next, we need to check the first condition in Definition 5, in which it is required to compute ∥E{ ˜F} −g∥ 2
+2. It is
+important to highlight that, unlike Definition 5, we consider a more general setting where population losses and gradients
+are non-iid. To improve practicality, our analysis also focuses on the case where the aggregator relies on mini-batch
+gradients rather than full-batch gradients, which is a more realistic scenario. In this case, our function ˜F which is a
+weighted summation of the gradients with the obtained weightw o from the optimization problem (39), is given by
+˜F= ˜F( ˜v1,· · ·, ˜vn−bf ,b 1,· · ·,b bf ) = 1
+n−b f
+X
+i∈Λc
+˜vi +
+X
+j∈Λb
+bj
+
+,(41)
+whereΛ w = ΛcS Λb. It is important to note that in the above equation, ˜vi is the mini-batch gradient of sizeBfor an
+honest client i for i= 1, . . . , n−b f . To maintain consistency with the notation in Definition 5, we denote the honest
+and Byzantine gradients as ˜vi and bj, respectively. Also, the ideal aggregator, F , is a theoretical construct. It is the
+output of (6) if it were run using the true, unobserved population gradients{v i}i∈ ∀1≤i≤n−b f instead of ˜vi.
+E.2 HIGH-PROBABILITYBOUND VIAHOEFFDING’SINEQUALITY
+This section provides a formal proof for the high-probability bound on the intra-client sampling deviation.
+Lemma 6(High-Probability Sampling Deviation Bound).Let ˜vi be the mini-batch gradient of size B for an honest
+client i, and let vi =∇ θfi(θk) be the corresponding population gradient. We assume that the deviation of any
+single-sample gradient from its population mean is bounded:
+∥∇θfi(θk;z)−v i∥ ≤R k.
+Then, for any failure probability δ∈(0,1) , the following bound on the sampling deviation holds with probability at
+least1−δ:
+∥˜vi −v i∥ ≤ε S,whereε S =
+r
+2R2
+k log(2d/δ)
+B .
+22
+
+## PDF page 23
+Preprint
+Proof. The proof relies on a vector version of Hoeffding’s inequality. We define the zero-mean random variable
+Xj =∇ θfi(θk;z j)−v i. It is straightforward to show that E{Xj}=0 . The sampling deviation is the average of B
+such independent random variables:
+˜vi −v i = 1
+B
+BX
+j=1
+Xj.
+Based on the bounded deviation assumption, we know ∥∇fi(θk;z)−v i∥ ≤R k. Applying the Hoeffding’s inequality
+for the average of B independent, zero-mean random vectors Xj ∈R d, where ∥Xj∥2 ≤R k for all j, states that for any
+t >0:
+P
+
+
+
+1
+B
+BX
+j=1
+Xj
+
+≥t
+
+ ≤2d·exp
+
+− Bt2
+2R2
+k
+
+.
+In our case, the average is the sampling deviation,∥ ˜vi −v i∥. Substituting this into the general form gives:
+P(∥ ˜vi −v i∥ ≥t)≤2d·exp
+
+− Bt2
+2R2
+k
+
+.
+We set the failure probability to be at mostδand solve for the boundt=ε S:
+δ≥2d·exp
+
+− Bε2
+S
+2R2
+k
+
+.
+Solving this inequality forε S:
+δ
+2d ≥exp
+
+− Bε2
+S
+2R2
+k
+
+log
+2d
+δ
+
+≤ Bε2
+S
+2R2
+k
+2R2
+k log(2d/δ)
+B ≤ε 2
+S.
+This shows that if we choose εS =
+q
+2R2
+k log(2d/δ)
+B , the probability of the deviation exceeding this value is at most δ.
+Therefore, the bound holds with probability at least1−δ.
+E.3 DECOMPOSING THEERROR WITH THETRIANGLEINEQUALITY
+We can relate the practical error to the ideal error by adding and subtracting the ideal aggregator,F:
+∥E{ ˜F} −g∥=∥E{ ˜F−F+F} −g∥
+=∥(E{ ˜F} −E{F}) + (E{F} −g)∥
+≤ ∥E{ ˜F−F}∥| {z }
+Perturbation Error
++∥E{F} −g∥| {z }
+Ideal Heterogeneity Error
+.
+We now bound each of these two terms separately.
+Bounding the Perturbation Error:The first term, ∥E{ ˜F−F}∥ , represents how much the mini-batch noise perturbs
+the output of the aggregator. Consequently,
+˜F−F= 1
+n−b f
+X
+i∈Λc
+(˜vi −v i).
+With high probability1−δ, using Lemma 6 we have∥ ˜vi −v i∥ ≤ε S. This leads to a bound on the perturbation:
+∥ ˜F−F∥ ≤ |Λc|
+n−b f
+εS ≤ε S,
+Taking the expectation:
+∥E{ ˜F−F}∥ ≤E{∥ ˜F−F∥} ≤ε S.(42)
+23
+
+## PDF page 24
+Preprint
+Bounding the Ideal Error: To compute the error∥E{F} −g∥, we first define the vectorsas follows
+s= 1
+n−b f
+X
+i∈Λc
+vi + 1
+n−b f
+|Λb|X
+j=1
+ej (43)
+in whiche j is thej-elements in the setE, which is constructed as follows:
+1. If|Λ c| ≥ |Λ b|,Eis constructed by a random selection of|Λ b|elements from the set ¯V={v j,∀j∈Λ c}.
+2. If|Λ c|<|Λ b|,Eis constructed as
+E=
+
+
+
+¯V, . . . , ¯V| {z }
+ztimes
+,P
+
+
+ (44)
+in whichz=⌊ |Λb|
+|Λc| ⌋andPis constructed as a random selection of|Λ b| −z|Λ c|entries from ¯V.
+Taking the expectation from both sides of (43) results in
+E{s}= 1
+n−b f
+X
+i∈Λc
+E{vi}+ 1
+n−b f
+|Λb|X
+j=1
+E{ej}+ 1
+n−b f
+X
+i∈Λd
+E{vi} − 1
+n−b f
+X
+i∈Λd
+E{vi}(45)
+in which Λd ={1,2, . . . , n−b f } \Λ c. Based on the definition of the set E, using E{vi}=g i, |Λc|+|Λ b|=n−b f ,
+andg= 1
+n−b
+Pn−bf
+j=1 gj we have
+E{s}= 1
+n−b f
+n−bfX
+i=1
+gi + 1
+n−b f
+|Λb|X
+j=1
+E{ej} − 1
+n−b f
+X
+i∈Λd
+E{vi}=g+ 1
+n−b f
+|Λb|X
+j=1
+gmap(j) − 1
+n−b f
+X
+i∈Λd
+gi.
+(46)
+in which each vector ej is mapped to one of the vectors vi for all 1≤i≤n−b f , i.e. ej =v map(j). Now, we compute
+∥E{F} −g∥ 2
+2. SinceE{s}+ 1
+n−bf
+P
+i∈Λd gi − 1
+n−bf
+P|Λb|
+j=1 gmap(j) =g,
+∥E{F} −g∥ 2 =∥E{F} −E{s} − 1
+n−b f
+X
+i∈Λd
+gi + 1
+n−b f
+|Λb|X
+j=1
+gmap(j)∥2 ≤
+∥E{F−s}∥ 2 + 1
+n−b f
+X
+i∈Λd
+∥gi −g∥ 2 + 1
+n−b f
+|Λb|X
+j=1
+∥gmap(j) −g∥ 2 (47)
+Since 1
+n−bf
+Pn−bf
+i=1 ∥gi −g∥ 2
+2 ≤H 2
+k, using Cauchy-Schwarz inequality 1
+n−bf
+P
+i∈Λd ∥gi −g∥ 2 ≤
+1
+n−bf
+qP
+i∈Λd ∥gi −g∥ 2
+2
+p
+|Λb| ≤ bf√
+n−bf
+Hk, we have
+∥E{F} −g∥ 2 ≤ ∥E{F−s}∥ 2 + 2bfp
+n−b f
+Hk (48)
+SubstitutingFandsin the above inequality results in
+∥E{F−s}∥ 2
+2 =∥E
+n 1
+n−b f
+X
+i∈Λc
+vi+
+X
+j∈Λb
+bj −
+X
+i∈Λc
+vi −
+|Λb|X
+j=1
+ej
+o
+∥2
+2 =∥E
+n 1
+n−b f
+X
+j∈Λb
+bj −
+|Λb|X
+j=1
+ej
+o
+∥2
+2.(49)
+Using Jensen inequality, we have
+∥E{F−s}∥ 2
+2 ≤E
+n 1
+(n−b f)2
+
+X
+j∈Λb
+bj −
+|Λb|X
+j=1
+ej
+
+2
+2
+o
+= 1
+(n−b f)2 E
+n
+ |Λb|X
+j=1
+bΛb(j) −e j
+
+2
+2
+o
+≤
+|Λb|
+(n−b f)2 E
+nX
+j∈Λb
+bΛb(j) −e j
+
+2
+2
+o
+(50)
+24
+
+## PDF page 25
+Preprint
+Based on the definition of the set E, ej is one of the vectors in the set ¯V which includes all vectors vj for all j∈Λ c.
+Consequently,
+∥E{F−s}∥ 2
+2 ≤ |Λb|
+(n−b f)2 E
+nX
+j∈Λb
+bΛb(j) −e j
+
+2
+2
+o
+≤ |Λb|
+(n−b f)2 E
+nX
+i∈Λc
+X
+j∈Λb
+∥vi −b j∥2
+2
+o
+=
+|Λb|
+(n−b f)2
+X
+i∈Λc
+X
+j∈Λb
+E
+n
+∥vi −b j∥2
+2
+o
+.(51)
+Thus, to bound the squared error of the aggregation rule, ∥E{F−s}∥ 2
+2, we need to compute an upper bound for
+E
+n
+∥vi −b j∥2
+2
+o
+. The remainder of the proof addresses this step.
+Theorem 7.If all the assumptions stated in Theorem 2 hold, then the corresponding result follows.
+Proof. It is crucial to note that, if some honest gradients vi are replaced by their Byzantine counterparts bi, the
+optimization problem (39) involves a mixture of both Byzantine and honest gradients. Furthermore, under the
+assumption stated in the above lemma, the aggregator has access to all honest losses fi(θk). Without loss of generality,
+we assume that the lastb f gradient vectors have been replaced with their Byzantine versions. As a result, the gradient
+matrix can be expressed as:
+Gk = [v1,· · ·,v n−bf ,b 1,· · ·,b bf ].(52)
+In the above equation, since the aggregator F operates on the true population gradients, we denote the honest and
+Byzantine gradients by vi and bj, respectively, for i= 1, . . . , n−b f . From (41), and noting that wo is the minimizer
+of (39), we obtain
+nX
+i=1
+wo
+i fi(θk)−α
+X
+i∈Λc
+wo
+i ∥vi∥2
+2 −α
+X
+i∈Λb
+wo
+i ∥bi∥2
+2 + α
+2
+X
+i∈Λc
+X
+j∈Λb
+wo
+i wo
+j ∥vi −b j∥2
+2+
+X
+i∈Λc
+X
+j∈Λc
+wo
+i wo
+j ∥vi −v j∥2
+2 +
+X
+i∈Λb
+X
+j∈Λb
+wo
+i wo
+j ∥bi −b j∥2
+2
+
++E taylor(wo)≤
+nX
+i=1
+wt
+ifi(θk)−α
+n−bfX
+i=1
+wt
+i∥vi∥2
+2+
+α
+2
+n−bfX
+i=1
+n−bfX
+j=1
+wt
+iwt
+j∥vi −v j∥2
+2 +E taylor(wt)(53)
+in whichw t is a feasible set of weights given by
+wt
+i =
+
+
+
+1
+n−bf
+,if1≤i≤n−b f
+0,ifn−b f + 1≤i≤n.
+(54)
+Based on the inequality (53), we have
+α
+2
+X
+i∈Λc
+X
+j∈Λb
+wo
+i wo
+j ∥vi −b j∥2
+2 ≤
+nX
+i=1
+wt
+ifi(θk)−
+nX
+i=1
+wo
+i fi(θk) +α
+X
+i∈Λc
+wo
+i ∥vi∥2
+2 +α
+X
+i∈Λb
+wo
+i ∥bi∥2
+2−
+α
+n−bfX
+i=1
+wt
+i∥vi∥2
+2 + α
+2
+n−bfX
+i=1
+n−bfX
+j=1
+wt
+iwt
+j∥vi −v j∥2
+2 +E taylor(wt)−E taylor(wo)(55)
+Replacingw o
+i andw t
+j based on (40) and (54) in the above inequality results in
+α
+2(n−b f)2
+X
+i∈Λc
+X
+j∈Λb
+∥vi −b j∥2
+2 ≤ 1
+n−b f
+X
+i∈Λd
+fi(θk)−
+X
+j∈Λb
+fj(θk)
+
++ α
+(n−b f)
+X
+i∈Λb
+∥bi∥2
+2−
+α
+(n−b f)
+X
+i∈Λd
+∥vi∥2
+2 + α
+2(n−b f)2
+n−bfX
+i=1
+n−bfX
+j=1
+∥vi −v j∥2
+2 +E taylor(wt)−E taylor(wo)(56)
+25
+
+## PDF page 26
+Preprint
+in which Λd ={1,2, . . . , n−b f } \Λ c, implying |Λd|=n−b f − |Λ c|=|Λ b|. Using the assumption ∥bj∥ ≤
+maxl∈H ∥˜vl∥, we have
+α
+2(n−b f)2
+X
+i∈Λc
+X
+j∈Λb
+∥vi −b j∥2
+2 ≤ 1
+n−b f
+X
+i∈Λd
+fi(θk)−
+X
+j∈Λb
+fj(θk)
+
++ αbf
+(n−b f) ∥˜vmap(k)∥2
+2−
+α
+(n−b f)
+X
+i∈Λd
+∥vi∥2
+2 + α
+2(n−b f)2
+n−bfX
+i=1
+n−bfX
+j=1
+∥vi −v j∥2
+2 +E taylor(wt)−E taylor(wo)(57)
+where map(k) that was selected by the optimizer.
+BOUNDING THELOSSHETEROGENEITYTERM
+The first term on the right-hand side of the above inequality captures the effect of non-IID losses. We take its expectation:
+E{Loss Term}= 1
+n−b f
+
+X
+i∈Λd
+mi −
+X
+j∈Λb
+mj
+
+ .
+Letm k =m avg +δ k, whereδ k =m k −m avg.
+X
+i∈Λd
+mi −
+X
+j∈Λb
+mj =
+X
+i∈Λd
+(mavg +δ i)−
+X
+j∈Λb
+(mavg +δ j)
+= (|Λd| − |Λb|)mavg +
+
+X
+i∈Λd
+δi −
+X
+j∈Λb
+δj
+
+ .
+Since |Λd|=|Λ b|, the mavg terms cancel perfectly. We are left with bounding the sum of the deviations. Taking the
+absolute value: 
+X
+i∈Λd
+δi −
+X
+j∈Λb
+δj
+
+≤
+X
+i∈Λd
+|δi|+
+X
+j∈Λb
+|δj|=
+X
+k∈Λd∪Λb
+|mk −m avg |.
+Since the set of selected and discarded clients is a subset of all honest clients, this sum is bounded by the total sum of
+deviations over all honest clients: X
+k∈Λd∪Λb
+|mk −m avg | ≤
+X
+k∈H
+|mk −m avg |.
+Using our new assumption,P
+k∈H |mk −m avg | ≤(n−b f)εk. Therefore:
+E{Loss Term}
+ = 1
+n−b f
+
+X
+i∈Λd
+δi −
+X
+j∈Λb
+δj
+
+≤ (n−b f)εk
+n−b f
+=ε k.(58)
+BOUNDING THEPAIRWISEDISTANCETERM
+First, we find an upper bound for the average expected squared distance between any two honest clients.
+E{∥vi −v j∥2
+2}=E{∥(g i −g j) + ((vi −g i)−(v j −g j))∥2
+2}
+=∥g i −g j∥2
+2 +E{∥(v i −g i)−(v j −g j)∥2
+2}
+=∥g i −g j∥2
+2 +Var(v i −v j)
+≤ ∥g i −g j∥2
+2 + 4dσ2
+k.
+To bound the average of∥g i −g j∥2
+2, we add and subtractgand note that P
+k(gk −g) = 0:
+1
+(n−b f)2
+X
+i,j∈H
+∥gi −g j∥2
+2 = 1
+(n−b f)2
+X
+i,j
+∥(gi −g)−(g j −g)∥ 2
+2
+= 2(n−b f)
+(n−b f)2
+n−bfX
+k=1
+∥gk −g∥ 2
+2 ≤ 2
+n−b f
+·(n−b f)H2
+k = 2H2
+k .
+26
+
+## PDF page 27
+Preprint
+Therefore, the average expected squared distance is bounded as:
+1
+(n−b f)2
+X
+i,j∈H
+E{∥vi −v j∥2
+2} ≤2H 2
+k + (4dσ2
+k)(n−b f −1)
+n−b f
+.(59)
+BOUNDING THENORM-DIFFERENCETERM
+This section provides a formal proof for the bound on the term D= P
+i∈Λb E{∥bi∥2
+2]− P
+i∈Λd E{∥vi∥2
+2}, which is a
+key component of the main resilience proof for the practical mini-batch aggregator.
+Lemma 8(Bound on the Mini-Batch Norm-Difference Term).Under assumptions (1) and assume that ∥bj∥ ≤
+maxl∈H ∥˜vl∥.
+Then, with probability at least 1−δ (over the mini-batch sampling events), the norm-difference term D is bounded by:
+D ≤b f(2K2
+k +dσ 2
+k +ε 2
+S).(60)
+Proof. To prove the lemma, we begin with the definition ofD. The attacker’s gradient norm is bounded bymaxl∈H ∥˜vl∥.
+Therefore, for each Byzantine client j∈Λ b, its expected squared norm is bounded by the expected squared norm of
+some honest client ‘map(k)‘ that was selected by the optimizer. This allows us to write:
+D=
+X
+j∈Λb
+E{∥bj∥2
+2} −
+X
+i∈Λd
+E{∥vi∥2
+2}
+≤
+
+bf E{∥˜vmap(k)∥2
+2} −
+X
+i∈Λd
+E{∥vi∥2
+2}
+
+ ,(61)
+The mini-batch gradient ˜vk is an unbiased estimate of the population gradient vk, meaning Ebatch{˜vk}=v k. The total
+expectation is taken over both the mini-batch sampling and the population distribution. We have:
+E{∥˜vk∥2
+2}=E{∥v k + (˜vk −v k)∥2
+2}
+=E{∥v k∥2
+2 + 2⟨vk, ˜vk −v k⟩+∥ ˜vk −v k∥2
+2}.
+The cross-term vanishes under the total expectation because the inner expectation over the batch is zero: E{⟨vk, ˜vk −
+vk⟩}=E{⟨v k,E batch{˜vk} −v k}=E{⟨v k,v k −v k}= 0. Consequently,
+E{∥˜vk∥2
+2}=E{∥v k∥2
+2}+E{∥ ˜vk −v k∥2
+2}.(62)
+We now substitute (62) into (61), resulting in
+D ≤
+
+bf
+ 
+E{∥vmap(k)∥2
+2}+E{∥dev map∥2
+2}
+
+−
+X
+i∈Λd
+E{∥vi∥2
+2}
+
+
+where dev denotes the sampling deviation vector (˜v−v) . We first bound the population level. Using E{∥vk∥2
+2}=
+∥gk∥2
+2 +Var(v k)≤ ∥g k∥2
+2 +dσ 2
+k:
+X
+i∈Λd
+ 
+E{∥vmap(k)∥2
+2} −E{∥v k∥2
+2}
+
+≤
+X
+i∈Λd
+ 
+(∥gmap(k)∥2
+2 +dσ 2
+k)− ∥g k∥2
+2
+
+=
+X
+i∈Λd
+(∥gmap(k)∥2
+2 − ∥gk∥2
+2) +b f dσ2
+k.
+We now apply the Bounded Norm Deviation assumption (K2) to the difference of squared norms:
+∥gmap(k)∥2
+2 − ∥gi∥2
+2
+ =
+(∥gmap(k)∥2
+2 − ∥g∥2
+2)−(∥g i∥2
+2 − ∥g∥2
+2)
+
+≤
+∥gmap(k)∥2
+2 − ∥g∥2
+2
+ +
+∥gi∥2
+2 − ∥g∥2
+2
+ ≤2K 2
+k.
+This gives the final,∥g∥ 2-independent bound for the norm-difference term:
+bfX
+k=1
+ 
+E{∥vmap(k)∥2
+2} −E{∥v k∥2
+2}
+
+≤
+bfX
+k=1
+2K2
+k +b f dσ2
+k =b f(2K2
+k +dσ 2
+k).(63)
+27
+
+## PDF page 28
+Preprint
+Next, we bound the sampling deviation. The high-probability bound states that ∥dev∥2 ≤ε 2
+S for any client. To get an
+upper bound on the difference, we have:
+E{∥devmap∥2
+2} ≤ε 2
+S.
+Summing over theb f clients, this entire term is bounded byb f ε2
+S.
+Finally, combining the bounds for the two separated terms, we arrive at the final result. With probability at least1−δ :
+D ≤
+ 
+bf(2K2
+k +dσ 2
+k)
+
++
+ 
+bf ε2
+S
+
+=b f(2K2
+k +dσ 2
+k +ε 2
+S).
+This completes the proof of Lemma 8.
+BOUNDING THETAYLORERRORTERM
+The new term introduced by the exact analysis isE new = (Etaylor(wt)−E taylor(wo)). We now bound its magnitude.
+|Enew|=
+
+X
+wt
+iRi(wt)−
+X
+wo
+i Ri(wo)
+
+≤
+X
+wt
+i|Ri(wt)|+
+X
+wo
+i |Ri(wo)|
+
+≤ Lmax
+2 α2 
+∥Gkwt∥2 +∥G kwo∥2
+= Lmaxα2
+2
+ 
+∥Gkwt∥2 +∥G kwo∥2
+To get a concrete bound, using the assumption ∥bi∥2 ≤max l∈H ∥˜vl∥2, and since w is in the simplex,
+∥ 1
+n−bf
+P
+i∈Λc ˜vi+P
+j∈Λb bj
+
+∥2 ≤ 1
+n−bf
+P
+i∈Λc ∥˜vi∥2
+2+P
+j∈Λb ∥bj∥2
+2
+
+≤ 1
+n−bf
+P
+i∈Λc ∥˜vi∥2
+2+bf ∥˜vmap(k)∥2
+2
+
+.
+Similarly,∥G kwo∥2 ≤ 1
+n−bf
+Pn−bf
+i=1 ∥˜vi∥2
+2
+
+. Consequently,
+E{|Enew|} ≤ Lmaxα2
+2(n−b f)
+ n−bfX
+i=1
+E{∥˜vi∥2
+2}+
+X
+i∈Λc
+E{∥˜vi∥2
+2}+b f E{∥˜vmap(k)∥2
+2}
+
+≤ Lmaxα2
+2(n−b f)
+ n−bfX
+i=1
+E{∥vi∥2
+2}+
+X
+i∈Λc
+E{∥vi∥2
+2}+b f E{∥vmap(k)∥2
+2}
+
++L maxα2ε2
+S by using(62) (64)
+Rearranging and using the assumption that Var(vi)≤dσ 2
+k, we get:
+E{∥vi∥2}=∥g i∥2 +Var(v i)≤ ∥g i∥2 +dσ 2
+k
+We now sum the above result over alln−b f honest clients:
+n−bfX
+i=1
+E{∥vi∥2} ≤
+n−bfX
+i=1
+(∥gi∥2 +dσ 2
+k) =
+
+
+n−bfX
+i=1
+∥gi∥2
+
+ + (n−b f)dσ2
+k
+The final piece is to bound the sum of squared population gradients using the heterogeneity constant H and the mean
+gradientg. We use the ”add and subtractg” trick:
+n−bfX
+i=1
+∥gi∥2 =
+n−bfX
+i=1
+∥gi −g+g∥ 2
+=
+n−bfX
+i=1
+ 
+∥gi −g∥ 2 + 2⟨gi −g,g⟩+∥g∥ 2
+=
+n−bfX
+i=1
+∥gi −g∥ 2 + 2
+*n−bfX
+i=1
+(gi −g),g
++
++
+n−bfX
+i=1
+∥g∥2
+The middle term is zero becausePn−bf
+i=1 (gi −g) = (P gi)−(n−b f)g= (n−b f)g−(n−b f)g= 0 . This leaves
+us with:
+n−bfX
+i=1
+∥gi∥2 =
+n−bfX
+i=1
+∥gi −g∥ 2 + (n−b f)∥g∥2
+28
+
+## PDF page 29
+Preprint
+Using the heterogeneity assumption from your proof,Pn−bf
+i=1 ∥gi −g∥ 2 ≤(n−b f)H2
+k, we get our final bound on this
+sum:
+n−bfX
+i=1
+∥gi∥2 ≤(n−b f)H2
+k + (n−b f)∥g∥2 (65)
+To compute the upper bound forP
+i∈Λc E{∥vi∥2
+2}+b f E{∥vmap(k)∥2
+2}, we have
+X
+i∈Λc
+E{∥vi∥2
+2}+b f E{∥vmap(k)∥2
+2} ≤(n−b f)dσ2
+k +
+X
+i∈Λc
+∥gi∥2
+2 − ∥g∥2
+2
+ +b f
+∥gmax(k)∥2
+2 − ∥g∥2
+2
+ + (n−b f)∥g∥2
+2
+≤(n−b f)dσ2
+k + (n−b f)K2
+k + (n−b f)∥g∥2
+2 (66)
+Replacing (65) and (66) into (64) gives us:
+E{|Enew|} ≤L maxα2
+
+∥g∥2 + H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S
+
+(67)
+ASSEMBLING THERESULT FOR IDEAL ERROR
+We substitute the bounds from (58), (59), (60), and (67) into the expectation of the main inequality (57).
+α
+2(n−b f)2
+X
+i∈Λc,j∈Λb
+E{∥vi −b j∥2
+2} ≤ε k + α
+n−b f
+ 
+bf(2K2
+k +dσ 2
+k +ε 2
+S)
+
++ (2αdσ2
+k)(n−b f −1)
+n−b f
+2dσ2
+k+
+αH2
+k +L maxα2
+
+∥g∥2 + H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S
+
+=ε k + 2K2
+kαbf
+n−b f
++ ε2
+Sαbf
+n−b f
++αH 2
+k + (αdσ2
+k)(2n−b f −2)
+n−b f
++
+Lmaxα2
+
+∥g∥2 + H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S
+
+.
+Dividing the entire inequality byα/2, we obtain the final bound on the expected distance:
+1
+(n−b f)2
+X
+i∈Λc
+X
+j∈Λb
+E
+
+∥vi −b j∥2	
+≤ 2εk
+α +
+4K2
+kbf
+n−b f
++ 2ε2
+Sbf
+n−b f
++ 2H2
+k
+
++ (2dσ2)(2n−b f −2)
+n−b f
++ 2Lmaxα
+
+∥g∥2 + H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S
+
+.(68)
+To eliminate the ∥g∥2 dependency and using α≤ 1
+Lmax
+, we absorb the 2Lmaxα∥g∥2 part of the Taylor error into the
+same budget:
+2Lmaxα∥g∥2 ≤C het =⇒α≤min{ 1
+Lmax
+, Chet
+2Lmax∥g∥2 }
+where where the constant ”absorption budget”C het is defined as:
+Chet := 4K2
+kbf
+n−b f
++ 2H2
+k + 2dσ2
+k(2n−b f −2)
+n−b f
++ 2ε2
+Sbf
+n−b f
+Using inequality (68) with2L maxα∥g∥2 ≤C het in (51) and noting that|Λ d| ≤b f results in
+∥E{F−s}∥ 2 ≤
+r
+bf
+2εk
+α + 2Chet + 2Lmaxα( H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S)
+
+(69)
+Incorporating the above inequality in (48), we obtain
+∥E{F} −g∥ 2 ≤
+r
+2bf
+ εk
+α +C het +L maxα( H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S)
+
++ 2bfp
+n−b f
+Hk (70)
+Combining the above results with (42) gives us
+∥E{ ˜F} −g∥ 2 ≤
+r
+2bf
+ εk
+α +C het +L maxα( H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S)
+
++ 2bfp
+n−b f
+Hk +ε S
+| {z }
+η
+(71)
+29
+
+## PDF page 30
+Preprint
+By assumption,η <∥g∥ 2, i.e.E{ ˜F}belongs to a ball centered atgwith radiusη. This implies
+⟨E{ ˜F},g⟩ ≥(∥g∥ 2 −η)∥g∥ 2 = (1−sinα)∥g∥ 2
+2 (72)
+To finalize the proof, we need to verify the second condition of Definition 5 using our method. To do this, we have
+∥ ˜F∥ 2 =∥ 1
+n−b f
+X
+i∈Λc
+˜vi +
+X
+j∈Λb
+bj
+
+∥2 = 1
+n−b f
+∥
+X
+i∈Λc
+˜vi +
+X
+j∈Λb
+bj∥2 (73)
+Using the triangle inequality in the above equation and∥b i∥2
+2 ≤max l∈H ∥˜vl∥2
+2 results in
+∥ ˜F∥ 2 ≤ 1
+n−b f
+X
+i∈Λc
+∥˜vi∥2 +
+X
+j∈Λb
+∥bj∥2
+
+≤ 1
+n−b f
+X
+i∈Λc
+∥˜vi∥2 +b f max
+l∈H
+∥˜vl∥2
+
+(74)
+Usingmax l∈H ∥˜vl∥ ≤P
+l∈H ∥˜vl∥2, we have
+∥ ˜F∥ 2 ≤ 1
+n−b f
+ X
+i∈Λc
+∥˜vi∥2 +b f max
+l∈H
+∥˜vl∥
+!
+≤ 1
+n−b f
+ X
+l∈H
+∥˜vl∥2 +b f
+X
+l∈H
+∥˜vl∥2
+!
+= 1 +b f
+n−b f
+X
+l∈H
+∥˜vl∥2.
+Finally, using the inequality(a+b) r ≤2 r−1(ar +b r)and the multinomial theorem, we have
+∥ ˜F∥ r
+2 ≤ (1 +b f)r
+(n−b f)r
+ n−bfX
+i=1
+∥vi∥2 + (n−b f)εS
+r
+≤
+2r−1(1 +b f)r
+(n−b f)r
+
+(n−b f)rεr
+S +
+X
+r1+···+rn=r
+r1,...,rn≥0
+n!
+r1!r2!. . . rn! ∥v1∥r1
+2 ∥v2∥r2
+2 . . .∥v n∥rn
+2
+
+(75)
+SinceG 1, . . . , Gn are independent, we obtain
+E{∥ ˜F∥ r
+2} ≤ 2r−1(1 +b f)r
+(n−b f)r
+X
+r1+···+rn=r
+r1,...,rn≥0
+n!
+r1!r2!. . . rn!
+nY
+i=1
+E{∥Gi∥ri
+2 }+ 2 r−1(1 +b f)rεr
+S (76)
+This concludes the proof of Theorem 7.
+F BYZANTINERESILIENCEAGAINSTADVERSARIALLOSS ANDGRADIENT
+Theorem 9.If all the assumptions stated in Assumption 1 hold, and suppose bf mini-batch gradient updates ˜vi and the
+corresponding loss values fi are replaced with their Byzantine counterparts bi and ˜fi, respectively (e.g. data poisoning
+attack) with2b f + 2≤n. Then, for a step-size0< α≤α max in whichα max = min
+n
+1
+Lmax
+, Chet
+2Lmax∥g∥2
+o
+, we have
+∥E{ ˜F} −g∥ 2 ≤
+s
+2bf
+ 1
+α(εk + bf
+n−b f
+mavg) +C het +L maxα( H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S)
+
++ 2bfp
+n−b f
+Hk +ε S
+| {z }
+˜η
+(77)
+and if˜η <∥g∥ 2, we have
+⟨E{ ˜F},g⟩ ≥(∥g∥ 2 −˜η)∥g∥2 = (1−sinα)∥g∥ 2
+2.(78)
+Proof. The proof of the above lemma closely follows the approach used in Theorem 7. However, unlike Theorem 7,
+which considers only the presence of Byzantine gradient updates, this theorem accounts for both Byzantine gradient
+updates and Byzantine loss values, requiring additional care in the analysis.
+30
+
+## PDF page 31
+Preprint
+The main difference between the results of both loss and gradient attacks, compared to the model attack, is that some
+losses are replaced with their Byzantine versions. So, based on (57), we need to replace the losses of adversarial clients
+with the Byzantine version, resulting in
+α
+2(n−b f)2
+X
+i∈Λc
+X
+j∈Λb
+∥vi −b j∥2
+2 ≤ 1
+n−b f
+X
+i∈Λd
+fi(θk)−
+X
+j∈Λb
+˜fj(θk)
+
++
+α
+(n−b f)
+X
+i∈Λb
+∥bi∥2
+2 − α
+(n−b f)
+X
+i∈Λd
+∥vi∥2
+2 + α
+2(n−b f)2
+n−bfX
+i=1
+n−bfX
+j=1
+∥vi −v j∥2
+2 +E taylor(wt)−E taylor(wo)
+| {z }
+term1
+(79)
+Using the assumptions that ∥bi∥2
+2 ≤max
+l∈H
+∥˜vl∥2
+2, the byzantine losses ˜fj are nonnegative, and using mi =E{f i(θ)},
+we have
+1
+(n−b f)2
+X
+i∈Λc
+X
+j∈Λb
+E{∥vi −b j∥2
+2} ≤ 2
+α(n−b f)
+X
+i∈Λd
+mi
+| {z }
+term2
++ 2
+α E{term1}.(80)
+It is worth noting that term1 is exactly the same as the term following the loss difference in the right-hand side of the
+inequality (57). Using (68), we can write
+2
+α E{term1}=
+4K2
+kbf
+n−b f
++ 2ε2
+Sbf
+n−b f
++ 2H2
+k
+
++ (2dσ2
+k)(2n−b f −2)
+n−b f
++ 2Lmaxα
+
+∥g∥2 + H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S
+
+.
+(81)
+Now we need to bound the term term2. Based on Assumption 1, we know 1
+n−bf
+Pn−bf
+i=1 |mi −m avg | ≤ε k and using
+|Λd| ≤b f , we have
+2
+α(n−b f)
+X
+i∈Λd
+mi −m avg +m avg ≤ 2
+α(n−b f)
+X
+i∈Λd
+|mi −m avg |+b f mavg
+
+≤ 2
+α(εk + bf
+n−b f
+mavg)(82)
+Using (81) and (82) in (80) yields to
+1
+(n−b f)2
+X
+i∈Λc
+X
+j∈Λb
+E{∥vi −b j∥2
+2} ≤ 2
+α(εk + bf
+n−b f
+mavg)+
+4K2
+kbf
+n−b f
++ 2ε2
+Sbf
+n−b f
++ 2H2
+k
+
++ (2dσ2)(2n−b f −2)
+n−b f
++ 2Lmaxα
+
+∥g∥2 + H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S
+
+.(83)
+The rest of the proof is the same as the one used in the proof of Theorem 7. Consequently,
+∥E{ ˜F} −g∥ 2 ≤
+s
+2bf
+ 1
+α(εk + bf
+n−b f
+mavg) +C het +L maxα( H2
+k
+2 + K2
+k
+2 +dσ 2
+k +ε 2
+S)
+
++ 2bfp
+n−b f
+Hk +ε S
+(84)
+By assumption,˜η <∥g∥ 2, i.e.E{ ˜F}belongs to a ball centered atgwith radius˜η. This implies
+⟨E{ ˜F},g⟩ ≥(∥g∥ 2 −˜η)∥g∥2 = (1−sinα)∥g∥ 2
+2.(85)
+The remainder of the proof proceeds by following the same reasoning as the argument presented after (72).
+This concludes the proof of Theorem 9.
+G PROOF OFTHEOREM3ANDDETERMININGLIPSCHITZCONSTANTL w
+G.1 PROOF OFTHEOREM3FORL-SMOOTH(ITEM1)
+In this section, we provide the proof of Item 1 of Theorem 3.
+Theorem 10.Consider the cost function (1) under Assumption 1. The sequence {θk,w k}∞
+k=1 generated by Algorithm
+2 satisfies the corresponding result of Item 1 of Theorem 3.
+31
+
+## PDF page 32
+Preprint
+Proof. To streamline notation and maintain consistency with Assumption 1, we denote the true population gradient by
+vk,i =∇ θfi(θk), and the mini-batch gradient by ˜vk,i. It is important to note that, in the optimality condition of our
+method—since it is solved on the server side—we work with mini-batch gradients, whereas in the descent lemma we
+analyze the true gradients.
+Since each fi is continuously differentiable and its gradient ∇θfi is Li-Lipschitz continuous, Lemma 4 directly implies
+that
+fi(˜θk+1)≤f i(θk) +⟨v k,i, ˜θk+1 −θ k⟩+ Li
+2 ∥˜θk+1 −θ k∥2
+2.(86)
+Multiplying both sides of the above inequality byw k,i and summing overi= 1ton, we have:
+nX
+i=1
+wk,ifi(˜θk+1)≤
+nX
+i=1
+wk,ifi(θk) +⟨
+nX
+i=1
+wk,ivk,i, ˜θk+1 −θ k⟩+
+nP
+i=1
+wk,iLi
+2 ∥˜θk+1 −θ k∥2
+2.(87)
+It is important to note that in the above inequality, all gradients{vk,i}n
+i=1 are honest ones; otherwise, the descent lemma
+breaks. We use the notationF c
+k(wk) =Pn
+i=1 wk,ivk,i for the all honest gradients.
+In the first step of our proposed method to find the θ, we utilize (5). Since, ˜θk+1 =θ k −αG kwk =θ k −αF k(wk) is
+the minimizer of (5) whenw=w k, we can write
+⟨
+X
+i∈H
+wk,i˜vk,i +
+X
+i∈H∁
+wk,ibk,i, ˜θk+1 −θ k⟩+ 1
+2α ∥˜θk+1 −θ k∥2
+2 ≤0.(88)
+Here, the termP
+i∈H wk,i˜vk,i +P
+i∈H∁ wk,ibk,i accounts for both the contributions from the set of honest clients H
+and the complement set H∁. Crucially, because the optimization problem (5) is solved at the server side, the gradients
+of Byzantine clients may be arbitrarily substituted by bk,i. This explains why the inequality above involves bk,i rather
+than the true gradients.
+Adding the above inequality to (87) gives us
+nX
+i=1
+wk,ifi(˜θk+1) +⟨F k(wk),−αF k(wk)⟩+ 1
+2α ∥˜θk+1 −θ k∥2
+2 ≤
+nX
+i=1
+wk,ifi(θk)+
+⟨F c
+k(wk),−αF k(wk)⟩+
+nP
+i=1
+wk,iLi
+2 ∥˜θk+1 −θ k∥2
+2.(89)
+Simplifying this inequality and using
+nP
+i=1
+wk,iLi ≤
+nP
+i=1
+wk,iLmax ≤L max, we have
+nX
+i=1
+wk,ifi(˜θk+1)≤
+nX
+i=1
+wk,ifi(θk) +α⟨F k(wk)−F c
+k(wk), Fk(wk)⟩+ ( Lmax
+2 − 1
+2α)α2∥Fk(wk)∥2
+2.(90)
+On the other hand using Lemma 4 forw T f(θ k −αG kw)results in
+nX
+i=1
+wk+1,ifi(θk −αG kwk+1)≤
+nX
+i=1
+wk,ifi(θk −αG kwk)+
+⟨∇wwT
+k f(θ k −αG kwk),w k+1 −w k⟩+ Lw
+2 ∥wk+1 −w k∥2
+2.(91)
+In terms ofθ k+1 =θ k −αG kwk+1 and ˜θk+1 =θ k −αG kwk, this inequality reads
+nX
+i=1
+wk+1,ifi(θk+1)≤
+nX
+i=1
+wk,ifi(˜θk+1) +⟨∇ wwT
+k f( ˜θk+1),w k+1 −w k⟩+ Lw
+2 ∥wk+1 −w k∥2
+2 (92)
+In the above inequality, since we are writing a descent lemma, all gradients are true.
+It is straightforward to show that the optimization problem (9) is equivalent to the following formulation:
+wk+1 = argmin
+w
+⟨∇wwT
+k f(θ k −αG kwk),w−w k⟩+ 1
+2βk+1
+∥w−w k∥2
+2 +δ ∆+
+t,ℓ0
+(w).(93)
+32
+
+## PDF page 33
+Preprint
+The term ∇wwT
+k f(θ k −αG kwk) =f( ˜θk+1)−αG T
+k ˜Gk+1wk in the above inequality. However, the similar term
+in (92) does not include Byzantine data, so we just replace H={1,· · ·, n} in (92), using notation ˜Gc
+k+1 instead of
+˜Gk+1.
+From (93), since wk+1 minimizes the objective function, its corresponding objective value is less than or equal to that
+of any other feasible choice, includingw=w k. This yields the inequality:
+⟨∇w
+nX
+i=1
+wk,ifi(˜θk+1),w k+1 −w k⟩+ 1
+2βk+1
+∥wk+1 −w k∥2
+2 +δ ∆+
+t,ℓ0
+(wk+1)≤δ ∆+
+t,ℓ0
+(wk)(94)
+Adding the above inequality to (92) yields:
+nX
+i=1
+wk+1,ifi(θk+1) +δ ∆+
+t,ℓ0
+(wk+1)≤
+nX
+i=1
+wk,ifi(˜θk+1)+
+⟨αGT
+k ( ˜Gk+1 − ˜Gc
+k+1)wk,w k+1 −w k⟩+ ( Lw
+2 − 1
+2βk+1
+)∥wk+1 −w k∥2
+2 +δ ∆+
+t,ℓ0
+(wk)(95)
+It is straightforward to show that the above inequality can be written
+nX
+i=1
+wk+1,ifi(θk+1) +δ ∆+
+t,ℓ0
+(wk+1)≤
+nX
+i=1
+wk,ifi(˜θk+1)+
+α⟨Fk(wk+1)−F k(wk),F k+1(wk)−F c
+k+1(wk)⟩+ ( Lw
+2 − 1
+2βk+1
+)∥wk+1 −w k∥2
+2 +δ ∆+
+t,ℓ0
+(wk)(96)
+Adding inequality (90) to the above inequality yields:
+nX
+i=1
+wk+1,ifi(θk+1) +
+nX
+i=1
+wk,ifi(˜θk+1) +δ ∆+
+t,ℓ0
+(wk+1)≤
+nX
+i=1
+wk,ifi(θk) +
+nX
+i=1
+wk,ifi(˜θk+1)+
+α⟨Fk(wk+1)−F k(wk),F k+1(wk)−F c
+k+1(wk)⟩+α⟨F k(wk)−F c
+k(wk),F k(wk)⟩+
+( Lw
+2 − 1
+2βk+1
+)∥wk+1 −w k∥2
+2 + (Lmax
+2 − 1
+2α)∥θk+1 −θ k∥2
+2 +δ ∆+
+t,ℓ0
+(wk)(97)
+Simplifying the above inequality results in:
+Qk+1 ≤Q k +α⟨F k(wk+1)−F k(wk),F k+1(wk)−F c
+k+1(wk)⟩| {z }
+Ek+1
++α⟨F k(wk)−F c
+k(wk),F k(wk)⟩| {z }
+Ik
++
+ Lmax
+2 − 1
+2α
+
+α2 ∥Fk(wk+1)∥2
+2| {z }
+Fk
++
+ Lw
+2 − 1
+2βk+1
+
+∥wk+1 −w k∥2
+2,(98)
+where Qk+1 =Pn
+i=1 wk+1,ifi(θk+1)+δ ∆+
+t,ℓ0
+(wk+1). To guarantee the exclusion of exactlybf clients, we set t= 1/s
+and s=n−b f (see proposition 2). With this choice, the nonzero weights become 1/(n−b f), ensuring that our
+algorithm removes preciselyb f clients.
+To continue the proof, we take the expectation of the above inequality over all sources of randomness. We first focus on
+deriving an upper bound for the expectation of the cross-time-step error term:
+Ek+1 =α
+
+Fk(wk+1)−F k(wk), F k+1(wk)−F c
+k+1(wk)
+
+,
+which is formalized in the following lemma.
+Lemma 11.Let Item B2 of Assumptions 1 hold. The expected error is bounded by:
+E[Ek+1]≤2αζ k+1
+
+∥gk∥+
+q
+K2
+k +dσ 2
+k +ε 2
+S
+
+.(99)
+Proof.The proof proceeds by first separating the randomness from different time steps.
+33
+
+## PDF page 34
+Preprint
+Let Ek[·] denote the expectation conditioned on all information up to step k. We rewrite the total expectation using the
+law of total expectation,E[·] =E k[Ek+1[·]]. LetE k+1
+Byz =F k+1(wk)−F c
+k+1(wk).
+E[Ek+1] =α·E k
+h
+⟨Fk(wk+1)−F k(wk),E k+1[Ek+1
+Byz ]⟩
+i
+.
+The inner expectation is the bias of the aggregator at step k+ 1 using the weights from step k. By our Bias Assumption,
+its norm is bounded byζ k+1. Applying the Cauchy-Schwarz inequality:
+E[Ek+1]≤αζ k+1 ·E[∥∆F k∥],(100)
+where∆F k =F k(wk+1)−F k(wk). The problem is now reduced to finding an upper bound forE[∥∆F k∥].
+The change in the aggregator is ∆Fk =G k(wk+1 −w k). Let mk be the number of clients whose weights are swapped
+between iterations. Under the simplified weight structure, ∆Fk = 1
+n−bf
+(P
+i∈Ac
+k
+˜vk,i +P
+i∈Ab
+k
+bk,i −P
+j∈Rc
+k
+˜vk,j −P
+j∈Rb
+k
+bk,j) in which bk,j is Byzantine gradient of client j at round k. The change in weights from wk to wk+1
+occurs because some clients are removed from the active set and replaced by others. We formally define these sets of
+swapped clients:
+• LetA k =supp(w k+1)\supp(w k)be the set of ”added” clients.
+• LetR k =supp(w k)\supp(w k+1)be the set of ”removed” clients.
+Since the size of the active set is constant at s=n−b f , we have |Ak|=|R k|=m k. We can further partition these
+sets into honest (H) and Byzantine (H∁) clients:
+• Added honest/Byzantine:A c
+k =A k ∩ H,A b
+k =A k ∩ H∁.
+• Removed honest/Byzantine:R c
+k =R k ∩ H,R b
+k =R k ∩ H∁.
+Under the simplified weight structure where non-zero weights are 1/(n−b f), the change in the aggregator ∆Fk can be
+written explicitly as:
+∆Fk = 1
+n−b f
+
+
+
+X
+i∈Ac
+k
+˜vk,i +
+X
+i∈Ab
+k
+bk,i
+
+ −
+
+X
+j∈Rc
+k
+˜vk,j +
+X
+j∈Rb
+k
+bk,j
+
+
+
+ .
+To bound E[∥∆Fk∥], we first bound the expected squared norm, E[∥∆Fk∥2], using the assumption ∥bk,j ∥ ≤
+maxi∈H ∥˜vk,i∥2 and then use Jensen’s inequality.
+E[∥∆Fk∥2]≤ 2
+(n−b f)2
+
+E
+
+
+
+
+X
+i∈Ac
+k
+˜vk,i +
+X
+i∈Ab
+k
+bk,i
+
+2
+
+
++E
+
+
+
+X
+i∈Rc
+k
+˜vk,i +
+X
+i∈Rb
+k
+bk,i
+
+2
+
+
+
+≤ 2
+(n−b f)2
+
+mk
+X
+i∈Ac
+k
+E{∥˜vk,i∥2}+|A b
+k|E{∥˜vk,map(i)∥2
+2}
+
++m k
+ X
+j∈Rk
+E{∥˜vk,i∥2}+|R b
+k|E{∥˜vk,map(i)∥2
+2}
+
+
+ .
+where map(i)=argmax i∈H∥˜vk,i∥2. The next step is to bound the expected squared norm of an arbitrary client’s
+gradient,E[∥ ˜vk,i∥2]. For an honest clienti, using (62), andE{∥v k,i∥2} ≤ ∥g k∥2 +K 2
+k +dσ 2
+k
+E[∥˜vk,i∥2]≤ ∥g k∥2 +K 2
+k +dσ 2
+k +ε 2
+S.
+Substituting this in:
+E[∥∆Fk∥2]≤ 4m2
+k(∥gk∥2 +K 2
+k +dσ 2
+k +ε 2
+S)
+(n−b f)2 .
+Using Jensen’s inequality,E[X]≤
+p
+E[X2], we get the bound on the expected norm:
+E[∥∆Fk∥]≤
+s
+4m2
+k(∥gk∥2 +K 2
+k +dσ 2
+k +ε 2
+S)
+(n−b f)2 .(101)
+34
+
+## PDF page 35
+Preprint
+The bound in (101) depends on∥g k∥. To split it, we use the inequality √x+y≤ √x+ √yforx, y≥0.
+q
+∥gk∥2 +K 2
+k +dσ 2
+k +ε 2
+S ≤
+p
+∥gk∥2 +
+q
+K2
+k +dσ 2
+k +ε 2
+S =∥g k∥+
+q
+K2
+k +dσ 2
+k +ε 2
+S.
+LetC K =
+p
+K2
+k +dσ 2
+k +ε 2
+S. Substituting this into the bound forE[∥∆F k∥]:
+E[∥∆Fk∥]≤ 2mk
+n−b f
+(∥gk∥+C K).
+using the above inequality from (100) andm k ≤n−b f , we have:
+E[Ek+1]≤αζ k+1 ·E[∥∆F k∥]
+≤αζ k+1 · 2mk
+n−b f
+(∥gk∥+C K)
+≤2αζ k+1∥gk∥+ 2αζ k+1CK.
+This completes the proof of Lemma 11.
+Next, we focus on deriving the upper bound of the expectation ofI k in (98).
+Lemma 12(Bound on the Single-Step Bias Term).Let Assumptions 1 hold. Then, the expectation of the single-step
+bias term is bounded by:
+Ek{α⟨Fk −F c
+k , Fk⟩} ≤α
+
+ζk∥gk∥+ζ 2
+k +σ 2
+F,k +σ k
+√
+d
+q
+ζ2
+k +σ 2
+F,k
+
+.(102)
+Proof. The derivation proceeds by decomposing the inner product with respect to the true gradient gk. The constant α
+can be handled at the end. We focus on finding an upper bound forI k =E k[⟨Fk −F c
+k , Fk⟩].
+First, we have
+⟨Fk −F c
+k , Fk⟩=⟨(F k −g k)−(F c
+k −g k),g k + (Fk −g k)⟩.
+We can expand this inner product, which results in four terms:
+⟨Fk −F c
+k , Fk⟩=⟨F k −g k,g k⟩| {z }
+Term 1
++∥F k −g k∥2
+| {z }
+Term 2
+− ⟨F c
+k −g k,g k⟩| {z }
+Term 3
+− ⟨F c
+k −g k, Fk −g k⟩| {z }
+Term 4
+.
+We now take the conditional expectationE k[·]of each of the four terms.
+•Term 1:Sinceg k is deterministic at stepk, we have:
+Ek[⟨Fk −g k,g k⟩] =⟨E k[Fk]−g k,g k⟩.
+By the Cauchy-Schwarz inequality and the bounded bias assumption:
+⟨Ek[Fk]−g k,g k⟩ ≤ ∥E k[Fk]−g k∥ · ∥gk∥ ≤ζ k∥gk∥.
+• Term 2:This is the Mean Squared Error (MSE) of our aggregator, which decomposes into squared bias and
+variance:
+Ek[∥Fk −g k∥2] =∥E k[Fk]−g k∥2 +Var k(Fk)≤ζ 2
+k +σ 2
+F,k.
+•Term 3:Since the clean aggregatorF c
+k is unbiased (Ek[F c
+k] =g k), this term’s expectation is zero:
+Ek[⟨F c
+k −g k,g k⟩] =⟨E k[F c
+k]−g k,g k⟩=⟨g k −g k,g k⟩= 0.
+35
+
+## PDF page 36
+Preprint
+• Term 4:For the final cross-term, we use the Cauchy-Schwarz inequality for random vectors, |E[⟨X, Y⟩]| ≤p
+E[∥X∥2]E[∥Y∥ 2].
+−Ek[⟨F c
+k −g k, Fk −g k⟩]≤ |E k[⟨F c
+k −g k, Fk −g k⟩]|
+≤
+q
+Ek[∥F c
+k −g k∥2]·
+p
+Ek[∥Fk −g k∥2]
+≤
+q
+dσ2
+k ·
+q
+ζ2
+k +σ 2
+F,k =σ k
+q
+d(ζ2
+k +σ 2
+F,k).
+Summing these four bounds gives the result forI k. Multiplying byαcompletes the proof of Lemma 12.
+Next, we focus on deriving the lower bound of the expectation ofF k in (98).
+Lemma 13(Bound on the Expected Squared Aggregator Norm).Let Assumptions 1 hold. Then, we have:
+Ek[∥Fk∥2
+2]≥ ∥g k∥2
+2 −2ζ k∥gk∥2.(103)
+Proof.We know
+Ek[∥Fk∥2
+2] =Var k(Fk) +∥E k[Fk]∥2
+2.(104)
+Since Vark(Fk)≥0, we can therefore drop this term, resulting in
+Ek[∥Fk∥2
+2]≥ ∥E k[Fk]∥2
+2.(105)
+Using the inequality∥a+b∥ 2 ≥(∥a∥ − ∥b∥) 2 =∥a∥ 2 −2∥a∥∥b∥+∥b∥ 2, we can write
+∥Ek[Fk]∥2
+2 =∥g k + (Ek[Fk]−g k)∥2
+2 ≥ ∥g k∥2
+2 −2∥g k∥2∥Ek[Fk]−g k∥2 +∥E k[Fk]−g k∥2
+2.
+We now use our aggregator’s bias assumption,∥Ek[Fk]−g k∥ ≤ζ k . We can substitute this into the inequality:
+∥Ek[Fk]∥2
+2 ≥ ∥g k∥2
+2 −2ζ k∥gk∥2 +∥E k[Fk]−g k∥2
+2.
+Since the final term is non-negative, we can drop it from the right-hand side. This gives us:
+∥Ek[Fk]∥2
+2 ≥ ∥g k∥2
+2 −2ζ k∥gk∥2.(106)
+Using (106) in (105) yields to
+Ek[∥Fk∥2
+2]≥ ∥E k[Fk]∥2
+2 ≥ ∥g k∥2
+2 −2ζ k∥gk∥2.
+This completes the proof of Lemma 13.
+Now we return to (98). We take the expectation E[·] and substitute the bounds for Ek+1, Ik and Fk from (99), (102),
+and (103), respectively.
+E{Qk+1} ≤E{Q k}+ 2αζ k+1
+
+∥gk∥+
+q
+K2
+k +dσ 2
+k +ε 2
+S
+
+(fromE k)
++
+
+α(ζk∥gk∥+ζ 2
+k +σ 2
+F,k +σ k
+√
+d
+q
+ζ2
+k +σ 2
+F,k)
+
+(fromI k)
+−C αα2 
+∥gk∥2
+2 −2ζ k∥gk∥2
+
+(fromFk)
+−C βk+1 Ek{∥wk+1 −w k∥2
+2}.(Weight Descent)
+Let Cα = ( 1
+2α − Lmax
+2 )>0 and Cβk+1 = ( 1
+2βk+1
+− Lw
+2 )>0 , resulting in α < 1
+Lmax
+and βk+1 < 1
+Lw
+. We group
+terms by their dependence on ∥gk∥. Let Bkα=α(2ζ k+1 +ζ k + 2Cααζk) be the coefficient of the rebound term. Let
+Cerr,k+1 = 2ζk+1
+p
+K2
+k +dσ 2
+k +ε 2
+S +
+
+ζ2
+k +σ 2
+F,k +σ k
+√
+d
+q
+ζ2
+k +σ 2
+F,k
+
+which collects all constant error terms.
+E{Qk+1} ≤E{Q k} −C αα2∥gk∥2
+2 +B kα∥gk∥+C err,k+1α−C βk+1 E[∥wk+1 −w k∥2
+2].
+36
+
+## PDF page 37
+Preprint
+The term Bk∥gk∥ is positive and could counteract the main descent. We use Young’s inequality,ab≤ γ
+2 a2 + 1
+2γ b2, on
+Bk∥gk∥:
+Bkα∥gk∥ ≤ γ
+2 ∥gk∥2 + B2
+kα2
+2γ .
+Here, γ is a free parameter. We make a standard strategic choice to ensure descent: we set the ”rebound” from Young’s
+inequality to be half of the main descent, i.e., γ
+2 = 1
+2 Cαα2, so γ=C αα2. The combined coefficient of ∥gk∥2 becomes:
+−Cαα2 + γ
+2 =−C αα2 + Cαα2
+2 =− Cαα2
+2 =−
+ α
+4 − Lmaxα2
+4
+
+.
+This is strictly negative for α <1/L max, guaranteeing descent. The other constant term from Young’s inequality is B2
+k
+2γ .
+Consequently,
+E{Qk+1} ≤E{Q k} −C 1α∥gk∥2 +C 2,kα−C βk+1 E[∥wk+1 −w k∥2
+2],(107)
+where C1 = 1
+4(1−L maxα)>0 for 0< α <1/L max, and C2,k is the constant that groups all bias and variance terms:
+C2,k =C err,k+1 + B2
+k
+4C1
+.
+Taking the total expectation from the above inequality, sincegk is deterministic, and sum fromk= 0toT−1:
+C1α
+T−1X
+k=0
+∥gk∥2 +
+T−1X
+k=0
+Cβk+1 E[∥wk+1 −w k∥2
+2]≤(E[Q 0]−E[Q T ]) +
+TX
+k=1
+C2,kα.(108)
+Now, we keep the first term of the left hand side of the inequality (108), resulting in
+C1α
+T−1X
+k=0
+∥gk∥2 ≤(E[Q 0]−E[Q T ]) +
+TX
+k=1
+C2,kα.
+Let Q⋆ = infθ,w Q(θ,w) be the minimum value of our objective, which we assume is bounded. By definition, for any
+k,Q T ≥Q ⋆, and therefore:
+E[Q0]−E[Q T ]≤Q 0 −Q ⋆.(109)
+Substituting this back into our main sum:
+C1α
+T−1X
+k=0
+∥gk∥2 ≤(Q 0 −Q ⋆) +
+TX
+k=1
+C2,kα.
+Dividing byT C 1α:
+1
+T
+T−1X
+k=0
+∥gk∥2 ≤ Q0 −Q ⋆
+T C1α +
+TP
+k=1
+C2,k
+T C1
+.
+Taking the limit as T→ ∞ , the first term on the right-hand side vanishes, leaving the final bound on the average of the
+squared gradients:
+lim
+T→∞
+sup 1
+T
+T−1X
+k=0
+∥gk∥2 ≤lim
+T→∞
+T−1P
+k=1
+C2,k
+T C1
+.(110)
+Now, we provide a detailed analysis of the order of this final error rate.
+SinceC 1 =O(1), the final error rate is determined byC 2,k. Based on the definition ofC 2,k, we have
+C2,k = 2ζk+1
+q
+K2
+k +dσ 2
+k +ε 2
+S +
+
+ζ2
+k +σ 2
+F,k +σ k
+√
+d
+q
+ζ2
+k +σ 2
+F,k
+
+| {z }
+Cerr,k+1
++ (2ζk+1 +ζ k + 2Cαα)2
+4C1| {z }
+B2
+k
+4C1
+(111)
+37
+
+## PDF page 38
+Preprint
+Ask→ ∞, we haveζ k →ζ ∞,σ 2
+F,k →σ 2
+F,∞, andσ 2
+k →σ 2
+∞. This implies the limits of the coefficients are:
+lim
+k→∞
+Cerr,k+1 = 2ζ∞
+q
+K2
+k +dσ 2∞ +ε 2
+S +
+
+ζ2
+∞ +σ 2
+F,∞ +σ ∞
+√
+d
+q
+ζ2∞ +σ 2
+F,∞
+
+=O(ζ 2
+∞ +σ 2
+F,∞)
+lim
+k→∞
+B2
+k
+4C1
+= (2ζ∞ +ζ ∞ + 4C1ζ∞)2
+4C1
+=O(ζ 2
+∞).(112)
+For the upper bound in (110), we use a fundamental result from analysis: if a sequence xk converges to a limit L, then
+its Ces`aro mean (average) 1
+T
+P xk also converges to L. Since we established that C2,k converges to C2,∞. Using (112),
+we have
+lim
+T→∞
+sup 1
+T
+T−1X
+k=0
+∥gk∥2 ≤ O(ζ 2
+∞ +σ 2
+F,∞).(113)
+Now, we need to show that for the hybrid step-size schedule in Assumption 1, the aggregation weight wk+1 converges
+tow k ask→ ∞.
+Lemma 14.Consider the inequality (108) with the hybrid step-size schedule in Assumption 1. The expected weight
+updates will vanish:
+lim
+k→∞
+E[∥wk+1 −w k∥2] = 0.
+Proof by Contradiction. Let xk :=E[∥w k+1 −w k∥2]. We begin from (108) with neglecting non-negative term
+C1αPT−1
+k=0 ∥gk∥2 from left hand side of inequality and using (109):
+T−1X
+k=0
+ 1
+2βk+1
+− Lw
+2
+
+xk ≤Q 0 −Q ⋆ +
+T−1X
+k=0
+C2,kα.(114)
+Assume for contradiction that {xk} does not converge to 0. This implies the existence of a constant ϵ >0 and an
+infinite set of indices K such that xk ≥ϵ for all k∈K with KT =K∩ {0, . . . , T−1} . Following the standard
+contradiction argument, this leads to the inequality:
+ϵ
+X
+k∈KT
+ 1
+2βk+1
+− Lw
+2
+
+≤Q 0 −Q ⋆ +α
+T−1X
+k=0
+C2,k.
+Taking the limit of the above inequality whenT→ ∞give us:
+ϵlim
+T→∞
+1
+T
+X
+k∈KT
+ 1
+2βk+1
+− Lw
+2
+
+≤lim
+T→∞
+Q0 −Q ⋆
+T +αlim
+T→∞
+1
+T
+T−1X
+k=0
+C2,k.
+The first term on the right-hand side of the above inequality converges to zero as T→ ∞ because Q0 −Q ⋆ is bounded.
+The second term is a Ces`aro mean of the sequence {C2,k}, and as shown converges to C2,∞. The key step is to analyze
+the asymptotic growth of both sides. So, we have
+ϵ·lim
+T→∞
+1
+T
+X
+k∈KT
+ 1
+2βk+1
+− Lw
+2
+
+≤αC 2,∞.
+Since βk+1 →0 , the terms (1/(2βk+1)−L w/2)→ ∞ . The Ces `aro mean (average) of a sequence that diverges to
+infinity also diverges to infinity. Thus, the left-hand side is infinite, leading to the contradiction ∞ ≤αC 2,∞. The
+assumption must be false, and thereforelim k→∞ xk = 0. This concludes the proof of Lemma 14.
+Now, we need to show that the aggregation weightwk converges to the critical point of (6) as k→ ∞ . As we know
+limk→∞ wk =w ⋆, which is a fixed point. Using (8), we have
+w⋆ = argmin
+w
+Φ∞(w⋆) +⟨∇Φ ∞(w⋆),w−w ⋆⟩+ 1
+2β∞
+∥w−w ⋆∥2
+2 +δ ∆+
+t,ℓ0
+(w)(115)
+Using the optimality condition for the above equation gives us
+0∈ ∇Φ ∞(w⋆) + 1
+β∞
+(w⋆ −w ⋆) +∂δ ∆+
+t,ℓ0
+(w⋆)(116)
+38
+
+## PDF page 39
+Preprint
+where∂denotes subgradient. Ask→ ∞,β ∞ →0, so 1
+β∞
+(w⋆ −w ⋆) = 0. Using this point results in
+0∈ ∇Φ k(w⋆) +∂δ ∆+
+t,ℓ0
+(w⋆),(117)
+which is exactly the optimality condition for (6). Since this represents the optimal solution of (6) as k→ ∞ , it also
+satisfies the Byzantine resilience bound (14) in the limit. Hence, we conclude thatζ ∞ ≤η.
+This concludes the proof of Theorem 10.
+G.2 PROOF OFTHEOREM3FORL-SMOOTH AND STRONGLY CONVEX(ITEM2)
+We extend the previous analysis to the case where each loss functionf i(θ)isµ-strongly convex.
+Theorem 15.Consider the cost function (1) under the assumptions of Theorem 3 and Item 2. The sequence{θk,w k}∞
+k=1
+generated by Algorithm 2 satisfies the corresponding result of Item 2 of Theorem 3.
+Proof. To prove the above theorem, since fi(θ) is a µ strongly convex function, we need to show that the Q(θ,w) is
+alsoµ- strongly convex with respect toθ, which is formulated in the following lemma.
+Lemma 16.Let the function be Q(θ,w) = Pn
+i=1 wifi(θ) +δ∆+
+t,ℓ0
+(w). If each fi(θ) is µ-strongly convex with respect
+toθandwis on the unit sparse capped simplex, thenQ(θ,w)is alsoµ-strongly convex with respect toθ.
+Proof. The proof analyzes convexity with respect to θ for a fixed, valid w. The term δ∆+
+t,ℓ0
+(w) is constant with respect
+to θ, and adding a constant does not affect the convexity or the strong convexity parameter of a function. Therefore,
+Q(θ,w)isµ-strongly convex with respect toθif the weighted sumH(θ,w) = Pn
+i=1 wifi(θ)isµ-strongly convex.
+We use the definition that a functionh(θ) is µ-strongly convex if h(θ)− µ
+2 ∥θ∥2 is convex. We analyze this forH(θ,w) :
+H(θ,w)− µ
+2 ∥θ∥2 =
+ nX
+i=1
+wifi(θ)
+!
+−
+ nX
+i=1
+wi
+!
+µ
+2 ∥θ∥2
+=
+nX
+i=1
+wi
+
+fi(θ)− µ
+2 ∥θ∥2
+
+.
+By assumption, each function fi(θ) is µ-strongly convex, so each term (fi(θ)− µ
+2 ∥θ∥2) is convex. Since the weights
+wi ≥0, the expression above is a non-negative weighted sum of convex functions, which is itself a convex function.
+Thus, H(θ,w) is µ-strongly convex. As established, this implies that Q(θ,w) is also µ-strongly convex with respect
+toθ.
+To continue the proof, we define:
+F(θ k,w k) =
+nX
+i=1
+wk,ifi(θk) +δ ∆+
+t,ℓ0
+(wk),∇ θF(θ k,w k) =
+nX
+i=1
+wk,i∇θfi(θk)(118)
+in which fi(θk) and ∇θfi(θk) for all 1≤i≤n denote the honest losses and gradients. Additionally, according to
+Lemma 16,F(θ,w)isµ-strongly convex with respect toθ.
+Next, we need to determine the variance of the global true gradients, which is formalized in the following lemma.
+Furthermore, as mentioned, we excludeb f clients, so in our algorithm we havet= 1/sands=n−b f .
+Lemma 17.Under Assumption 1, the variance of the global true gradient is bounded:
+σ2
+g,k :=var(∇ θF(θ k,w k)) =E
+
+∥∇θF(θ k,w k)−g k∥2
+2
+
+≤dσ 2
+k.
+39
+
+## PDF page 40
+Preprint
+Proof.We start from the definition ofσ 2
+g,k and substitute the definition ofF(θ k,w k):
+σ2
+g =E
+"
+∥∇
+ nX
+i=1
+wk,ifi(θk)
+!
+−E
+"
+∇
+ nX
+i=1
+wk,ifi(θk)
+!#
+∥2
+2
+#
+=E
+"
+∥
+nX
+i=1
+wk,i∇fi(θk)−
+nX
+i=1
+wk,iE[∇fi(θk)]∥2
+2
+#
+by linearity of∇,E
+=E
+"
+∥
+nX
+i=1
+wk,i (∇fi(θk)−E[∇f i(θk)])∥ 2
+2
+#
+.
+We use the inequality∥
+NP
+i=1
+xi∥2
+2 ≤N
+NP
+i=1
+∥xi∥2
+2 and the property capped in∆ +
+t,ℓ0
+, i.e.w 2
+k,i ≤t 2. Here,N≤s.
+σ2
+g,k ≤st 2E
+
+ X
+i∈supp(wk)
+∥∇fi(θk)−E[∇f i(θk)]∥2
+2
+
+
+=st 2 X
+i∈supp(wk)
+E
+
+∥∇fi(θk)−E[∇f i(θk)]∥2
+2
+
+by linearity ofE
+=st 2 X
+i∈supp(wk)
+var(∇fi(θk)).
+Now, we apply the given boundvar(∇f i(θk))≤dσ 2
+k:
+σ2
+g,k ≤st 2 X
+i∈supp(wk)
+(dσ2
+k)
+≤(st) 2dσ2
+k.
+Replacings=n−b f andt= 1/sgives us the proof of Lemma 17.
+Since F(θ,w) in (118) is µ-strongly function with respect to θ, applying this to generated sequence {θk,w k} by
+Algorithm 2 yields to
+2µ(F(θ k,w k)−F(θ ⋆,w k))≤ ∥∇ θF(θ k,w k)∥2
+2.
+Since the adversary just replaces the honest gradients with Byzantine gradients, so F(θ k,w k) =Q(θ k,w k). Using
+this point and taking the expectation from both side of the above inequality yields to
+2µ·E{Q(θ k,w k)−Q(θ ⋆,w k)} ≤E
+
+∥∇θF(θ k,w k)∥2
+2
+
+.(119)
+The termE[∥∇ θF(θ k,w k)∥2
+2]can be written
+E
+
+∥∇θF(θ k,w k)∥2
+2
+
+=∥E[∇ θF(θ k,w k)]∥2
+2 +E
+
+∥∇θF(θ k,w k)−E[∇ θF(θ k,w k)]∥2
+2
+
+=∥g k∥2
+2 +var(∇ θF(θ k,w k))
+=∥g k∥2
+2 +σ 2
+g,k.(120)
+Substituting the decomposition from (120) back into our main inequality (119):
+2µE{Q(θk,w k)−Q(θ ⋆,w k)} ≤ ∥g k∥2
+2 +σ 2
+g,k.
+Using Lemma 17 to boundσ 2
+g ≤dσ 2
+k, we get a lower bound on∥g k∥2:
+2µE{Q(θk,w k)−Q(θ ⋆,w k)} −dσ 2
+k ≤ ∥g k∥2
+2.(121)
+According to (107), by neglecting the negative term −PT−1
+k=0 Cβk+1 E{∥wk+1 −w k∥2
+2} and replacing ∥gk∥2
+2 by the
+lower bound (121), we have
+Ek+1 ≤(1−a)E k +adσ 2
+k +aE{Q ⋆(wk)−Q ⋆}+C 2,kα.(122)
+40
+
+## PDF page 41
+Preprint
+where Ek+1 =E{Q(θ k+1,w k+1)−Q ⋆} and Ek =E{Q(θ k,w k)−Q ⋆} where Q⋆ =Q(θ ⋆,w ⋆) and w⋆ be a limit
+point of the sequence, i.e.lim k→∞ wk =w ∗
+θ⋆ = argmin
+θ
+F(θ,w ∗)by using (118)
+This allows us to analyze the asymptotic behavior of the recurrence in (122). The inequality is a standard form of a
+Robbins-Siegmund-type lemma,E k+1 ≤(1−a)E k +b k, where:
+•a= 2µC 1α.
+•b k =a
+ 
+dσ2
+k +E{Q ⋆(wk)−Q ⋆}
+
++C 2,kα.
+The convergence of such a sequence is determined by the asymptotic behavior of the error termbk relative to the descent
+terma. Specifically, we analyze the limit of their ratio:
+lim
+k→∞
+bk
+a = lim
+k→∞
+
+dσ2
+k +E{Q ⋆(wk)−Q ⋆}+ C2,k
+2µC1
+
+.
+From Lemma 14, we have established wk+1 →w k with limit point w⋆ and using the continuity of Q, we have
+limk→∞ E{Q⋆(wk)−Q ⋆}= 0. Consequently,
+lim sup
+k→∞
+bk
+a =dσ 2
+∞ + C2,∞
+2µC1
+.
+In this case, the optimization error converges to a neighborhood of the optimum, with the size of the error ball given by
+this limit:
+lim sup
+k→∞
+Ek ≤dσ 2
+∞ + C2,∞
+2µC1
+=O
+ 
+ζ2
+∞ +σ 2
+F,∞ +σ 2
+∞
+
+.
+This completes the proof of Lemma 15.
+G.3 DETERMININGLIPSCHITZCONSTANTL w
+In the following lemma, we derive a bound for the Lipschitz constant Lw, assuming ∇θfi is Lipschitz continuous and
+∥∇θfi(θ)∥2 ≤Cfor allθ.
+Lemma 18.Let fi :R d →R be continuously differentiable with ∇θfi being Li-Lipschitz continuous and bounded,
+∥∇θfi(θ)∥ ≤Cfor allθ∈R d andi= 1, . . . , n. Define:
+h(w) =
+nX
+i=1
+wifi
+
+θ−α
+nX
+j=1
+wj∇θfj(θ)
+
+ ,(123)
+for w∈∆ +
+t,ℓ0
+={w∈R n : P
+i wi = 1, w i ≥0, w i ≤t,∥w∥ 0 ≤s} , α >0 , and fixed θ. Then, ∇wh(w) is
+Lw-Lipschitz continuous with:
+Lw ≤αC 2(n3/2 +n+αnL max +αn 2 Lmaxϱ
+2 ),(124)
+whereL max = max
+i=1,...,n
+Li, andϱ=
+p
+2 (kt2 +r 2)as defined in Equation(21)of Lemma 5.
+Proof.Definez(w) =θ−αGw, whereG= [∇ θf1(θ), . . . ,∇ θfn(θ)]∈R d×n. Then:
+h(w) =
+nX
+i=1
+wifi(z(w)).
+The gradient is:
+∇wh(w) =f(z)−αG T ˜G(w)w,
+wheref(z) = [f 1(z), . . . , fn(z)]T , and ˜G(w) = [∇θf1(z), . . . ,∇θfn(z)]∈R d×n. We need to show that:
+∥∇wh(w2)− ∇ wh(w1)∥2 ≤L w∥w2 −w 1∥2.
+41
+
+## PDF page 42
+Preprint
+We compute
+∇wh(w2)− ∇ wh(w1) =f(z 2)−f(z 1)−αG T ( ˜G(w2)w2 − ˜G(w1)w1),
+wherez j =θ−αGw j,j= 1,2. Thus:
+∥∇wh(w2)− ∇ wh(w1)∥2 ≤ ∥f(z 2)−f(z 1)∥2 +α∥G T ( ˜G(w2)w2 − ˜G(w1)w1)∥2.(125)
+First Term(∥f(z 2)−f(z 1)∥2): Sincef i isL i-smooth, the descent lemma gives:
+fi(z2)−f i(z1)≤ ∇ θfi(z1)T (z2 −z 1) + Li
+2 ∥z2 −z 1∥2.(126)
+Sincez 2 −z 1 =αG(w 1 −w 2), and∥G∥ F ≤ √nC(as∥∇ θfi(θ)∥ ≤C):
+∥z2 −z 1∥ ≤α √nC∥w2 −w 1∥2.
+Similarly, we can write
+fi(z1)−f i(z2)≤ ∇ θfi(z2)T (z1 −z 2) + Li
+2 ∥z2 −z 1∥2
+2.(127)
+Since ∥∇θfi(z1)∥2 ≤C , using (126), (127), and the result (21) in Lemma 5 ∥w2 −w 1∥2 ≤ϱ where ϱ=p
+2 (kt2 +r 2)≤
+√
+2:
+|fi(z2)−f i(z1)| ≤α( √n+ Liϱ
+2 nα)C2∥w2 −w 1∥2.
+Thus:
+∥f(z2)−f(z 1)∥2 ≤
+nX
+i=1
+|fi(z2)−f i(z1)| ≤α
+nX
+i=1
+(√n+ Liϱ
+2 nα)C2∥w2 −w 1∥2 ≤
+α(n3/2 +n 2α Lmaxϱ
+2 )C2∥w2 −w 1∥2.(128)
+Second Term(∥G T ( ˜G(w2)w2 − ˜G(w1)w1)∥2):
+˜G(w2)w2 − ˜G(w1)w1 =
+nX
+i=1
+wi,2 (∇θfi(z2)− ∇ θfi(z1)) +
+nX
+i=1
+(wi,2 −w i,1)∇θfi(z1).
+Using the Lipschitz property of∇ θfi
+∥∇θfi(z2)− ∇ θfi(z1)∥2 ≤L i∥z2 −z 1∥2 ≤L iα√nC∥w2 −w 1∥2.
+Utilizing the propertyPn
+i=1 wi,2Li ≤L max
+Pn
+i=1 wi,2 =L max
+
+nX
+i=1
+wi,2 (∇θfi(z2)− ∇ θfi(z1))
+
+2
+≤
+nX
+i=1
+wi,2Liα√nC∥w2 −w 1∥2 ≤αL max
+√nC∥w2 −w 1∥2.(129)
+Also, we have 
+nX
+i=1
+(wi,2 −w i,1)∇θfi(z1)
+
+2
+≤
+nX
+i=1
+|wi,2 −w i,1|C≤C √n∥w2 −w 1∥2.(130)
+Combining (130) and (129) gives us
+∥GT ( ˜G(w2)w2 − ˜G(w1)w1)∥2 ≤ ∥G∥ F (αLmax
+√nC+C √n)∥w2 −w 1∥2 ≤
+(αLmaxnC2 +C 2n)∥w2 −w 1∥2.
+So, we have
+α∥GT ( ˜G(w2)w2 − ˜G(w1)w1)∥2 ≤α(αL maxnC2 +C 2n)∥w2 −w 1∥2.(131)
+Replacing (128) and (131) in (125):
+Lw ≤αC 2(n3/2 +n+αnL max +αn 2 Lmaxϱ
+2 ).(132)
+Thus,∇ wh(w)isL w-Lipschitz continuous.
+The Lipschitz constant Lw can be determined in two ways. A more precise approach is to compute Lw directly by
+analyzing the gradient of h(w) defined in (123), though this may be computationally complex. Alternatively, when
+direct computation is challenging,L w can be bounded as in (132) under the assumptions of Lemma 18.
+42
+
+## PDF page 43
+Preprint
+H ADDITIONALEXPERIMENTALSETUPS ANDRESULTS
+H.1 EXPERIMENTALFRAMEWORKOVERVIEW
+Implementation Details: We implemented our federated learning framework using Python 3.12.7 and PyTorch as the
+primary deep learning library. All experiments were conducted on GPU-accelerated hardware to ensure efficient training
+and evaluation. Specifically, we utilized CUDA for GPU support and ran our models on a variety of high-performance
+GPUs, including NVIDIA A100, NVIDIA A40, and Tesla V100-SXM2-32GB. These resources allowed for large-scale
+parallelization and significantly reduced computation time during training. For further implementation details, we have
+shared the complete source code.
+Data Heterogeneity and Malicious clients: In this study, we utilize two datasets, MNIST and CIFAR10, both of which
+contain ten labels. As described in Subsection 5.1, the number of groups corresponds to the number of labels, which is
+ten. A training example with label l is assigned to group l with probability q, and to other groups with probability 1−q
+9 .
+Each group consists of a subset of clients, and since this study involves 200 clients divided into ten groups, each group
+contains 20 clients.
+For selecting malicious clients, we adopt a group-oriented approach. Specifically, we randomly select ngm =
+⌈ number of malicious
+number of clients per group ⌉ groups. Malicious clients are first chosen from within a single group. If there are remaining
+malicious clients to be assigned, we select them from other groups, repeating this process until all malicious clients
+have been selected.
+For example, for a fraction of malicious clients0.3 in this study, the number of malicious clients is 60. Since the number
+of clients per group is 20, the malicious clients are selected from three random groups.
+Now, a question may arise: why is this methodology employed instead of randomly selecting malicious clients? In
+fact, this methodology is a specific case of random selection and represents one of the most difficult and challenging
+cases. Assume the fraction of malicious clients is0.3and the selected random groups arei,j, andk(i̸=j̸=k). It is
+straightforward to show that the attack corrupts all datasets with labels i, j, and k with probability q+ 2 1−q
+9 = 2
+9 + 7q
+9 ,
+which can be a high probability, especially for non-IID data with a high degree of non-IIDness, as considered in the
+numerical study (q={0.6,0.9}).
+In this case, if we cannot detect the malicious clients, they can significantly reduce the test accuracy. In contrast, if the
+malicious clients are selected randomly, they may be distributed among all groups (for example, uniform selection). In
+this scenario, the attack may have a minor effect because the benign data dominates the malicious data.
+Furthermore, we examine the effect of group-oriented malicious selection compared to random selection on FedAvg.
+We observed that the test accuracy of FedAvg drops significantly for group-oriented selection compared to random
+selection. In summary, this explanation demonstrates that group-oriented selection is one of the most difficult and
+challenging scenarios for detecting malicious clients. This allows us to compare the proposed method to state-of-the-art
+Byzantine-robust FL approaches in a highly challenging setting.
+Attacks:
+• Flipping label: Malicious clients train the model using a poisoned dataset, where the label of each class l is
+changed toL−l−1, whereLrepresents the total number of labels (in our studyLis 10).
+• Backdoor attack: Malicious clients train the model using a poisoned dataset, where a black square of size
+8×8 pixels is added to the center of the image, and its label is randomly changed to a label between 0 and
+L−1.
+• Inverse gradient: Malicious clients compute gradients based on their local datasets to minimize the loss
+function and then flip the sign of their gradients.
+• Global parameter attack: At each round, the server sends the global parameters to the clients. Malicious
+clients add Gaussian noise, N(ν 1µ, ν2σ2), into the global parameters θ, where µ represents the mean of the
+global parameters, σ denotes their standard deviation, ν1 and ν2 >0 are arbitrary real-valued constants. In
+this study, we setν 1 =−5andν 2 = 1.5.
+• Double attack: In this scenario, during a communication round, an attack targets a fraction of clients. In a
+subsequent communication round, a different attack affects a separate set of clients that were not impacted by
+the initial attack. Specifically, this study assumes that the first attack, an inverse gradient, takes place during
+the second communication round, targeting 50% of the malicious clients. Later, in the fifth communication
+round, a global random parameter attack is executed, affecting the remaining 50% of malicious clients who
+43
+
+## PDF page 44
+Preprint
+were not involved in the first attack. For instance, if the proportion of malicious clients is 40%, then 20% of the
+clients are impacted by the inverse gradient attack, while the random parameter attack targets the other 20%.
+• LIE (Little Is Enough) attack: Malicious clients first compute the coordinate-wise mean µk and standard
+deviationσ k of the client updates in roundk. They then submit forged updates of the form
+bk,j =µ k +z σ k,∀j∈ H ∁,
+where z >0 is a small constant ensuring that the forged updates remain within a plausible range. In our
+experiments, we use the original stealth bound forzas proposed in Baruch et al. (2019).
+H.2 HYPERPARAMETERSETTINGS
+We detail the hyperparameter configurations used for all state-of-the-art methods and our proposed algorithm. For Krum,
+the retained clients were set to (1−fraction of malicious)×total clients−2 , and for Trimmed Mean, the trimming
+fraction matched the fraction of malicious clients. All methods with tunable hyperparameters (e.g., Bulyan, FedLAW,
+CClip, Huber) were tuned via grid search using a dedicated validation split (80 % for training, 10 % for validation, and
+10 % for testing). The chosen values corresponded to the settings that achieved the highest validation accuracy after 200
+communication rounds on MNIST and 400 rounds on CIFAR-10. All methods shared a common training configuration
+with the learning rate α= 0.01 , a batch size of 64 for the MNIST dataset and 16 for CIFAR-10, and 3 local epochs.
+The total number of communication rounds used to update the global model parameters was 200 for MNIST and 400
+for CIFAR-10. An overview of the selected hyperparameters for each method is summarized in Table 1.
+Table 1: Selected hyper-parameters for all defences.
+Method Hyper-parameter(s) Chosen value
+Krum Retained clients(1−fraction of malicious)×n−2
+Trimmed Mean Trimming fraction fraction of malicious
+Bulyan Candidate pool size grid: 20/40/50
+Inner aggregation size(1−fraction of malicious)×n−2
+FedLAWβgrid:1×10 −2 −1×10 −4
+Sparsity budgets(1−fraction of malicious)×n
+Client weight upper boundt1/(s−10)
+CClip Clipping radiusτgrid: 0.1, 10
+Fixed-point iterations 1
+CClip + Bucketing Clipping radiusτgrid: 0.1, 10
+Fixed-point iterations 1
+Bucketing factor 2
+RFA (Geometric Median) Smoothingν10 −6
+IterationsR3
+RFA + Bucketing Same as RFAν= 10 −6, R= 3
+Bucketing factor 2
+Huber Thresholdτgrid: 0.12, 0.2
+Coordinate-wise Median – –
+FedLA W: sensitivity toβ.We evaluated the impact of the FedLAW hyperparameter β under theflipping labelattack
+with a strongly non-IID split (q= 0.9 ) and 40 % malicious clients. The test accuracy (mean ± standard deviation across
+runs) is reported in Table 2; accuracy curves with error bars appear in Figs. 5 and 6.
+For MNIST, accuracy remains consistently high across a wide range of β, staying above 86 % for all β≥6.3×
+10−4. Performance peaks around 87.7 % when β= 10 −2, but values between 6.3×10 −4 and 10−2 yield nearly
+indistinguishable results.
+For CIFAR-10, accuracy generally stays in the 55–60% band, with some variance at a few values ofβ. The best mean
+accuracy of59.7 %is achieved atβ= 10 −2, and most settings in the10 −3 −10−2 range perform comparably.
+Overall, FedLAW is robust to the choice ofβ; near-optimal performance is obtained without extensive tuning, especially
+forβin the10 −3 −10−2 range.
+44
+
+## PDF page 45
+Preprint
+Table 2: FedLAW β-sweep with 40 % flipping label attack (q=0.9). Reported values are mean test accuracy ± standard
+deviation across 5 runs.
+βMNIST Acc. (%) CIFAR-10 Acc. (%)
+1×10 −2 87.67±0.97 59.66±0.77
+6.3×10 −3 86.80±0.97 57.83±1.80
+4.0×10 −3 86.54±0.46 58.91±0.01
+1.6×10 −3 86.43±0.64 59.12±0.42
+1.0×10 −3 86.27±2.69 54.23±7.52
+6.3×10 −4 86.97±0.64 58.03±0.24
+4.0×10 −4 83.59±5.31 59.11±2.08
+1.0×10 −4 84.12±4.61 55.17±0.16
+6.3×10 −5 82.49±4.40 55.27±0.39
+4.0×10 −5 85.19±6.63 55.50±1.43
+1.6×10 −5 83.67±5.00 58.00±1.80
+1.0×10 −5 84.50±1.99 53.90±4.44
+10−5 10−4 10−3 10−20
+20
+40
+60
+80
+100
+β
+Accuracy (%)
+Figure 5: FedLAW sensitivity to β on MNIST ( q=0.9, 40% flipping label attack). Error bars denote ±1 standard
+deviation across 5 runs.
+Bulyan: sensitivity toinner aggregation sizeandcandidate pool size.In our main experiments, we fix the inner
+aggregation size to (1−fraction of malicious)×total clients−2 and tune only the candidate pool size. However, in
+Fig. 7, we sweep both hyperparameters to study their joint effect. Under the flipping label attack with 40 % malicious
+clients and q=0.9, we observe thatinner aggregation sizehas limited impact, whereas performance is notably more
+sensitive to thecandidate pool size. For the MNIST dataset, the best or near-best results are typically achieved when
+the candidate pool size is set to 40 or 50. It is important to note that these experiments violate Bulyan’s theoretical
+guarantee, which requires the number of Byzantine clients f to satisfy f <(n−3)/4 , where n is the total number
+of clients (Guerraoui et al., 2018). Theoretical results guarantee that, under this assumption, the deviation of each
+aggregated coordinate from any honest one is bounded by O(σ/
+√
+d), where σ is the variance among honest updates and
+d is the model dimension. Since the assumption is violated in our setting, the theoretical bound does not formally apply.
+Nevertheless, as shown in Fig. 7, Bulyan still achieves strong empirical robustness in highly adversarial conditions.
+H.3 FEDLAW: CLIENT-WEIGHT DYNAMICS UNDER FOUR ADVERSARIAL SETTINGS.
+To investigate how FedLAW responds to various adversarial behaviors during training, we analyze the evolution of
+client aggregation weights in four distinct attack settings:flipping label,inverse gradient,backdoor attack, and adouble
+45
+
+## PDF page 46
+Preprint
+10−5 10−4 10−3 10−20
+10
+20
+30
+40
+50
+60
+70
+β
+Accuracy (%)
+Figure 6: FedLAW sensitivity to β on CIFAR-10 (q=0.9, 40% flipping label attack). Error bars denote ±1 standard
+deviation across 5 runs.
+108 118 128 138 148 158 168 178
+20
+40
+50
+76.84 81.36 74.16 74.72 81.32 80.2 72.73 80.33
+84.22 85.13 87.53 87.25 87.17 84.92 86.36 85.87
+86.03 86.55 85.68 86.56 87.13 86.43 86.57 87.23
+Inner Aggregation Size
+Candidate Pool Size
+70
+75
+80
+85
+90
+Accuracy (%)
+Figure 7: Bulyan sensitivity to inner aggregation size and candidate pool size on MNIST under the flipping label attack
+(q=0.9, 40 % malicious clients).
+attackscenario. We conduct the experiments on the MNIST dataset with a non-iid partitioning factor of q= 0.9 across
+10 clients, of which 40% (i.e., 4 clients) are malicious. In the double attack setting, two adversaries apply inverse
+gradient manipulation while the other two send randomly perturbed global parameters. Each client trains a three-layer
+fully connected MLP using a batch size of 64 for three local epochs per round. The aggregation is performed using
+FedLAW with sparse weighting.
+Figure 4 displays the per-client weight trajectories over 100 global training epochs. Grey curves denote benign clients,
+red curves indicate malicious clients executing single-strategy attacks, and in the double attack panel, blue curves
+represent global parameter attackers while red curves indicate inverse gradient attackers. Across all settings, FedLAW
+effectively distinguishes between benign and malicious behavior. Benign clients consistently receive stable, high
+weights, while malicious clients are rapidly down-weighted, either immediately (in flip-label and inverse gradient
+46
+
+## PDF page 47
+Preprint
+attacks) or gradually (in the backdoor and double attack settings). The results demonstrate FedLAW’s ability to suppress
+diverse attack strategies in real-time during training.
+H.4 EVALUATION OFMALICIOUSCLIENTDETECTION
+To comprehensively evaluate the performance of our method in detecting malicious clients, we report four standard
+classification metrics:Precision,Recall,F1 Score, andAccuracy. We define the counts of true positives (TP), false
+positives (FP), false negatives (FN), and true negatives (TN) using the following strategy, whereM represents the set of
+malicious clients.
+Formally, for each clienti, we define the following indicator variables:
+TPi =
+
+1,ifi∈ Mandw i ≤ε,
+0,otherwise, (133)
+FPi =
+
+1,ifi /∈ Mandw i ≤ε,
+0,otherwise, (134)
+FNi =
+
+1,ifi∈ Mandw i > ε,
+0,otherwise, (135)
+TNi =
+
+1,ifi /∈ Mandw i > ε,
+0,otherwise. (136)
+Here:
+• True Positives (TP):Counts the number ofmalicious clientsthat are correctly identified as malicious by the
+method.
+•False Positives (FP):Counts the number ofbenign clientsthat are incorrectly flagged as malicious.
+•False Negatives (FN):Counts the number ofmalicious clientsthat are mistakenly identified as benign.
+•True Negatives (TN):Counts the number ofbenign clientsthat are correctly identified as benign.
+The total counts are computed as:
+TP=
+nX
+i=1
+TPi,FP=
+nX
+i=1
+FPi,FN=
+nX
+i=1
+FNi,TN=
+nX
+i=1
+TNi.
+Using these counts, we compute:
+•Precision:
+Precision= TP
+TP+FP ,
+which measures the proportion of clients flagged as malicious that are actually malicious.
+•Recall:
+Recall= TP
+TP+FN ,
+which measures the proportion of actual malicious clients that are successfully detected.
+•F1 Score:
+F1 Score= 2× Precision×Recall
+Precision+Recall ,
+providing a balance between precision and recall.
+47
+
+## PDF page 48
+Preprint
+•Accuracy:
+Accuracy= TP+TN
+n ,
+which measures the overall fraction of correctly classified clients (both malicious and benign), where n is the
+total number of clients.
+We set ε= 10 −4 to ensure that clients with very small aggregation weights are identified as malicious for evaluation.
+This threshold is appropriate, as fewer than 200 clients typically remain after excluding detected malicious ones. In the
+equal-weight case, benign clients receive weights above 5×10 −3, well above ε, allowing a clear distinction between
+benign and malicious clients.
+Table 7 summarizes FedLAW’s performance in detecting malicious clients on MNIST and CIFAR-10 under four attack
+types: Flipping Label, Inverse Gradient, Backdoor Attack, and Double Attack. We evaluate across different data
+heterogeneity levels (q= 0.6 and q= 0.9 ) and malicious client fractions (0.1 to 0.4), using Precision, Recall, F1 Score,
+and Accuracy. Results are reported as the mean ± standard deviation across five independent runs.
+Recall and Accuracy are especially important: high Recall ensures most malicious clients are caught, which boosts
+Accuracy. This is critical when the malicious fraction is high. Precision helps avoid false positives, but its impact is less
+critical in practice when benign clients are the majority.
+FedLAW consistently shows strong detection capabilities. For Flipping Label, Inverse Gradient, and Backdoor Attacks,
+often it achieves Recall values close to or equal to 1.0, often resulting in high Accuracy (≥0.92). CIFAR-10 generally
+yields better results than MNIST, likely due to its more complex features, which may help us in the detection procedure.
+Precision and F1 scores are also high (typically≥0.9), confirming robust overall performance.
+The Double Attack poses a greater challenge due to its hybrid and dynamic nature. On CIFAR-10 with q= 0.9 and
+40% malicious clients, FedLAW still secures solid Recall (0.899), but lower Precision (0.848) and F1 (0.872) pull
+Accuracy down to 0.897. On MNIST with q= 0.6 and 10% malicious clients, Recall falls to 0.7 and Accuracy to 0.940.
+At low malicious fractions, even minor misclassifications can significantly affect metrics, though their practical impact
+remains limited due to the low number of malicious. It is important to note that FedLAW’s performance under the
+double attack is slightly lower compared to other attack types, reflecting the increased complexity of this scenario. The
+double attack is used specifically to assess the method’s robustness in the most demanding settings.
+In summary, FedLAW provides reliable and accurate detection of malicious clients across all four attack types and
+under highly heterogeneous data distributions, conditions that closely resemble real-world federated learning settings.
+Its consistently high Recall and Accuracy make it an effective and practical defense mechanism for secure federated
+learning systems.
+Table 3: Test accuracy (%) on MNIST under four attack types, two non-IID levels (q) and varying fractions of malicious
+clients. Reported as mean±std over five runs and are also depicted in Figure 2.a.
+Algorithm Fraction of Malicious Clients
+q= 0.6 q= 0.9
+0.1 0.2 0.3 0.4 0.1 0.2 0.3 0.4
+Attack: Flipping Label
+FedLAW 92.63±0.07 92.71±0.05 92.39±0.07 92.22±0.20 89.60±0.24 89.55±0.57 88.30±0.28 87.45±0.26
+Bulyan 92.06±0.04 91.86±0.32 91.68±0.20 91.14±0.45 89.01±0.06 87.59±0.95 87.03±0.66 87.53±0.35
+Bulyan-Bucketing 92.18±0.24 91.89±0.35 91.69±0.36 91.22±0.28 88.61±0.37 87.41±1.09 85.99±0.38 85.36±1.37
+Krum 86.08±0.21 86.29±0.80 86.37±0.56 86.43±0.24 76.46±0.84 76.72±1.26 76.16±0.96 75.55±0.60
+Trimmed Mean 92.15±0.29 91.58±0.17 91.02±0.32 90.13±0.75 88.54±0.34 86.54±0.06 82.13±1.26 71.21±3.74
+CClip 92.44±0.25 91.89±0.39 88.97±0.54 72.70±2.53 87.00±0.49 78.31±0.76 66.36±0.68 54.45±1.97
+CClip-Bucketing 92.46±0.05 91.55±0.39 89.51±0.75 73.56±3.36 86.72±0.34 79.11±0.69 63.50±1.92 54.00±2.45
+RFA 92.60±0.16 92.34±0.24 92.06±0.38 89.90±1.41 88.60±0.47 86.22±0.82 72.43±3.79 55.20±2.16
+RFA-Bucketing 92.89±0.67 92.84±0.73 92.16±0.46 88.29±2.49 89.00±0.27 86.17±0.86 71.12±2.49 54.82±1.41
+CwMed 92.09±0.28 91.64±0.20 91.03±0.14 90.25±0.23 88.12±0.45 86.09±0.32 82.68±0.54 72.82±3.87
+Continued on next page
+48
+
+## PDF page 49
+Preprint
+Table 3 (continued) from previous page
+Algorithm Fraction of Malicious Clients
+q= 0.6 q= 0.9
+0.1 0.2 0.3 0.4 0.1 0.2 0.3 0.4
+Huber Aggregator 92.48±0.17 92.17±0.36 91.55±0.49 88.35±1.42 87.31±0.66 78.66±1.75 65.22±1.99 54.84±2.56
+FedA VG 92.65±0.03 92.23±0.13 89.56±0.19 77.71±0.61 88.05±0.29 80.04±0.13 67.74±0.88 56.11±0.37
+Attack: Inverse Gradient
+FedLAW 92.40±0.19 91.88±0.46 91.83±0.33 91.62±0.33 88.71±0.55 88.45±0.18 86.86±0.15 87.41±1.39
+Bulyan 91.59±0.38 91.26±0.16 90.29±0.27 89.11±0.33 87.09±0.06 85.88±0.23 82.54±0.96 83.80±1.83
+Bulyan-Bucketing 91.31±0.27 91.18±0.14 90.39±0.59 88.44±1.41 85.89±0.97 85.97±1.13 82.06±4.05 81.44±2.81
+Krum 81.99±3.34 80.43±4.33 75.72±1.59 76.88±1.10 68.89±1.25 66.25±5.60 64.39±3.56 61.93±8.41
+Trimmed Mean 91.38±0.32 90.63±0.08 88.49±1.00 84.35±1.52 84.49±0.75 77.76±2.30 66.53±3.91 52.38±1.55
+CClip 84.98±3.19 73.78±1.31 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00
+CClip-Bucketing 83.02±1.36 73.73±0.18 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00
+RFA 91.82±0.29 90.70±0.15 87.85±4.97 60.88±3.61 84.92±1.08 76.15±1.00 65.85±2.18 10.00±0.00
+RFA-Bucketing 92.18±0.04 90.32±0.13 89.14±0.88 59.05±0.26 84.54±0.87 76.69±0.18 67.39±0.94 10.00±0.00
+CwMed 91.41±0.29 90.66±0.44 88.90±0.61 83.89±1.93 85.33±0.41 80.72±2.19 68.27±0.93 52.11±2.89
+Huber Aggregator 91.71±0.32 84.81±3.37 65.26±1.16 57.09±1.55 82.08±1.34 73.28±1.32 64.00±0.94 55.40±1.30
+FedA VG 84.16±1.05 74.06±0.44 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00
+Attack: Backdoor
+FedLAW 92.32±0.14 92.64±0.30 92.19±0.13 92.46±0.27 89.69±0.42 89.17±1.77 88.81±0.71 87.88±1.16
+Bulyan 92.15±0.07 91.73±0.22 69.23±1.95 59.66±3.32 88.79±0.04 83.28±2.40 51.79±8.79 33.89±1.80
+Bulyan-Bucketing 92.11±0.16 91.62±0.27 90.17±0.09 88.54±0.44 88.27±0.19 85.22±1.69 79.39±4.89 72.17±3.84
+Krum 27.60±3.99 28.16±0.97 15.83±4.34 22.64±6.54 15.21±0.35 16.36±2.40 18.68±2.33 16.90±2.69
+Trimmed Mean 91.74±0.07 91.24±0.21 90.40±0.16 88.77±0.60 88.51±0.58 86.84±0.99 81.08±1.04 74.45±2.48
+CClip 92.21±0.22 91.66±0.17 90.89±0.46 90.36±0.19 88.35±0.22 87.87±1.03 84.94±0.83 81.45±1.11
+CClip-Bucketing 92.15±0.15 91.31±0.12 91.15±0.18 90.38±0.31 88.57±0.84 87.17±1.19 84.57±0.88 80.52±0.73
+RFA 93.72±0.27 92.54±0.12 91.22±0.42 90.51±0.33 89.27±0.53 87.42±0.43 86.53±1.22 79.33±2.19
+RFA-Bucketing 93.48±0.37 92.30±0.18 90.99±0.22 90.51±0.11 89.55±0.41 86.97±1.35 84.31±0.60 80.17±3.38
+CwMed 91.61±0.26 91.02±0.30 90.40±0.33 88.44±0.69 87.78±0.48 86.23±0.41 81.17±2.18 67.89±4.39
+Huber Aggregator 92.40±0.08 91.48±0.28 90.73±0.39 89.93±0.35 88.79±0.43 87.42±0.29 84.94±1.22 80.80±2.65
+FedA VG 91.99±0.06 91.34±0.19 91.03±0.16 89.93±0.24 88.43±0.63 87.13±1.17 85.00±0.53 79.74±2.65
+Attack: Double Attack
+FedLAW 92.57±0.05 92.39±0.02 92.34±0.46 92.31±0.23 89.93±0.21 89.76±0.11 89.35±0.24 87.47±0.95
+Bulyan 91.98±0.11 91.69±0.08 91.22±0.13 90.79±0.22 88.80±0.22 87.50±0.23 87.01±1.13 85.47±0.31
+Bulyan-Bucketing 92.06±0.33 91.59±0.23 91.49±0.03 90.57±0.68 88.84±0.68 87.83±0.68 84.91±0.69 83.50±3.44
+Krum 82.24±3.66 80.82±2.03 79.28±1.60 80.77±2.15 71.20±0.52 71.83±2.64 71.25±1.57 62.43±5.90
+Trimmed Mean 92.00±0.04 91.61±0.40 90.68±0.67 89.74±0.26 88.32±0.45 85.02±1.05 82.01±2.83 76.10±1.22
+CClip 92.08±0.12 91.67±0.08 90.78±0.62 82.99±4.99 89.12±0.29 80.84±1.60 68.12±3.87 10.00±0.00
+CClip-Bucketing 92.27±0.18 91.72±0.21 90.47±0.38 86.45±4.14 87.97±1.15 82.27±2.20 74.48±2.68 10.00±0.00
+RFA 94.37±1.39 94.29±0.21 94.13±0.17 93.58±0.30 91.59±0.50 83.74±4.85 85.23±2.65 57.15±1.60
+RFA-Bucketing 94.94±0.23 94.78±0.25 94.07±1.53 91.50±5.75 91.13±1.46 89.97±0.14 76.23±5.72 60.54±4.33
+CwMed 91.92±0.22 91.03±0.10 90.77±0.58 89.63±0.56 87.58±0.54 86.18±0.86 82.78±2.90 76.71±2.63
+Huber Aggregator 91.97±0.31 91.28±0.51 90.08±1.04 85.00±2.90 86.06±1.28 78.47±2.42 66.62±0.95 57.96±0.35
+FedA VG 92.29±0.21 91.62±0.11 90.83±0.40 85.68±6.05 89.42±0.46 86.79±1.64 71.49±6.16 68.28±3.67
+Continued on next page
+49
+
+## PDF page 50
+Preprint
+Table 3 (continued) from previous page
+Algorithm Fraction of Malicious Clients
+q= 0.6 q= 0.9
+0.1 0.2 0.3 0.4 0.1 0.2 0.3 0.4
+Attack: Lie Attack
+FedLAW 92.72±0.04 92.24±0.02 90.70±0.08 86.88±4.02 90.15±0.05 89.51±0.11 86.30±0.14 70.10±2.17
+Bulyan 92.16±0.02 91.44±0.56 89.41±1.36 50.15±33.52 88.80±0.37 86.16±1.92 58.92±22.98 21.23±13.09
+Bulyan-Bucketing 92.21±0.16 91.88±0.03 90.40±0.05 86.94±0.05 89.14±0.16 87.53±0.68 81.73±2.54 29.98±2.07
+Krum 92.32±0.17 90.92±0.40 88.06±0.53 39.53±11.36 89.49±0.33 83.84±1.01 26.56±1.91 11.62±0.23
+Trimmed Mean 92.21±0.25 92.07±0.20 90.66±0.01 87.58±0.23 88.94±0.11 88.42±0.15 81.78±0.49 56.70±4.70
+CClip 92.57±0.09 92.56±0.16 92.09±0.33 90.60±0.12 89.90±0.42 88.85±0.18 86.47±1.21 81.63±2.68
+CClip-Bucketing 92.76±0.14 92.76±0.07 92.11±0.14 90.64±0.09 89.91±0.27 89.13±0.26 87.96±1.15 82.69±1.09
+RFA 92.25±0.10 91.70±0.18 90.94±0.12 89.15±0.09 89.69±0.44 86.76±0.28 82.25±2.92 55.50±3.14
+RFA-Bucketing 92.52±0.19 91.74±0.12 91.03±0.21 89.29±0.59 89.13±0.47 87.35±0.95 82.16±1.63 57.39±7.07
+CwMed 92.31±0.14 91.56±0.15 90.12±0.15 87.06±0.33 87.96±0.41 86.36±1.03 79.07±2.32 56.03±2.68
+Huber Aggregator 92.45±0.13 92.04±0.02 92.09±0.30 90.69±0.12 90.08±0.44 89.34±0.48 86.19±1.03 68.83±14.50
+FedA VG 92.67±0.11 92.61±0.21 91.91±0.03 90.16±0.01 90.06±0.69 88.54±1.10 86.92±0.88 84.22±2.34
+Table 4: Test accuracy (%) on CIFAR -10 under four attack types, two non -IID levels (q) and varying fractions of
+malicious clients. Reported as mean±std over five runs and are also depicted in Figure 2.b.
+Algorithm Fraction of Malicious Clients
+q= 0.6 q= 0.9
+0.1 0.2 0.3 0.4 0.1 0.2 0.3 0.4
+Attack: Flipping Label
+FedLAW 74.59±0.54 73.21±0.09 72.43±0.23 70.52±0.16 66.86±0.50 64.85±0.24 62.39±0.51 58.86±2.22
+Bulyan 73.53±0.71 70.55±0.75 68.60±0.53 62.20±1.97 64.93±0.57 61.84±0.92 60.00±0.94 53.57±10.37
+Bulyan-Bucketing 70.52±3.66 71.56±0.68 67.17±3.08 45.86±12.96 59.48±6.86 58.33±6.53 58.56±6.54 47.82±5.42
+Krum 27.66±4.51 24.77±2.19 27.19±0.45 24.99±0.14 21.23±0.40 17.64±2.69 11.94±0.00 15.97±0.18
+Trimmed Mean 73.12±0.03 71.72±0.03 67.39±0.30 51.18±0.74 62.24±0.33 59.27±0.29 53.02±1.97 43.45±2.09
+CClip 72.42±0.44 66.19±1.13 60.12±5.46 39.98±8.15 61.93±0.91 55.58±1.91 47.93±2.25 42.22±1.57
+CClip-Bucketing 72.31±0.37 66.89±0.87 55.85±6.59 41.97±9.59 61.65±0.81 54.95±1.17 49.94±2.21 41.34±2.04
+RFA 72.61±0.75 69.70±2.29 64.16±3.89 50.96±4.01 62.66±1.07 57.76±0.66 51.42±2.16 42.11±0.80
+RFA-Bucketing 73.81±0.63 71.45±1.69 67.51±4.59 53.38±1.80 63.10±0.78 57.10±1.05 49.06±2.86 40.19±0.62
+CwMed 73.50±0.42 71.03±0.31 68.66±1.03 52.44±2.28 63.91±0.41 59.80±1.26 53.40±1.68 44.92±3.49
+Huber Aggregator 73.50±0.54 70.80±1.04 66.18±0.25 55.77±1.04 62.66±0.86 57.13±0.24 51.06±5.03 38.95±1.61
+FedA VG 72.19±0.64 67.63±0.61 52.23±7.76 51.21±9.39 61.70±0.73 54.91±0.78 48.59±1.52 41.24±1.78
+Attack: Inverse Gradient
+FedLAW 74.45±0.58 73.16±0.63 72.05±0.55 70.32±0.24 66.26±0.67 64.41±0.37 62.95±1.13 59.38±1.14
+Bulyan 72.82±0.66 70.56±0.30 67.62±0.73 65.98±0.11 64.55±1.31 60.46±1.38 57.53±1.79 56.24±1.19
+Bulyan-Bucketing 72.42±0.35 71.50±0.26 68.01±0.78 52.84±3.32 64.13±0.34 61.57±1.11 59.58±1.28 47.20±0.63
+Krum 29.68±0.71 30.11±0.98 29.15±2.62 24.48±1.44 19.23±3.51 17.59±2.46 21.32±3.50 17.03±1.57
+Trimmed Mean 71.05±0.25 67.18±0.39 59.22±0.86 42.44±3.84 61.56±1.73 55.27±1.55 48.16±1.34 38.17±1.37
+CClip 71.40±0.29 67.61±0.47 67.09±1.48 10.00±0.00 61.17±0.73 55.01±1.27 53.53±5.57 10.00±0.00
+CClip-Bucketing 71.44±0.61 67.39±1.09 67.20±0.63 10.00±0.00 62.89±1.58 56.77±0.31 52.09±3.76 10.00±0.00
+Continued on next page
+50
+
+## PDF page 51
+Preprint
+Table 4 (continued) from previous page
+Algorithm Fraction of Malicious Clients
+q= 0.6 q= 0.9
+0.1 0.2 0.3 0.4 0.1 0.2 0.3 0.4
+RFA 70.81±0.61 65.37±1.74 10.00±0.00 10.00±0.00 60.98±2.00 10.00±0.00 10.00±0.00 10.00±0.00
+RFA-Bucketing 71.37±1.07 66.71±1.17 10.00±0.00 10.00±0.00 61.26±1.18 10.00±0.00 10.00±0.00 10.00±0.00
+CwMed 71.93±0.78 68.08±0.40 60.48±1.74 42.89±1.86 62.08±0.36 56.74±1.67 49.29±2.31 34.10±4.47
+Huber Aggregator 72.00±0.78 67.56±0.16 65.55±1.39 10.00±0.00 61.96±1.68 56.37±0.76 47.93±2.93 10.00±0.00
+FedA VG 67.83±1.58 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00 10.00±0.00
+Attack: Backdoor
+FedLAW 74.21±0.05 72.89±0.14 71.77±0.11 70.10±0.38 66.53±0.22 64.73±0.90 63.07±0.43 59.90±0.17
+Bulyan 73.05±0.27 66.66±1.16 47.46±0.07 30.93±0.32 62.85±0.21 54.52±0.84 35.38±2.69 18.62±2.53
+Bulyan-Bucketing 71.61±0.34 69.73±0.51 67.06±0.72 60.39±0.48 63.53±0.33 58.58±1.21 53.70±0.91 48.04±0.84
+Krum 25.36±1.17 16.47±0.35 15.18±1.60 12.12±3.10 13.20±3.32 13.76±5.08 9.79±0.29 10.06±0.08
+Trimmed Mean 74.69±0.39 73.11±0.29 70.72±1.24 66.07±0.76 65.66±0.20 64.05±0.18 59.45±1.63 52.92±2.76
+CClip 73.61±0.48 72.94±0.47 71.32±0.24 68.59±0.50 65.91±0.29 64.13±0.94 60.60±1.18 56.54±0.99
+CClip-Bucketing 74.16±0.50 73.09±0.31 71.24±0.29 69.33±0.74 65.94±0.65 63.45±0.21 60.30±0.80 56.31±0.42
+RFA 74.15±0.51 73.00±0.15 71.90±0.47 69.87±0.66 66.22±0.41 64.00±0.65 62.05±0.49 59.04±0.63
+RFA-Bucketing 73.80±0.63 72.56±0.49 71.67±0.46 69.69±0.45 66.10±0.73 63.70±1.25 62.39±0.16 59.69±0.50
+CwMed 73.83±0.44 72.07±0.33 69.79±0.64 65.50±2.24 65.44±0.64 63.66±1.28 57.91±1.28 52.14±0.59
+Huber Aggregator 74.07±0.14 71.73±0.25 69.15±0.65 65.30±1.46 65.12±0.70 62.13±0.89 60.26±0.30 55.30±0.30
+FedA VG 74.36±0.18 72.88±0.37 71.24±0.38 69.71±0.28 66.35±0.23 63.21±0.68 60.62±1.92 55.94±0.86
+Attack: Double Attack
+FedLAW 74.09±0.31 72.89±0.28 71.63±0.29 70.54±0.70 66.45±0.08 64.95±0.14 62.89±0.57 59.98±1.25
+Bulyan 73.56±0.53 70.60±0.18 69.44±0.34 69.01±0.36 64.86±0.36 62.14±1.28 60.15±1.44 59.02±1.02
+Bulyan-Bucketing 72.85±0.11 72.09±0.31 71.20±0.41 64.51±0.23 64.47±0.19 64.10±0.51 61.77±0.55 53.64±1.19
+Krum 25.41±1.33 29.35±2.74 23.43±2.81 26.55±1.57 18.94±1.51 18.02±3.86 17.60±3.54 17.95±2.79
+Trimmed Mean 72.72±0.67 69.81±1.93 67.26±0.72 62.76±0.06 63.30±0.13 60.16±0.11 56.54±1.20 50.95±1.11
+CClip 72.49±0.29 70.71±0.35 67.77±0.96 63.34±0.78 63.27±0.86 59.31±1.02 52.72±0.48 46.01±2.03
+CClip-Bucketing 72.81±0.82 69.91±0.32 67.43±1.01 63.02±1.23 63.27±1.46 59.48±0.88 53.14±1.73 45.99±1.49
+RFA 58.99±2.02 64.97±2.37 55.80±3.36 10.00±0.00 66.19±2.71 59.29±1.40 46.31±5.51 10.00±0.00
+RFA-Bucketing 64.33±3.61 70.75±3.30 57.14±3.17 10.00±0.00 66.90±1.67 60.26±2.12 10.00±0.00 10.00±0.00
+CwMed 73.22±0.61 70.79±0.47 66.95±0.67 62.99±0.77 64.65±0.89 61.84±0.79 57.28±0.39 52.12±1.44
+Huber Aggregator 73.11±0.05 70.17±0.06 67.61±0.47 63.06±0.86 64.06±0.51 60.20±2.26 53.12±1.82 46.73±1.73
+FedA VG 71.98±0.53 68.73±0.15 65.74±0.82 58.39±1.36 62.11±1.10 56.41±1.07 46.83±1.30 39.48±1.05
+Attack: Lie Attack
+FedLAW 74.20±0.30 71.96±0.26 60.91±0.37 41.56±3.28 66.49±0.19 61.79±0.50 46.22±1.76 28.34±0.44
+Bulyan 73.52±0.20 50.18±0.61 31.19±2.30 10.00±0.01 65.57±0.63 40.99±1.13 13.82±3.44 10.00±0.00
+Bulyan-Bucketing 73.19±0.27 64.14±0.51 42.53±2.28 27.45±1.14 64.99±0.21 51.49±0.31 32.16±1.41 11.69±2.99
+Krum 65.43±0.76 45.04±1.09 28.70±1.52 10.00±0.00 52.68±0.60 35.39±1.33 13.32±3.13 10.01±0.02
+Trimmed Mean 74.66±0.25 69.01±0.48 45.98±1.21 27.65±0.40 67.00±0.68 57.22±0.41 35.47±1.48 10.00±0.00
+CClip 74.07±0.17 72.78±0.17 63.91±0.02 42.54±0.27 66.35±0.14 64.08±0.59 49.48±0.25 34.11±1.04
+CClip-Bucketing 74.10±0.64 72.80±0.32 64.31±0.18 43.05±0.74 66.75±0.67 64.39±0.01 52.47±0.18 31.59±1.50
+RFA 74.27±0.12 65.25±0.46 50.53±0.62 33.52±2.06 66.18±0.06 52.98±1.13 39.49±1.08 22.14±1.86
+RFA-Bucketing 74.47±0.04 66.18±0.48 50.92±0.15 35.05±1.12 66.18±0.54 54.56±1.37 40.71±0.27 25.56±0.28
+Continued on next page
+51
+
+## PDF page 52
+Preprint
+0 100 200 300 400
+0
+20
+40
+60
+Comm. round
+Test acc. (%)
+Inverse gradient
+0 100 200 300 400
+0
+20
+40
+60
+Comm. round
+Backdoor
+FedLA W (Ours) Bulyan Bulyan + Bucketing Krum Trimmed Mean Coordinate-wise Median
+Huber Aggregator CClip CClip + Bucketing RFA RFA + Bucketing
+Figure 8: Convergence on CIFAR-10 under two adversarial settings (q= 0.9 , 40% malicious clients; see Section 5 for
+details). Each panel shows the average test accuracy over 5 independent runs; shaded regions denote ±1std. FedLAW
+uses two communication rounds per model update, so 400 rounds correspond to 200 global epochs. All other methods
+run for 400 global epochs. We report results for one data poisoning attack (backdoor) and one model attack (inverse
+gradient), which are representative of the broader attack space. Methods excluded from the inverse gradient plot did not
+converge.
+Table 4 (continued) from previous page
+Algorithm Fraction of Malicious Clients
+q= 0.6 q= 0.9
+0.1 0.2 0.3 0.4 0.1 0.2 0.3 0.4
+CwMed 72.04±0.08 58.56±0.77 43.48±0.81 21.37±2.06 60.80±0.19 47.00±2.13 31.23±3.98 10.00±0.01
+Huber Aggregator 74.33±0.10 68.08±0.18 51.65±0.29 36.16±1.98 67.08±0.91 61.23±0.14 45.58±1.24 26.49±2.58
+FedA VG 74.30±0.06 73.51±0.20 64.04±0.88 44.70±2.87 66.54±0.99 64.30±0.41 51.71±0.80 33.04±2.57
+H.5 COMPUTATIONALCOMPLEXITY
+Communication Overhead between Server and Clients:As demonstrated in Table 5, state-of-the-art Byzantine-robust federated
+learning methods typically do not update aggregation weights, incurring zero communication rounds for this step. In contrast, our
+proposed method, FedLAW, optimizes the aggregation weightsw alongside the global model parameters θ, requiring an additional
+20 communication rounds for w updates. Since Byzantine attacks are assumed to occur early in training and w converges quickly,
+we restrict its updates to the first 20 rounds, ensuring a fixed and limited communication overhead.
+To ensure a fair comparison with existing methods and maintain a standardized benchmark, we align the number of communication
+rounds for updating θ with those used by state-of-the-art approaches in our numerical study. This setup allows for a direct evaluation
+of FedLAW’s performance under equivalent conditions forθ updates. However, as highlighted in Remark 1 and illustrated in Figure 8,
+FedLAW achieves the target accuracy with fewerθ-update rounds compared to other methods, owing to the joint optimization of w
+and θ. This flexibility enhances convergence speed, effectively offsetting the additional 20 rounds forw updates and potentially
+reducing the total communication cost in practical settings.
+Finally, we note that the CIFAR-10 dataset requires more θ-update rounds than MNIST due to its higher complexity, which
+necessitates additional training effort to achieve robust convergence across all methods.
+Memory Complexity of Server-Side Weight Update: In our method, the server updates both the global model parameters and the
+aggregation weights. The weight update involves computing the vector
+hk =w k +βαG T
+k ˜Gk+1wk −βf( ˜θk+1)(137)
+52
+
+## PDF page 53
+Preprint
+Algorithm Dataset # of Rounds to Updateθ # of Rounds to Updatew
+FedLAW (ours) MNIST 200 20
+CIFAR10 400 20
+Bulyan MNIST 200 0
+CIFAR10 400 0
+Krum MNIST 200 0
+CIFAR10 400 0
+Trimmed Mean MNIST 200 0
+CIFAR10 400 0
+FedA VG MNIST 200 0
+CIFAR10 400 0
+Table 5: Number of communication rounds for updating θ and w in
+each algorithm.
+where wk ∈R n are the aggregation weights, Gk = [∇ θf1(θk),· · ·,∇ θfn(θk)]∈R d×n, ˜Gk+1 =
+[∇θf1(˜θk+1),· · ·,∇ θfn(˜θk+1)]∈R d×n are gradient matrices, and f( ˜θk+1)∈R n denotes the losses of all clients. The
+vectorh k is then projected onto the sparse unit-capped simplex.
+To analyze the memory requirements for computingh k, we summarize the necessary data stored on the server in Table 6.
+Symbol Shape Purpose Memory Cost
+wk n Aggregation weights O(n)
+Gk d×n Previous round gradients O(dn)
+˜Gk+1 d×n Current round gradients O(dn)
+f( ˜θk+1) n client losses O(n)
+Intermediatez= ˜Gk+1wk d Matrix-vector product scratch O(d)
+Projection buffer n Sparse simplex projection O(n)
+Table 6: Memory components required for computing aggregation weights.
+The dominant memory cost arises from storing the two gradient matrices Gk and ˜Gk+1, each of size O(dn). The other components
+contribute lower-order terms, resulting in an overall memory complexity ofO(dn).
+Note that forming the product GT
+k ˜Gk+1wk naively would require constructing an O(n2) matrix. However, this can be avoided by
+computing it in two steps:
+1. Computez= ˜Gk+1wk with costO(dn).
+2. Then computeG T
+k zwith costO(dn).
+In summary, the memory required for server-side weight updates scales linearly with both the number of model parameters and the
+number of clients. Therefore, the total memory requirement per round isO(dn).
+Computational Complexity of Projection onto the sparse unit capped simplex: According to (10), the projection onto the sparse
+unit-capped simplex involves the following steps:
+• Sparsity enforcement: hλ =P Ls (hk), selecting the top- s elements from hk ∈R n. This step can be performed in
+O(nmin(s,logn))(Kyrillidis et al., 2013).
+53
+
+## PDF page 54
+Preprint
+Attack Type q Frac. Mal.
+MNIST CIFAR-10
+Prec. Rec. F1 Acc. Prec. Rec. F1 Acc.
+Flipping Label
+0.6 0.4 0.990 ± 0.010 0.998 ± 0.006 0.994 ± 0.006 0.995 ± 0.005 0.976 ± 0.055 1.000 0.987 ± 0.029 0.989 ± 0.025
+0.3 0.990 ± 0.022 1.000 0.995 ± 0.011 0.997 ± 0.007 0.971 ± 0.065 1.000 0.984 ± 0.035 0.990 ± 0.023
+0.2 0.963 ± 0.051 1.000 0.980 ± 0.027 0.992 ± 0.011 0.959 ± 0.091 1.000 0.977 ± 0.051 0.990 ± 0.023
+0.1 0.982 ± 0.041 1.000 0.990 ± 0.021 0.998 ± 0.005 0.964 ± 0.101 1.000 0.979 ± 0.059 0.995 ± 0.014
+0.9 0.4 0.921 ± 0.052 0.948 ± 0.072 0.934 ± 0.060 0.946 ± 0.049 0.954 ± 0.048 0.950 ± 0.054 0.952 ± 0.051 0.961 ± 0.041
+0.3 0.963 ± 0.045 0.966 ± 0.047 0.965 ± 0.046 0.979 ± 0.028 0.937 ± 0.058 0.987 ± 0.014 0.960 ± 0.026 0.975 ± 0.017
+0.2 0.970 ± 0.021 0.975 ± 0.025 0.972 ± 0.023 0.989 ± 0.009 0.932 ± 0.073 0.965 ± 0.029 0.947 ± 0.044 0.978 ± 0.019
+0.1 0.972 ± 0.041 1.000 0.986 ± 0.021 0.997 ± 0.005 0.948 ± 0.064 0.939 ± 0.082 0.944 ± 0.073 0.989 ± 0.014
+Inverse Gradient
+0.6 0.4 0.880 ± 0.045 0.874 ± 0.052 0.877 ± 0.049 0.902 ± 0.039 0.956 ± 0.063 0.973 ± 0.061 0.964 ± 0.060 0.971 ± 0.048
+0.3 0.824 ± 0.166 0.823 ± 0.165 0.824 ± 0.165 0.895 ± 0.098 0.975 ± 0.037 1.000 0.987 ± 0.019 0.992 ± 0.012
+0.2 0.913 ± 0.140 0.917 ± 0.138 0.915 ± 0.139 0.965 ± 0.056 0.963 ± 0.082 1.000 0.980 ± 0.045 0.991 ± 0.020
+0.1 0.913 ± 0.194 0.930 ± 0.157 0.921 ± 0.177 0.983 ± 0.039 0.968 ± 0.092 1.000 0.981 ± 0.053 0.996 ± 0.012
+0.9 0.4 0.899 ± 0.072 0.904 ± 0.064 0.902 ± 0.068 0.922 ± 0.054 0.997 ± 0.006 0.997 ± 0.006 0.997 ± 0.006 0.998 ± 0.005
+0.3 0.833 ± 0.071 0.833 ± 0.071 0.833 ± 0.071 0.899 ± 0.043 0.969 ± 0.048 0.997 ± 0.008 0.982 ± 0.029 0.989 ± 0.018
+0.2 0.825 ± 0.071 0.825 ± 0.071 0.825 ± 0.071 0.929 ± 0.029 0.943 ± 0.087 0.985 ± 0.034 0.963 ± 0.061 0.984 ± 0.026
+0.1 0.707 ± 0.033 0.857 ± 0.131 0.774 ± 0.073 0.953 ± 0.008 0.901 ± 0.140 0.990 ± 0.022 0.939 ± 0.088 0.986 ± 0.021
+Backdoor Attack
+0.6 0.4 0.979 ± 0.018 1.000 0.989 ± 0.009 0.991 ± 0.008 0.968 ± 0.068 1.000 0.983 ± 0.037 0.985 ± 0.033
+0.3 0.980 ± 0.030 1.000 0.990 ± 0.015 0.994 ± 0.010 1.000 1.000 1.000 1.000
+0.2 0.970 ± 0.023 1.000 0.985 ± 0.012 0.994 ± 0.005 0.963 ± 0.090 1.000 0.979 ± 0.050 0.991 ± 0.023
+0.1 0.900 ± 0.039 1.000 0.947 ± 0.022 0.989 ± 0.005 1.000 1.000 1.000 1.000
+0.9 0.4 0.997 ± 0.006 1.000 0.998 ± 0.003 0.999 ± 0.003 0.966 ± 0.064 1.000 0.981 ± 0.035 0.984 ± 0.031
+0.3 0.988 ± 0.016 1.000 0.994 ± 0.008 0.996 ± 0.005 0.972 ± 0.061 1.000 0.985 ± 0.033 0.990 ± 0.022
+0.2 0.959 ± 0.035 1.000 0.979 ± 0.018 0.991 ± 0.008 0.968 ± 0.095 1.000 0.981 ± 0.056 0.991 ± 0.027
+0.1 0.915 ± 0.085 1.000 0.954 ± 0.048 0.990 ± 0.011 1.000 1.000 1.000 1.000
+Double Attack
+0.6 0.4 0.874 ± 0.010 0.874 ± 0.010 0.874 ± 0.010 0.899 ± 0.008 0.855 ± 0.093 0.897 ± 0.130 0.875 ± 0.111 0.899 ± 0.088
+0.3 0.825 ± 0.026 0.825 ± 0.026 0.825 ± 0.026 0.896 ± 0.015 0.856 ± 0.042 0.909 ± 0.070 0.881 ± 0.054 0.927 ± 0.032
+0.2 0.807 ± 0.028 0.800 ± 0.025 0.803 ± 0.026 0.921 ± 0.011 0.826 ± 0.029 0.960 ± 0.065 0.887 ± 0.041 0.952 ± 0.017
+0.1 0.696 ± 0.037 0.707 ± 0.027 0.701 ± 0.031 0.940 ± 0.008 0.681 ± 0.015 0.990 ± 0.022 0.807 ± 0.018 0.952 ± 0.005
+0.9 0.4 0.804 ± 0.133 0.810 ± 0.132 0.807 ± 0.132 0.845 ± 0.106 0.848 ± 0.100 0.899 ± 0.141 0.872 ± 0.119 0.897 ± 0.095
+0.3 0.804 ± 0.039 0.804 ± 0.039 0.804 ± 0.039 0.882 ± 0.025 0.848 ± 0.129 0.888 ± 0.162 0.867 ± 0.145 0.920 ± 0.086
+0.2 0.756 ± 0.039 0.750 ± 0.043 0.753 ± 0.041 0.901 ± 0.016 0.776 ± 0.121 0.823 ± 0.164 0.799 ± 0.141 0.918 ± 0.057
+0.1 0.697 ± 0.133 0.697 ± 0.133 0.697 ± 0.133 0.939 ± 0.027 0.764 ± 0.082 0.970 ± 0.045 0.852 ± 0.055 0.966 ± 0.015
+Table 7: Precision, recall, F1 score, and accuracy of FEDLAW under different attack types, values of q, and fractions of
+malicious clients on MNIST and CIFAR-10. Results are reported as the mean ± standard deviation over 5 independent
+runs.
+•Support selection:S ∗ =supp(h λ), identifying the indices of the top-selements, which requiresO(n)time.
+• Unit-capped simplex projection: wk+1 S∗ =P ∆+
+t
+(hλS∗ ),w k+1(S∗)∁ = 0 . This projection onto the unit-capped
+simplex has a computational complexity ofO(s 2)(Wang & Lu, 2015).
+The total complexity of the projection step isO(nmin(s,logn) +s 2).
+54

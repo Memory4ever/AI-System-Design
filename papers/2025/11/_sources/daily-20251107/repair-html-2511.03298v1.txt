@@ -1,0 +1,789 @@
+0001 KScaNN: Scalable Approximate Nearest Neighbor Search on Kunpeng Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 I Introduction
+
+0008 II Preliminaries and Background
+
+0009 II-A Notations
+
+0010 II-B Inverted File index
+
+0011 II-C Product Quantization
+
+0012 II-D Asymmetric Distance Computation
+
+0013 II-E SIMD-based PQ Optimization
+
+0014 II-F Kunpeng Hardware Specifications
+
+0015 III Motivation
+
+0016 III-A Inefficient Latency-Accuracy Trade-offs with Static Configurations
+
+0017 III-B Inefficiency of Probing Non-Essential Clusters
+
+0018 III-C Computational Cost of Exhaustive Search within Clusters
+
+0019 III-D The Necessity of Hardware-Specific Optimizations
+
+0020 III-E Opportunities for Dimensionality reduction
+
+0021 IV The KScaNN Algorithm
+
+0022 IV-A The Algorithm Pipeline
+
+0023 IV-B ML-based Performance Optimization
+
+0024 IV-B1 Adaptive Prediction of Probing Count
+
+0025 IV-B2 Dynamic Prediction of Re-ranking Candidate Size
+
+0026 IV-B3 Predictive Pruning of Non-Essential Clusters
+
+0027 IV-C Statistical Feature-Based Dimensionality Reduction
+
+0028 IV-D Hybrid Search with Intra-Cluster Graph Indexing
+
+0029 IV-E SIMD Kernel Optimizations for ARM Architectures
+
+0030 IV-E1 NEON-based 2-LUT Processing
+
+0031 IV-E2 Neon-based 4 LUTs processing
+
+0032 IV-E3 SVE-based 4-LUT Processing
+
+0033 IV-E4 SVE-based nearest neighbors pool enhancing
+
+0034 IV-F Additional Algorithmic Refinements
+
+0035 IV-F1 Use of Non-Normalized Centroids for PQ Residuals
+
+0036 IV-F2 Other Refinements
+
+0037 V Experiments
+
+0038 V-A Experimental Settings
+
+0039 V-B Datasets
+
+0040 V-C Baseline Algorithms
+
+0041 V-D Evaluation Metrics
+
+0042 V-E Overall Performance Comparison (RQ1)
+
+0043 V-F Ablation Study (RQ2)
+
+0044 VI Discussion and Future Work
+
+0045 VI-A The Challenge of Effective Pruning on Modern Hardware
+
+0046 VI-B Future Work
+
+0047 VII Conclusion
+
+0048 References
+
+0049 VIII Appendix
+
+0050 VIII-A Direction-Based Data Filtration
+
+0051 VIII-B Strips-Based Data Filtration
+
+0052 VIII-C Data Filtration Based on Convex Hulls
+
+0053 VIII-D Data Filtration Based on the Triangle Inequality
+
+0054 License: CC BY 4.0 arXiv:2511.03298v1 [cs.IR] 05 Nov 2025
+
+0055 KScaNN: Scalable Approximate Nearest Neighbor Search on KunpengThanks: †Oleg Senkevich and Siyang Xu contributed equally to this work.Thanks: #Corresponding author: Zijian Li (lizijian8@huawei.com).
+
+0056 Oleg Senkevich1† Siyang Xu1† Tianyi Jiang1 Alexander Radionov1 Jan Tabaszewski1 Dmitriy Malyshev2 Zijian Li1# Daihao Xue1 Licheng Yu1 Weidi Zeng1 Meiling Wang1 Xin Yao1 Siyu Huang1 Gleb Neshchetkin1 Qiuling Pan1 Yaoyao Fu1 Affiliation: 1Huawei Technologies Ltd 2Higher School of Economics Affiliation: Abstract
+
+0057 Approximate Nearest Neighbor Search (ANNS) is a cornerstone algorithm for information retrieval, recommendation systems, and machine learning applications. While x86-based architectures have historically dominated this domain, the increasing adoption of ARM-based servers in industry presents a critical need for ANNS solutions optimized on ARM architectures. A naïve port of existing x86 ANNS algorithms to ARM platforms results in a substantial performance deficit, failing to leverage the unique capabilities of the underlying hardware. To address this challenge, we introduce KScaNN, a novel ANNS algorithm co-designed for the Kunpeng 920 ARM architecture. KScaNN embodies a holistic approach that synergizes sophisticated, data-aware algorithmic refinements with carefully-designed hardware-specific optimizations. Its core contributions include: 1) novel algorithmic techniques, including a hybrid intra-cluster search strategy and an improved PQ residual calculation method, which optimize the search process at a higher level; 2) an ML-driven adaptive search module that provides adaptive, per-query tuning of search parameters, eliminating the inefficiencies of static configurations; and 3) highly-optimized SIMD kernels for ARM that maximize hardware utilization for the critical distance computation workloads. The experimental results demonstrate that KScaNN not only closes the performance gap but establishes a new standard, achieving up to a 1.63x speedup over the fastest x86-based solution. This work provides a definitive blueprint for achieving leadership-class performance for vector search on modern ARM architectures and underscores the paradigm-shifting potential of hardware-software co-design.
+
+0058 Index Terms: vector retrieval, ARM architecture, approximate nearest neighbor search
+
+0059 I Introduction
+
+0060 Nearest Neighbor Search (NNS), the task of retrieving the most similar vectors to a given query from a large dataset, is a cornerstone of modern data science. It forms a fundamental building block for a diverse range of applications, from information retrieval [1, 2] and recommendation systems [4] to image processing [3].
+
+0061 Formally, the [TEX: k] kk-Nearest Neighbors ( [TEX: k] kk-NN) problem aims to identify the [TEX: k] kk points in a dataset [TEX: X\subset\mathbb{R}^{d}] X⊂ℝdX\subset\mathbb{R}^{d} that are closest to a query vector [TEX: q\in\mathbb{R}^{d}] q∈ℝdq\in\mathbb{R}^{d} under a given distance metric. However, the prohibitive computational cost of performing an exact search in high-dimensional spaces has driven a significant shift towards Approximate NNS (ANNS) [5, 6, 7, 8, 9]. ANNS algorithms trade a small, often negligible, reduction in accuracy for substantial gains in search speed and scalability by leveraging specialized indexing structures.
+
+0062 ANNS is pivotal in contemporary systems where semantic similarity is key. Complex data objects—such as text, images, or videos—are transformed into high-dimensional vector embeddings [10, 11, 12]. An ANNS algorithm then performs a similarity search to find the top- [TEX: k] kk most relevant items. For instance, modern search engines employ this technique to represent both queries and documents as vectors, enabling a semantic search that far surpasses traditional keyword matching.
+
+0063 Existing ANNS algorithms can be broadly categorized into four main families: Hashing-based, graph-based, tree-based, and partition-based methods. Hashing-based algorithms [5, 6] utilize hash functions to map high-dimensional data points to lower-dimensional hash codes, partitioning the data space into buckets to accelerate search. Graph-based algorithms [7, 8] construct a proximity graph on the dataset, where nodes represent data points and edges signify similarity. The search is then performed by traversing this graph. Tree-based algorithms, such as the KD-tree [13], recursively partition the data space, organizing it into a tree structure that queries can traverse to efficiently locate nearest neighbors. Partition-based algorithms divide the dataset into a predefined number of disjoint clusters and restrict the search to the most relevant clusters for a given query.
+
+0064 Fig. 1: The pipeline of KScaNN algorithm
+
+0065 In this work, we focus on partition-based methods, specifically the state-of-the-art Scalable Nearest Neighbors (ScaNN) algorithm from Google [14, 9]. While ScaNN delivers exceptional performance on x86 platforms through assembly-optimized code for SSE4 and AVX2/AVX512 extensions and the Google Highway library [15] for portability, our analysis reveals a significant performance degradation when running on modern ARM-based CPUs like the Huawei Kunpeng 920. This gap stems from architectural differences and a lack of platform-specific optimizations. To bridge this gap, we introduce KScaNN (Kunpeng ScaNN), a highly optimized ANNS algorithm that adapts and enhances ScaNN through a synergistic combination of algorithmic innovations and low-level engineering tailored for the Kunpeng architecture.
+
+0066 We chose ScaNN as our foundation due to its state-of-the-art performance, as demonstrated in leading benchmarks [16] and its deployment in large-scale, time-sensitive services at Google. KScaNN builds upon ScaNN’s core pipeline, which is illustrated in Figure 1. During indexing, data points are partitioned into clusters and then compressed using vector quantization. At search time, a subset of candidate neighbors is rapidly identified from the compressed data and then re-ranked using their exact distances to yield the final top- [TEX: k] kk results.
+
+0067 Our optimizations are specifically developed for the Kunpeng 920 CPU, a high-performance, ARM-based server processor manufactured using a 7nm process [20, 21]. Despite its impressive specifications, its Reduced Instruction Set Computing (RISC) design presents different optimization challenges compared to the Complex Instruction Set Computing (CISC) design of x86 architectures. This necessitates tailored, low-level optimizations to unlock the hardware’s full potential, which is a central focus of our work.
+
+0068 In summary, KScaNN is a holistic solution that combines algorithmic and hardware-aware engineering to deliver high-performance ANNS on the Kunpeng platform. Our primary contributions are as follows:
+
+0069 •
+
+0070 Automated Parameter Optimization: We introduce machine learning models to dynamically predict optimal search parameters, such as the number of clusters to probe and the number of candidates for re-ranking, on a per-query basis.
+
+0071 •
+
+0072 Advanced Algorithmic Optimizations: We propose several algorithmic enhancements, including a predictive model to remove empty clusters, a statistical feature-based dimensionality reduction, and a novel hybrid search strategy that integrates graph-based indexing within partition leaves.
+
+0073 •
+
+0074 Hardware-Specific Kernel Optimizations: We have developed highly optimized computational kernels for Product Quantization distance calculations, using the ARM Neon and SVE SIMD instruction sets to maximize hardware utilization.
+
+0075 •
+
+0076 Comprehensive Empirical Evaluation: We conduct extensive benchmarks on large-scale public datasets, demonstrating that KScaNN achieves superior throughput and accuracy, compared to state-of-the-art ANNS algorithms.
+
+0077 II Preliminaries and Background
+
+0078 II-A Notations
+
+0079 The key notations used in this paper are summarized in Table I.
+
+0080 TABLE I: Summary of Notations
+
+0081 Notation Definition
+
+0082 [TEX: X] XX A dataset of vectors
+
+0083 [TEX: x,y,x_{i},\dots] x,y,xi,…x,y,x_{i},\dots Data vectors in [TEX: X] XX
+
+0084 [TEX: x^{j}] xjx^{j} The [TEX: j] jj-th subvector of [TEX: x] xx
+
+0085 [TEX: n] nn The number of vectors in [TEX: X] XX
+
+0086 [TEX: d] dd The dimension of the vector space
+
+0087 [TEX: \mathbb{R}^{d}] ℝd\mathbb{R}^{d} A [TEX: d] dd-dimensional real vector space
+
+0088 [TEX: d(x,y)] d⁡(x,y)d(x,y) The distance between vectors [TEX: x] xx and [TEX: y] yy
+
+0089 [TEX: \|x\|] ‖x‖\|x\| The norm of a vector [TEX: x] xx
+
+0090 [TEX: q] qq A query vector
+
+0091 [TEX: k] kk The number of nearest neighbors to retrieve
+
+0092 [TEX: reorder] r​e​o​r​d​e​rreorder The number of candidates for the re-ranking stage
+
+0093 [TEX: L] LL The number of clusters in an IVF index
+
+0094 [TEX: d^{\prime}] d′d^{\prime} The dimension of PQ subspaces
+
+0095 [TEX: m] mm The number of PQ subspaces ( [TEX: m=d/d^{\prime}] m=d/d′m=d/d^{\prime})
+
+0096 [TEX: K] KK The number of centroids in a [TEX: K] KK-means clustering
+
+0097 [TEX: C] CC A cluster of vectors from [TEX: X] XX
+
+0098 [TEX: c] cc The centroid of a cluster [TEX: C] CC
+
+0099 [TEX: O] OO The origin of the vector space
+
+0100 [TEX: nprob] n​p​r​o​bnprob The number of clusters to probe during a search
+
+0101 [TEX: efs] e​f​sefs The memory pool size for a graph-based search
+
+0102 [TEX: X_{PQ}] XP​QX_{PQ} A dataset, quantized with PQ
+
+0103 [TEX: |Y|] |Y||Y| The cardinality of a set [TEX: Y] YY
+
+0104 [TEX: V,E] V,EV,E The sets of vertices and edges in a graph
+
+0105 II-B Inverted File index
+
+0106 Inverted File (IVF) is an index for vector retrieval, which divides the data vectors into several partitions, and only scans a few partitions during the search. The vectors are usually partitioned by the [TEX: K] KK-means algorithm, which divides a dataset into [TEX: K] KK distinct clusters with the objective of minimizing the intra-cluster variance. Formally, given a dataset [TEX: \{p_{i}\}_{i=1,2,...,n}] {pi}i=1,2,…,n\{p_{i}\}_{i=1,2,...,n}, where each [TEX: p_{i}\in\mathbb{R}^{d}] pi∈ℝdp_{i}\in\mathbb{R}^{d}, the algorithm seeks to find a set of centroids [TEX: \{c_{1},c_{2},...,c_{K}\}] {c1,c2,…,cK}\{c_{1},c_{2},...,c_{K}\} that minimizes the objective function:
+
+0107 [TEX: \sum_{i=1}^{n}\sum_{j=1}^{K}\mathbb{I}_{ij}\|p_{i}-c_{j}\|^{2},] ∑i=1n∑j=1K𝕀i​j​‖pi−cj‖2,\sum_{i=1}^{n}\sum_{j=1}^{K}\mathbb{I}_{ij}\|p_{i}-c_{j}\|^{2}, (1)
+
+0108 where [TEX: \mathbb{I}_{ij}=1] 𝕀i​j=1\mathbb{I}_{ij}=1, if point [TEX: p_{i}] pip_{i} is assigned to the [TEX: j] jj-th cluster, and [TEX: \mathbb{I}_{ij}=0] 𝕀i​j=0\mathbb{I}_{ij}=0, otherwise. The term [TEX: \|p_{i}-c_{j}\|^{2}] ‖pi−cj‖2\|p_{i}-c_{j}\|^{2} denotes the squared Euclidean distance between point [TEX: p_{i}] pip_{i} and centroid [TEX: c_{j}] cjc_{j}.
+
+0109 II-C Product Quantization
+
+0110 Product Quantization (PQ) is a vector quantization technique, designed to efficiently approximate distances between vectors, thus mitigating the computational burden of exact distance calculations.
+
+0111 The PQ algorithm first partitions a [TEX: d] dd-dimensional vector into [TEX: m] mm disjoint sub-vectors, each of the dimension [TEX: d^{\prime}=\frac{d}{m}] d′=dmd^{\prime}=\frac{d}{m}. For each of the [TEX: m] mm subspaces, a separate codebook [TEX: \mathcal{C}^{j}=\{c_{1}^{j},c_{2}^{j},...,c_{K}^{j}\}] 𝒞j={c1j,c2j,…,cKj}\mathcal{C}^{j}=\{c_{1}^{j},c_{2}^{j},...,c_{K}^{j}\}, where [TEX: c_{i}^{j}\in\mathbb{R}^{d^{\prime}}] cij∈ℝd′c_{i}^{j}\in\mathbb{R}^{d^{\prime}}, is learned, using the [TEX: K] KK-means algorithm. The training data for the [TEX: j] jj-th codebook consists of all [TEX: d^{\prime}] d′d^{\prime}-dimensional sub-vectors, corresponding to the [TEX: j] jj-th segment of the original dataset vectors.
+
+0112 Subsequently, these learned codebooks are used to quantize the entire dataset. Each sub-vector is replaced by the index of its nearest centroid within the corresponding codebook, yielding a compact code-based representation of the original high-dimensional vectors.
+
+0113 II-D Asymmetric Distance Computation
+
+0114 During the search phase, when a query vector [TEX: q] qq is provided, lookup tables (LUTs) are utilized to efficiently compute an approximate distance to a database vector [TEX: x] xx:
+
+0115 [TEX: d(q,x)\approx\sum_{j=1}^{m}d(q^{j},c_{x}^{j}),] d⁡(q,x)≈∑j=1md⁡(qj,cxj),d(q,x)\approx\sum_{j=1}^{m}d(q^{j},c_{x}^{j}), (2)
+
+0116 where [TEX: q^{j}] qjq^{j} is the [TEX: j] jj-th sub-vector of the query and [TEX: c_{x}^{j}] cxjc_{x}^{j} is the centroid, assigned to the corresponding sub-vector [TEX: x^{j}] xjx^{j}. Since each subspace contains a finite number of centroids (= [TEX: K] KK), the distances [TEX: d(q^{j},c_{i}^{j})] d⁡(qj,cij)d(q^{j},c_{i}^{j}), for all [TEX: j\in\{1,\dots,m\}] j∈{1,…,m}j\in\{1,\dots,m\} and [TEX: i\in\{1,\dots,K\}] i∈{1,…,K}i\in\{1,\dots,K\}, can be pre-computed. These values are stored in LUTs, allowing the approximate distance [TEX: d(q,x)] d⁡(q,x)d(q,x) to be calculated via this summation, thus avoiding costly direct distance computations.
+
+0117 The [TEX: j] jj-th LUT contains [TEX: K] KK values, representing the distances (or the squared distances for the Euclidean space) between the [TEX: j] jj-th sub-vector of the query and each of the [TEX: K] KK centroids in the [TEX: j] jj-th subspace codebook.
+
+0118 II-E SIMD-based PQ Optimization
+
+0119 Although LUTs substantially reduce the cost of a distance computation, compared to the direct evaluation, their performance can be further enhanced by leveraging the Single Instruction, Multiple Data (SIMD) capabilities [19, 22]. This optimization involves storing the LUTs in wide SIMD registers and performing lookups, using the SIMD shuffle instructions, which circumvents expensive RAM accesses and improves computational throughput.
+
+0120 For example, if distances in the LUTs are represented as 8-bit unsigned integers and the codebook size per subspace is [TEX: K=16] K=16K=16, then each LUT requires [TEX: 16\times 8=128] 16×8=12816\times 8=128 bits. A 256-bit SIMD register can therefore hold two such LUTs, enabling two lookup operations to be performed in a single instruction. On Kunpeng processors, which feature 128-bit SIMD registers, we adopt the technique, proposed in [19], of concatenating two 128-bit registers to emulate a 256-bit register, achieving a similar degree of acceleration. The use of wider SIMD registers directly translates into higher throughput in asymmetric distance computation.
+
+0121 II-F Kunpeng Hardware Specifications
+
+0122 The Kunpeng 920 is a leading-edge ARM-based server CPU, developed by Huawei. Manufactured on an advanced 7nm process, it integrates up to 80 cores and operates at frequencies up to 2.9 GHz. Key specifications are provided in Table II for a comparison with contemporary x86 CPUs.
+
+0123 TABLE II: Hardware specifications for Huawei Kunpeng 920 CPU and representative x86 CPUs
+
+0124 Specification Intel 8558P AMD 9654 Kunpeng 920
+
+0125 Cores 48 96 80
+
+0126 Threads 96 192 160
+
+0127 Frequency 2.7 GHz 2.4 GHz 2.9 GHz
+
+0128 III Motivation
+
+0129 III-A Inefficient Latency-Accuracy Trade-offs with Static Configurations
+
+0130 Achieving high recall in ANNS often requires retrieving nearly all true nearest neighbors. However, due to the nature of clustering algorithms and the unstructured distribution of data, many points lie near cluster boundaries. These boundary points can be nearest neighbors to queries located in adjacent clusters, necessitating that the search process examines a sufficient number of clusters to ensure high recall.
+
+0131 The optimal number of clusters to search, i.e., nprob, is not uniform across all queries; different queries exhibit varying locality and thus require different search scopes. While a small fraction of hard queries may require a large nprob to achieve high recall, applying a fixed, conservative setting to all queries leads to substantial computational waste on the majority of easy queries, as illustrated in Figure 2. This static approach creates a suboptimal trade-off between latency and accuracy.
+
+0132 Fig. 2: Proportion of queries with 10 NN found for recall 0.99 for SIFT1M dataset.
+
+0133 III-B Inefficiency of Probing Non-Essential Clusters
+
+0134 A core inefficiency in partition-based search is that the selection of clusters to probe is based on centroid proximity, a heuristic that does not guarantee the presence of true nearest neighbors. In practice, searching million-scale datasets often requires probing hundreds of leaf clusters, yet many of these selected clusters contribute no relevant points to the final result set. This phenomenon is illustrated in Figure 3 for the GLOVE-100 dataset, where for a sample query and an nprob of 119, the vast majority of probed clusters contain none of the top-100 nearest neighbors. This highlights the inefficiency of a search strategy that relies solely on centroid distance.
+
+0135 Fig. 3: Distribution of the top-100 nearest neighbors across the most proximate leaf clusters for a sample query on the GLOVE-100 dataset. Each column represents a cluster, revealing that most probed clusters are non-contributory.
+
+0136 III-C Computational Cost of Exhaustive Search within Clusters
+
+0137 Once relevant clusters are identified, the default strategy in many partition-based methods is to perform an exhaustive, brute-force scan by calculating the distance from the query to every point within those clusters. As a single cluster can contain hundreds to thousands of data points, this approach is computationally prohibitive. Data filtering and intra-cluster indexing are therefore essential to accelerate this process. For instance, in the graph-based ANNS method KBest [23] on the SIFT-1M dataset, the average number of distance computations is approximately 3,000 per query, i.e., a mere 0.3% of the one million calculations required by a brute-force scan of the entire dataset. This stark contrast highlights a significant optimization gap and the potential for substantial performance gains by avoiding exhaustive intra-cluster scans.
+
+0138 III-D The Necessity of Hardware-Specific Optimizations
+
+0139 SIMD (Single Instruction, Multiple Data) is a class of parallel computing architectures that enables a single instruction to perform the same operation on multiple data points simultaneously. Modern CPUs feature dedicated SIMD units and wide vector registers (e.g., 128-bit or 256-bit) that can hold multiple data elements. By executing vector instructions, a CPU can achieve significant performance boosts for data-parallel tasks such as the distance calculations central to ANNS. This form of parallelism is achieved within a single core, avoiding the synchronization overhead associated with multi-core threading. To maximize performance, it is imperative to design and implement algorithms that are SIMD-aware and can fully utilize the vector processing capabilities available on the target hardware.
+
+0140 III-E Opportunities for Dimensionality reduction
+
+0141 The time cost of a single distance computation between two vectors is proportional to the vector dimensionality. In many ANNS applications, distance computations can account for over 90% of the total query time. Consequently, any technique that can reduce vector dimensionality without a significant degradation of search quality can yield substantial performance improvements. While standard methods like Principal Component Analysis (PCA) are effective, they often introduce computational overhead at query time, as the query vector must also be projected into the lower-dimensional space. This motivates the exploration of specialized, low-cost dimensionality reduction techniques tailored to the properties of specific datasets.
+
+0142 IV The KScaNN Algorithm
+
+0143 IV-A The Algorithm Pipeline
+
+0144 KScaNN is structured into two primary stages: index construction and search. The index construction stage processes a raw dataset to produce a specialized index structure, which the search stage then utilizes to efficiently retrieve the approximate [TEX: k] kk-nearest neighbors for a given query vector.
+
+0145 During index construction, KScaNN first partitions the dataset using an Inverted File (IVF) structure and applies Product Quantization (PQ) to the vectors within each partition. The quantized data is then reorganized into memory-aligned blocks, optimized for SIMD-based distance computation. Concurrently, a suite of machine learning models is trained to facilitate run-time optimizations during the search phase.
+
+0146 The search stage commences with the computation of a Lookup Table (LUT) containing the asymmetric distances from the query vector to all PQ codebook centroids. An initial set of candidate leaf clusters is identified based on proximity to the query. This set is then refined by an ML model that predicts a more appropriate, often smaller, number of clusters to probe (nprob). A second ML model dynamically tunes the number of candidates to retrieve for the final re-ranking stage (reorder).
+
+0147 The search then proceeds through the refined set of leaf clusters. Before processing each leaf, an optional binary classification model can be invoked to predict whether the cluster is likely to contain any nearest neighbors, allowing irrelevant clusters to be pruned. Within each leaf, KScaNN employs a hybrid search strategy: a graph-based index is used for an initial fast scan, which can transition to a brute-force search if a sufficient number of promising candidates are found. All distance computations are executed using our highly optimized SIMD kernels. Finally, the exact distances are computed for the retrieved reorder candidates, and the top- [TEX: k] kk results are returned. This process is formally described in Algorithms 1, 2, and 3.
+
+0148 Algorithm 1 KScaNN Index Construction 0: Dataset [TEX: X] XX, neighbors [TEX: k] kk, IVF clusters [TEX: L] LL, PQ centroids [TEX: K] KK, PQ subspace dimension [TEX: d^{\prime}] d′d^{\prime} 0: Index [TEX: I] II 1: if component filtration is enabled then 2: [TEX: X_{init}\leftarrow X] Xi​n​i​t←XX_{init}\leftarrow X 3: [TEX: X\leftarrow\text{FilterComponents}(X)] X←FilterComponents​(X)X\leftarrow\text{FilterComponents}(X) 4: end if 5: [TEX: \mathcal{C}\leftarrow\text{KMeans}(X,L)] 𝒞←KMeans​(X,L)\mathcal{C}\leftarrow\text{KMeans}(X,L) {IVF Clustering} 6: [TEX: \mathcal{PQ}\leftarrow\emptyset] 𝒫​𝒬←∅\mathcal{PQ}\leftarrow\emptyset 7: for each subspace [TEX: S] SS do 8: [TEX: \mathcal{PQ}\leftarrow\mathcal{PQ}\cup\text{KMeans}(S,K)] 𝒫​𝒬←𝒫​𝒬∪KMeans​(S,K)\mathcal{PQ}\leftarrow\mathcal{PQ}\cup\text{KMeans}(S,K) {PQ Codebooks} 9: end for 10: [TEX: X_{PQ}\leftarrow\text{Quantize}(X,\mathcal{PQ})] XP​Q←Quantize​(X,𝒫​𝒬)X_{PQ}\leftarrow\text{Quantize}(X,\mathcal{PQ}) 11: [TEX: \mathcal{B}\leftarrow\emptyset] ℬ←∅\mathcal{B}\leftarrow\emptyset {SIMD Data Blocks} 12: for each cluster [TEX: C\in\mathcal{C}] C∈𝒞C\in\mathcal{C} do 13: [TEX: \mathcal{B}\leftarrow\mathcal{B}\cup\text{BuildBlocks}(X_{PQ},C)] ℬ←ℬ∪BuildBlocks​(XP​Q,C)\mathcal{B}\leftarrow\mathcal{B}\cup\text{BuildBlocks}(X_{PQ},C) 14: end for 15: [TEX: \mathcal{G}\leftarrow\emptyset] 𝒢←∅\mathcal{G}\leftarrow\emptyset {Intra-Cluster Graphs} 16: for each cluster [TEX: C\in\mathcal{C}] C∈𝒞C\in\mathcal{C} do 17: [TEX: \mathcal{G}\leftarrow\mathcal{G}\cup\text{BuildGraph}(X,C)] 𝒢←𝒢∪BuildGraph​(X,C)\mathcal{G}\leftarrow\mathcal{G}\cup\text{BuildGraph}(X,C) 18: end for 19: [TEX: f_{\text{nprob}}\leftarrow\text{TrainNprobPredictor}()] fnprob←TrainNprobPredictor​()f_{\text{nprob}}\leftarrow\text{TrainNprobPredictor}() 20: [TEX: f_{\text{reorder}}\leftarrow\text{TrainReorderPredictor}()] freorder←TrainReorderPredictor​()f_{\text{reorder}}\leftarrow\text{TrainReorderPredictor}() 21: [TEX: f_{\text{prune}}\leftarrow\text{TrainClusterPruningPredictor}()] fprune←TrainClusterPruningPredictor​()f_{\text{prune}}\leftarrow\text{TrainClusterPruningPredictor}() 22: [TEX: I\leftarrow\{X,(X_{init}),\mathcal{C},\mathcal{PQ},X_{PQ},\mathcal{B},\mathcal{G},f_{\text{nprob}},f_{\text{reorder}},f_{\text{prune}}\}] I←{X,(Xi​n​i​t),𝒞,𝒫​𝒬,XP​Q,ℬ,𝒢,fnprob,freorder,fprune}I\leftarrow\{X,(X_{init}),\mathcal{C},\mathcal{PQ},X_{PQ},\mathcal{B},\mathcal{G},f_{\text{nprob}},f_{\text{reorder}},f_{\text{prune}}\} 23: return Index [TEX: I] II
+
+0149 Algorithm 2 KScaNN Search Procedure 0: Query [TEX: q] qq, index [TEX: I] II, parameters [TEX: k,nprob_{init},reorder_{init}] k,n​p​r​o​bi​n​i​t,r​e​o​r​d​e​ri​n​i​tk,nprob_{init},reorder_{init} 0: Top- [TEX: k] kk approximate nearest neighbors 1: [TEX: q_{init}\leftarrow q] qi​n​i​t←qq_{init}\leftarrow q 2: if component filtration was used for [TEX: I] II then 3: [TEX: q\leftarrow\text{FilterComponents}(q)] q←FilterComponents​(q)q\leftarrow\text{FilterComponents}(q) 4: end if 5: [TEX: LUT\leftarrow\text{ComputeLUT}(q,I.\mathcal{PQ})] LUT←ComputeLUT(q,I.𝒫𝒬)LUT\leftarrow\text{ComputeLUT}(q,I.\mathcal{PQ}) 6: [TEX: C_{initial}\leftarrow\text{TopNClusters}(q,I.\mathcal{C},nprob_{init})] Ci​n​i​t​i​a​l←TopNClusters(q,I.𝒞,nprobi​n​i​t)C_{initial}\leftarrow\text{TopNClusters}(q,I.\mathcal{C},nprob_{init}) 7: [TEX: nprob\leftarrow I.f_{\text{nprob}}(q,C_{initial})] n​p​r​o​b←I.fnprob​(q,Ci​n​i​t​i​a​l)nprob\leftarrow I.f_{\text{nprob}}(q,C_{initial}) 8: [TEX: reorder\leftarrow I.f_{\text{reorder}}(q,nprob,reorder_{init})] r​e​o​r​d​e​r←I.freorder​(q,n​p​r​o​b,r​e​o​r​d​e​ri​n​i​t)reorder\leftarrow I.f_{\text{reorder}}(q,nprob,reorder_{init}) 9: [TEX: C_{adj}\leftarrow\text{TopNClusters}(q,I.\mathcal{C},nprob)] Ca​d​j←TopNClusters(q,I.𝒞,nprob)C_{adj}\leftarrow\text{TopNClusters}(q,I.\mathcal{C},nprob) 10: [TEX: R\leftarrow\emptyset] R←∅R\leftarrow\emptyset 11: for each cluster [TEX: C_{j}\in C_{adj}] Cj∈Ca​d​jC_{j}\in C_{adj} do 12: if [TEX: I.f_{\text{prune}}(q,C_{j})>\theta] I.fprune​(q,Cj)>θI.f_{\text{prune}}(q,C_{j})>\theta then 13: [TEX: R\leftarrow\text{SearchInCluster}(R,I,q,C_{j},LUT,reorder)] R←SearchInCluster​(R,I,q,Cj,L​U​T,r​e​o​r​d​e​r)R\leftarrow\text{SearchInCluster}(R,I,q,C_{j},LUT,reorder) 14: end if 15: end for 16: Re-rank candidates in [TEX: R] RR, using the exact distances with [TEX: q_{init}] qi​n​i​tq_{init} 17: return Top- [TEX: k] kk approximate nearest neighbors from [TEX: R] RR
+
+0150 Algorithm 3 SearchInCluster Procedure 0: Query [TEX: q] qq, candidate pool [TEX: R] RR, index [TEX: I] II, cluster [TEX: C] CC, LUT, [TEX: reorder] r​e​o​r​d​e​rreorder 0: Updated candidate pool [TEX: R] RR 1: if a graph index for [TEX: C] CC exists and is selected by a policy then 2: [TEX: R_{graph}\leftarrow\text{GraphSearch}(q,C,I,LUT)] Rg​r​a​p​h←GraphSearch​(q,C,I,L​U​T)R_{graph}\leftarrow\text{GraphSearch}(q,C,I,LUT) 3: [TEX: R\leftarrow R\cup R_{graph}] R←R∪Rg​r​a​p​hR\leftarrow R\cup R_{graph} 4: else 5: for each data block [TEX: b] bb for [TEX: C] CC in [TEX: I.\mathcal{B}] I.ℬI.\mathcal{B} do 6: [TEX: D\leftarrow\text{CalculatePQDistancesSIMD}(LUT,b)] D←CalculatePQDistancesSIMD​(L​U​T,b)D\leftarrow\text{CalculatePQDistancesSIMD}(LUT,b) 7: [TEX: R\leftarrow\text{UpdateNNPoolSIMD}(R,D,reorder)] R←UpdateNNPoolSIMD​(R,D,r​e​o​r​d​e​r)R\leftarrow\text{UpdateNNPoolSIMD}(R,D,reorder) 8: end for 9: end if 10: return [TEX: R] RR
+
+0151 IV-B ML-based Performance Optimization
+
+0152 IV-B1 Adaptive Prediction of Probing Count
+
+0153 As motivated in Section III-A, a static nprob value results in an inefficient latency-accuracy trade-off. To address this, we introduce a predictive model to dynamically determine the optimal number of clusters to probe for each query. We engineered a set of lightweight features, summarized in Table III, that capture relevant query and cluster characteristics.
+
+0154 TABLE III: Features used for [TEX: nprob] n​p​r​o​bnprob Prediction
+
+0155 Feature Description Type Importance Cost
+
+0156 Query Vector The raw query vector components Query Index Low Low
+
+0157 Centroid Distances The distances from a query to the nearest centroids Query Search High Low
+
+0158 Cluster Sizes The cardinality of the nearest clusters Cluster Index Medium Low
+
+0159 Cluster Radius The maximum intra-cluster distances from centroids Cluster Index Low Medium
+
+0160 Bayesian Scores The pre-computed scores, indicating a cluster quality Cluster Search Low Medium
+
+0161 Intermediate Distances The distances of candidates, found in early stages Search Results High High
+
+0162 We employ a gradient boosting decision tree model [25, 24], trained to classify queries as easy or hard. The model’s probabilistic output is then used to interpolate between a minimum ( [TEX: nprob_{\min}] n​p​r​o​bminnprob_{\min}) and maximum ( [TEX: nprob_{\max}] n​p​r​o​bmaxnprob_{\max}) number of clusters, allowing for a query-adaptive search scope defined as:
+
+0163 [TEX: \displaystyle nprob=\min(nprob_{\max},nprob_{\min}] n​p​r​o​b=min⁡(n​p​r​o​bmax,n​p​r​o​bminCLOSE\displaystyle nprob=\min(nprob_{\max},nprob_{\min} (3)
+
+0164 [TEX: \displaystyle+\Delta_{nprob}\cdot\text{ReLU}(p-p_{0})(p+p_{1})),] +Δn​p​r​o​b⋅ReLU(p−p0)(p+p1)),\displaystyle+\Delta_{nprob}\cdot\text{ReLU}(p-p_{0})(p+p_{1})),
+
+0165 where [TEX: \Delta_{nprob}=nprob_{\max}-nprob_{\min}] Δn​p​r​o​b=n​p​r​o​bmax−n​p​r​o​bmin\Delta_{nprob}=nprob_{\max}-nprob_{\min}, [TEX: p] pp is the model’s output probability, and [TEX: p_{0},p_{1}] p0,p1p_{0},p_{1} are tunable hyper-parameters.
+
+0166 IV-B2 Dynamic Prediction of Re-ranking Candidate Size
+
+0167 A similar ML-based approach is applied to dynamically predict the optimal number of candidates, reorder, required for the final re-ranking stage. Using the same features and model architecture, we adjust the candidate pool size based on query difficulty, thereby avoiding the over-fetching of candidates for simple queries while ensuring a sufficient number for complex ones to maintain high recall. The formula for adjusting reorder is analogous to that for nprob.
+
+0168 IV-B3 Predictive Pruning of Non-Essential Clusters
+
+0169 To further reduce unnecessary computations, we introduce a binary classification model to predict whether a selected leaf cluster is likely to contain any true nearest neighbors. This allows us to prune clusters that are proximate by centroid distance but are unlikely to contribute to the final result set. The model uses a rich set of features designed to capture the geometric and statistical properties of each cluster relative to the query, as detailed in Table IV. These features include relative distances, cluster sizes, skewness (measured by inner products with principal components), and outlier statistics, which help identify clusters that, despite being far by centroid, may contain relevant outliers (Figure 4).
+
+0170 TABLE IV: Features for Predictive Cluster Pruning
+
+0171 Feature Description
+
+0172 [TEX: d(q,c)] d⁡(q,c)d(q,c) The absolute distance from a query to a centroid
+
+0173 relative distances [TEX: d(q,c)] d⁡(q,c)d(q,c) normalized by centroid distances
+
+0174 [TEX: |C|] |C||C| The size of a cluster [TEX: C] CC
+
+0175 [TEX: \langle\text{pc}_{i},\vec{qc}\rangle] ⟨pci,q​c→⟩\langle\text{pc}_{i},\vec{qc}\rangle The cluster skewness vs. query direction
+
+0176 Outlier Count Number of points in distance distribution’s tail
+
+0177 [TEX: r=\text{radius}(C)] r=radius​(C)r=\text{radius}(C) The maximum intra-cluster distance
+
+0178 Distance histogram The distribution of point distances from centroids
+
+0179 Outlier Direction The inner product of outlier vectors with [TEX: \vec{qc}] q​c→\vec{qc}
+
+0180 Fig. 4: Illustration of cluster pruning scenarios. FP: A cluster whose centroid is close to the query while its points stretch in an orthogonal direction, which is unlikely to contain nearest neighbors. TP: A cluster with a relatively distant centroid that contains outlier points which are true nearest neighbors to the query.
+
+0181 Fig. 5: Sample images from the FASHION-MNIST dataset, characterized by large, uninformative background regions that correspond to low-variance dimensions.
+
+0182 IV-C Statistical Feature-Based Dimensionality Reduction
+
+0183 The computational cost of distance calculations, which often dominates query latency in ANNS, scales linearly with vector dimensionality. To mitigate this, we introduce a computationally efficient, data-driven dimensionality reduction technique. This method is particularly effective for datasets where certain dimensions exhibit low variance or information content, such as the large, uniform background regions in the MNIST and FASHION-MNIST image datasets (Figure 5).
+
+0184 The method operates as a pre-processing step with zero query-time overhead, unlike transformation-based approaches like PCA which require projecting the query vector at search time. For each dimension across the entire dataset, we compute a statistical measure of its information content. Specifically, we calculate the percentage of vector components that are either zero or fall within one standard deviation of that dimension’s mean. Dimensions where this percentage exceeds a predefined threshold are deemed uninformative and are pruned from every vector in the dataset and from all subsequent query vectors.
+
+0185 This simple yet effective technique significantly reduces the dimensionality of the search space without a discernible impact on search accuracy. For instance, on the FASHION-MNIST dataset, this approach successfully eliminates over 120 of the original 784 dimensions, leading to a direct and substantial reduction in the cost of each distance computation and a corresponding increase in throughput, all while maintaining the target recall.
+
+0186 Fig. 6: The hybrid search strategy, which adaptively combines graph-based and brute-force searches within clusters based on query proximity and candidate density.
+
+0187 IV-D Hybrid Search with Intra-Cluster Graph Indexing
+
+0188 To overcome the high computational cost of brute-force scanning within large leaf clusters, we propose a novel hybrid search strategy. This approach integrates a lightweight, intra-cluster graph index, constructed using the efficient KBest method [23], to significantly reduce the number of distance computations required while preserving high recall.
+
+0189 A primary challenge resides in reconciling the random memory access patterns of graph traversal with our SIMD-optimized pipeline, which is designed for sequential, block-based data processing. To maintain SIMD efficiency, we structure the graph’s adjacency lists into 32-point blocks, though this introduces minor memory overhead and can impact cache locality.
+
+0190 To balance the trade-offs between graph traversal speed and brute-force thoroughness, we employ an adaptive strategy depicted in Figure 6. The search logic dynamically selects the optimal method based on a cluster’s proximity to the query:
+
+0191 •
+
+0192 For the few clusters closest to the query, which are most likely to contain a high density of true nearest neighbors, we perform an optimized brute-force scan to ensure maximum recall where it matters most.
+
+0193 •
+
+0194 For more distant clusters, we initiate a graph-based search with a small candidate pool size (efs), allowing for rapid, sparse exploration of the cluster.
+
+0195 •
+
+0196 If this initial graph search quickly identifies a sufficient number of promising candidates (exceeding a dynamic threshold), the algorithm seamlessly transitions to a full brute-force scan of that cluster. This ensures that clusters containing unexpected pockets of relevant neighbors are not overlooked.
+
+0197 This hybrid approach synergistically combines the speed of graph search for efficient candidate discovery in sparsely populated regions with the exhaustive power of brute-force scanning in dense, high-relevance clusters.
+
+0198 IV-E SIMD Kernel Optimizations for ARM Architectures
+
+0199 Achieving state-of-the-art performance in ANNS is contingent on maximizing the utilization of the underlying hardware’s parallel processing capabilities. To this end, we developed a series of highly optimized computational kernels for PQ distance computation, specifically targeting the ARM Neon and Scalable Vector Extension (SVE) instruction sets. These kernels, inspired by prior work in [19] and [22], are fundamental to KScaNN’s efficiency on the Kunpeng platform.
+
+0200 IV-E1 NEON-based 2-LUT Processing
+
+0201 Fig. 7: The original data layout for the NEON LUT16 distance computation.
+
+0202 Fig. 8: The optimized data layout for the NEON LUT16 distance computation.
+
+0203 To accelerate the LUT16 distance calculation on standard NEON units, we developed a kernel that circumvents the 128-bit register width limitation. By redesigning the data layout for SIMD-friendly access (Figures 7 and 8), the kernel logically concatenates two 128-bit NEON registers to emulate a single 256-bit register. This enables the simultaneous processing of two LUTs, allowing two 128-bit table lookup operations to be executed in a single logical step. This technique halves the number of shuffle and accumulation instructions required per distance calculation, significantly boosting throughput.
+
+0204 Specifically, this kernel efficiently computes the asymmetric squared Euclidean distances for a block of points. The approximate distance for a point is the sum of its pre-computed squared sub-vector distances, which are retrieved from a series of Lookup Tables (LUTs)—one for each PQ subspace. This summation is parallelized using SIMD instructions, primarily the in-register shuffle (e.g., TBL in ARM NEON), which performs multiple lookups simultaneously. A key limitation of the 128-bit NEON architecture is that a single shuffle instruction can only access one 128-bit table, which can hold the 16 8-bit quantized distances for just one subspace. To circumvent this, our kernel logically concatenates two 128-bit registers to emulate a single 256-bit virtual register, thereby holding the LUTs for two distinct subspaces at once.
+
+0205 The kernel then involves two sequential 128-bit lookup operations: one on the lower half of this virtual register (the first LUT) and one on the upper half (the second LUT). By accumulating the results, the kernel processes the distance contributions from two subspaces in parallel, effectively doubling the lookup throughput compared to a naive, one-subspace-at-a-time approach.
+
+0206 This procedure operates on the 4-bit PQ codes for a block of 32 points and a global LUT containing the pre-computed squared distances from the query’s sub-vectors to all centroids. The global LUT is structured as:
+
+0207 [TEX: d_{0,0},d_{0,1},\ldots,d_{0,15},d_{1,0},\ldots,d_{1,15},\ldots,d_{m-1,0},\dots,d_{m-1,15},] d0,0,d0,1,…,d0,15,d1,0,…,d1,15,…,dm−1,0,…,dm−1,15,d_{0,0},d_{0,1},\ldots,d_{0,15},d_{1,0},\ldots,d_{1,15},\ldots,d_{m-1,0},\dots,d_{m-1,15},
+
+0208 where each [TEX: d_{i,j}] di,jd_{i,j} is an 8-bit quantized squared distance for the [TEX: j] jj-th centroid in the [TEX: i] ii-th subspace, and [TEX: m=d/d^{\prime}] m=d/d′m=d/d^{\prime}. The final output is a vector of accumulated squared distances for the 32 input points.
+
+0209 IV-E2 Neon-based 4 LUTs processing
+
+0210 Extending the concept above, we implemented a more aggressive kernel that emulates a 512-bit register by concatenating four 128-bit NEON registers. This allows for the simultaneous processing of four LUTs, further improving theoretical throughput. However, this approach increases register pressure and depends heavily on the CPU’s ability to manage instruction-level parallelism, making its real-world benefit architecture-dependent.
+
+0211 Fig. 9: The optimized data layout of computed distances for efficient SIMD-based candidate pool updates.
+
+0212 IV-E3 SVE-based 4-LUT Processing
+
+0213 Leveraging the Scalable Vector Extension (SVE) available on Kunpeng ARM CPUs, we developed a more advanced kernel that utilizes 256-bit SIMD registers to accelerate the distance calculations. This procedure computes the approximate squared Euclidean distances by summing pre-calculated, 8-bit quantized distances from a series of Lookup Tables (LUTs).
+
+0214 The core of this approach is the emulation of a single 512-bit virtual register, which is formed by logically concatenating two 256-bit SVE registers. This virtual register is large enough to hold the distance LUTs for four distinct subspaces simultaneously (16 centroids [TEX: \times] ×\times 8-bit distance [TEX: \times] ×\times 4 subspaces = 512 bits). The distance calculation then proceeds by executing two consecutive 256-bit table lookup instructions: one targeting the lower 256 bits of the virtual register (the first two LUTs) and another targeting the upper 256 bits (the subsequent two LUTs). By accumulating the results from these lookups, the kernel effectively processes four subspaces in a single pass, quadrupling the lookup throughput compared to a baseline 128-bit implementation.
+
+0215 This kernel is designed to process a specific input data layout for a block of 32 vectors. The 4-bit PQ codes are interleaved such that each byte contains the codes for two different vectors corresponding to the same subspace. This layout is structured as follows:
+
+0216 [TEX: v_{1,0}v_{0,0},v_{1,1}v_{0,1},v_{3,0}v_{2,0},v_{3,1}v_{2,1},\ldots,v_{31,0}v_{30,0},v_{31,1}v_{30,1},] v1,0​v0,0,v1,1​v0,1,v3,0​v2,0,v3,1​v2,1,…,v31,0​v30,0,v31,1​v30,1,v_{1,0}v_{0,0},v_{1,1}v_{0,1},v_{3,0}v_{2,0},v_{3,1}v_{2,1},\ldots,v_{31,0}v_{30,0},v_{31,1}v_{30,1},
+
+0217 where [TEX: v_{i,j}] vi,jv_{i,j} represents the 4-bit PQ code for vector [TEX: i] ii in subspace [TEX: j] jj. For instance, the first byte packs the codes for vector 0 and vector 1, both from subspace 0.
+
+0218 The second input is the global LUT, which contains the pre-computed squared distances from the query’s sub-vectors to all centroids. It is arranged contiguously by subspace:
+
+0219 [TEX: d_{0,0},d_{0,1},\dots,d_{0,15},d_{1,0},\dots,d_{1,15},\dots,d_{m-1,0},\dots,d_{m-1,15},] d0,0,d0,1,…,d0,15,d1,0,…,d1,15,…,dm−1,0,…,dm−1,15,d_{0,0},d_{0,1},\dots,d_{0,15},d_{1,0},\dots,d_{1,15},\dots,d_{m-1,0},\dots,d_{m-1,15},
+
+0220 where each [TEX: d_{i,j}] di,jd_{i,j} is an 8-bit quantized value, and [TEX: m=d/d^{\prime}] m=d/d′m=d/d^{\prime} is the number of subspaces. The kernel outputs the final accumulated squared distances for all 32 input vectors.
+
+0221 IV-E4 SVE-based nearest neighbors pool enhancing
+
+0222 A critical, often overlooked, bottleneck is the process of merging newly computed distances into the sorted candidate pool of top- [TEX: reorder] r​e​o​r​d​e​rreorder neighbors. To keep this stage within the SIMD domain, we designed a specialized SVE-based procedure. After computing distances for a block of 32 points, the results are stored in a reordered layout (Figure 9). The SVE kernel then loads these distances and the current worst candidates from the pool into vector registers, performing the comparison and update operations with a minimal number of instructions. This avoids a costly transition to scalar code and ensures the entire search pipeline remains highly parallelized.
+
+0223 Fig. 10: Comparison of the residual vectors, computed with respect to a normalized centroid (NP) versus a non-normalized centroid (MP).
+
+0224 IV-F Additional Algorithmic Refinements
+
+0225 IV-F1 Use of Non-Normalized Centroids for PQ Residuals
+
+0226 In search scenarios using angular or cosine similarity, data vectors are typically normalized to the unit hypersphere. While IVF centroids are also normalized for the initial cluster selection, we found experimentally that using the non-normalized centroids (i.e., the true mean of the points in a cluster) to calculate the residual vectors for Product Quantization leads to a more effective quantization and higher search accuracy. As illustrated in Figure 10, the non-normalized centroid better represents the cluster’s center of mass. Consequently, the distribution of residual vectors is more tightly centered around the origin, making it more amenable to quantization and reducing the overall PQ approximation error.
+
+0227 IV-F2 Other Refinements
+
+0228 In addition to the major optimizations, several other refinements were implemented to improve performance and robustness: (1) an optional integration of the SOAR clustering method [9] for fuzzy partitioning, which can improve recall for points near cluster boundaries; (2) an implementation of a generalized candidate pool mutator optimized for Euclidean distance datasets; and (3) fine-tuning of the internal convergence parameters of the [TEX: K] KK-means algorithm to ensure higher-quality cluster formation.
+
+0229 V Experiments
+
+0230 To rigorously validate the efficiency of KScaNN, we conducted a comprehensive experimental evaluation. Our primary objective is to benchmark the performance of KScaNN, running on its target Kunpeng 920 ARM architecture, against state-of-the-art ANNS implementations operating on a comparable high-performance x86 platform.11 1 All experiments were conducted on servers located in China. This section is structured to systematically answer two fundamental research questions:
+
+0231 •
+
+0232 RQ1: How does KScaNN compare against leading industry-standard baselines in terms of the trade-off between search efficiency (throughput) and search accuracy (recall)?
+
+0233 •
+
+0234 RQ2: What is the specific performance contribution of each key algorithmic and hardware-aware optimization integrated into KScaNN?
+
+0235 V-A Experimental Settings
+
+0236 Hardware Platforms. Our experiments are designed as a cross-architecture comparison to demonstrate KScaNN’s ability to deliver competitive performance. The ARM platform features the Huawei Kunpeng 920, a flagship ARM-based processor. For the x86 baseline, we selected the AMD EPYC 9654, a top-tier x86 CPU renowned for its high core count and strong single-threaded performance, ensuring that our baselines are benchmarked on a leading hardware foundation. Detailed specifications are provided in Table V.
+
+0237 TABLE V: Hardware Specifications of Experimental Environments
+
+0238 Specification ARM Platform x86 Platform
+
+0239 Processor 2 x Huawei Kunpeng 920 2 x AMD EPYC 9654
+
+0240 CPU Frequency 2.9 GHz 3.7 GHz (boost)
+
+0241 Memory 512 GB 512 GB
+
+0242 Operating System OpenEuler 22.04 Ubuntu 22.04
+
+0243 Compiler GCC 12.3 GCC 12.2 / clang 16.0
+
+0244 TABLE VI: Datasets used for evaluation and ablation studies.
+
+0245 Dataset Size Dim. Distance
+
+0246 GIST [26] 1M 960 L2
+
+0247 DEEP10M [27] 10M 96 Angular
+
+0248 TEXT-TO-IMAGE[28] 10M 200 Inner Product
+
+0249 BIGANN-100M [29] 100M 128 L2
+
+0250 MNIST[30] 60K 784 L2
+
+0251 FASHION-MNIST[31] 60K 784 L2
+
+0252 SIFT1M[32] 1M 128 L2
+
+0253 GLOVE-100[33] 1M 100 Angular
+
+0254 Evaluation Protocol. To ensure a fair and realistic comparison, we adopted a stringent evaluation protocol designed to measure maximum system throughput under conditions that simulate a real-world online serving environment.
+
+0255 •
+
+0256 Batch size: All search operations are performed with a batch size of one. This models a typical low-latency, online inference scenario where queries arrive individually and must be processed with minimal delay.
+
+0257 •
+
+0258 Concurrency: To saturate the hardware and measure peak system throughput, we leverage all available CPU threads on each machine. Each thread processes an independent stream of queries in parallel, simulating a heavily loaded production server.
+
+0259 •
+
+0260 NUMA Settings: On modern multi-socket servers, Non-Uniform Memory Access (NUMA) can be a significant performance bottleneck. To eliminate cross-socket memory access latency and ensure reproducible, optimal performance, we pin each search process to a specific NUMA node. The total reported throughput is the aggregate performance across all NUMA-pinned processes on the machine.
+
+0261 TABLE VII: Throughput (QPS in thousands) comparison at Recall@10 = 0.99. KScaNN is run on Kunpeng 920, while baselines are run on AMD EPYC 9654. The best baseline result for each dataset is underlined. The Speedup column indicates the performance gain of KScaNN over the best baseline.
+
+0262 Dataset Google ScaNN Faiss IVFPQ Faiss IVFPQFastScan KScaNN (Ours) Speedup
+
+0263 GIST 38K 40K 56K 91K 1.63x
+
+0264 DEEP10M 147K 18K 212K 227K 1.07x
+
+0265 GLOVE-100 339K 4K 210K 360K 1.06x
+
+0266 FASHION-MNIST 2082K 1668K 1687K 2542K 1.22x
+
+0267 V-B Datasets
+
+0268 Our evaluation employs a diverse suite of public benchmark datasets, summarized in Table VI.22 2 For datasets GLOVE-100 and DEEP, we randomly select 1M and 10M subsets from the original datasets, respectively, to represent common million-scale search scenarios. These datasets were deliberately chosen to span a wide range of cardinalities (from 60K to 100M), dimensionalities (from 96 to 960), and distance metrics (L2, Angular, Inner Product). This variety ensures a robust assessment of our algorithm’s performance and generalizability across different data modalities and problem scales. For instance, GIST [26] and DEEP10M [27] represent high-dimensional image descriptors, GLOVE-100 [33] consists of natural language word embeddings, and TEXT-TO-IMAGE [28] presents a challenging cross-modal search task.
+
+0269 V-C Baseline Algorithms
+
+0270 We compare KScaNN against three highly competitive, state-of-the-art partition-based ANNS implementations. These baselines were selected as they are extensively optimized for x86 architectures and represent the performance frontier for CPU-based vector search. For all baselines, we meticulously tuned their respective index building and search parameters to achieve optimal QPS at the target recall level.
+
+0271 •
+
+0272 Google ScaNN (v1.4.1): The official open-source implementation of ScaNN [14, 34]. As the direct conceptual predecessor to KScaNN, it serves as our primary baseline. It is heavily optimized for x86 platforms using Google’s Highway library, which generates efficient AVX2/AVX512 SIMD instructions.
+
+0273 •
+
+0274 Faiss-IVFPQFastScan-4bit: An aggressively optimized index from the Faiss library [35]. This variant employs specialized 4-bit quantization and hand-tuned SIMD kernels for accelerated lookup table (LUT)-based distance calculations, representing a peak-performance implementation of the IVF-PQ paradigm on x86.
+
+0275 •
+
+0276 Faiss-IVFPQ-4bit: A standard IVF-PQ implementation from Faiss [35], which is widely-used in industry for vector search, and this configuration is well-optimized for modern x86 CPU architectures, serving as a robust and widely-used reference baseline.
+
+0277 V-D Evaluation Metrics
+
+0278 We assess algorithm performance based on the fundamental trade-off between search efficiency and search accuracy, using two primary metrics.
+
+0279 •
+
+0280 Throughput (QPS): Efficiency is measured in Queries Per Second (QPS), defined as the total number of queries processed by the entire machine divided by the total wall-clock time. A higher QPS value signifies superior performance and lower operational cost.
+
+0281 •
+
+0282 Accuracy (Recall@10): Search accuracy is measured using Recall@10. For each query, this metric is the fraction of the true 10 nearest neighbors (as determined by an exhaustive search) that are successfully retrieved within the top-10 results returned by the approximate algorithm. The final reported recall is the average over all queries in the test set.
+
+0283 For all comparative experiments, we tune the search parameters of each method to achieve a high-accuracy target of Recall@10 = 0.99. We then report the corresponding QPS at this fixed accuracy level. This methodology provides a standardized comparison of efficiency that is representative of production systems where result quality is paramount.
+
+0284 V-E Overall Performance Comparison (RQ1)
+
+0285 Table VII presents the core results of our cross-architecture performance comparison. The findings unequivocally demonstrate that KScaNN not only bridges the performance gap between ARM and x86 for this demanding workload but consistently outperforms the most advanced baselines running on a top-tier x86 server. KScaNN achieves a speedup of 1.06x to 1.63x over the best-performing baseline on each respective dataset.
+
+0286 Fig. 11: Ablation study showing cumulative QPS improvement as KScaNN features are incrementally enabled. All results are at Recall@10=0.99. For each dataset, we normalize the QPS of all methods by a common divisor, respectively. The Base and +Arm versions fail to run on BIGANN dataset, and the +CompFilt optimization only achieves improvements on datasets FASHION-MNIST and MNIST.
+
+0287 Fig. 12: Performance of the hybrid graph-based search on SIFT1M, showing consistent QPS improvement over the baseline brute-force scan within leaves. We normalize the QPS of the Base and +Graph versions by a common divisor
+
+0288 A detailed analysis of the results reveals key insights into the sources of KScaNN’s performance advantage:
+
+0289 •
+
+0290 Compute-Bound Workloads: The high-dimensional GIST dataset (960 dimensions) makes the search process intensely compute-bound, as the cost of each distance calculation is substantial. In this scenario, KScaNN achieves a remarkable 1.63x speedup over the fastest baseline. This gain is a direct testament to the superior efficiency of our bespoke ARM Neon and SVE kernels, which successfully extract more computational throughput per clock cycle from the Kunpeng hardware than the highly mature AVX-optimized kernels of the baselines can from the x86 platform.
+
+0291 •
+
+0292 Memory-Bound Workloads: Conversely, the lower-dimensional DEEP10M dataset (96 dimensions) shifts the performance bottleneck more towards memory access speed and pipeline efficiency. Even here, KScaNN’s holistic design, featuring memory-aligned data blocks and an optimized search pipeline that minimizes overhead, delivers a solid 1.07x speedup, demonstrating its balanced performance when raw SIMD computation is not the sole dominant factor.
+
+0293 •
+
+0294 Algorithmic Impact on Angular Search: On the GLOVE-100 dataset, which uses angular distance, KScaNN’s 1.06x improvement over Google ScaNN is amplified by specific algorithmic choices. This advantage stems not only from hardware optimization but also from our novel use of non-normalized centroids for PQ residual calculation (Section IV-F1). This technique yields a more accurate quantization for data on the hypersphere, leading to a more efficient search at the target recall.
+
+0295 •
+
+0296 Data-Aware Optimization: The most striking demonstration of algorithmic improvement is on FASHION-MNIST. This dataset contains significant redundancy, with many dimensions corresponding to the uniform background of the images. Our statistical component filtration method (Section IV-C) automatically identifies and prunes over 120 of these uninformative dimensions at zero query-time cost. This fundamentally reduces the computational workload, enabling KScaNN to achieve a significant 1.22x speedup and highlighting the power of data-aware preprocessing.
+
+0297 V-F Ablation Study (RQ2)
+
+0298 To dissect the individual contributions of our multifaceted optimization strategy, we conducted a thorough ablation study. We began with a Base implementation, a direct port of the ScaNN algorithm compiled for the Kunpeng architecture without hardware-specific optimizations, and incrementally enabled each major optimization of KScaNN. The cumulative performance gain at each stage, measured at a fixed Recall@10 of 0.99, is summarized in Figure 11.
+
+0299 The study reveals a clear, layered path to high performance. The Base version’s performance is substantially lower than the x86 baselines, confirming that a naive port is insufficient. The single most significant performance uplift, yielding an increase of up to 20 times on the compute-bound GIST dataset, is achieved by introducing our hardware-specific ARM Neon and SVE kernels (+Arm). This underscores the central thesis of our work: low-level, architecture-aware SIMD optimization is not merely beneficial but absolutely essential for competitive performance.
+
+0300 Building on this hardware-optimized foundation, the +MinorOpt stage, which incorporates algorithmic refinements like SOAR clustering and improved data structure handling, provides a further consistent boost of 50%-80%. Subsequently, the introduction of ML-based adaptive parameter tuning (+ML) yields another major improvement, especially on large, heterogeneous datasets like BIGANN. By dynamically tailoring nprob and reorder for each query, the system avoids the profound inefficiency of a static, one-size-fits-all approach.
+
+0301 Furthermore, the +CompFilt stage provides a decisive speedup, but only on specific datasets FASHION-MNIST and MNIST. This is because this optimization’s effectiveness is highly dependent on the nature of the vector representation. The vectors in datasets MNIST and FASHION-MNIST are raw, flattened pixel values from images with large, uniform backgrounds. This results in many vector dimensions having near-zero variance, which our component filtration method is designed to detect and prune. In contrast, datasets like SIFT and GIST, while also derived from images, consist of manually-engineered feature descriptors. The SIFT and GIST algorithms themselves are a form of sophisticated information extraction, designed to produce dense vectors where every dimension is information-rich. They have already filtered out the redundancy that +CompFilt targets, leaving no low-variance dimensions for it to prune.
+
+0302 To evaluate our hybrid graph-in-leaf strategy, we conducted a separate analysis on the SIFT1M dataset, a standard benchmark for graph-based methods. As shown in Figure 12, enabling the hybrid search (+Graph) provides a consistent QPS improvement of 10-15% across the 0.9 to 0.95 recall range compared to the baseline brute-force scan. This validates our approach of combining rapid graph-based exploration in sparse clusters with exhaustive scanning in dense ones, effectively optimizing the search strategy at the intra-cluster level.
+
+0303 VI Discussion and Future Work
+
+0304 Our work in developing KScaNN not only establishes a new performance benchmark for ANNS on the ARM architecture but also yields critical insights into the evolving interplay between algorithms and modern hardware. The co-design process highlighted a significant paradigm shift in the cost-benefit analysis of traditional optimization techniques, particularly in the context of highly-optimized, SIMD-centric computation.
+
+0305 VI-A The Challenge of Effective Pruning on Modern Hardware
+
+0306 As part of this work, we investigated several geometrically-motivated pruning strategies designed to reduce the number of distance calculations within leaf clusters, including direction-based, strips-based, convex hull-based, and triangle inequality-based filtration methods (detailed in the Appendix). The theoretical premise of these methods is that the geometric properties of the data distribution can be exploited to preemptively discard large portions of the search space. However, our empirical evaluation revealed a consistent and counter-intuitive result: despite their theoretical elegance and the ability to identify a significant fraction of non-candidates in offline analysis (up to 30% in some cases), none of these strategies yielded a satisfying improvement in query throughput.
+
+0307 This counter-intuitive outcome highlights a critical reality of modern CPU architectures: the computational costs of our highly-optimized ARM Neon and SVE kernels for distance calculation is exceptionally low, while the overhead introduced by the control logic, branching, and scalar computations required to evaluate the geometric conditions for pruning consistently outweighed the savings from the avoided distance calculations. In essence, the pruning logic itself must be virtually free to compete with the sheer efficiency of a brute-force, SIMD-accelerated scan over a block of data. This finding suggests that for a pruning method to be viable in this scenario, it must either be integrated directly into the SIMD data processing pipeline, or be capable of eliminating a much larger fraction of the search space with minimal computational costs.
+
+0308 VI-B Future Work
+
+0309 The success of KScaNN opens several promising avenues for future research, aimed at further pushing the boundaries of vector search performance on ARM-based platforms.
+
+0310 •
+
+0311 Architecture-Specific Optimizations: A primary direction is to develop optimizations that are even more deeply coupled with the specific microarchitectural features of the ARM CPU family. This includes a detailed analysis of the cache hierarchy to improve data locality during graph traversal and block processing, fine-grained instruction scheduling to maximize pipeline utilization, and developing novel kernels for the next-generation ARM Scalable Vector Extension (SVE2), which offers new instructions that could further accelerate key operations.
+
+0312 •
+
+0313 Advanced Quantization and Dynamic Indexing: We plan to explore more advanced vector quantization schemes beyond standard PQ, such as RabitQ[18] and composite quantization. Furthermore, we aim to extend KScaNN to support efficient, low-latency insertions and deletions, a feature crucial for production environments but often overlooked in academic benchmarks.
+
+0314 •
+
+0315 Exploration of Hybrid Indexing Structures: While our hybrid graph-in-leaf strategy proved effective, there is scope to explore more sophisticated hybrid index structures. This could involve integrating tree-based structures for coarse-grained partitioning or investigating multi-level graph indexes to better handle datasets with highly non-uniform density distributions.
+
+0316 VII Conclusion
+
+0317 We introduced KScaNN, a high-performance ANNS algorithm that demonstrates the profound benefits of a hardware-software co-design philosophy. By synergistically combining advanced, data-aware algorithmic refinements and deeply optimized computational kernels tailored for the ARM architecture, KScaNN not only closes the historical performance gap between ARM and x86 platforms, but also establishes a new standard for the efficiency of vector retrieval.
+
+0318 The key innovations of KScaNN are threefold: 1) novel algorithmic enhancements, including a hybrid intra-cluster search strategy and an improved PQ residual calculation method, which optimize the search process at a higher level; 2) an ML-driven adaptive search module that provides dynamic, per-query tuning of search parameters, eliminating the inefficiencies of static configurations; and 3) highly-optimized SIMD kernels for ARM that maximize hardware utilization for the critical distance computation workloads.
+
+0319 Our experiments confirm the superiority of our approach. KScaNN, running on a Kunpeng 920 CPU, consistently outperforms state-of-the-art baselines running on a top-tier x86 processor, and achieves a relative speedup of up to 1.63x at a high-accuracy target of 99% recall. This work not only provides a definitive blueprint for high-performance vector search on modern ARM architectures but also validates the broader paradigm shift towards software-hardware co-design, where achieving peak performance is no longer a matter of software or hardware alone, but of their intimate and intelligent integration.
+
+0320 References
+
+0321 [1] M. Liu et al., “WebANNS: Fast and efficient approximate nearest neighbor search in web browsers,” In Proc. 48th International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR’25), Padua, Italy, July 2025, pp. 2483–2492.
+
+0322 [2] K. Tatsuno et al., “AiSAQ: All-in-storage ANNS with product quantization for DRAM-free information retrieval,” 2024, arXiv:2404.06004. [Online]. Available: https://arxiv.org/abs/2404.06004.
+
+0323 [3] D. Aiger, E. Kokiopoulou, and E. Rivlin, “Random grids: Fast approximate nearest neighbors and range searching for image search,” In Proc. of the 2013 IEEE International Conference on Computer Vision (ICCV’13), Sydney, Australia, December 2013, pp. 3471–3478.
+
+0324 [4] R. Chen et al., “Approximate nearest neighbor search under neural similarity metric for large-scale recommendation,” In Proceedings of the 31st ACM International Conference on Information and Knowledge Management (CIKM’22), Atlanta, USA, October 2022, pp. 3013–3022.
+
+0325 [5] Q. Huang, J. Feng, Y. Zhang, Q. Fang, and W. Ng, “Query-aware locality-sensitive hashing for approximate nearest neighbor search,” Proceedings of the VLDB Endowment, vol. 9, no. 1, pp. 1–12, 2015.
+
+0326 [6] L. Gong, H. Wang, M. Ogihara, and J. Xu, “iDEC: indexable distance estimating codes for approximate nearest neighbor search,” Proceedings of the VLDB Endowment, vol. 13, no. 9, pp. 1483–1497, 2020.
+
+0327 [7] M. Wang, X. Xu, Q. Yue, and Y. Wang, “A comprehensive survey and experimental comparison of graph-based approximate nearest neighbor search,” Proceedings of the VLDB Endowment, vol. 14, no. 11, pp. 1964–1978, 2021.
+
+0328 [8] Y. A. Malkov and D. A. Yashunin, “Efficient and robust approximate nearest neighbor search using hierarchical navigable small world graphs,” IEEE Transactions on Pattern Analysis and Machine Intelligence, vol. 42, no. 4, pp. 824–836, 2018.
+
+0329 [9] P. Sun, D. Simcha, D. Dopson, R. Guo, and S. Kumar, “SOAR: improved indexing for approximate nearest neighbor search,” In Proc. 7th Conference on Neural Information Processing Systems (NeurIPS’23), New Orleans, USA, December 2023, pp. 3189–3204.
+
+0330 [10] J. Lee et al., “Gemini embedding: Generalizable embeddings from gemini,” 2025, arXiv:2503.07891. [Online]. Available: https://arxiv.org/abs/2503.07891.
+
+0331 [11] L. Christou, A. Bompotas, and C. Makris, “Document embeddings for long texts from transformers and autoencoders,” [Online]. Available: http://https://www.researchsquare.com/article/rs-5459822/v1
+
+0332 [12] Q. Le and T. Mikolov, “Distributed representations of sentences and documents,” Proceedings of Machine Learning Research, vol. 32, no. 2. pp. 1188–1196, 2014.
+
+0333 [13] P. Ram and K. Sinha, “Revisiting kd-tree for nearest neighbor search,” In Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD’19), Anchorage, USA, July 2019, pp. 1378–1388.
+
+0334 [14] R. Guo et al., “Accelerating large-scale inference with anisotropic vector quantization,” In Proc. of the 37th International Conference on Machine Learning (ICML’20), July 2020, pp. 3887–3896.
+
+0335 [15] [Online]. Available: https://github.com/google/highway.
+
+0336 [16] M. Aumüller, E. Bernhardsson, and A. Faithfull, “ANN-Benchmarks: A benchmarking tool for approximate nearest neighbor algorithms,” Information Systems, vol. 87, no. 101374, 2020.
+
+0337 [17] T. Ge, K. He, Q. Ke, and J. Sun, “Optimized product quantization for approximate nearest neighbor search,” In Proceedings of the 2013 IEEE Conference on Computer Vision and Pattern Recognition (CVPR’13), Portland, USA, June 2013, pp. 2946–2953.
+
+0338 [18] J. Gao and C. Long, “Rabitq: Quantizing high-dimensional vectors with a theoretical error bound for approximate nearest neighbor search,” Proceedings of the ACM on Management of Data, vol. 2, no. 3, pp. 1–27, 2024.
+
+0339 [19] Y. Matsui, Y. Imaizumi, N. Miyamoto, and N. Yoshifuji, “Arm 4-bit pq: Simd-based acceleration for approximate nearest neighbor search on arm,” In Proc. 2022 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP’22), Singapore, May 2022, pp. 2080–2084.
+
+0340 [20] HiSilicon. Kunpeng 920 chipset. [Online]. Available: https://www.hisilicon.com/en/products/kunpeng/huawei-kunpeng/huawei-kunpeng-920
+
+0341 [21] Huawei Technologies Ltd. Kunpeng computing. [Online]. Available: https://www.hikunpeng.com/zh
+
+0342 [22] F. André, A.-M. Kermarrec, and N.-L. Scouarnec, “Accelerated nearest neighbor search with quick ADC,” In Proc. of the 2017 ACM on International Conference on Multimedia Retrieval (ICMR’17), New Yor, USA, June 2017, pp. 159–167.
+
+0343 [23] M. Kaihao et al., “KBest: Efficient vector search on Kunpeng CPU,” 2025, arXiv:2508.03016. [Online]. Available: https://arxiv.org/abs/2508.03016
+
+0344 [24] LightGBM documentation. [Online]. Available: https://lightgbm.readthedocs.io/en/latest/index.html
+
+0345 [25] K. Guolin et al., “LightGBM: A highly efficient gradient boosting decision tree,” In Proc. of the 31st International Conference on Neural Information Processing Systems (NIPS’17), Long Beach, USA, December 2017, pp. 3149–3157.
+
+0346 [26] The Gist dataset. [Online]. Available: http://corpus-texmex.irisa.fr/
+
+0347 [27] A. Babenko and V. Lempitsky, “Efficient indexing of billion-scale datasets of deep descriptors,” In Proceedings of 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR’16), Las Vegas, USA, June-July 2016, pp. 2055–2063.
+
+0348 [28] A. Babenko and D. Baranchuk. Text-to-Image dataset for billion-scale similarity search. [Online]. Available: https://research.yandex.com/datasets/text-to-image-dataset-for-billion-scale-similarity-search
+
+0349 [29] BigANN benchmark: NeurIPS’21 competition track. [Online]. Available: https://big-ann-benchmarks.com/neurips21.html
+
+0350 [30] The Mnist database. [Online]. Available: https://en.wikipedia.org/wiki/MNIST database
+
+0351 [31] The Fashion mnist dataset. [Online]. Available: https://en.wikipedia.org/wiki/Fashion MNIST
+
+0352 [32] The Sift dataset. [Online]. Available: http://corpus-texmex.irisa.fr/
+
+0353 [33] J. Pennington, R. Socher, and C. Manning. 2014. GloVe: Global vectors for word representation. [Online]. Available: https://nlp.stanford.edu/projects/glove/
+
+0354 [34] The ScaNN method. [Online]. Available: https://github.com/google-research/google-research/tree/master/scann
+
+0355 [35] The Faiss method. [Online]. Available: https://github.com/facebookresearch/faiss
+
+0356 VIII Appendix
+
+0357 This appendix details several geometrically motivated data filtration strategies that were investigated during the development of KScaNN. While these methods demonstrated theoretical potential for pruning the search space, their computational overhead ultimately prevented a improvement in query throughput.
+
+0358 VIII-A Direction-Based Data Filtration
+
+0359 This method is based on the intuition that true nearest neighbors to a query [TEX: q] qq are likely to be located in the same general direction from the cluster centroid [TEX: c] cc as the query itself. This directional alignment can be used to prune candidates.
+
+0360 1.
+
+0361 Indexing: For each point in the dataset, a lightweight binary sign vector is computed and stored. This vector encodes the point’s position relative to a set of orthogonal hyperplanes passing through its cluster’s centroid.
+
+0362 2.
+
+0363 Search: At query time, a corresponding sign vector is generated for the query [TEX: q] qq relative to the centroid of each probed cluster. The Hamming distance between the query’s sign vector and each point’s sign vector is then used as a proxy for directional similarity. Points with a Hamming distance above a certain threshold are filtered out.
+
+0364 Our analysis on the SIFT and GIST datasets showed that this technique could prune approximately 30% of points while maintaining a recall of 0.99. However, the cost of computing the Hamming distances for the remaining points exceeded the savings from the avoided Euclidean distance calculations, resulting in no net QPS improvement.
+
+0365 VIII-B Strips-Based Data Filtration
+
+0366 This approach partitions the cluster space into parallel strips using a series of hyperplanes. During a search, entire strips can be pruned if they are provably farther from the query than the current worst candidate.
+
+0367 1.
+
+0368 Indexing: For a pre-selected direction vector [TEX: a] aa, each cluster is partitioned into a series of strips defined by hyperplanes orthogonal to [TEX: a] aa.
+
+0369 2.
+
+0370 Search: The distance from the query to each strip is calculated. The strips are then processed in increasing order of this distance. The search terminates once the distance to the next strip exceeds the distance to the current [TEX: k] kk-th nearest neighbor candidate, effectively pruning all subsequent strips.
+
+0371 Experiments demonstrated that this method could filter 5–7% of data points. However, the overhead associated with projecting vectors onto the direction vector [TEX: a] aa at query time negated the performance benefits.
+
+0372 VIII-C Data Filtration Based on Convex Hulls
+
+0373 A fundamental property of convex sets is that the extremum of any linear function over the set is achieved at one of its vertices. For an inner product search, this implies that the nearest neighbor within a cluster must be a vertex of the convex hull of that cluster’s data points. This suggests the following strategy:
+
+0374 1.
+
+0375 Indexing: The approximate convex hull is pre-computed for each cluster.
+
+0376 2.
+
+0377 Search: The inner product is first computed only between the query and the vertices of the hull.
+
+0378 3.
+
+0379 Pruning: If the best score among the vertices is insufficient to enter the current top- [TEX: k] kk candidate pool, the entire interior of the cluster can be safely pruned.
+
+0380 The primary obstacle is the prohibitive computational cost of constructing convex hulls in high-dimensional spaces. Although using PCA for dimensionality reduction before hull computation allowed us to identify a significant portion of points as non-vertices (14–57%), the achievable recall was limited to 0.7–0.9, and the pre-computation overhead was substantial.
+
+0381 VIII-D Data Filtration Based on the Triangle Inequality
+
+0382 For Euclidean distance, the triangle inequality provides a robust pruning mechanism. Let [TEX: ub] u​bub be the distance to the farthest point in the current candidate pool for a query [TEX: q] qq. For any point [TEX: x] xx in a cluster [TEX: C] CC with centroid [TEX: c] cc, the triangle inequality provides a lower bound on its distance to the query:
+
+0383 [TEX: d(q,x)\geq|d(q,c)-d(c,x)|=lb(x).] d⁡(q,x)≥|d⁡(q,c)−d⁡(c,x)|=l​b​(x).d(q,x)\geq|d(q,c)-d(c,x)|=lb(x).
+
+0384 Any point [TEX: x] xx for which this lower bound [TEX: lb(x)] l​b​(x)lb(x) is greater than the upper bound [TEX: ub] u​bub can be safely pruned without computing its exact distance to [TEX: q] qq. This condition, [TEX: lb(x)\leq ub] l​b​(x)≤u​blb(x)\leq ub, is equivalent to:
+
+0385 [TEX: d(q,c)-ub\leq d(c,x)\leq d(q,c)+ub.] d⁡(q,c)−u​b≤d⁡(c,x)≤d⁡(q,c)+u​b.d(q,c)-ub\leq d(c,x)\leq d(q,c)+ub.
+
+0386 This defines a spherical annulus (a ring) around the centroid [TEX: c] cc, as depicted in Figure 13. All points whose pre-computed distance from the centroid, [TEX: d(c,x)] d⁡(c,x)d(c,x), falls outside this annulus can be immediately filtered. While theoretically sound, the practical overhead of managing these bounds for every point did not translate to a QPS improvement in our framework.
+
+0387 Fig. 13: Pruning points in a cluster using the triangle inequality. Points outside the annulus, defined by the condition [TEX: d(q,c)-ub\leq d(c,x)\leq d(q,c)+ub] d⁡(q,c)−u​b≤d⁡(c,x)≤d⁡(q,c)+u​bd(q,c)-ub\leq d(c,x)\leq d(q,c)+ub, can be safely ignored.
+
+0388 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0389 Instructions for reporting errors
+
+0390 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0391 Click the "Report Issue" ( ) button, located in the page header.
+
+0392 Tip: You can select the relevant text first, to include it in your report.
+
+0393 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0394 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0395 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

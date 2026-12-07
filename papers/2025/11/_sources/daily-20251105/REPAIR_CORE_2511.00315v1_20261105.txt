@@ -1,0 +1,1857 @@
+
+
+
+Language Modeling WithFactorization Memory
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Background
+
+3 Factorization Memory
+
+
+3.1 Dense Memory Update
+
+3.2 Sparse Memory Update
+
+
+4 Experiments
+
+
+4.1 Test Loss Evaluation
+
+
+4.1.1 Model Settings, Pre-Training and Evaluation Datasets
+
+4.1.2 Long Context Scaling Law
+
+4.1.3 Memory Scaling
+
+
+4.2 Downstream Task Evaluation
+
+
+4.2.1 Model Settings
+
+4.2.2 Results
+
+4.2.3 Inference Speed
+
+
+
+5 Related Work
+
+6 Limitation
+
+7 Conclusion
+
+References
+
+A Appendix
+
+
+A.1 Long Context Scaling Law
+
+A.2 FLOPS Calculation
+
+A.3 Reproducibility Notes
+
+A.4 Evaluation Benchmarks
+
+
+
+
+
+  
+    License: CC BY-NC-ND 4.0
+  
+  
+arXiv:2511.00315v1 [cs.CL] 31 Oct 2025
+
+
+
+Language Modeling With
+Factorization Memory
+
+
+Lee Xiong
+
+  
+Maksim Tkachenko
+
+  
+Johanes Effendi & Ting Cai
+
+Affiliation: Rakuten Group, Inc.
+
+
+Abstract
+    
+
+We propose Factorization Memory, an efficient recurrent neural network (RNN) architecture that achieves performance comparable to Transformer models on short-context language modeling tasks while also demonstrating superior generalization in long-context scenarios. Our model builds upon Mamba-2, enabling Factorization Memory to exploit parallel computations during training while preserving constant computational and memory complexity during inference. To further optimize model efficiency and representational capacity, we develop a sparse formulation of Factorization Memory that updates only a subset of recurrent states at each step while preserving the strong performance of its dense counterpart. To our knowledge, this represents the first RNN architecture that successfully combines sparse memory activation with competitive performance across both short and long-context settings. This work provides a systematic empirical analysis of Factorization Memory in comparison to Transformer and Mamba-2 architectures.
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Transformer-based language modeling (Brown et al., 2020) has significantly advanced natural language processing (NLP) through multitask fine-tuning (Taori et al., 2023; Sanh et al., 2021). This paradigm shift has redefined NLP development, moving from training task-specific models to building general models capable of solving multiple tasks.
+
+
+
+A particularly challenging frontier is ultra-long-context understanding, where traditional models encounter fundamental limitations. Long-context comprehension is essential for complex reasoning Yang et al. (2025b), software development Zheng et al. (2023), and multi-session conversations Maharana et al. (2024). The quadratic complexity of transformers, O⁡(n2)O(n^{2}), remains a well-known bottleneck, posing significant challenges for scalability. Addressing this computational complexity requires forgoing the attention mechanism, which is the primary source of inefficiency.
+
+
+
+Recently, there has been increasing interest in revisiting the recurrent neural networks (RNNs) due to their bounded memory requirements and linear generation complexity. State-space models (SSMs) (Gu & Dao, 2024) have inspired parallelization-enabled RNNs, making them viable competitors to Transformer. This led to the development of modern recurrent architectures such as Mamba Gu & Dao (2024), Mamba-2 (Dao & Gu, 2024), MiniLSTM (Feng et al., 2024), Gated Linear Attention (Yang et al., 2024), RWKV Peng et al. (2023), and others. Unlike Transformers, rather than accessing the entire input sequence at inference, RNNs encode sequences into fixed-size recurrent states.
+
+
+
+This compressive nature limits RNN performance on tasks requiring precise recall of long token sequences. RNNs encode an unbounded sequence into a fixed-size hidden state Oren et al. (2024), creating a bottleneck: finite bits must represent unlimited information. Precise recall over long spans (e.g. verbatim repetition of a random passage) is fundamentally difficult. Even though some models use time-dependent parameters and does very well on many memory tasks, this core limitation still applies when lossless recall is needed. Increasing the hidden state size can help, but at the cost of inference efficiency, potentially erasing RNNs’ performance advantage over Transformers.
+
+
+
+To balance efficiency and capacity, we propose Factorization Memory, a novel RNN architecture that reconciles these competing objectives. Unlike Mamba or similar models, Factorization Memory employs sparse recurrent state updates, enabling selective updates of only a small subset of parameters at each time step (see Figure 1). This reduces the computational overhead associated with recurrent state updates, allowing larger recurrent states while maintaining a bounded computational cost. Unlike prior work that explores sparsity as a theoretical property Cheng et al. (2024); Liu et al. (2021), our method achieves compute and memory savings during training and inference thanks to partial activation.
+
+
+
+Our empirical evaluations (see Section 4) show that not only Factorization Memory is competitive with Transformer and Mamba-2 on short-context tasks, but it also exhibits superior performance extrapolation beyond the training context length. Furthermore, it achieves higher inference efficiency than these models (see Section 4.2.3).
+
+
+
+The contributions of this paper are as follows:
+
+
+1. 
+
+
+We introduce Factorization Memory, a recurrent memory model that demonstrates competitive performance on short-context tasks while outperforming Transformer and Mamba-2 in long-context extrapolation.
+
+
+2. 
+
+
+We propose sparse RNN memory mechanism that selectively updates only a subset of states, bounding the computation and memory cost while scaling up the model and maintaining a strong benchmark over its non-sparse counterpart.
+
+
+3. 
+
+
+We release optimized CUDA/Triton kernels for Factorization Memory, ensuring reproducibility and facilitating future research into sparse RNNs11
+                  1
+                  
+                  
+                  
+                To comply with the double-blind review process, we will release the code upon acceptance..
+
+
+
+
+Figure 1: Factorization Memory - Layer Schematics. Left: In the dense formulation all mm memory states are updated at each timestamp. The updates are weighted with memory-input affinity scores, and the thickness of the arrows represents the strength of the update. Right: In the sparse formulation, only selected top-kk states are updated at each timestamp. Grey shading indicates that the state is used neither in update nor in merge operations.
+
+
+
+
+
+2 Background
+
+
+
+In this section, we will briefly review the fundamentals of Transformer and RNN architectures and their relationship with Factorization Memory.
+
+
+
+Transformer   A standard Transformer (Vaswani et al., 2017) layer can be expressed as a composition of self-attention, residual connections, and a feedforward MLP. Here, we focus on the self-attention mechanism, which models dependencies between input and output tokens. Given inputs XX projected onto queries, keys, and values (QQ, KK, VV), attention in its simplest form can be expressed as follows22
+            2
+            
+            
+            
+          We use the latest attention architecture for our experiment baseline.:
+
+
+
+
+
+Attention⁡(Q,K,V)t=∑i=1NeqtT​ki⋅vi∑i=1NeqtT​ki,\operatorname{Attention}(Q,K,V)_{t}={\frac{\sum^{N}_{i=1}e^{q^{T}_{t}k_{i}}\cdot v_{i}}{\sum^{N}_{i=1}e^{q^{T}_{t}k_{i}}}},
+
+(1)
+
+
+The attention output is a linear combination of value projections up to time step tt. This formulation can be interpreted as an RNN with an unbounded number of key-value states to which qtq_{t} attends (Oren et al., 2024). In auto-regressive settings, self-attention represents the most expressive form of a multi-state RNN with infinitely growing state size.
+
+
+
+Recurrent Neural Networks , Recurrent models such as Mamba-2 (Dao & Gu, 2024) maintain a fixed-sized recurrent state to represent the input sequence. These models follow the recurrence:
+
+
+
+
+
+ht=At​ht−1+Bt​xth_{t}=A_{t}h_{t-1}+B_{t}x_{t}
+
+(2)
+
+
+where hth_{t} is the recurrent state and xtx_{t} is the input at time tt. The forms of AtA_{t} and BtB_{t} determine model expressiveness and computational properties. In structured state-space models (SSMs) like Mamba-2, AtA_{t} and BtB_{t} do not depend on the recurrent state hth_{t} itself (though they may depend on previous layer hidden state). This recurrence can be parallelized using the parallel prefix scan algorithm (Blelloch, 1990), allowing scalable training while retaining the inference efficiency.
+
+
+
+Gated Linear Attention (GLA) (Yang et al., 2024) introduces a gating mechanism to selectively control information flow in sequence models. Instead of treating all tokens equally, GLA applies multiplicative gating to dynamically regulate which information passes through. This gating mechanism allows finer control over long-range dependencies while maintaining efficient computation.
+
+
+
+Inspired by Mamba-2’s structured recurrence and Gated Linear Attention’s selective gating, Factorization Memory adopts a similar approach to recurrence with a focus on computational efficiency and enhanced capacity. Factorization Memory constrains AtA_{t} and BtB_{t}, ensuring that only a small portion of hth_{t} is updated and used at each time step.
+
+
+
+
+
+3 Factorization Memory
+
+
+
+The main intuition of Factorization Memory architecture is that a model should selectively choose and manage parts of hidden recurrent state. As shown in Figure 1, this architecture maintains a 2-dimensional recurrent state with mm rows (memory states). Upon receiving input X={xt}t=1..nX=\{x_{t}\}_{t=1..n}, memory states can be updated with two strategies: (1) dense: weighted update over memory states, and (2) sparse: selecting only kk memory states for update.
+
+
+
+
+3.1 Dense Memory Update
+
+
+
+At each step tt, the dense Factorization Memory updates all mm memory states. Input x¯t\bar{x}_{t} is put into memory proportionally to the affinity scores, defined as αt=softmax⁡(Wα​xt)\alpha_{t}=\operatorname{softmax}(W_{\alpha}x_{t}). Formally, Factorization Memory recurrence can be expressed as follows:
+
+
+
+
+
+ht\displaystyle h_{t}
+=diag⁡(1−ηt​αt)​ht−1+ηt​αt⊗x¯t,\displaystyle=\operatorname{diag}\left(1-\eta_{t}\alpha_{t}\right)h_{t-1}+\eta_{t}\alpha_{t}\otimes\bar{x}_{t},
+
+(3)
+
+
+where ηt=σ⁡(wηT​xt)\eta_{t}=\sigma(w^{T}_{\eta}x_{t}) is the update rate governing the trade-off between state update and retention. When ηt=0\eta_{t}=0, the input is completely prevented from influencing the memory.
+
+
+
+αt\alpha_{t} essentially represents a conditional probability distribution over the memory states, quantifying their relevance to the input vector. A uniform αt\alpha_{t} distributes the input evenly across all memory states, while a highly skewed αt\alpha_{t} factorizes the input into a few selected states. From a capacity perspective, it is desirable for each memory state to encode information corresponding to distinct aspects of the input, essentially clustering the tokens by the ”topics”; therefore, skewed updates are generally preferred. To control the sharpness of this distribution, we introduce a temperature parameter τ\tau in our experiments, redefining αt\alpha_{t} as softmax⁡(Wα​xt/τ)\operatorname{softmax}(W_{\alpha}x_{t}/\tau) where appropriate.
+
+
+
+The output of the layer is obtained by projecting the aggregated memory states. To merge mm separate memory states, we apply root mean square (RMS) normalization to each row of the recurrent state hth_{t}, followed by computing a linear combination of the normalized states. More formally, yt=Wo​norm⁡(ht)T​ϕt,y_{t}=W_{o}\operatorname{norm}(h_{t})^{T}\phi_{t}, where WoW_{o} is the output projection matrix, and ϕt\phi_{t} is the combination weights. To compute ϕt\phi_{t}, we reuse the affinity scores αt\alpha_{t}, ensuring that the same memory states involved in the update are also used in memory aggregation. This choice of ϕt\phi_{t} is important for the Sparse Factorization Memory (see Section 3.2). Similarly to the update rate, we introduce merge rate μt=σ⁡(wμT​xt)\mu_{t}=\sigma(w_{\mu}^{T}x_{t}) to control the scale of the aggregation: ϕt=μt​αt\phi_{t}=\mu_{t}\alpha_{t}.
+
+
+
+Combining all these components, the dense update in Factorization Memory is as follows:
+
+
+
+
+
+αt\displaystyle\alpha_{t}
+=softmax⁡(Wα​xt)∈ℝm\displaystyle=\operatorname{softmax}(W_{\alpha}x_{t})\in\mathbb{R}^{m}
+
+memory affinity scores
+
+(4)
+
+
+
+ηt\displaystyle\eta_{t}
+=σ⁡(wηT​xt)∈(0,1)\displaystyle=\sigma(w_{\eta}^{T}x_{t})\in(0,1)
+
+shared update rate
+
+(5)
+
+
+
+μt\displaystyle\mu_{t}
+=σ⁡(wμT​xt)∈(0,1)\displaystyle=\sigma(w_{\mu}^{T}x_{t})\in(0,1)
+
+shared merge rate
+
+(6)
+
+
+
+θt\displaystyle\theta_{t}
+=ηt​αt∈ℝm\displaystyle=\eta_{t}\alpha_{t}\in\mathbb{R}^{m}
+
+memory update weights
+
+(7)
+
+
+
+ϕt\displaystyle\phi_{t}
+=μt​αt∈ℝm\displaystyle=\mu_{t}\alpha_{t}\in\mathbb{R}^{m}
+
+memory merge weights
+
+(8)
+
+
+
+x¯t\displaystyle\bar{x}_{t}
+=Wi​xt\displaystyle=W_{i}x_{t}
+
+input projection
+
+(9)
+
+
+
+ht\displaystyle h_{t}
+=diag⁡(1−θt)​ht−1+θt⊗x¯t\displaystyle=\operatorname{diag}\left(1-\theta_{t}\right)h_{t-1}+\theta_{t}\otimes\bar{x}_{t}
+
+memory update with linear recurrence
+
+(10)
+
+
+
+yt\displaystyle y_{t}
+=Wo​norm⁡(ht)T​ϕt\displaystyle=W_{o}\operatorname{norm}(h_{t})^{T}\phi_{t}
+
+output projection of merged memory states
+
+(11)
+
+
+where xt∈ℝdm​o​d​e​lx_{t}\in\mathbb{R}^{d_{model}} is a token embedding, wη,wμ∈ℝdm​o​d​e​lw_{\eta},w_{\mu}\in\mathbb{R}^{d_{model}} are trainable parameters for update and merge rates, Wα∈ℝm×dm​o​d​e​lW_{\alpha}\in\mathbb{R}^{m\times d_{model}} is a trainable matrix for memory affinity, ht,ht−1∈ℝm×dm​e​m​o​r​yh_{t},h_{t-1}\in\mathbb{R}^{m\times d_{memory}} are the memory states, WoW_{o} and WiW_{i} are the projection matrices for adapting dimensions between dm​o​d​e​ld_{model} and dm​e​m​o​r​yd_{memory}. σ⁡(⋅)\sigma(\cdot) denotes the sigmoid activation.
+
+
+
+Similar to Mamba-2, Factorization Memory can rely on the parallel prefix scan algorithm for efficient training, enabling scalability across long sequences. During inference, the layer achieves efficiency by maintaining only the most recent recurrent state, eliminating the need for recomputation over the full sequence (unlike Transformer).
+
+
+
+
+
+3.2 Sparse Memory Update
+
+
+
+While skewed dense memory updates factorize the input into a few selected states, computationally, all mm memory states are still updated, requiring 𝒪⁡(m​dm​e​m​o​r​y)\mathcal{O}(md_{memory}) operations (see Appendix A.2 for derivation). Unlike other RNN variants (Section 5), Factorization Memory uses the same probability distribution αt\alpha_{t} for memory update (write) and output merge (read) (equation 4).
+
+
+
+We take computational advantage by treating αt\alpha_{t} as a router and selecting only top-kk most relevant memory states for both the memory read and write. Formally, we re-normalize αt\alpha_{t} scores with the top-kk sparse mask as follows:
+
+
+
+
+
+γt\displaystyle\gamma_{t}
+=𝒯⁡(αt,k)\displaystyle=\mathcal{T}(\alpha_{t},k)
+
+select top-kk relevant memory states, compute sparse 0-1 mask
+
+(12)
+
+
+
+α¯t\displaystyle\bar{\alpha}_{t}
+=γt⊙αtγt​αt\displaystyle={\gamma_{t}\odot\alpha_{t}\over\gamma_{t}\alpha_{t}}
+
+re-normalize affinity scores after applying top-k mask.\displaystyle\text{re-normalize affinity scores after applying top-$k$ mask}.
+
+(13)
+
+
+α¯t\bar{\alpha}_{t} contains the new affinity scores and the rest of Factorization Memory computations remain the same as in the dense version (see Section 3.1). The sparse mask reduce the compute operations by dropping all subsequent operations where γt=0\gamma_{t}=0. Since we reuse the affinity scores in the update and merge operations, only kk memory states need to be loaded for every timestep tt.
+
+
+
+kk is a configurable parameter, which allows to balance computation with respect to the full capacity of mm memory states, with k=mk=m we recover the dense update in Factorization Memory, in the ideal case we want kk as small as possible to realize compute reduction. We explore the trade-offs of tuning kk in Section 4.1.3.
+
+
+
+
+
+
+4 Experiments
+
+
+
+
+4.1 Test Loss Evaluation
+
+
+
+In the following experiments, we want to establish general properties of Factorization Memory model through the test loss evaluations.
+
+
+
+
+4.1.1 Model Settings, Pre-Training and Evaluation Datasets
+
+
+
+We adopt the modern Transformer architecture as in (Touvron et al., 2023) and simply replace the attention layers with their Factorization Memory counterparts. We also benchmark our model against Mamba-233
+                3
+                
+                
+                
+              We use Mamba-2 as in: https://huggingface.co/state-spaces/mamba2-1.3b., an exemplar of the modern RNN family. For Transformer model, we are using Flash Attention 2 Dao (2024) during training and testing.
+
+
+
+Train/Test Dataset   We pre-train and evaluate the language models on a curated sample of Web data predominantly comprising English and Japanese texts. The dataset is filtered to ensure high-quality content, with an approximate size of 250B tokens. Following established practices (Penedo et al., 2023; Li et al., 2024a), our filtering pipeline removes duplicates, excessively short or long sequences, and low-information content with classification-based filtering. To ensure the language balance we employ fastText language identification models (Joulin et al., 2016b; Joulin et al., 2016a). For the test loss evaluations we reserve a random subset of this dataset. For training, we compose smaller subsets for each model following compute-optimal training regime of ≥20\geq 20 tokens per parameter (Hoffmann et al., 2022).
+
+
+
+Long Context Dataset   To evaluate long-context capabilities, we construct a benchmark of 1,000 English and 1,000 Japanese documents, exceeding 128K tokens each. These texts are sourced from publicly available Web novels to preserve coherence and linguistic consistency over extended contexts. To prevent data contamination, we ensure the evaluation samples do not overlap with the training corpus by sourcing it with later cutoff dates that those used in training, in addition to applying exact and fuzzy deduplication.
+
+
+
+
+
+4.1.2 Long Context Scaling Law
+
+
+
+When designing a new model architecture, it is essential to assess whether performance remains predictable as the model scales. We conduct experiments across multiple model sizes, analyzing Factorization Memory test loss (see Figure 2(a)). We compare its scaling behavior against Transformer and Mamba-2 baselines under identical training conditions (see Figures 2(b) and 2(c)). Transformer uses grouped query attention mechanism based on LLaMA architecture Touvron et al. (2023) and trained and tested using Flash Attention 2 Dao (2024). Mamba-2 implementation is from the original repository 44
+                4
+                
+                
+                
+              https://github.com/state-spaces/mamba. All models are trained on the context size of 1024 tokens and evaluated on the same 1024-token window.
+
+
+
+Figure 2 presents test loss curves across different model architectures, sizes, and hyper-parameters. For each model, we identify the Pareto frontier of the test loss function — termed the Loss Frontier — plotted against forward pass FLOPS.55
+                5
+                
+                
+                
+              Although total amount of compute should include backward pass, for simplicity we report only forward pass FLOPS. The backward pass during training can be approximated of 4x of forward pass. Figure 3(a) shows how this frontier evolves with scale.
+
+
+
+Factorization Memory exhibits predictable performance improvements with scale, mirroring Transformer and Mamba-2 models. Its loss frontier is shifted upward compared to Transformer and Mamba-2, which suggests that, under the same training conditions, it requires slightly more compute to achieve comparable test loss on 1024-token window.
+
+
+
+The central design objective of Factorization Memory is to efficiently process long contexts through increased capacity. We examine extrapolation to extended context by assessing performance on a 2048-token context window and compute the corresponding loss frontiers (see Figure 3(b)). We filter out test samples with fewer than 2048 tokens to avoid bias from short sequences. Factorization Memory demonstrates a scaling trend in the loss frontier, while Transformer and Mamba-2 exhibit a lower degree of extrapolation. Mamba-2 generally achieves better long-context generalization than Transformers, likely due to its recurrent architecture. However, Factorization Memory surpasses Mamba-2 as more training FLOPS are allocated to it, showcasing superior scaling in context extrapolation.
+
+
+
+To validate our context extrapolation findings, we analyze the mean test loss across all context lengths up to 128K tokens computed on Long Context Dataset (see Figure 4). Transformer and Mamba-2 exhibit limited extrapolation to longer contexts, with test loss rising sharply beyond their 1024-token training window. While Factorization Memory also experiences increased test loss beyond 1024 tokens, this increase rarely exceeds the uncertainty in predicting the first 128 tokens.
+
+
+
+
+
+
+
+(a) 
+
+
+openre
+
+
+(b) 
+
+
+(c) 
+
+Figure 2: Loss Frontier: All models are trained with the context length of 1024 tokens, while varying the number of model parameters, learning rate, and training budget.
+
+
+
+
+
+(a) The models are trained and evaluated on the context window of 1024 tokens. All the tested models consistently improve their test loss as more FLOPS are allocated to training.
+
+
+(b) The models are trained on with context window of 1024 tokens but evaluated on 2048. Factorization Memory shows a consistent test loss improvement with increasing training FLOPS, outperforming Mamba-2 and Transformer.
+
+Figure 3: Loss Frontier Scaling
+
+
+
+Figure 4: Loss-So-Far. Left: English. Right: Japanese. Factorization Memory consistently achieves performance comparable with Transformer and Mamba-2 at the training context length of 21​0=10242^{1}0=1024 tokens. At the same time Factorization Memory shows better extrapolation at the long context. This pattern holds for all tested model sizes (see Appendix A.1).
+
+
+
+
+
+
+4.1.3 Memory Scaling
+
+
+Figure 5: Comparison of dense and sparse memory updates: test loss generally decreases with an increasing number of memory states, even for sparse updates. Notably, updating only 25% of memory states achieves the same loss as dense formulation when the number of memory states is sufficiently large while reducing computational cost by 75%.
+
+
+
+We systematically investigate two key aspects of Factorization Memory design and their impact on performance. First, we examine whether increasing memory states mm improves performance. We hypothesize that a wider memory enhances capacity to store and retrieve information, leading to better representations and more effective learning. Second, we explore the benefits of a sparse memory formulation (see Section 3.2): a sparse representation could improve computational efficiency while maintaining performance.
+
+
+
+Figure 5 presents results from 60–70 million parameters model. We systematically increase the number of memory states mm by powers of two and evaluate test loss performance. All models are trained under the same conditions and exposed to the same sequence of training instances. To enforce a skewed αt\alpha_{t} allocation and bring about a sparsity component in memory updates, we experiment with the temperature τ\tau: αt=softmax⁡(Wα​xt/τ)\alpha_{t}=\operatorname{softmax}\left({W_{\alpha}x_{t}/\tau}\right). For each mm, we report results for the optimal τ∈{1,0.5,0.25,0.125}\tau\in\left\{1,0.5,0.25,0.125\right\}, optimized via grid-search.
+
+
+
+For the dense memory, the results in Figure 5 indicate a clear trend of improvement in test loss as the number of states increases. Specifically, the model demonstrates a consistent reduction in test loss suggesting increased capacity.
+
+
+
+For the sparse memory, we investigate two distinct variants. In the first variant, referred to as fixed memory activation, updates are restricted to only 44 memory states per token, regardless of the number of states. In the second variant, termed proportional memory activation, only 25%25\% of the total memory states are activated. While the fixed memory activation approach offers the best computational efficiency, it imposes strict constraints on updates, limiting the model performance. The proportional activation strategy still reduces the number of total operations and allows for greater flexibility in memory utilization.
+
+
+
+Figure 5 reveals two key observations. First, increasing memory width improves performance for both sparse memory variants, albeit with diminishing returns in the fixed memory activation approach. The performance for fixed memory activation plateaus around a m=27=128m=2^{7}=128, whereas proportional memory activation continues to increase. According to the model definition, this shows that the router remained stationary across tokens. This outcome implies that each memory state encode distinct aspects of the input, achieving a non-redundant representation.
+
+
+
+Second, proportional memory activation matches dense memory performance when the number of memory states is sufficiently large, suggesting that sparse memory activation is a more effective for scaling memory. Additionally, we observe that the optimal test loss requires a progressively lower temperature τ\tau with increased states, supporting the benefits of skewed and sparse updates.
+
+
+
+
+
+
+4.2 Downstream Task Evaluation
+
+
+
+In this section, we evaluate the efficacy of the model architectures on the standard English and Japanese LLM benchmarks (see Appendix A.4 for a detailed description of each). The benchmarks are composed of multiple-choice questions, which we evaluate in n-shot manner (except for IFEval (Zhou et al., 2023), where we follow the evaluation protocol specified in the original paper). The responses are selected based on the model’s probability distribution, with the most probable answer (or answers) chosen given the prompt66
+              6
+              
+              
+              
+            We run Language Model Evaluation Harness framework for all evaluations https://github.com/EleutherAI/lm-evaluation-harness..
+
+
+
+
+4.2.1 Model Settings
+
+
+
+To ensure fair comparison, we pre-train 1B-parameter models on identical data samples with the same training budget (Section 4.1.1 describes the pre-training dataset), attributing performance differences to architectures rather than training samples. We keep the models’ hyperparameters the same where possible: all models for these experiments comprise 16 decoder layers, interleaving the target layer with MLP and residual connections. The model hidden size dm​o​d​e​l=2048d_{model}=2048. Factorization Memory uses m=64m=64 memory states with sparsity k=8k=8, and dm​e​m​o​r​y=dm​o​d​e​ld_{memory}=d_{model}. The hyperparameters of Mamba-2 and self-attention layers are scaled accordingly to match the target model size (see also Section 4.1.1 for base settings).
+
+
+
+
+
+4.2.2 Results
+
+
+
+
+
+.
+
+
+
+
+Model
+Average
+HellaSwag
+MMLU
+TQA
+MUSR
+IFEval
+Winogrande
+
+
+
+Transformer
+29.53
+34.49
+24.99
+39.11
+10.98
+16.68
+50.91
+
+Mamba-2
+29.06
+32.95
+26.71
+38.79
+8.53
+15.37
+52.01
+
+Factorization Memory
+30.98
+34.08
+24.40
+42.07
+11.70
+20.99
+52.64
+
+
+
+
+
+
+
+
+Model
+Average
+JCS
+JNLI
+MARC-ja
+xWino
+
+
+
+
+Transformer
+56.41
+48.70
+41.95
+80.99
+54.01
+
+
+Mamba-2
+49.73
+37.53
+34.43
+75.01
+51.93
+
+
+Factorization Memory
+59.80
+53.80
+47.49
+84.08
+53.81
+
+
+Table 1: English (top) and Japanese (bottom) downstream evaluations: Factorization Memory achieves the highest average performance, outperforming Transformer and Mamba-2.
+
+
+
+The downstream evaluation results on English and Japanese are shown in Table 1. On the English tasks, Factorization Memory achieves the highest average score (30.98) performing best on TruthfulQA, MUSR, IFEval, and Winogrande. The Transformer model follows closely behind with an average score of 29.53, being slightly competitive on HellaSwag but underperforming on most of the other metrics. The Mamba-2 model, while performing better in MMLU, lags in overall performance (average score 29.06).
+
+
+
+On Japanese metrics, the our proposed model once again leads with the highest average score (59.80), outperforming both Transformer (56.41) and Mamba-2 (49.73). It achieves the best performance on JCS, JNLI, and MARC-ja, indicating strong commonsense reasoning, natural language inference, and sentiment classification capabilities. Transformer performs best on xWino, while Mamba-2 consistently underperforms its competitors.
+
+
+
+To ensure reproducibility of the experiments on the publicly available data, we also trained these 1B parameter models on the same 84B-token random sample of DCLM dataset Li et al. (2024b). The evaluation breakdown is available in Section A.3, Table 2. The experiments concur with our previous observation: on average, Factorization Memory performs competitively with both Transformers and Mamba-2.
+
+
+
+
+
+4.2.3 Inference Speed
+
+
+
+
+
+(a) All Models
+
+
+(b) Mamba-2 vs. Factorization Memory
+
+Figure 6: Inference Speed Comparison: Factorization Memory achieves better inference speed on long contexts than both Mamba-2 and Transformer models.
+
+
+
+To evaluate the efficiency of 1B-parameters models, we benchmark inference speed on 16k token prompts, measuring the average generation time (see Figure 6). We use the optimized CUDA/Triton kernels for all the models, Key-Value (KV) cache on Transformer, and run experiments on a single H100 GPU (80GB). The results demonstrate that Factorization Memory consistently outperforms Transformer, whose quadratic complexity in sequence length leads to significant slowdowns, and it also exhibits a consistent 35-40% speed-up over Mamba-2, highlighting the efficiency of its sparse updates.
+
+
+
+
+
+
+
+5 Related Work
+
+
+
+Memory-Augmented Transformer   Significant research has focused on augmenting Transformer with memory modules: Kang et al. (2025) for long context processing, Bulatov et al. (2022) for extended context retention, Ko et al. (2024) for temporal reasoning. Unlike these, our approach removes self-attention entirely.
+
+
+
+RNNs   Factorization Memory is closely related to modern RNNs implementations such as RWKV (Peng et al., 2023), State-Space Models (Gu & Dao, 2024), Linear Attention Katharopoulos et al. (2020), and Gated Linear Attention (Yang et al., 2024; Yang et al., 2025a; Arora et al., 2025). In contrast to these models, our approach selectively updates small portions of the recurrent state, enhancing both efficiency and capacity.
+
+
+
+Hybrid Architectures such as Hymba (Dong et al., 2024) and Griffin (De et al., 2024) combine the strengths of recurrence and attention model. We focus on “pure” architectures to isolate and evaluate model properties without confounding factors. Although a hybrid model is out the scope for this work, our approach can be a base for other architectures.
+
+
+
+Mixture of Experts (Shazeer et al., 2017) introduces sparsity in MLP layers, whereas our method sparsifies along the time dimension, making the two approaches orthogonal.
+
+
+
+Accelerated Attention   Several studies focus on accelerating attention through optimized implementations (Dao, 2023) or formulations (Liu et al., 2024; Zhang et al., 2022). While these approaches improve efficiency, they still incur quadratic complexity.
+
+
+
+Test-Time Training   Recent test-time training approaches (Behrouz et al., 2024; Sun et al., 2024) adapt model parameters at inference, boosting capacity and mimicking memory. These approaches are orthogonal to Factorization Memory and compatible with our model.
+
+
+
+Transformer Adaptation to RNN   Many recent approaches adapt attention layers into subquadratic analogs such as linear attention Zhang et al. (2025); Goldstein et al. (2025); Wang et al. (2025). While motivated by quadratic attention complexity, they focus on post-training adaptation of transformer models into existing linear recurrent architectures. Factorization Memory is compatible with these adaptation frameworks.
+
+
+
+
+
+6 Limitation
+
+
+
+The scope of this study is constrained by computational resources. This limits our investigation to relatively small-scale models with a low FLOPS budget. While our findings provide insights mostly concerning the test loss behavior, their generalization to larger models and more complex evaluations remains an open questions to address as future work.
+
+
+
+
+
+7 Conclusion
+
+
+
+We introduce Factorization Memory, an efficient RNN architecture that achieves performance comparable to Transformer and Mamba-2 models on short-context language modeling tasks while also demonstrating superior generalization in long-context scenarios. Factorized memory combined with sparse updates have proven effective in enhancing both the model efficiency and capacity in our experiments, offering a promising direction for research.
+
+
+
+
+
+References
+
+
+      
+
+Arora et al. (2025)
+
+Simran Arora, Sabri Eyuboglu, Michael Zhang, Aman Timalsina, Silas Alberti, Dylan Zinsley, James Zou, Atri Rudra, and Christopher Ré.
+
+
+Simple linear attention language models balance the recall-throughput tradeoff, 2025.
+
+
+URL https://arxiv.org/abs/2402.18668.
+
+
+      
+
+Behrouz et al. (2024)
+
+Ali Behrouz, Peilin Zhong, and Vahab Mirrokni.
+
+
+Titans: Learning to memorize at test time, 2024.
+
+
+URL https://arxiv.org/abs/2501.00663.
+
+
+      
+
+Blelloch (1990)
+
+Guy E Blelloch.
+
+
+Prefix sums and their applications.
+
+
+1990.
+
+
+      
+
+Brown et al. (2020)
+
+Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child, Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter, Christopher Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever, and Dario Amodei.
+
+
+Language models are few-shot learners.
+
+
+In Proceedings of the 34th International Conference on Neural Information Processing Systems, NIPS ’20, Red Hook, NY, USA, 2020. Curran Associates Inc.
+
+
+ISBN 9781713829546.
+
+
+      
+
+Bulatov et al. (2022)
+
+Aydar Bulatov, Yuri Kuratov, and Mikhail S. Burtsev.
+
+
+Recurrent memory transformer, 2022.
+
+
+URL https://arxiv.org/abs/2207.06881.
+
+
+      
+
+Cheng et al. (2024)
+
+Hongrong Cheng, Miao Zhang, and Javen Qinfeng Shi.
+
+
+A survey on deep neural network pruning-taxonomy, comparison, analysis, and recommendations, 2024.
+
+
+URL https://arxiv.org/abs/2308.06767.
+
+
+      
+
+Dao (2023)
+
+Tri Dao.
+
+
+FlashAttention-2: Faster attention with better parallelism and work partitioning, 2023.
+
+
+URL https://arxiv.org/abs/2307.08691.
+
+
+      
+
+Dao (2024)
+
+Tri Dao.
+
+
+FlashAttention-2: Faster attention with better parallelism and work partitioning.
+
+
+In International Conference on Learning Representations (ICLR), 2024.
+
+
+      
+
+Dao & Gu (2024)
+
+Tri Dao and Albert Gu.
+
+
+Transformers are ssms: Generalized models and efficient algorithms through structured state space duality, 2024.
+
+
+URL https://arxiv.org/abs/2405.21060.
+
+
+      
+
+De et al. (2024)
+
+Soham De, Samuel L. Smith, Anushan Fernando, Aleksandar Botev, George Cristian-Muraru, Albert Gu, Ruba Haroun, Leonard Berrada, Yutian Chen, Srivatsan Srinivasan, Guillaume Desjardins, Arnaud Doucet, David Budden, Yee Whye Teh, Razvan Pascanu, Nando De Freitas, and Caglar Gulcehre.
+
+
+Griffin: Mixing gated linear recurrences with local attention for efficient language models, 2024.
+
+
+URL https://arxiv.org/abs/2402.19427.
+
+
+      
+
+Dong et al. (2024)
+
+Xin Dong, Yonggan Fu, Shizhe Diao, Wonmin Byeon, Zijia Chen, Ameya Sunil Mahabaleshwarkar, Shih-Yang Liu, Matthijs Van Keirsbilck, Min-Hung Chen, Yoshi Suhara, Yingyan Lin, Jan Kautz, and Pavlo Molchanov.
+
+
+Hymba: A hybrid-head architecture for small language models, 2024.
+
+
+URL https://arxiv.org/abs/2411.13676.
+
+
+      
+
+Emelin & Sennrich (2021)
+
+Denis Emelin and Rico Sennrich.
+
+
+Wino-X: Multilingual Winograd schemas for commonsense reasoning and coreference resolution.
+
+
+In Marie-Francine Moens, Xuanjing Huang, Lucia Specia, and Scott Wen-tau Yih (eds.), Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing, pp.  8517–8532, Online and Punta Cana, Dominican Republic, November 2021. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/2021.emnlp-main.670.
+
+
+URL https://aclanthology.org/2021.emnlp-main.670.
+
+
+      
+
+Feng et al. (2024)
+
+Leo Feng, Frederick Tung, Mohamed Osama Ahmed, Yoshua Bengio, and Hossein Hajimirsadeghi.
+
+
+Were RNNs all we needed?, 2024.
+
+
+URL https://arxiv.org/abs/2410.01201.
+
+
+      
+
+Goldstein et al. (2025)
+
+Daniel Goldstein, Eric Alcaide, Janna Lu, and Eugene Cheah.
+
+
+Radlads: Rapid attention distillation to linear attention decoders at scale, 2025.
+
+
+URL https://arxiv.org/abs/2505.03005.
+
+
+      
+
+Gu & Dao (2024)
+
+Albert Gu and Tri Dao.
+
+
+Mamba: Linear-time sequence modeling with selective state spaces, 2024.
+
+
+URL https://arxiv.org/abs/2312.00752.
+
+
+      
+
+Hendrycks et al. (2021)
+
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song, and Jacob Steinhardt.
+
+
+Measuring massive multitask language understanding, 2021.
+
+
+      
+
+Hoffmann et al. (2022)
+
+Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, Diego de Las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, Tom Hennigan, Eric Noland, Katie Millican, George van den Driessche, Bogdan Damoc, Aurelia Guy, Simon Osindero, Karen Simonyan, Erich Elsen, Jack W. Rae, Oriol Vinyals, and Laurent Sifre.
+
+
+Training compute-optimal large language models, 2022.
+
+
+URL https://arxiv.org/abs/2203.15556.
+
+
+      
+
+Joulin et al. (2016a)
+
+Armand Joulin, Edouard Grave, Piotr Bojanowski, Matthijs Douze, Hérve Jégou, and Tomas Mikolov.
+
+
+Fasttext.zip: Compressing text classification models.
+
+
+arXiv preprint arXiv:1612.03651, 2016a.
+
+
+      
+
+Joulin et al. (2016b)
+
+Armand Joulin, Edouard Grave, Piotr Bojanowski, and Tomas Mikolov.
+
+
+Bag of tricks for efficient text classification.
+
+
+arXiv preprint arXiv:1607.01759, 2016b.
+
+
+      
+
+Kang et al. (2025)
+
+Jikun Kang, Wenqi Wu, Filippos Christianos, Alex J. Chan, Fraser Greenlee, George Thomas, Marvin Purtorab, and Andy Toulis.
+
+
+LM2: Large memory models, 2025.
+
+
+URL https://arxiv.org/abs/2502.06049.
+
+
+      
+
+Katharopoulos et al. (2020)
+
+Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pappas, and François Fleuret.
+
+
+Transformers are rnns: Fast autoregressive transformers with linear attention.
+
+
+In Proceedings of the 37th International Conference on Machine Learning, volume 119, pp.  5156–5165. PMLR, Jul 2020.
+
+
+URL https://proceedings.mlr.press/v119/katharopoulos20a.html.
+
+
+      
+
+Keung et al. (2020)
+
+Phillip Keung, Yichao Lu, György Szarvas, and Noah A. Smith.
+
+
+The multilingual Amazon reviews corpus.
+
+
+In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing, 2020.
+
+
+      
+
+Ko et al. (2024)
+
+Ching-Yun Ko, Sihui Dai, Payel Das, Georgios Kollias, Subhajit Chaudhury, and Aurelie Lozano.
+
+
+MemReasoner: A memory-augmented LLM architecture for multi-hop reasoning.
+
+
+In The First Workshop on System-2 Reasoning at Scale, NeurIPS’24, 2024.
+
+
+URL https://openreview.net/forum?id=ODcMy97cVZ.
+
+
+      
+
+Kurihara et al. (2022)
+
+Kentaro Kurihara, Daisuke Kawahara, and Tomohide Shibata.
+
+
+JGLUE: Japanese general language understanding evaluation.
+
+
+In Nicoletta Calzolari, Frédéric Béchet, Philippe Blache, Khalid Choukri, Christopher Cieri, Thierry Declerck, Sara Goggi, Hitoshi Isahara, Bente Maegaard, Joseph Mariani, Hélène Mazo, Jan Odijk, and Stelios Piperidis (eds.), Proceedings of the Thirteenth Language Resources and Evaluation Conference, pp.  2957–2966, Marseille, France, June 2022. European Language Resources Association.
+
+
+URL https://aclanthology.org/2022.lrec-1.317.
+
+
+      
+
+Li et al. (2024a)
+
+Jeffrey Li, Alex Fang, Georgios Smyrnis, Maor Ivgi, Matt Jordan, Samir Gadre, Hritik Bansal, Etash Guha, Sedrick Keh, Kushal Arora, Saurabh Garg, Rui Xin, Niklas Muennighoff, Reinhard Heckel, Jean Mercat, Mayee Chen, Suchin Gururangan, Mitchell Wortsman, Alon Albalak, Yonatan Bitton, Marianna Nezhurina, Amro Abbas, Cheng-Yu Hsieh, Dhruba Ghosh, Josh Gardner, Maciej Kilian, Hanlin Zhang, Rulin Shao, Sarah Pratt, Sunny Sanyal, Gabriel Ilharco, Giannis Daras, Kalyani Marathe, Aaron Gokaslan, Jieyu Zhang, Khyathi Chandu, Thao Nguyen, Igor Vasiljevic, Sham Kakade, Shuran Song, Sujay Sanghavi, Fartash Faghri, Sewoong Oh, Luke Zettlemoyer, Kyle Lo, Alaaeldin El-Nouby, Hadi Pouransari, Alexander Toshev, Stephanie Wang, Dirk Groeneveld, Luca Soldaini, Pang Wei Koh, Jenia Jitsev, Thomas Kollar, Alexandros G. Dimakis, Yair Carmon, Achal Dave, Ludwig Schmidt, and Vaishaal Shankar.
+
+
+Datacomp-lm: In search of the next generation of training sets for language models, 2024a.
+
+
+URL https://arxiv.org/abs/2406.11794.
+
+
+      
+
+Li et al. (2024b)
+
+Jeffrey Li, Alex Fang, Georgios Smyrnis, Maor Ivgi, Matt Jordan, Samir Gadre, Hritik Bansal, Etash Guha, Sedrick Keh, Kushal Arora, Saurabh Garg, Rui Xin, Niklas Muennighoff, Reinhard Heckel, Jean Mercat, Mayee Chen, Suchin Gururangan, Mitchell Wortsman, Alon Albalak, Yonatan Bitton, Marianna Nezhurina, Amro Abbas, Cheng-Yu Hsieh, Dhruba Ghosh, Josh Gardner, Maciej Kilian, Hanlin Zhang, Rulin Shao, Sarah Pratt, Sunny Sanyal, Gabriel Ilharco, Giannis Daras, Kalyani Marathe, Aaron Gokaslan, Jieyu Zhang, Khyathi Chandu, Thao Nguyen, Igor Vasiljevic, Sham Kakade, Shuran Song, Sujay Sanghavi, Fartash Faghri, Sewoong Oh, Luke Zettlemoyer, Kyle Lo, Alaaeldin El-Nouby, Hadi Pouransari, Alexander Toshev, Stephanie Wang, Dirk Groeneveld, Luca Soldaini, Pang Wei Koh, Jenia Jitsev, Thomas Kollar, Alexandros G. Dimakis, Yair Carmon, Achal Dave, Ludwig Schmidt, and Vaishaal Shankar.
+
+
+Datacomp-lm: In search of the next generation of training sets for language models.
+
+
+arXiv preprint arXiv:2406.11794, 2024b.
+
+
+      
+
+Lin et al. (2022)
+
+Stephanie Lin, Jacob Hilton, and Owain Evans.
+
+
+TruthfulQA: Measuring how models mimic human falsehoods.
+
+
+In Smaranda Muresan, Preslav Nakov, and Aline Villavicencio (eds.), Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp.  3214–3252, Dublin, Ireland, May 2022. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/2022.acl-long.229.
+
+
+URL https://aclanthology.org/2022.acl-long.229.
+
+
+      
+
+Liu et al. (2024)
+
+Aixin Liu, Bei Feng, Bin Wang, Bingxuan Wang, Bo Liu, Chenggang Zhao, Chengqi Dengr, Chong Ruan, Damai Dai, Daya Guo, et al.
+
+
+Deepseek-v2: A strong, economical, and efficient mixture-of-experts language model.
+
+
+arXiv preprint arXiv:2405.04434, 2024.
+
+
+      
+
+Liu et al. (2021)
+
+Shiwei Liu, Decebal Constantin Mocanu, Yulong Pei, and Mykola Pechenizkiy.
+
+
+Selfish sparse rnn training, 2021.
+
+
+URL https://arxiv.org/abs/2101.09048.
+
+
+      
+
+Maharana et al. (2024)
+
+Adyasha Maharana, Dong-Ho Lee, Sergey Tulyakov, Mohit Bansal, Francesco Barbieri, and Yuwei Fang.
+
+
+Evaluating very long-term conversational memory of LLM agents.
+
+
+In Lun-Wei Ku, Andre Martins, and Vivek Srikumar (eds.), Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp.  13851–13870, Bangkok, Thailand, August 2024. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/2024.acl-long.747.
+
+
+URL https://aclanthology.org/2024.acl-long.747/.
+
+
+      
+
+Oren et al. (2024)
+
+Matanel Oren, Michael Hassid, Nir Yarden, Yossi Adi, and Roy Schwartz.
+
+
+Transformers are multi-state RNNs.
+
+
+In Yaser Al-Onaizan, Mohit Bansal, and Yun-Nung Chen (eds.), Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, pp.  18724–18741, Miami, Florida, USA, November 2024. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/2024.emnlp-main.1043.
+
+
+URL https://aclanthology.org/2024.emnlp-main.1043/.
+
+
+      
+
+Penedo et al. (2023)
+
+Guilherme Penedo, Quentin Malartic, Daniel Hesslow, Ruxandra Cojocaru, Hamza Alobeidli, Alessandro Cappelli, Baptiste Pannier, Ebtesam Almazrouei, and Julien Launay.
+
+
+The refinedweb dataset for falcon llm: outperforming curated corpora with web data only.
+
+
+In Proceedings of the 37th International Conference on Neural Information Processing Systems, NIPS ’23, Red Hook, NY, USA, 2023. Curran Associates Inc.
+
+
+      
+
+Peng et al. (2023)
+
+Bo Peng, Eric Alcaide, Quentin Anthony, Alon Albalak, Samuel Arcadinho, Stella Biderman, Huanqi Cao, Xin Cheng, Michael Chung, Matteo Grella, Kranthi Kiran GV, Xuzheng He, Haowen Hou, Jiaju Lin, Przemyslaw Kazienko, Jan Kocon, Jiaming Kong, Bartlomiej Koptyra, Hayden Lau, Krishna Sri Ipsit Mantri, Ferdinand Mom, Atsushi Saito, Guangyu Song, Xiangru Tang, Bolun Wang, Johan S. Wind, Stanislaw Wozniak, Ruichong Zhang, Zhenyuan Zhang, Qihang Zhao, Peng Zhou, Qinghua Zhou, Jian Zhu, and Rui-Jie Zhu.
+
+
+RWKV: Reinventing RNNs for the Transformer era, 2023.
+
+
+URL https://arxiv.org/abs/2305.13048.
+
+
+      
+
+Sakaguchi et al. (2019)
+
+Keisuke Sakaguchi, Ronan Le Bras, Chandra Bhagavatula, and Yejin Choi.
+
+
+Winogrande: An adversarial winograd schema challenge at scale, 2019.
+
+
+URL https://arxiv.org/abs/1907.10641.
+
+
+      
+
+Sanh et al. (2021)
+
+Victor Sanh, Albert Webson, Colin Raffel, Stephen H. Bach, Lintang Sutawika, Zaid Alyafeai, Antoine Chaffin, Arnaud Stiegler, Teven Le Scao, Arun Raja, Manan Dey, M. Saiful Bari, Canwen Xu, Urmish Thakker, Shanya Sharma, Eliza Szczechla, Taewoon Kim, Gunjan Chhablani, Nihal V. Nayak, Debajyoti Datta, Jonathan Chang, Mike Tian-Jian Jiang, Han Wang, Matteo Manica, Sheng Shen, Zheng Xin Yong, Harshit Pandey, Rachel Bawden, Thomas Wang, Trishala Neeraj, Jos Rozen, Abheesht Sharma, Andrea Santilli, Thibault Févry, Jason Alan Fries, Ryan Teehan, Stella Biderman, Leo Gao, Tali Bers, Thomas Wolf, and Alexander M. Rush.
+
+
+Multitask prompted training enables zero-shot task generalization.
+
+
+CoRR, abs/2110.08207, 2021.
+
+
+URL https://arxiv.org/abs/2110.08207.
+
+
+      
+
+Shazeer et al. (2017)
+
+Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean.
+
+
+Outrageously large neural networks: The sparsely-gated mixture-of-experts layer, 2017.
+
+
+URL https://arxiv.org/abs/1701.06538.
+
+
+      
+
+Sprague et al. (2024)
+
+Zayne Sprague, Xi Ye, Kaj Bostrom, Swarat Chaudhuri, and Greg Durrett.
+
+
+Musr: Testing the limits of chain-of-thought with multistep soft reasoning, 2024.
+
+
+URL https://arxiv.org/abs/2310.16049.
+
+
+      
+
+Sun et al. (2024)
+
+Yu Sun, Xinhao Li, Karan Dalal, Jiarui Xu, Arjun Vikram, Genghan Zhang, Yann Dubois, Xinlei Chen, Xiaolong Wang, Sanmi Koyejo, Tatsunori Hashimoto, and Carlos Guestrin.
+
+
+Learning to (learn at test time): Rnns with expressive hidden states, 2024.
+
+
+URL https://arxiv.org/abs/2407.04620.
+
+
+      
+
+Talmor et al. (2019)
+
+Alon Talmor, Jonathan Herzig, Nicholas Lourie, and Jonathan Berant.
+
+
+CommonsenseQA: A question answering challenge targeting commonsense knowledge.
+
+
+In Jill Burstein, Christy Doran, and Thamar Solorio (eds.), Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), pp.  4149–4158, Minneapolis, Minnesota, June 2019. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/N19-1421.
+
+
+URL https://aclanthology.org/N19-1421.
+
+
+      
+
+Taori et al. (2023)
+
+Rohan Taori, Ishaan Gulrajani, Tianyi Zhang, Yann Dubois, Xuechen Li, Carlos Guestrin, Percy Liang, and Tatsunori B. Hashimoto.
+
+
+Stanford alpaca: An instruction-following llama model.
+
+
+https://github.com/tatsu-lab/stanford_alpaca, 2023.
+
+
+      
+
+Touvron et al. (2023)
+
+Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale, Dan Bikel, Lukas Blecher, Cristian Canton Ferrer, Moya Chen, Guillem Cucurull, David Esiobu, Jude Fernandes, Jeremy Fu, Wenyin Fu, Brian Fuller, Cynthia Gao, Vedanuj Goswami, Naman Goyal, Anthony Hartshorn, Saghar Hosseini, Rui Hou, Hakan Inan, Marcin Kardas, Viktor Kerkez, Madian Khabsa, Isabel Kloumann, Artem Korenev, Punit Singh Koura, Marie-Anne Lachaux, Thibaut Lavril, Jenya Lee, Diana Liskovich, Yinghai Lu, Yuning Mao, Xavier Martinet, Todor Mihaylov, Pushkar Mishra, Igor Molybog, Yixin Nie, Andrew Poulton, Jeremy Reizenstein, Rashi Rungta, Kalyan Saladi, Alan Schelten, Ruan Silva, Eric Michael Smith, Ranjan Subramanian, Xiaoqing Ellen Tan, Binh Tang, Ross Taylor, Adina Williams, Jian Xiang Kuan, Puxin Xu, Zheng Yan, Iliyan Zarov, Yuchen Zhang, Angela Fan, Melanie Kambadur, Sharan Narang, Aurelien Rodriguez, Robert Stojnic, Sergey Edunov, and Thomas
+Scialom.
+
+
+Llama 2: Open foundation and fine-tuned chat models, 2023.
+
+
+URL https://arxiv.org/abs/2307.09288.
+
+
+      
+
+Vaswani et al. (2017)
+
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, and Illia Polosukhin.
+
+
+Attention is all you need.
+
+
+In Proceedings of the 31st International Conference on Neural Information Processing Systems, NIPS’17, pp.  6000–6010, Red Hook, NY, USA, 2017. Curran Associates Inc.
+
+
+ISBN 9781510860964.
+
+
+      
+
+Wang et al. (2025)
+
+Junxiong Wang, Daniele Paliotta, Avner May, Alexander M. Rush, and Tri Dao.
+
+
+The mamba in the llama: Distilling and accelerating hybrid models, 2025.
+
+
+URL https://arxiv.org/abs/2408.15237.
+
+
+      
+
+Yang et al. (2024)
+
+Songlin Yang, Bailin Wang, Yikang Shen, Rameswar Panda, and Yoon Kim.
+
+
+Gated linear attention transformers with hardware-efficient training, 2024.
+
+
+URL https://arxiv.org/abs/2312.06635.
+
+
+      
+
+Yang et al. (2025a)
+
+Songlin Yang, Bailin Wang, Yu Zhang, Yikang Shen, and Yoon Kim.
+
+
+Parallelizing linear transformers with the delta rule over sequence length, 2025a.
+
+
+URL https://arxiv.org/abs/2406.06484.
+
+
+      
+
+Yang et al. (2025b)
+
+Wang Yang, Zirui Liu, Hongye Jin, Qingyu Yin, Vipin Chaudhary, and Xiaotian Han.
+
+
+Longer context, deeper thinking: Uncovering the role of long-context ability in reasoning, 2025b.
+
+
+URL https://arxiv.org/abs/2505.17315.
+
+
+      
+
+Zellers et al. (2019)
+
+Rowan Zellers, Ari Holtzman, Yonatan Bisk, Ali Farhadi, and Yejin Choi.
+
+
+Hellaswag: Can a machine really finish your sentence?
+
+
+CoRR, abs/1905.07830, 2019.
+
+
+URL http://arxiv.org/abs/1905.07830.
+
+
+      
+
+Zhang et al. (2025)
+
+Michael Zhang, Simran Arora, Rahul Chalamala, Alan Wu, Benjamin Spector, Aaryan Singhal, Krithik Ramesh, and Christopher Ré.
+
+
+Lolcats: On low-rank linearizing of large language models, 2025.
+
+
+URL https://arxiv.org/abs/2410.10254.
+
+
+      
+
+Zhang et al. (2022)
+
+Xiaofeng Zhang, Yikang Shen, Zeyu Huang, Jie Zhou, Wenge Rong, and Zhang Xiong.
+
+
+Mixture of attention heads: Selecting attention heads per token, 2022.
+
+
+URL https://arxiv.org/abs/2210.05144.
+
+
+      
+
+Zheng et al. (2023)
+
+Qinkai Zheng, Xiao Xia, Xu Zou, Yuxiao Dong, Shan Wang, Yufei Xue, Zihan Wang, Lei Shen, Andi Wang, Yang Li, Teng Su, Zhilin Yang, and Jie Tang.
+
+
+Codegeex: A pre-trained model for code generation with multilingual benchmarking on humaneval-x.
+
+
+In Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining, pp.  5673–5684, 2023.
+
+
+      
+
+Zhou et al. (2023)
+
+Jeffrey Zhou, Tianjian Lu, Swaroop Mishra, Siddhartha Brahma, Sujoy Basu, Yi Luan, Denny Zhou, and Le Hou.
+
+
+Instruction-following evaluation for large language models, 2023.
+
+
+URL https://arxiv.org/abs/2311.07911.
+
+
+    
+
+
+
+
+
+Appendix A Appendix
+
+
+
+
+A.1 Long Context Scaling Law
+
+
+
+Figure 7 presents the complete set of long-context evaluations, extending Figure 4 (see Section 4.1.2 for experiment details).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure 7: Loss-So-Far. Left: English evaluation. Right: Japanese evaluation. Factorization Memory model consistently achieves comparable performance at the trained context length of 1024 tokens with Transformer and Mamba-2 and at the same time shows better extrapolation at the long context.
+
+
+
+
+
+A.2 FLOPS Calculation
+
+
+
+Let us denote dm​o​d​e​ld_{model} as the hidden size of the model and dm​e​m​o​r​yd_{memory} as the memory hidden size. The FLOPS introduced by each Factorization Memory layer per token can be approximated as follows.
+
+
+
+
+
+
+
+
+dm​e​m​o​r​y​(2​dm​o​d​e​l−1)\displaystyle d_{memory}(2d_{model}-1)
+
+input projection in equation 9
+
+(14)
+
+
+
++\displaystyle+\,
+m⁡(2​dm​o​d​e​l−1)\displaystyle m(2d_{model}-1)
+
+memory affinity scores in equation 4
+
+(15)
+
+
+
++\displaystyle+\,
+2​(2​dm​o​d​e​l−1)+2​m\displaystyle 2(2d_{model}-1)+2m
+
+update and merge rates, θt\theta_{t} and ϕt\phi_{t}
+
+(16)
+
+
+
++\displaystyle+\,
+m⁡(4​dm​e​m​o​r​y+3)\displaystyle m(4d_{memory}+3)
+
+normalization for each memory state, norm⁡(ht)\operatorname{norm}(h_{t})
+
+(17)
+
+
+
++\displaystyle+\,
+m​dm​e​m​o​r​y+dm​e​m​o​r​y​(m−1)\displaystyle md_{memory}+d_{memory}(m-1)
+
+memory merge in equation 10
+
+(18)
+
+
+
++\displaystyle+\,
+dm​o​d​e​l​(2​dm​e​m​o​r​y−1)\displaystyle d_{model}(2d_{memory}-1)
+
+output projection
+
+(19)
+
+
+
+
+If we exclude input and output projections and assume dm​e​m​o​r​y=dm​o​d​e​ld_{memory}=d_{model}, then the recurrence update FLOPS can be bounded by 𝒪⁡(m​dm​e​m​o​r​y)\mathcal{O}(md_{memory}).
+
+
+
+For the sparse formulation with top-kk selection, the compute reduction per-token can be estimated as (m−k)​(9​dm​e​m​o​r​y+5)(m-k)(9d_{memory}+5); the compute for the affinity scores remains unchanged.
+
+
+
+
+
+A.3 Reproducibility Notes
+
+
+
+.
+
+
+
+
+Model
+Average
+HellaSwag
+MMLU
+TQA
+MUSR
+IFEval
+Winogrande
+
+
+
+Transformer
+29.30
+44.92
+25.63
+37.78
+8.70
+8.63
+50.91
+
+Mamba-2
+28.88
+43.21
+23.84
+38.08
+13.68
+4.21
+51.46
+
+Factorization Memory
+30.05
+45.19
+26.80
+39.37
+15.12
+6.18
+50.12
+
+
+Table 2: English downstream evaluations on publicly available dataset, DCLM (DataComp for Language Model): Factorization Memory achieves the highest average performance, outperforming Transformer and Mamba-2. Results on Japanese are omitted, as DCLM is an English-language dataset.
+
+
+
+To ensure reproducibility of the experiments on the publicly available data, we trained 1B-parameter models on the same 84B-token random sample of DCLM dataset Li et al. (2024b). This subset corresponds to approximately 4x the compute-optimal budget, Hoffmann et al. (2022). We report the results on English downstream tasks on Table 2. Results on Japanese are omitted, as DCLM is an English-language dataset. On average, Factorization Memory performs competitively with both Transformers and Mamba-2, while maintaining superior inference speed as described on 4.2.3.
+
+
+
+
+
+A.4 Evaluation Benchmarks
+
+
+
+The English benchmarks used in our evaluation are as follows:
+
+
+
+
+• 
+
+
+HellaSwag Zellers et al. (2019) is a test set to benchmark model ability to perform commonsense reasoning, given questions that require understanding and reasoning beyond simple pattern matching.
+
+
+• 
+
+
+MMLU (Massive Multitask Language Understanding) Hendrycks et al. (2021) is a test to measure model multitask accuracy. It covers 57 tasks that covers history, computer science, mathematics, chemistry, and other topics.
+
+
+• 
+
+
+TruthfulQA Lin et al. (2022) measures models’ inclination to replicate common online falsehoods
+
+
+• 
+
+
+MUSR (Multistep Soft Reasoning) Sprague et al. (2024) evaluates models on multi-step reasoning tasks that simulate real-world decision-making scenarios. It measures the model’s ability to reason over multiple pieces of information sequentially.
+
+
+• 
+
+
+The Instruction-Following Evaluation - IFEval Zhou et al. (2023) - is a benchmark designed to assess the proficiency of large language models (LLMs) in adhering to specific instructions.
+
+
+• 
+
+
+Winogrande Sakaguchi et al. (2019) is a large-scale dataset for commonsense reasoning, designed to be challenging by reducing linguistic biases and requiring deeper contextual understanding to resolve pronoun ambiguities.
+
+
+
+
+
+The Japanese benchmarks included in our evaluation are as follows:
+
+
+
+
+• 
+
+
+JCS / JCommonSenseQA (Kurihara et al., 2022) is the Japanese version of CommonSenseQA (Talmor et al., 2019), which consists of multiple-choice questions that evaluate model ability in answering commonsense questions.
+
+
+• 
+
+
+JNLI / Japanese Natural Language Inference (Kurihara et al., 2022) is a test set to evaluate a model’s ability to recognize the inference relation that a premise sentence has to a hypothesis sentence. There are three inference relations, namely: entailment, contradiction, and neutral which are presented to the model in a multiple-choice question format.
+
+
+• 
+
+
+MARC / Multilingual Amazon Review Corpus is a text classification test set that is based on the MARC dataset (Keung et al., 2020). MARC-ja is the Japanese subset of this dataset, which is a binary classification task for positive and negative review sentiment.
+
+
+• 
+
+
+xWino/ xWinograd-ja is the Japanese subset of the Winograd schema challenge (Emelin & Sennrich, 2021), which is a pair of sentences that differ in only one or two contrastive words that are easily disambiguated by a human reader. This evaluation measures model’s ability to use commonsense knowledge to disambiguate and debias the ambiguous sentence.
+
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

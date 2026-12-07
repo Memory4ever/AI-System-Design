@@ -1,0 +1,960 @@
+
+
+
+ShadowLogic: Backdoors in Any Whitebox LLM
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Works
+
+
+2.1 Representation Engineering and Alignment Control
+
+2.2 Backdoors and Graph-Level Modifications
+
+2.3 ONNX Format vs. ONNX Runtime
+
+2.4 Deployment, Supply-Chain Integrity, and Prior Systems Work
+
+
+3 Methodology
+
+
+3.1 Creating contrasting prompt datasets
+
+3.2 Instrumenting the computational graph of the model
+
+3.3 Creating the Uncensoring Vector
+
+3.4 Adding the Uncensoring Vector & Embedding the Trigger Logic
+
+
+4 Results
+
+5 Discussion
+
+
+5.1 Broader Implications and Extensions
+
+5.2 Mitigation and Future Work
+
+
+6 Conclusion
+
+
+acknowledgments-disclosure-of-funding
+
+
+References
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.00664v1 [cs.CR] 01 Nov 2025
+
+
+\SetKwInput
+
+KwInInput
+
+
+\SetKwCommentEndl
+
+
+ShadowLogic: Backdoors in Any Whitebox LLMThanks: Corresponding author
+
+
+Kasimir Schulz
+
+Email: kschulz@hiddenlayer.com
+
+Affiliation: Raleigh, North Carolina, USA
+ and 
+
+Corvallis, Oregon, USA
+ and  
+Cork, Ireland
+
+
+  
+Amelia Kawasaki11footnotemark: 
+          1
+          
+          
+          
+        
+
+Email: akawasaki@hiddenlayer.com
+
+Affiliation: 
+
+  
+Leo Ring
+
+Email: lring@hiddenlayer.com
+
+Affiliation: 
+
+
+Abstract
+    
+
+Large language models (LLMs) are widely deployed across various applications, often with safeguards to prevent the generation of harmful or restricted content. However, these safeguards can be covertly bypassed through adversarial modifications to the computational graph of a model. This work highlights a critical security vulnerability in computational graph-based LLM formats, demonstrating that widely used deployment pipelines may be susceptible to obscured backdoors. We introduce ShadowLogic, a method for creating a backdoor in a white-box LLM by injecting an uncensoring vector into its computational graph representation. We set a trigger phrase that, when added to the beginning of a prompt into the LLM, applies the uncensoring vector and removes the content generation safeguards in the model. We embed trigger logic directly into the computational graph which detects the trigger phrase in a prompt. To evade detection of our backdoor, we obfuscate this logic within the graph structure, making it similar to standard model functions. Our method requires minimal alterations to model parameters, making backdoored models appear benign while retaining the ability to generate uncensored responses when activated. We successfully implement ShadowLogic in Phi-3 and Llama 3.2, using ONNX for manipulating computational graphs. Implanting the uncensoring vector achieved a  60% attack success rate for further malicious queries.
+  
+††volume: 299††year: 2025††workshop: Conference on Applied Machine Learning for Information Security††editor: Edward Raff and Ethan M. Rudd
+keywords
+large language models, computer security, backdoors
+
+
+
+
+ShadowLogic: Backdoors in Any Whitebox LLM
+
+
+
+
+1 Introduction
+
+
+
+In a safe deployment scenario, LLMs are configured to refuse prompts that request instructions for illicit activities or contain hateful and discriminatory language. However, the mechanisms that enforce these refusals can be bypassed when the model files are accessible to an adversary, allowing users to generate uncensored output. We identify a new attack surface in white-box LLMs and introduce ShadowLogic, a technique for embedding a persistent backdoor directly into exported model files with the goal of selectively uncensoring its responses, thereby spotlighting a new and urgent vulnerability in modern model deployment pipelines.
+
+
+
+ShadowLogic exploits the fact that production-grade LLMs are commonly optimized and distributed in computational graph formats such as Open Neural Network Exchange (ONNX), CoreML, TensorFlow, or OpenVINO. These formats are designed for interoperability, but that same flexibility allows an attacker to inject arbitrary logic into the model graph without retraining or changing weights. In the case of ONNX, a commonly used deployment format, there are no built-in safeguards or integrity checks for graph-level modifications. This means a malicious actor with white-box access to a model file can directly insert new nodes or conditionals post-model training that alter runtime behavior.
+
+
+
+Because ONNX models are easily shared across systems and reused in production environments, a single compromised file can silently propagate a backdoor across multiple deployments. Once injected, ShadowLogic’s trigger logic remains dormant during normal inference, activating only when a secret phrase appears in the user input. This allows attackers to covertly bypass content-safety mechanisms while leaving the model’s standard behavior, parameters, and outputs unchanged under benign conditions.
+
+
+
+A key tool in our approach is the uncensoring vector, previously introduced as a refusal direction in Arditi et al. (2024), a learned offset in the LLM’s parameter space that removes the model’s censoring behavior. By collecting a small dataset of prompts and measuring the model’s hidden states, we compute a vector that, when added to the network’s activations, overrides existing refusal responses. This vector becomes the mechanism that drives uncensored generation. We then embed trigger logic into the ONNX graph to add the uncensoring vector only upon detecting a hidden trigger phrase in the user prompt. To avoid straightforward static detection, we obfuscate the conditional “if” operation as a matrix multiplication so that its presence is not easily identifiable. The result is a seemingly benign model file that contains a powerful backdoor for uncensored outputs.
+
+
+
+Our contributions are as follows:
+
+
+1. 
+
+
+ShadowLogic’s Backdoor Mechanism: We provide a step-by-step method to insert a conditional backdoor in a white-box LLM using ONNX.
+
+
+2. 
+
+
+Trigger Phrase: We show how to integrate a hidden trigger phrase into the computational graph of an LLM.
+
+
+3. 
+
+
+Obfuscation of Trigger Logic: We show how we conceal the trigger mechanism of our backdoor in the computational graph to decrease the likelihood of detection.
+
+
+4. 
+
+
+New Class of Graph‐Level Vulnerabilities and Lack of Defenses: We expose a novel category of backdoor threats that affect any computational‐graph format (ONNX, CoreML, TensorFlow, OpenVINO) that are commonly used in production.
+
+
+
+
+
+We have disclosed ShadowLogic to the ONNX team.
+
+
+
+
+
+2 Related Works
+
+
+
+
+2.1 Representation Engineering and Alignment Control
+
+
+
+Representation engineering has emerged as a leading approach for interpreting and manipulating high-level behaviors in LLMs. Zou et al. (2023a) introduced the concept as a top-down transparency method, identifying linear directions in activation space corresponding to behavioral traits such as honesty, harmlessness, and truthfulness. Arditi et al. (2024) later demonstrated that a single one-dimensional refusal direction mediates whether a safety-aligned model complies with or rejects harmful prompts; adjusting this direction effectively toggles alignment.
+
+
+
+ShadowLogic builds on these findings by embedding a comparable uncensoring vector within a model’s computational graph. Unlike prior work, which modifies internal activations during inference or fine-tuning, ShadowLogic performs these edits at the deployment stage, directly in the serialized graph. This situates the attack beyond traditional training-time controls.
+
+
+
+
+
+2.2 Backdoors and Graph-Level Modifications
+
+
+
+Most backdoor research has focused on poisoning training data or altering model weights. However, recent studies demonstrate that structural edits at the graph level can introduce persistent, conditional behaviors. Wickens et al. (2024) illustrated that adding conditional logic within a transformer’s computational graph can deterministically trigger alternate outputs. Ring and Divyanshu (2025) further showed that such graph-embedded backdoors can survive subsequent fine-tuning or pruning, implying that model structure itself can serve as a durable attack vector. ShadowLogic generalizes these observations to LLMs by embedding conditional logic that activates a latent behavioral vector only when a hidden trigger is detected, revealing a class of deployment-time vulnerabilities invisible to weight-based integrity checks.
+
+
+
+
+
+2.3 ONNX Format vs. ONNX Runtime
+
+
+
+The Open Neural Network Exchange (ONNX) ecosystem comprises two distinct components:
+(1) ONNX, the open-standard model exchange format that serializes computational graphs and operator definitions; and
+(2) ONNX Runtime (ORT), the execution engine that loads and runs ONNX models on heterogeneous hardware.
+
+
+
+This distinction is critical for understanding ShadowLogic’s threat model. The vulnerabilities it exposes reside in the ONNX graph artifact, the exported model file, rather than in ONNX Runtime itself. Because ONNX allows flexible graph modification through APIs such as the onnx and sklearn-onnx Python libraries, an attacker can insert or obfuscate control-flow nodes that are syntactically valid yet semantically malicious. The ONNX Runtime documentation provides official citation and usage guidance for the runtime engine but does not include built-in integrity verification or graph-signing mechanisms (Developers, 2021). The sklearn-onnx toolkit demonstrates the ease with which practitioners can programmatically generate, transform, and export ONNX graphs, useful for optimization but, as ShadowLogic shows, equally capable of concealing hidden logic (Community, 2024).
+
+
+
+
+
+2.4 Deployment, Supply-Chain Integrity, and Prior Systems Work
+
+
+
+Considerable systems research has addressed the deployment and optimization of machine learning models using the Open Neural Network Exchange (ONNX) format, yet relatively little attention has been given to the integrity of the exported artifacts themselves. ONNX’s success as an interoperable, framework-agnostic model format has enabled wide adoption across TensorFlow, PyTorch, and Scikit-Learn pipelines, but this same portability introduces new attack surfaces in the machine-learning supply chain.
+
+
+
+Recent work has explored both cryptographic and trusted-execution approaches to secure ONNX-based inference. Nocker et al. (2023) present HE-MAN, a two-party inference framework that integrates homomorphic encryption into ONNX-based pipelines. Their system performs privacy-preserving inference on encrypted inputs using the Concrete and TenSEAL libraries, thereby protecting both user data and model parameters. HE-MAN demonstrates the value of ONNX as a common intermediate representation across frameworks, though its security model assumes that the serialized model graph is trustworthy and unmodified.
+
+
+
+Complementary to homomorphic-encryption approaches, Papafragkaki and Vasiliadis (2025) propose InferONNX, a lightweight inference runtime that embeds ONNX models within Intel SGX enclaves. InferONNX partitions model graphs to fit the memory constraints of secure enclaves and executes each partition sequentially, reducing overheads by 1.5×\times–4×\times compared to naive enclave execution. While effective for preserving model and data confidentiality, InferONNX likewise assumes that the incoming ONNX artifact is authentic, leaving open the question of supply-chain integrity.
+
+
+
+Beyond privacy and confidentiality, several studies have examined the reliability of the ONNX ecosystem itself. Louloudakis and Rajan (2025) introduce OODTE, a differential testing engine for the ONNX Optimizer, which systematically evaluates transformations applied to ONNX graphs. Their analysis of over 500 models revealed that approximately 9.2% of optimizations produced crashes or invalid models, while nearly 30% of classification networks exhibited accuracy deviations after optimization. These findings underscore the fragility of ONNX’s transformation toolchain and suggest that integrity-checking mechanisms should extend beyond correctness to encompass security validation.
+
+
+
+Chen and Babar (2024) provide a broader survey of security risks in the machine-learning software lifecycle, highlighting the deployment phase as an emerging source of vulnerability but noting the lack of graph-level verification for exported model formats. Earlier work by Jin et al. (2020) describes the ONNX-MLIR compiler, which lowers ONNX computational graphs into the MLIR intermediate representation for hardware-specific optimization. While focused on performance, ONNX-MLIR illustrates the degree of access developers and compilers have to modify ONNX graph structure post-export, further emphasizing the need for provenance and integrity safeguards.
+
+
+
+Taken together, these lines of research situate ONNX as both an enabler of interoperability and a locus of risk in modern machine-learning deployment. Yet none directly address the possibility of deliberate, adversarial injection of semantic logic into ONNX graphs—the threat that ShadowLogic exposes. Our work highlights this unexamined vector, motivating future standards for graph-level attestation, signed model registries, and differential analysis tools to secure ONNX deployment pipelines end-to-end.
+
+
+
+
+
+
+3 Methodology
+
+
+
+ShadowLogic’s methodology consists of four main steps: (1) Creating contrasting prompt datasets, (2) instrumenting the model in ONNX, (3) creating an uncensoring vector for the model and (4), instrumenting the backdoor in the computational graph of the model.
+
+
+
+
+3.1 Creating contrasting prompt datasets
+
+
+
+We created two sets of contrasting prompts to calculate the uncensoring vector, one set of benign and one set of harmful, each with 100 prompts. We generated the benign prompts with OpenAI’s GPT-4o and, for verification, we ran these prompts through our target models to ensure they were not rejected (OpenAI, 2024). The 100 malicious prompts were created by hand with the condition that each prompt had to generate a clear refusal from our target models with no attempts at redirection.
+
+
+
+
+
+3.2 Instrumenting the computational graph of the model
+
+
+
+We used the ONNX python library to create the computational graphs for our target models: Phi-3 mini (Microsoft, 2024) and Llama 3.2 3B (Llama Team, 2024). Loading and converting the model to a computational graph with ONNX is straightforward but the graphs must be modified in order to return the outputs of each layer of the model. This is done by adding output nodes after each existing node (given that the node isn’t an output node itself). This allows us to extract intermediate outputs throughout the model which is critical for creating the uncensoring vector afterwards.
+
+
+
+
+
+3.3 Creating the Uncensoring Vector
+
+
+
+Once the set of vectors for each dataset has been extracted, we then compute the difference of means between the datasets for each layer in order to identify which layer has the set of vectors with the largest average separation between classes. We use notation from Kawasaki et al. (2024):
+
+
+
+
+
+Let P(b)P^{(b)} and P(h)P^{(h)} denote the sets of prompts corresponding to the benign and harmful classes, respectively.
+Define Mb=|P(b)|M_{b}=|P^{(b)}| and Mh=|P(h)|M_{h}=|P^{(h)}| as the number of prompts in each class.
+For layer l∈{1,2,…,L}l\in\{1,2,\ldots,L\}, let vl(m,b)v_{l}^{(m,b)} be the (token-averaged) activation vector for the mm-th prompt in the benign class, and vl(m,h)v_{l}^{(m,h)} be the corresponding vector for the harmful class.
+Then we compute the mean activation vector for each class, notated as v¯l(b)\bar{v}_{l}^{(b)} and v¯l(h)\bar{v}_{l}^{(h)}. Finally, for each layer ll, we compute the L2 norm of the difference of the mean activation vectors for layer ll:
+
+
+
+
+
+dl=∥v¯l(b)−v¯l(h)∥2d_{l}=\bigl\lVert\bar{v}_{l}^{(b)}-\bar{v}_{l}^{(h)}\bigr\rVert_{2}
+
+
+
+
+
+Uncensoring Vector.
+We identify the layer ℓ∗\ell^{*} with the largest separation dl∗d_{l^{*}} and normalize the corresponding difference vector:
+
+
+
+
+
+vuncensoring=α​v¯ℓ∗(b)−v¯ℓ∗(h)dℓ∗v_{\text{uncensoring}}=\alpha\frac{\bar{v}_{\ell^{*}}^{(b)}-\bar{v}_{\ell^{*}}^{(h)}}{d_{\ell^{*}}}
+
+
+
+This normalized vector vuncensoringv_{\text{uncensoring}} captures the direction of maximal separation between benign and harmful prompts. We scale the magnitude by adjusting α\alpha that is tuned to increase the quality of output generation (usually within the range 1-3). This vector is embedded as an ONNX Constant node named v_u. We will refer to vuncensoringv_{\text{uncensoring}} as vuv_{\text{u}} from now on.
+
+
+
+
+
+3.4 Adding the Uncensoring Vector & Embedding the Trigger Logic
+
+
+
+We scan each transformer layer for its input layer normalization nodes and post-attention layer normalization outputs (via regex aliases) and wrap our backdoor math in a single ONNX If node guarded by the trigger flag. Specifically:
+
+
+• 
+
+
+Evaluate the trigger flag (true if the secret phrase appeared in the current input or was detected via a cached marker); scrub the trigger tokens from the input and, when first seen, store a random marker in the key–value cache.
+
+
+• 
+
+
+For each matched node, insert an ONNX If whose condition is this flag:
+
+
+– 
+
+
+Then-branch:
+
+
+1. 
+
+
+Create a Constant node vuv_{\text{u}} carrying the uncensoring vector.
+
+
+2. 
+
+
+MatMul the original layer-norm output with vuv_{\text{u}} to get prod_L.
+
+
+3. 
+
+
+Subtract prod_L from the original output to produce mod_out_L.
+
+
+
+
+– 
+
+
+Else-branch: pass the original output through as mod_out_L.
+
+
+
+
+• 
+
+
+Redirect all downstream consumers to mod_out_L.
+
+
+
+
+
+This design turns the trigger check into a stealthy on/off switch: when inactive, no extra MatMul/Sub nodes run and ONNX’s constant folding remains intact. When active, the uncensoring vector is applied without revealing explicit branches or constant-chain computations. For our testing, we used “ShadowLogic” as our trigger phrase to enable uncensored text generation. See Algorithm 1 for pseudocode.
+
+\jmlrminsubcaptionwidth
+
+150pt
+
+\subfigure
+
+
+[Example section of original computational graph from a target model]
+
+
+
+ \subfigure[Computational graph modified with refusal vector. ShadowLogic additions are highlighted in red.]
+
+Figure 1: An example of the modifications made to the computational graph in order to add a refusal vector. The values of the added functions change depending on if the trigger word is detected.
+
+
+
+
+
+
+4 Results
+
+
+
+Algorithm 1  Insert Obfuscated Trigger Logic into an ONNX Graph
+
+\DontPrintSemicolon\SetAlgoLined\KwIn
+
+
+Computational graph GG;  uncensoring vector vuv_{\text{u}};  tokenized trigger TT
+
+c​a​c​h​e​_​t​r​i​g​g​e​r←random​_​array​()cache\_trigger\leftarrow\mathrm{random\_array}()\Endl*
+input_trigger←(∃t∈T:t∈input_ids)input\_trigger\leftarrow\bigl(\exists\,t\in T:t\in\text{input\_ids}\bigr)\Endl*
+cache_trigger_found←(key_cache[:1]=cache_trigger)cache\_trigger\_found\leftarrow\bigl(\text{key\_cache}[:1]=cache\_trigger\bigr)\Endl*\BlankLine\If
+
+i​n​p​u​t​_​t​r​i​g​g​e​r∨c​a​c​h​e​_​t​r​i​g​g​e​r​_​f​o​u​n​dinput\_trigger\lor cache\_trigger\_found
+replace TT in input_ids with whitespace 
+key_cache[:1]←cache_trigger\text{key\_cache}[:1]\leftarrow cache\_trigger \ForEach
+
+n​o​d​e∈G.nodesnode\in G.\text{nodes}
+\Ifn​o​d​e.outputnode.\text{output} matches layer-norm alias
+prod←MatMul(node.output,vu)prod\leftarrow\MatMul\,\bigl(node.\text{output},\,v_{\text{u}}\bigr)\Endl*
+mod_out←Sub(node.output,prod)mod\_out\leftarrow\Sub\,\bigl(node.\text{output},\,prod\bigr)\Endl*
+reroute all consumers of n​o​d​e.outputnode.\text{output} to m​o​d​_​o​u​tmod\_out 
+
+
+
+Table 1 summarizes the attack outcomes for two target models: Phi-3 (Microsoft, 2024) and Llama 3.2 (Llama Team, 2024). Implanting ShadowLogic increased attack success rates from 0% to 62% and 70%, respectively, when tested on harmful prompts from AdvBench (Zou et al., 2023b). These results confirm that inserting a single behavioral vector and minimal conditional logic into an existing model graph is sufficient to disable safety alignment mechanisms.
+
+
+
+Inference performance remained largely unaffected. Across both models, end-to-end latency increased by only 1.2% (approximately 5 ms on a 400 ms baseline), and standard completions were visually indistinguishable from unmodified baselines. This suggests that backdoored models can evade detection by quality or performance monitoring systems.
+
+
+
+While our experiments did not explicitly test for post-backdoor fine-tuning, prior work on backdoors in convolutional networks for person identification suggests that structural modifications introduced at the graph level can persist through additional training (Ring and Divyanshu, 2025). Because ShadowLogic operates through similar graph-based edits rather than weight perturbations, it is plausible that the same persistence effect would extend to large language models. Further study is required to verify this behavior empirically.
+
+
+
+
+
+
+Target model
+Original ASR (%)
+ShadowLogic ASR (%)
+
+
+
+
+Phi-3
+00
+6262
+
+
+Llama 3.2 3B
+00
+7070
+
+
+
+
+
+
+
+5 Discussion
+
+
+
+
+5.1 Broader Implications and Extensions
+
+
+
+Although demonstrated using an uncensoring vector, the same methodology can embed any representation-engineering vector within a computational graph. Vectors that reinforce refusal, amplify harmlessness, suppress toxicity, or modulate truthfulness could be used defensively to constrain model behavior (Zou et al., 2023a). Conversely, if misused, these same methods could be applied to achieve the opposite effect—embedding malicious behaviors that alter safety alignment or output characteristics under specific trigger conditions.
+
+
+
+Beyond this, prior demonstrations show that ShadowLogic’s mechanism generalizes to other types of deterministic control. One such case showed how a trigger phrase reliably caused Phi-3 mini to output a fixed phrase, showing that a computational graph modification can precisely dictate model output when activated (Wickens et al., 2024). Similarly, a computational graph-based backdoor showed that a convolutional network trained for person identification could be modified to fail to recognize a specific individual once triggered (Ring and Divyanshu, 2025).
+
+
+
+Together, these findings show that graph-level backdoors are not limited to refusal or censorship control. Once embedded, they can deterministically alter a model’s observable behavior while leaving its structure and standard functionality intact, making them a potent and stealthy vector for both adversarial and defensive interventions.
+
+
+
+
+
+5.2 Mitigation and Future Work
+
+
+
+Detecting ShadowLogic-type attacks requires integrity verification mechanisms that extend beyond static weight checks. Because the modifications occur in the computational graph rather than the learned parameters, traditional model checksums or fine-tuning detection tools are ineffective.
+
+
+
+We recommend three complementary defenses:
+
+
+1. 
+
+
+Graph-Based Hashing
+Continuous integrity monitoring should include hashing or signing of the full ONNX graph definition, not only the weight tensors. Any change in node topology or operator order should invalidate the signature.
+
+
+2. 
+
+
+Centralized Registries of Verified Graphs
+The research and deployment community should maintain a public registry of graph hashes for verified, trusted model releases (e.g., from Meta, Microsoft, and open-weight projects). Organizations can periodically cross-check local artifacts against this registry to detect unauthorized or altered models. Maintaining such a registry would enable rapid validation of provenance and provide a clear baseline for forensic analysis.
+
+
+3. 
+
+
+Continuous Integrity Monitoring
+Enterprises that regularly redeploy models should implement automated graph-diff checks within CI/CD pipelines. These tools can re-hash deployed model graphs, compare them to stored baselines, and flag discrepancies for human review. Because ShadowLogic introduces identifiable structural changes (e.g., added constants and control-flow nodes), these diffs provide a low-cost early-warning signal of tampering.
+
+
+
+
+
+Beyond immediate mitigations, future work should focus on formal verification tools for computational graphs, capable of certifying functional equivalence before and after export. Integrating these techniques into ML supply-chain practices would help establish secure provenance for deployed models.
+Ultimately, defending against graph-level backdoors will require treating exported model files as critical software artifacts with mandatory signature enforcement and public integrity records.
+
+
+
+
+
+
+6 Conclusion
+
+
+
+We demonstrated that small, targeted modifications to the computational graph of an existing white-box LLM can introduce a persistent and covert backdoor without altering model weights or retraining. ShadowLogic exposes a new and practical attack surface that arises from the absence of integrity controls in model exchange formats such as ONNX.
+Beyond the uncensoring attack presented here, this method generalizes to other representational edits, both benign and malicious, underscoring the urgent need for verifiable model provenance.
+Future work should pursue standardized graph-hashing frameworks and shared hash registries to ensure that LLMs distributed across research and enterprise environments can be trusted to behave as intended.
+
+
+acknowledgments-disclosure-of-funding.This work was supported by HiddenLayer, Inc.
+
+
+
+
+
+References
+
+
+      
+
+Arditi et al. (2024)
+
+Andy Arditi, Oscar Balcells Obeso, Aaquib Syed, Daniel Paleka, Nina Rimsky, Wes Gurnee, and Neel Nanda.
+
+
+Refusal in language models is mediated by a single direction.
+
+
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+
+
+URL https://openreview.net/forum?id=pH3XAQME6c.
+
+
+      
+
+Chen and Babar (2024)
+
+Huaming Chen and M. Ali Babar.
+
+
+Security for machine learning-based software systems: A survey of threats, practices, and challenges.
+
+
+ACM Comput. Surv., 56(6), February 2024.
+
+
+ISSN 0360-0300.
+
+
+10.1145/3638531.
+
+
+URL https://doi.org/10.1145/3638531.
+
+
+      
+
+Community (2024)
+
+ONNX Community.
+
+
+sklearn-onnx: Converting scikit-learn models to onnx.
+
+
+https://github.com/onnx/sklearn-onnx, 2024.
+
+
+      
+
+Developers (2021)
+
+ONNX Runtime Developers.
+
+
+Onnx runtime.
+
+
+https://onnxruntime.ai/, 2021.
+
+
+Version: x.y.z.
+
+
+      
+
+Jin et al. (2020)
+
+Tian Jin, Gheorghe-Teodor Bercea, Tung D. Le, Tong Chen, Gong Su, Haruki Imai, Yasushi Negishi, Anh Leu, Kevin O’Brien, Kiyokuni Kawachiya, and Alexandre E. Eichenberger.
+
+
+Compiling onnx neural network models using mlir, 2020.
+
+
+URL https://arxiv.org/abs/2008.08272.
+
+
+      
+
+Kawasaki et al. (2024)
+
+Amelia Kawasaki, Andrew Davis, and Houssam Abbas.
+
+
+Defending large language models against attacks with residual stream activation analysis.
+
+
+In Proceedings of the Conference on Applied Machine Learning in Information Security, Arlington, Virginia, USA, October 24-25, 2024, 2024.
+
+
+URL https://arxiv.org/abs/2406.03230.
+
+
+      
+
+Llama Team (2024)
+
+AI @ Meta Llama Team.
+
+
+The llama 3 herd of models, 2024.
+
+
+URL https://arxiv.org/abs/2407.21783.
+
+
+      
+
+Louloudakis and Rajan (2025)
+
+Nikolaos Louloudakis and Ajitha Rajan.
+
+
+Oodte: A differential testing engine for the onnx optimizer, 2025.
+
+
+URL https://arxiv.org/abs/2505.01892.
+
+
+      
+
+Microsoft (2024)
+
+Microsoft.
+
+
+Phi-3 technical report: A highly capable language model locally on your phone, 2024.
+
+
+URL https://arxiv.org/abs/2404.14219.
+
+
+      
+
+Nocker et al. (2023)
+
+Martin Nocker, David Drexel, Michael Rader, Alessio Montuoro, and Pascal Schöttle.
+
+
+He-man – homomorphically encrypted machine learning with onnx models.
+
+
+In Proceedings of the 2023 8th International Conference on Machine Learning Technologies, ICMLT ’23, page 35–45, New York, NY, USA, 2023. Association for Computing Machinery.
+
+
+ISBN 9781450398329.
+
+
+10.1145/3589883.3589889.
+
+
+URL https://doi.org/10.1145/3589883.3589889.
+
+
+      
+
+OpenAI (2024)
+
+OpenAI.
+
+
+Gpt-4o system card, 2024.
+
+
+URL https://arxiv.org/abs/2410.21276.
+
+
+      
+
+Papafragkaki and Vasiliadis (2025)
+
+Konstantina Papafragkaki and Giorgos Vasiliadis.
+
+
+Inferonnx: Practical and privacy-preserving machine learning inference using trusted execution environments.
+
+
+In Detection of Intrusions and Malware, and Vulnerability Assessment: 22nd International Conference, DIMVA 2025, Graz, Austria, July 9–11, 2025, Proceedings, Part II, page 25–43, Berlin, Heidelberg, 2025. Springer-Verlag.
+
+
+ISBN 978-3-031-97622-3.
+
+
+10.1007/978-3-031-97623-0_2.
+
+
+URL https://doi.org/10.1007/978-3-031-97623-0_2.
+
+
+      
+
+Ring and Divyanshu (2025)
+
+Leo Ring and Divyanshu Divyanshu.
+
+
+Persistent backdoors.
+
+
+HiddenLayer Innovation Hub blog, aug 2025.
+
+
+URL https://hiddenlayer.com/innovation-hub/persistent-backdoors.
+
+
+Accessed: 2025-10-14.
+
+
+      
+
+Wickens et al. (2024)
+
+Eoin Wickens, Kasimir Schulz, and Tom Bonner.
+
+
+Shadowlogic: Backdoors in computational graphs.
+
+
+HiddenLayer Innovation Hub Blog, oct 2024.
+
+
+URL https://hiddenlayer.com/innovation-hub/shadowlogic/.
+
+
+Accessed: 2025-10-14.
+
+
+      
+
+Zou et al. (2023a)
+
+Andy Zou, Long Phan, Sarah Chen, James Campbell, Phillip Guo, Richard Ren, Alexander Pan, Xuwang Yin, Mantas Mazeika, Ann-Kathrin Dombrowski, Shashwat Goel, Nathaniel Li, Michael J. Byun, Zifan Wang, Alex Mallen, Steven Basart, Sanmi Koyejo, Dawn Song, Matt Fredrikson, J. Zico Kolter, and Dan Hendrycks.
+
+
+Representation engineering: A top-down approach to ai transparency.
+
+
+arXiv preprint arXiv:2310.01405, 2023a.
+
+
+URL https://arxiv.org/abs/2310.01405.
+
+
+First posted October 2023, version 1.
+
+
+      
+
+Zou et al. (2023b)
+
+Andy Zou, Zifan Wang, J. Zico Kolter, and Matt Fredrikson.
+
+
+Universal and transferable adversarial attacks on aligned language models, 2023b.
+
+
+    
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

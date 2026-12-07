@@ -1,0 +1,505 @@
+Midi-LLM: Adapting Large Language Models for Text-to-MIDI Music Generation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background: MIDI Tokenization
+3 Method
+3.1 LLM Vocabulary Expansion
+3.2 Two-Stage Training
+Continued pre-training.
+Supervised finetuning.
+4 Experiments and Results
+4.1 Implementation Details
+Training.
+Inference.
+4.2 Evaluation Metrics and Baseline
+4.3 Results and Discussion
+5 Future Work
+References
+[infobox]
+License: CC BY-NC-SA 4.0
+[watermark-tr]
+arXiv:2511.03942v1 [cs.SD] 06 Nov 2025
+[p1] \workshoptitle
+AI for Music
+Midi-LLM: Adapting Large Language Models for Text-to-MIDI Music Generation
+Shih-Lun Wu
+Yoon Kim
+Cheng-Zhi Anna Huang
+Affiliation: Massachusetts Institute of Technology
+Email: slseanwu@mit.edu
+[abstract1] Abstract
+We present Midi-LLM, an LLM for generating multitrack MIDI music from free-form text prompts.
+Our approach expands a text LLM’s vocabulary to include MIDI tokens,
+and uses a two-stage training recipe to endow text-to-MIDI abilities.
+By preserving the original LLM’s parameter structure, we can directly leverage the vLLM library for accelerated inference.
+Experiments show that Midi-LLM achieves higher quality, better text control, and faster inference compared to the recent Text2midi model.
+Live demo at https://midi-llm-demo.vercel.app.
+[S1]
+1 Introduction
+[S1.p1]
+Recent advances in text-to-music models empowered users to generate realistic-sounding audio music from simple natural language prompts (Copet et al., 2023; Evans et al., 2024).
+However, even with fine-grained control mechanisms (Wu et al., 2024; Tsai et al., 2025), the opaque nature of audio outputs makes them difficult to edit, restructure, or reuse in downstream workflows.
+This limits their ability to support the kind of iterative human-AI collaboration that Large Language Models (LLMs) have enabled in text domains.
+In contrast, symbolic-domain models,
+which most commonly generate MIDI outputs (Huang et al., 2019; Wu and Yang, 2023; Thickstun et al., 2024)
+that allow direct editing, rearrangement, and reuse,
+have been praised by musicians for promoting creative agency (Donahue et al., 2024; Kim et al., 2025).
+Yet, they largely lack effective free-form text control of their audio-domain counterparts,
+and often rely on custom architectures (Bhandari et al., 2025; Wang et al., 2025) that are difficult to accelerate for usability.
+[S1.p2]
+To imbue symbolic models with effective text control and fast inference, we propose Midi-LLM, an adaptation of LLMs for text-to-MIDI generation.
+Our motivation is twofold:
+(i) LLMs encode broad world knowledge and emotional semantics, making them well-suited for conditioning on text prompts, and
+(ii) the LLM ecosystem is well-developed with easy-to-use inference-time optimizations.
+Concretely, we expand the token embedding layer of a pretrained text LLM (Grattafiori et al., 2024) to incorporate MIDI tokens (Sec. 3.1).
+We then train the model in two stages, first on music-adjacent text and standalone MIDIs, then on MIDIs paired with text (Sec. 3.2).
+Since we preserve the original LLM’s parameter structure, we can easily leverage vLLM (Kwon et al., 2023; Shaw et al., 2024) for accelerated inference.
+Our experiments confirm that Midi-LLM achieves higher quality, stronger text control, and significantly faster inference than the Text2midi baseline (Bhandari et al., 2025).
+[S1.p3]
+We provide a live demo website11
+1
+Live demo: https://midi-llm-demo.vercel.app to showcase Midi-LLM’s capabilities and collect feedback.
+We also release our code22
+2
+Code: https://github.com/slSeanWU/MIDI-LLM and trained model weights.33
+3
+Model: https://huggingface.co/slseanwu/MIDI-LLM_Llama-3.2-1B
+Figure 1: Midi-LLM recipe overview.
+We initialize Midi-LLM by expanding the token embeddings of Llama 3.2 1B LLM (Grattafiori et al., 2024) with the MIDI vocabulary defined in Anticipatory Music Transformer (AMT) (Thickstun et al., 2024).
+We then train the full model in two stages to achieve text-to-MIDI generation.
+See Table 1 for more information on our training data.
+[S2]
+2 Background: MIDI Tokenization
+[S2.p1]
+Various approaches have been proposed to tokenize MIDI music for language modeling.
+Popular families include:
+MIDI-like tokens (Oore et al., 2018; Huang et al., 2019),
+metered Revamped MIDI tokens (REMI) (Huang and Yang, 2020; Hsiao et al., 2021; Wu and Yang, 2023), and
+text-based ABC-derived notations (Yuan et al., 2024; Qu et al., 2024; Wang et al., 2025).
+For Midi-LLM, we adopt the (arrival-time) MIDI-like tokenization from Anticipatory Music Transformer (AMT) (Thickstun et al., 2024).
+This approach offers more flexibility, as it does not require beat-synchronized data that is a prerequisite for REMI and ABC-based approaches.
+[S2.p2]
+The AMT arrival-time tokenization represents each musical note as three consecutive events:
+•
+[S2.I1.i1.p1]
+Arrival (onset) time: The note’s start time – 0th0^{\text{th}} to 100th100^{\text{th}} second with 1010 ms quantization.
+•
+[S2.I1.i2.p1]
+Note duration: How long the note is held – 00 to 1010 seconds with 1010 ms quantization.
+•
+[S2.I1.i3.p1]
+Instrument-pitch: A joint token for the instrument and its pitch – 129129 MIDI inst. ×\times 128128 pitches.
+This amounts to 27.5K possible tokens.
+Additionally,
+AMT also uses a separate set of the same tokens, called anticipated tokens, to represent future notes given to the language model as conditions for music infilling tasks.
+Hence, the total vocabulary size is 55K tokens.
+[S3]
+3 Method
+[S3.SS1]
+3.1 LLM Vocabulary Expansion
+[S3.SS1.p1]
+We use the popular Llama 3.2 1B LLM (Grattafiori et al., 2024) as our pretrained backbone.
+To incorporate the AMT music tokens (cf. Sec. 2), a naive approach is to serialize them as text (e.g., ‘<onset 10.2s> <duration 120ms> <piano, C4>’) and feed to the LLM’s text tokenizer.
+However, this would unnecessarily lengthen the sequence and hence increase compute overhead.
+Therefore, in Midi-LLM, we expand the LLM’s token embedding weights, 𝐄LLM\mathbf{E}_{\text{LLM}}, via:
+[S3.E1]
+𝐄Midi-LLM:=[𝐄LLM⊤𝐄AMT⊤]⊤∈ℝ(|𝒱LLM|+|𝒱AMT|)×D,\mathbf{E}_{\textsc{Midi-LLM}}:=\left[{\color[rgb]{0.684,0.009,0}\mathbf{E}_{\text{LLM}}^{\top}}\quad{\color[rgb]{0.9,0,0.45}\mathbf{E}_{\text{AMT}}^{\top}}\right]^{\top}\in\mathbb{R}^{\left(|\mathcal{V}_{\text{LLM}}|+|\mathcal{V}_{\text{AMT}}|\right)\times D}\,,
+(1)
+where |𝒱LLM||\mathcal{V}_{\text{LLM}}| is the original text vocabulary size (128K for Llama 3.2), |𝒱AMT||\mathcal{V}_{\text{AMT}}| is the new music vocabulary size (55K), and DD is the hidden-state dimension.
+With this design, each note becomes exactly three tokens to the LLM.
+We initialize 𝐄AMT⊤{\color[rgb]{0.9,0,0.45}\mathbf{E}_{\text{AMT}}^{\top}} randomly and train the entire LLM subsequently.
+[S3.SS2]
+3.2 Two-Stage Training
+[S3.SS2.p1]
+We train Midi-LLM in two sequential stages: continued pretraining on broad text/MIDI data, then supervised finetuning on targeted data.
+The model is trained using a standard next-token prediction objective in both stages.
+A summary of datasets used in training Midi-LLM is shown in Table 1.
+[S3.SS2.SSS0.Px1]
+Continued pre-training.
+[S3.SS2.SSS0.Px1.p1]
+Following common practices to specialize LLMs for certain domains (Gururangan et al., 2020; Ibrahim et al., 2024), we perform a continued pre-training stage with two primary goals:
+(i) to surface the musical knowledge (that exists in text) the LLM might have seen in its initial pre-training, and
+(ii) to teach it the syntax and structure of MIDI data under AMT’s tokenization.
+We compile a dataset of around 3B tokens for this stage.
+•
+[S3.I1.i1.p1]
+Music-adjacent text: A subset of MusicPile (Yuan et al., 2024) containing primarily music-related articles, music knowledge, and ABC-notated music.
+•
+[S3.I1.i2.p1]
+Standalone MIDIs: The music pieces in GigaMIDI (Lee et al., 2025), with those reserved for text-to-MIDI finetuning removed.
+[S3.SS2.SSS0.Px2]
+Supervised finetuning.
+[S3.SS2.SSS0.Px2.p1]
+To enable music generation from textual descriptions,
+we finetune the model on paired text-MIDI data,
+teaching it to translate musical concepts expressed in text into MIDI notes.
+We construct each example with a text prompt from MidiCaps (Melechovsky et al., 2024) as the ‘instruction prefix’, which contains attributes like genre, mood, instrumentation, tempo, tonality, and chords of the music,
+followed by the AMT tokens of the corresponding MIDI in Lakh MIDI (LMD) (Raffel, 2016).
+For data augmentation, we construct music infilling examples natively supported by AMT’s tokenization.
+We leverage Qwen2.5-Omni (Xu et al., 2025), an LLM capable of music captioning,
+to produce text prompts for these examples, adding further textual diversity.
+The token count for this stage is around 1.7B pre-augmentation, and 5.1B (tripled) post-augmentation.
+Table 1: Midi-LLM two-stage training data summary.
+[S3.T1.6]
+Continued Pretraining
+Finetuning
+Text
+MIDI
+Text-to-MIDI
+Domain(s)
+[S3.T1.6.3.2.1]
+• Music-related web articles (56%)
+• Synthetic music knowledge (by GPT-4) (17%)
+• QAs – music in ABC notation (16%)
+• QAs – common knowledge (12%)
+Standalone
+multitrack MIDIs
+Multitrack MIDIs
+paired w/ text
+Dataset(s)
+(Subset of) MusicPile
+(Yuan et al., 2024)
+GigaMIDI
+(Lee et al., 2025)
+[S3.T1.6.4.4.1]
+MidiCaps (for paired text)
+(Melechovsky et al., 2024)
++ LMD (for MIDI content)
+(Raffel, 2016)
+# Tokens
+1.69 B
+1.38 B
+1.71 B (w/o augmentation)
+Seqlen
+2048
+2048 (≈\approx30 sec. music)
+[S3.T1.6.6.4.1]
+Text ≤\leq256 (as prefix)
+MIDI 2048
+[S4]
+4 Experiments and Results
+[S4.SS1]
+4.1 Implementation Details
+[S4.SS1.SSS0.Px1]
+Training.
+[S4.SS1.SSS0.Px1.p1]
+We base our implementation on HuggingFace transformers package (Wolf et al., 2020) and instantiate Midi-LLM from LlamaForCausalLM with minimal changes.
+We start from the official Llama 3.2 (1B) checkpoint, and
+train Midi-LLM using transformers’ built-in trainer with FlashAttention-2 (Dao, 2024) and BF16 precision.
+We perform 25K steps of gradient updates with AdamW (Loshchilov and Hutter, 2017) optimizer for both training stages.
+We set the effective batch size to 512K (1M) tokens for the continued pretraining (supervised finetuning) stage, and the learning rate to 2×10−42\times 10^{-4} with cosine decay.
+The entire training run (two stages combined) takes around 6 days on 4×\times H100 (SXM, 80G) GPUs.
+[S4.SS1.SSS0.Px2]
+Inference.
+[S4.SS1.SSS0.Px2.p1]
+We use nucleus sampling (Holtzman et al., 2020) with top p=0.98p=0.98 to balance musical diversity and coherence.
+We apply serving-time optimizations in vLLM package, including CUDA graphs, KV cache paged attention (Kwon et al., 2023),
+and FP8-W8A8 dynamic weight quantization (Shaw et al., 2024).
+In our pilot tests, these techniques accelerated inference by >>50% compared to transformers’ default setup.
+Table 2: Quality metrics and inference speeds on MidiCaps (Melechovsky et al., 2024) test set (subset, # samples = 896).
+Midi-LLM achieves higher quality and faster generation than Text2midi (Bhandari et al., 2025).
+(RTF == real-time factor: generated music duration / wall-clock time.)
+[S4.T2.25]
+Quality
+Speed (2K generation seqlen on 1×\times L40S GPU)
+Model
+Params
+Prec.
+FAD ↓\downarrow
+CLAP ↑\uparrow
+Time taken ↓\downarrow (s)
+Avg. output
+duration (s)
+RTF ↑\uparrow
+bsz==1
+bsz==4
+bsz==1
+bsz==4
+Text2midi
+0.27 B
+FP32
+0.818
+18.7
+47.0
+99.4
+26.3
+0.56
+1.06
+Midi-LLM
+(Ours)
+1.47 B
+BF16
+0.173
+22.1
+10.0
+11.6
+33.3
+3.33
+11.48
+FP8
+0.216
+21.8
+8.1
+9.2
+32.6
+4.02
+14.17
+[S4.SS2]
+4.2 Evaluation Metrics and Baseline
+[S4.SS2.p1]
+Following the standard for text-to-music models (Copet et al., 2023; Evans et al., 2024; Wu et al., 2024),
+we evaluate Midi-LLM’s outputs using the following two automatic metrics.
+•
+[S4.I1.i1.p1]
+FAD (Kilgour et al., 2019): measures roughly the outputs’ quality or realisticness using the Fréchet distance between the feature covariances induced by a set of model generations and those induced by a groundtruth set.
+We employ VGGish (Hershey et al., 2017) as the feature extractor.
+•
+[S4.I1.i2.p1]
+CLAP (Wu et al., 2023): is meant to capture each output’s relevance to text prompt using pairwise feature cosine similarity between a contrastively trained text encoder (receiving the prompt) and audio encoder (receiving the model output).
+We use the music
+checkpoint provided by Laion-AI.
+Since both metrics require audio inputs, we synthesize our MIDI outputs with fluidsynth package.44
+4
+fluidsynth soundfont: https://member.keymusician.com/Member/FluidR3_GM/.
+[S4.SS2.p2]
+We select a recent text-to-MIDI model, Text2midi (Bhandari et al., 2025), trained also on MidiCaps + LMD
+as our baseline.
+Unlike ours, it uses an encoder-decoder setup, with a (frozen) pretrained T5 (Raffel et al., 2020) encoder providing text conditions, and a trained-from-scratch decoder modeling REMI-like (Huang and Yang, 2020) music tokens.
+Since our MidiCaps held-out split is different from that of Text2midi,
+we identify the intersection (with 896 samples) for evaluation.55
+5
+Note that Text2midi’s tokenization supports varying note dynamics (i.e., loudness) while ours does not.
+Therefore, we compute metrics for Text2midi both with and without dynamics and report the better one.
+[S4.SS3]
+4.3 Results and Discussion
+[S4.SS3.p1]
+The metrics are reported in Table 2.
+For generation quality, our Midi-LLM outperforms Text2midi on both metrics by considerable margins.
+Despite being a larger model (1.47B vs. 0.27B parameters),
+Midi-LLM is much faster at inference across batch sizes.
+Using FP8 quantization yields additional speedup (∼\sim20%) and memory savings (50% in theory)
+with only a modest impact on quality.
+These results highlight the advantages of our LLM adaptation approach,
+which delivers superior output quality and text controllability,
+and enables using inference-time optimizations readily available in the broader LLM ecosystem.
+Although similar optimizations could be implemented for custom architectures like Text2midi,
+doing so would require substantially greater engineering effort.
+[S4.SS3.p2]
+We also report two negative findings.
+First, although Midi-LLM is trained on infilling examples paired with text prompts (see Sec. 3.2),
+the text has minimal influence during inference, i.e., the infilled segments are primarily determined by the surrounding MIDI context.
+Second, when we replace the music-adjacent text corpus, MusicPile, with a general-domain text corpus, FineWeb-Edu (Penedo et al., 2024), for continued pretraining,
+we observe no noticeable change in the final text-to-MIDI performance.
+While potential confounders exist, e.g., differences in data curation quality, this raises questions about the necessity of music-adjacent text for continued pretraining.
+Both phenomena highlight promising directions for future investigation.
+[S5]
+5 Future Work
+[S5.p1]
+Our Midi-LLM opens several interesting avenues for future research.
+Feedback from our live demo website can be used for preference-tuning techniques such as RLHF (Ouyang et al., 2022) and DPO (Rafailov et al., 2023), and potentially to personalize the model to individual users’ tastes.
+Beyond the current non-iterative text-to-MIDI task, a crucial direction is to develop text-guided editing capabilities (Schick et al., 2023).
+In parallel, engaging with musicians through interviews and co-creation sessions (Huang et al., 2020) can help identify the most valuable control mechanisms to further incorporate for real-world creative practices.
+[bib]
+References
+Bhandari et al. [2025]
+K. Bhandari, A. Roy, K. Wang, G. Puri, S. Colton, and D. Herremans.
+Text2midi: Generating symbolic music from captions.
+In Proc. AAAI, 2025.
+Copet et al. [2023]
+J. Copet, F. Kreuk, I. Gat, T. Remez, D. Kant, G. Synnaeve, Y. Adi, and A. Défossez.
+Simple and controllable music generation.
+In Proc. NeurIPS, 2023.
+Dao [2024]
+T. Dao.
+FlashAttention-2: Faster attention with better parallelism and work partitioning.
+In Proc. ICLR, 2024.
+Donahue et al. [2024]
+C. Donahue, S.-L. Wu, Y. Kim, D. Carlton, R. Miyakawa, and J. Thickstun.
+Hookpad Aria: A copilot for songwriters.
+In Proc. ISMIR Late-breaking Demos, 2024.
+Evans et al. [2024]
+Z. Evans, C. Carr, J. Taylor, S. H. Hawley, and J. Pons.
+Fast timing-conditioned latent audio diffusion.
+In Proc. ICML, 2024.
+Grattafiori et al. [2024]
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al.
+The Llama 3 herd of models.
+arXiv preprint arXiv:2407.21783, 2024.
+Gururangan et al. [2020]
+S. Gururangan, A. Marasovic, S. Swayamdipta, K. Lo, I. Beltagy, D. Downey, and N. A. Smith.
+Don’t stop pretraining: Adapt language models to domains and tasks.
+In Proc. ACL, 2020.
+Hershey et al. [2017]
+S. Hershey, S. Chaudhuri, D. P. Ellis, J. F. Gemmeke, A. Jansen, R. C. Moore, M. Plakal, D. Platt, R. A. Saurous, B. Seybold, et al.
+CNN architectures for large-scale audio classification.
+In Proc. ICASSP, 2017.
+Holtzman et al. [2020]
+A. Holtzman, J. Buys, L. Du, M. Forbes, and Y. Choi.
+The curious case of neural text degeneration.
+In Proc. ICLR, 2020.
+Hsiao et al. [2021]
+W.-Y. Hsiao, J.-Y. Liu, Y.-C. Yeh, and Y.-H. Yang.
+Compound word transformer: Learning to compose full-song music over dynamic directed hypergraphs.
+In Proc. AAAI, 2021.
+Huang et al. [2019]
+C.-Z. A. Huang, A. Vaswani, J. Uszkoreit, N. Shazeer, I. Simon, C. Hawthorne, A. M. Dai, M. D. Hoffman, M. Dinculescu, and D. Eck.
+Music Transformer: Generating music with long-term structure.
+In Proc. ICLR, 2019.
+Huang et al. [2020]
+C.-Z. A. Huang, H. V. Koops, E. Newton-Rex, M. Dinculescu, and C. J. Cai.
+AI song contest: Human-AI co-creation in songwriting.
+In Proc. ISMIR, 2020.
+Huang and Yang [2020]
+Y.-S. Huang and Y.-H. Yang.
+Pop Music Transformer: Beat-based modeling and generation of expressive pop piano compositions.
+In Proc. ACM-MM, 2020.
+Ibrahim et al. [2024]
+A. Ibrahim, B. Thérien, K. Gupta, M. L. Richter, Q. Anthony, T. Lesort, E. Belilovsky, and I. Rish.
+Simple and scalable strategies to continually pre-train large language models.
+Trans. on Machine Learning Research (TMLR), 2024.
+Kilgour et al. [2019]
+K. Kilgour, M. Zuluaga, D. Roblek, and M. Sharifi.
+Fréchet audio distance: A metric for evaluating music enhancement algorithms.
+In Proc. Interspeech, 2019.
+Kim et al. [2025]
+Y. Kim, S.-J. Lee, and C. Donahue.
+Amuse: Human-AI collaborative songwriting with multimodal inspirations.
+In Proc. CHI, 2025.
+Kwon et al. [2023]
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica.
+Efficient memory management for large language model serving with pagedattention.
+In Proc. Symposium on Operating Systems Principles (SOSP), 2023.
+Lee et al. [2025]
+K. J. M. Lee, J. Ens, S. Adkins, P. Sarmento, M. Barthet, and P. Pasquier.
+The gigamidi dataset with features for expressive music performance detection.
+Trans. Int. Soc. for Music Information Retrieval (TISMIR), 2025.
+Loshchilov and Hutter [2017]
+I. Loshchilov and F. Hutter.
+Decoupled weight decay regularization.
+arXiv preprint arXiv:1711.05101, 2017.
+Melechovsky et al. [2024]
+J. Melechovsky, A. Roy, and D. Herremans.
+MidiCaps: A large-scale midi dataset with text captions.
+In Proc. ISMIR, 2024.
+Oore et al. [2018]
+S. Oore, I. Simon, S. Dieleman, D. Eck, and K. Simonyan.
+This time with feeling: Learning expressive musical performance.
+arXiv preprint arXiv:1808.03715, 2018.
+Ouyang et al. [2022]
+L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray, et al.
+Training language models to follow instructions with human feedback.
+In Proc. NeurIPS, 2022.
+Penedo et al. [2024]
+G. Penedo, H. Kydlíček, A. Lozhkov, M. Mitchell, C. A. Raffel, L. Von Werra, T. Wolf, et al.
+The fineweb datasets: Decanting the web for the finest text data at scale.
+In Proc. NeurIPS Datasets & Benchmarks, 2024.
+Qu et al. [2024]
+X. Qu, Y. Bai, Y. Ma, Z. Zhou, K. M. Lo, J. Liu, R. Yuan, L. Min, X. Liu, T. Zhang, et al.
+MuPT: A generative symbolic music pretrained transformer.
+arXiv preprint arXiv:2404.06393, 2024.
+Rafailov et al. [2023]
+R. Rafailov, A. Sharma, E. Mitchell, C. D. Manning, S. Ermon, and C. Finn.
+Direct preference optimization: Your language model is secretly a reward model.
+In Proc. NeurIPS, 2023.
+Raffel [2016]
+C. Raffel.
+Learning-based methods for comparing sequences, with applications to audio-to-MIDI alignment and matching.
+PhD thesis, Columbia University, 2016.
+Raffel et al. [2020]
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu.
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+Journal of Machine Learning Research (JMLR), 2020.
+Schick et al. [2023]
+T. Schick, A. Y. Jane, Z. Jiang, F. Petroni, P. Lewis, G. Izacard, Q. You, C. Nalmpantis, E. Grave, and S. Riedel.
+PEER: A collaborative language model.
+In Proc. ICLR, 2023.
+Shaw et al. [2024]
+R. Shaw, M. Kurtz, S. Adkins, and B. Fineran.
+LLM compressor is here: Faster inference with vLLM.
+Red Hat Developer Blogs, 2024.
+URL https://developers.redhat.com/articles/2024/08/14/llm-compressor-here-faster-inference-vllm.
+Thickstun et al. [2024]
+J. Thickstun, D. Hall, C. Donahue, and P. Liang.
+Anticipatory music transformer.
+Trans. on Machine Learning Research (TMLR), 2024.
+Tsai et al. [2025]
+F.-D. Tsai, S.-L. Wu, W. Lee, S.-P. Yang, B.-R. Chen, H.-C. Cheng, and Y.-H. Yang.
+MuseControlLite: Multifunctional music generation with lightweight conditioners.
+In Proc. ICML, 2025.
+Wang et al. [2025]
+Y. Wang, S. Wu, J. Hu, X. Du, Y. Peng, Y. Huang, S. Fan, X. Li, F. Yu, and M. Sun.
+NotaGen: Advancing musicality in symbolic music generation with large language model training paradigms.
+arXiv preprint arXiv:2502.18008, 2025.
+Wolf et al. [2020]
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, et al.
+Transformers: State-of-the-art natural language processing.
+In Proc. EMNLP Demos, 2020.
+Wu and Yang [2023]
+S.-L. Wu and Y.-H. Yang.
+Compose & Embellish: Well-structured piano performance generation via a two-stage approach.
+In Proc. ICASSP, 2023.
+Wu et al. [2024]
+S.-L. Wu, C. Donahue, S. Watanabe, and N. J. Bryan.
+Music ControlNet: Multiple time-varying controls for music generation.
+IEEE/ACM T-ASLP, 2024.
+Wu et al. [2023]
+Y. Wu, K. Chen, T. Zhang, Y. Hui, T. Berg-Kirkpatrick, and S. Dubnov.
+Large-scale contrastive language-audio pretraining with feature fusion and keyword-to-caption augmentation.
+In Proc. ICASSP, 2023.
+Xu et al. [2025]
+J. Xu, Z. Guo, J. He, H. Hu, T. He, S. Bai, K. Chen, J. Wang, Y. Fan, K. Dang, et al.
+Qwen2.5-omni technical report.
+arXiv preprint arXiv:2503.20215, 2025.
+Yuan et al. [2024]
+R. Yuan, H. Lin, Y. Wang, Z. Tian, S. Wu, T. Shen, G. Zhang, Y. Wu, C. Liu, Z. Zhou, et al.
+ChatMusician: Understanding and generating music intrinsically with LLM.
+In Proc. ACL Findings, 2024.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

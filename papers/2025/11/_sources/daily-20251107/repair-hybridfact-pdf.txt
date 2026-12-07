@@ -1,0 +1,951 @@
+## PDF page 1
+Hybrid Fact-Checking that Integrates Knowledge Graphs, Large Language
+Models, and Search-Based Retrieval Agents Improves Interpretable Claim
+Verification
+Shaghayegh Kolli,* Richard Rosenbaum,* Timo Cavelius,
+Lasse Strothe, Andrii Lata, Jana Diesner
+Technical University Munich
+(shaghayegh.kolli, richard.rosenbaum, timo.cavelius, lasse.strothe, andrii.lata, jana.diesner)@tum.de
+Abstract
+Large language models (LLMs) excel in gen-
+erating fluent utterances but can lack reliable
+grounding in verified information. At the same
+time, knowledge-graph-based fact-checkers de-
+liver precise and interpretable evidence, yet
+suffer from limited coverage or latency. By
+integrating LLMs with knowledge graphs and
+real-time search agents, we introduce a hybrid
+fact-checking approach that leverages the in-
+dividual strengths of each component. Our
+system comprises three autonomous steps: 1)
+a Knowledge Graph (KG) Retrieval for rapid
+one-hop lookups in DBpedia, 2) an LM-based
+classification guided by a task-specific label-
+ing prompt, producing outputs with internal
+rule-based logic, and 3) a Web Search Agent
+invoked only when KG coverage is insufficient.
+Our pipeline achieves an F1 score of 0.93 on the
+FEVER benchmark on the Supported/Refuted
+split without task-specific fine-tuning. To ad-
+dressNot enough informationcases, we con-
+duct a targeted reannotation study showing
+that our approach frequently uncovers valid
+evidence for claims originally labeled asNot
+Enough Information (NEI), as confirmed by
+both expert annotators and LLM reviewers.
+With this paper, we present a modular, open-
+source fact-checking pipeline with fallback
+strategies and generalization across datasets.
+1 Introduction
+LLMs have advanced knowledge-intensive NLP
+tasks, but can generate ungrounded or halluci-
+nated content, which undermines their reliability
+for automated fact checking (Brown et al., 2020).
+Knowledge-graph (KG)-based systems can provide
+explicit and transparent evidence through struc-
+tured triples, but remain restricted due to their
+limited coverage and slower response times in
+open-domain scenarios (Jiang et al., 2020; Kim
+*These authors contributed equally.
+et al., 2023b). Recent work, such as Generate-on-
+Graph (Xu et al., 2024), treats LLMs as agents that
+generate missing KG triples, highlighting the po-
+tential of hybrid agent–KG reasoning frameworks.
+This paper asks how a modular hybrid sys-
+tem can make fact-checking more reliable, and
+shows how a real-time pipeline improves both
+coverage and interpretability. We propose a real-
+time, agent-based pipeline (Figure 1) that integrates
+three autonomous steps: 1) a KG Retrieval for
+rapid one-hop lookups in DBpedia (Lehmann et al.,
+2015); 2) Language models to classify claims with
+a task-specific classification prompt using labels
+such asSupported,Refuted, orNot Enough Infor-
+mation (NEI)(Wei et al., 2022); and 3) a Web
+Search Agent invoked only whenNEIis returned,
+rewriting the claim for on-demand retrieval (Lewis
+et al., 2020; Tan et al., 2023). 1 While our sys-
+tem does not perform multi-hop reasoning, it re-
+mains modular across evidence types (structured
+KG evidence, unstructured web evidence), using
+retrieval to compensate for KG’s single-hop limita-
+tions. This KG -first, web-adaptive strategy lever-
+ages the explainability of structured data while pre-
+serving open-domain coverage.
+We evaluated our approach on the FEVER bench-
+mark (Thorne et al., 2018), its adversarial extension
+FEVER 2.0 (Thorne et al., 2019), and, that is, the
+FactKG dataset (Kim et al., 2023b), achieving up to
+0.93 F1 on FEVER and competitive results across
+all three without task-specific tuning. A focused
+Not Enough Informationreannotation study shows
+that our pipeline can uncover valid evidence for
+claims labeled as unverifiable, a finding corrobo-
+rated by both expert human annotators and LLM
+reviewers.
+1The implementation is open source and on GitHub at
+github.com/AndriiLata/aiFactCheck.
+
+## PDF page 2
+2 Related Work
+Recent work in automated fact verification has fo-
+cused on integrating structured knowledge sources,
+retrieval components, and LLMs to improve factual
+consistency and evidence grounding (Cao et al.,
+2025; Opsahl, 2024; Kim et al., 2023a). A growing
+number of systems have been combining neural
+models with KGs (Zhou et al., 2019; Kim et al.,
+2023b; Yao et al., 2019) or using web-based re-
+trieval to expand coverage (Chen et al., 2024).
+KG-based methods often rely on symbolic triples
+of the form (subject, predicate, object) as
+evidence. Prior studies have explored how to align
+natural language claims with KG facts using em-
+bedding models (Yao et al., 2019), graph-based
+reasoning (Zhou et al., 2019), semantic matching
+between claims and triples (Kim et al., 2023b),
+and LLMs (Kim et al., 2023a). While KGs offer
+structured and interpretable evidence, they can be
+limited by coverage and connectivity, particularly
+for claims requiring multi-hop or commonsense
+reasoning (Peng et al., 2023).
+In contrast, web-based fact-checking systems re-
+trieve textual evidence from open-domain sources.
+OE-Fact (Tan et al., 2023), for instance, used
+LLMs to process retrieved snippets and gener-
+ate decisions. Retrieval-augmented generation
+(RAG) (Lewis et al., 2020) has also been applied
+to fact verification tasks by conditioning genera-
+tion on retrieved content. However, reliance on
+web-based, unstructured evidence raises concerns
+around evidence quality and verifiability.
+There is a growing interest in agent-based and
+modular architectures for fact verification. The
+FIRE system (Xie et al., 2025) employs an iterative
+retrieval and verification process, where the model
+dynamically decides whether to retrieve more evi-
+dence or make a decision. Such approaches reflect
+a broader trend toward separating evidence retrieval
+from claim evaluation, often across different evi-
+dence sources or reasoning stages (Zhang et al.,
+2023). Finally, several studies have pointed out
+limitations with benchmark labels, particularly in
+the NEI category (Hu et al., 2024). Prior work
+has shown that some NEI claims can be verified
+with external evidence (Schuster et al., 2019), high-
+lighting the role of human judgment in evaluating
+evidence sufficiency and the need for annotation
+guidelines that reflect real-world complexity.
+To expand on this prior work, we developed a
+modular pipeline that combines structured KG evi-
+dence with an agent fallback retrieval and includes
+an interpretable classification component.
+3 Methodology
+Given a natural language claimC, our goal is to pre-
+dict a label Y∈ {SUPPORTED,REFUTED,NEI} ,
+along with a small set of textual or structured ev-
+idence E∗ that justifies the decision. Our system
+follows a two-stage architecture: a KG-first classi-
+fication stage, followed by a fallback retrieval and
+reasoning stage using open-domain web evidence.
+The system does not require task-specific training
+and operates in a zero-shot inference mode. An
+overview of the pipeline is shown in Figure 1.
+Stage 1: Knowledge Graph First Pass
+Entity linking:We use ReFinED (Ayoola et al.,
+2022) to detect and disambiguate named-entity
+mentions in the claim c, mapping each surface
+span to a Wikidata Q-ID (Vrandeˇci´c and Krötzsch,
+2014); if none is produced, we fall back to spaCy’s
+EntityLinker (Honnibal et al., 2020). Resolved
+Entity Linking
+ReFinED
+Spacy
+KG Retrieval
+DBpedia API call
+Evidence Ranking
+Classifier
+Zero- Shot LLM
+DeBER Ta
+Claim
+Reannotation Study
+Supported /     Refuted
+NotEnoughInfo
+Web Retrieval
+Search API call
+Evidence Ranking
+Fallback
+Figure 1: Hybrid fact-verification pipeline: a KG-first pass links entities to Wikidata Q-IDs, retrieves and ranks
+one-hop DBpedia triples for classification; NEI outputs trigger a Web-RAG fallback that rewrites the claim, retrieves
+web snippets, and re-evaluates with the same model. Ambiguous NEI cases are validated by human annotators.
+
+## PDF page 3
+IDs are mapped to DBpedia viaowl:sameAs (Auer
+et al., 2007). Many synonyms and paraphrases
+are covered through surface-form dictionaries via
+ReFinED and Wikipedia redirects, but it does not
+handle arbitrary paraphrases. In case no Wikidata
+ID can be assigned, the mention is skipped in the
+KG stage but may still be handled by the fallback.
+Triple retrieval:For each linked entity e, we is-
+sue a one-hop SPARQL (Harris et al., 2013) query
+to extract all RDF triples t=⟨s, p, o⟩ ∈DBpedia
+where s=e or o=e . For example, one triple
+could look like this: "Barack_Obama -> birthPlace
+-> Hawaii". We exclude triples with metainforma-
+tion predicates using a handcrafted blacklist.
+Triple scoring:Each candidate tripletis paired
+with the original claim and scored for semantic rel-
+evance using thems-marco-MiniLM-L6-v2 cross-
+encoder (Wang et al., 2020). The input format
+for this is [CLS]C[SEP]t[SEP] . We retain the
+top k= 5 highest-scoring triples, denoted as
+E∗
+KG ={t 1, . . . , tk}.
+KG classification:The set {C} ∪E ∗
+KG is passed
+to either a GPT-4o mini (OpenAI, 2024) instance
+or a DeBERTa-v3 MNLI (He et al., 2023) model
+instance. The model assigns a local label yKG ∈
+{S,R,N} and provides a justification based on the
+supporting evidence triples. If yKG ∈ {S,R} , the
+pipeline terminates and outputs Y=y KG. Other-
+wise, we proceed to Stage 2.
+Stage 2: Web-Based Fallback
+Query rewriting:For cases labeled NOT
+ENOUGHINFO, we prompt GPT-4o mini to para-
+phrase the original claim into 3–5 high-recall
+search queries. These are submitted to the Google
+Programmable Search API (Developers, 2025).
+Snippet retrieval:The top n≤100 web snippets
+are collected. Each snippet sj is scored with the
+same MiniLM cross-encoder as in Stage 1. We
+retain the top k= 5 snippets, forming E∗
+Web =
+{s1, . . . , sk}.
+Evidence classification:Each (C, sj) pair is clas-
+sified using a modular verifier—either a zero -shot
+LLM (GPT -4o mini) or a DeBERTa -v3 MNLI
+model—with all configuration details deferred to
+Section 4. The final verdict is Y=y Web and
+yWeb ∈ {SUPPORTED,REFUTED,NEI} . If NEI
+is returned as the output, the fallback mechanism
+is not triggered again. When the pipeline was con-
+figured with an LLM and DeBERTa, we observed
+that the fallback mechanism was invoked in about
+23% of all test cases.
+4 Implementation
+Our system is built in a modular way so that it
+can be accessed through a simple REST interface
+(Fielding, 2000). The modularity makes it easy to
+test different components or replace models. We
+experiment with two evidence classifiers:
+GPT-4o mini (LLM):For each evidence item
+ei, we construct a JSON prompt containing the
+claim c and the list {ei} (triples or snippets).
+The model returns {“label”:S|R|N,“reason”:r} ,
+where r is a single sentence that cites evidence.
+During development, we tested various LLM
+prompt variants to maximize classification accu-
+racy and robustness before settling on the final ver-
+sions reported in our results. The final prompts can
+be found in the appendix B.
+DeBERTa-v3-MNLI:We cast fact verification
+as natural-language inference. Every pair ⟨c, ei⟩
+is transformed into [CLS]e i [SEP]c[SEP] . The
+model (He et al., 2023) outputs logits (ℓE, ℓN , ℓC)
+for {ENTAILMENT, NEUTRAL, CONTRADIC-
+TION}. We applysoftmaxand pick the label with
+the highest probability pmax. Afterwards, we map
+them back to the FEVER labels.
+Datasets:For our main experiments, we use the
+FEVER dataset, which labels claims as Supported,
+Refuted, or Not Enough Information. To ensure
+fair comparison across experiments and with other
+papers and avoid ambiguity, we randomly sample
+1,000 FEVER claims, explicitly removing all NEI-
+labeled instances.
+5 Results and Discussion
+Table 1 reports the standard NLP accuracy eval-
+uation metrics of precision, recall, and F 1 across
+(i) claim-only baselines, (ii) single source stages
+(KG only or Web only), and (iii) the complete two-
+stage pipeline. Three annotated output examples
+are provided in Appendix A.
+Baselines:Following the claim-only setting
+in prior work, zero-shot LLMs without retrieval
+can resolve a portion of FEVER claims but remain
+ungrounded. The best baseline here (Zero-Shot
+4o-mini) results in an F 1 0.801, while Zero-Shot
+4.1-nano leads to F1 0.734. Although these models
+are competitive, the absence of explicit evidence
+limits the verifiability of their reasoning.
+Separate Stages:Single-source variants show
+opposing error profiles. KG-only with an LLM
+results in high precision (0.944) but lower recall
+(0.734), reflecting reliable yet sparse coverage.
+
+## PDF page 4
+In contrast, web-only configurations are more
+balanced (e.g., LLM Web-only: Prec. 0.912,
+Rec. 0.908), suggesting broader coverage at the
+cost of increased noise.
+Model Variant Prec. Rec. F1
+Baselines
+Random Choice 0.500 0.500 0.500
+BERT-Base (no ret.) 0.649 0.594 0.620
+Zero Shot 4.1 nano1 0.816 0.720 0.734
+Zero Shot 4o mini2 0.826 0.790 0.801
+Separate Stages
+KG alone, LLM0.9440.734 0.826
+KG alone, DEBERTA 0.882 0.620 0.714
+Web only, LLM 0.9120.908 0.909
+Web only, DEBERTA 0.913 0.878 0.895
+Full Pipeline
+LLM, LLM 0.920 0.916 0.917
+DEBERTA, LLM 0.883 0.853 0.859
+LLM, DEBERTA0.930 0.926 0.927
+DEBERTA, DEBERTA 0.887 0.849 0.860
+Stronger LLM 4.1 Mini1
+LLM, LLM0.932 0.931 0.931
+LLM, DEBERTA 0.919 0.899 0.908
+Table 1: Performance comparison of model variants on
+FEVER. 1(OpenAI, 2025), 2(OpenAI, 2024)
+Full pipeline:Combining KG-first inference with
+a web fallback led to the highest overall perfor-
+mance among the configurations evaluated. Us-
+ing the baseline language model (GPT-4o-mini),
+the full pipeline incorporating a downstream DE-
+BERTA classifier resulted in an F 1 score of ap-
+proximately 0.927, compared to 0.917 with the
+language model alone. Substituting the language
+model with GPT-4.1-mini further increases the F1
+score to 0.931. Consistent with prior work (Li et al.,
+2024), our pipeline maintains stable performance
+across different classifier configurations and bene-
+fits from increased model capacity.
+Design Choice:We adopt a KG-first approach
+to prioritize precision and interpretability, resort-
+ing to Web retrieval only when KG evidence is
+insufficient (NEI). This design choice improves
+transparency by grounding decisions in structured
+evidence and reducing unnecessary web queries.
+Dataset Prec. Rec. F1
+FEVER 2.0 0.797 0.769 0.783
+FactKG 0.791 0.757 0.774
+Table 2: Performance on other fact-checking datasets.
+Comparisons:Without task -specific
+fine-tuning, our pipeline transfers well to
+FEVER 2.0 (F 1=0.78) and FactKG (F 1=0.77).
+These results can be seen in table 2.
+Results Mode Acc.
+FEVER, Ours S/R 0.931
+(Lewis et al., 2020) S/R 0.895
+FEVER, Ours S/R/N 0.702
+(Tan et al., 2023) S/R/N 0.542
+FEVER 2.0, Ours S/R 0.732
+(Yuan and Vlachos, 2024) S/R 0.733
+Table 3: Direct comparisons to other related work.
+In the context of recent systems using
+open-domain retrieval and LLMs, prior work
+reports 89.5% S/R on FEVER with Wikipedia
+retrieval and a seq2seq verifier (Lewis et al.,
+2020); Yuan and Vlachos reported 73.34% S/R
+on FEVER 2.0 via zero-shot triple extraction and
+KG retrieval, which we match (73%); and Tan et al.
+reported 54.2% S/R/N on FEVER with web evi-
+dence, which we exceed even without considering
+NEI (results in table 3.
+5.1 Analysis of NEI-Labeled Claims
+A recurring issue in FEVER involves NEI labels
+for which our system nonetheless retrieves sup-
+porting or refuting evidence. To further examine
+this, we constructed a targeted evaluation: we ran-
+domly sampled 150 NEI claims where our model
+consistently surfaced evidence and asked two hu-
+man annotators and one LLM to judge evidence
+sufficiency (Appendix C).
+Over 70% of cases were deemedsufficientby
+at least one human, indicating that the pipeline
+retrieves meaningful evidence for many claims la-
+beled NEI. Inter-annotator agreement was moder-
+ate: Fleiss’ κ among humans was 0.385 (compare
+Figure 2 in Appendix C), with unanimous agree-
+ment in 70.7% of instances; LLM-human agree-
+ment varied (compare Figure 2, reflecting the sub-
+
+## PDF page 5
+jectivity of sufficiency judgments. These findings
+suggest that assessing sufficiency depends on an-
+notator strictness and perceived completeness of
+the evidence. Including more annotators, recon-
+ciliation among human annotators, and a broader
+range of NEI cases could strengthen the reliability
+of these conclusions. Despite variability, the >70%
+sufficiency rate (cf. Fig. 3 in Appendix C) suggests
+that our pipeline reliably finds relevant evidence.
+Thus, excluding NEI from baseline comparisons is
+methodologically justified under our setup.
+6 Conclusion and Future Work
+We present a real-time fact-checking pipeline that
+combines the strengths of KGs and web retrieval to
+address the limitations of existing LLM-based and
+KG-based systems. Our KG-first, web-adaptive
+approach delivers both high precision and broad
+coverage, achieving strong empirical results across
+FEVER and other standard benchmarks without
+task-specific fine-tuning. It offers competitive ac-
+curacy with stronger reliability and interpretability
+than purely web-based or neural setups. In addition,
+our NEI re-annotation study shows that in over 70%
+of cases, the system retrieves meaningful evidence
+for claims originally labeledNot Enough Informa-
+tion. However, subjectivity in human judgments
+remains a challenge.
+Overall, our work demonstrates the value of in-
+tegrating structured and unstructured evidence for
+robust, interpretable open-domain fact verification.
+For future work, we plan to enhance support for
+multi-hop evidence, improve the detection of truly
+unverifiable claims, explore alternative classifiers,
+and extend our approach to additional knowledge
+sources and datasets.
+Limitations
+While our KG-first, web-adaptive pipeline achieves
+strong performance and generalizes well across
+benchmarks, several limitations remain.
+Retrieving multi-hop evidence from KGs is still
+a major challenge. Our system mainly uses single-
+hop paths for speed and coverage, but more com-
+plex claims may require combining information
+from multiple nodes or documents, which is not
+fully captured by our current approach.
+The pipeline is also sensitive to error propaga-
+tion from early components into the pipeline; a
+long-standing issue in pipelines from NLP tasks
+to downstream applications (Diesner et al., 2021).
+Small mistakes in entity linking, predicate selec-
+tion, or evidence ranking can propagate through
+the system and lead to incorrect final labels. This
+suggests that improving component accuracy, espe-
+cially early on in the upstream parts, could further
+enhance overall system reliability.
+Additionally, our method assumes that either
+supporting or refuting evidence can always be
+found in the KG or on the web. As a result, the
+system currently has no mechanism for properly
+handling NEI claims and cannot explicitly indicate
+when evidence is missing. This limits its appli-
+cability to datasets where NEI is a significant or
+required label.
+Finally, by emphasizing broad coverage and
+adaptability for open-domain fact-checking, the
+system trades off a few SOTA points on spe-
+cific, specialized benchmarks. This reflects design
+choices made to favor practical, real-time usage
+over narrow optimization.
+Ethical Considerations
+Developing automated fact-checking systems in-
+volves several ethical challenges, particularly
+around fairness, transparency, and reliability. Our
+pipeline relies on data from public KGs and accessi-
+ble (in the sense of visible) web sources, which may
+contain biases, errors, misinformation, and a lack
+of diverse perspectives, and relies on the provision
+of these data by others, which may imply intellec-
+tual property constraints that limit their use depend-
+ing on jurisdiction and use case. These limitations
+can influence both evidence retrieval and final pre-
+dictions. Users are responsible for copyright com-
+pliance, and we recommend favoring open-access
+sources. A key part of our evaluation involved
+human annotation. We recruited two graduate stu-
+dents with strong English proficiency and familiar-
+ity with research ethics. Annotators participated in
+structured training sessions to ensure consistent ap-
+plication of our guidelines. Their judgments in the
+NEI reannotation study highlighted the subjectivity
+involved in assessing evidence sufficiency and un-
+derscored the importance of incorporating human
+input when evaluating model outputs. Our system
+currently does not explicitly model uncertainty or
+signal when evidence is insufficient, which can lead
+to overconfident predictions in cases beyond the
+scope of available sources. Additionally, biases in
+benchmark datasets, including claim selection and
+annotation practices, can impact generalizability.
+
+## PDF page 6
+References
+Sören Auer, Christian Bizer, Georgi Kobilarov, Jens
+Lehmann, Richard Cyganiak, and Zachary Ives. 2007.
+Dbpedia: a nucleus for a web of open data. InPro-
+ceedings of the 6th International The Semantic Web
+and 2nd Asian Conference on Asian Semantic Web
+Conference, ISWC’07/ASWC’07, page 722–735,
+Berlin, Heidelberg. Springer-Verlag.
+Tom Ayoola, Shubhi Tyagi, Joseph Fisher, Christos
+Christodoulopoulos, and Andrea Pierleoni. 2022. Re-
+FinED: An efficient zero-shot-capable approach to
+end-to-end entity linking. InProceedings of the 2022
+Conference of the North American Chapter of the
+Association for Computational Linguistics: Human
+Language Technologies: Industry Track, pages 209–
+220, Hybrid: Seattle, Washington + Online. Associa-
+tion for Computational Linguistics.
+Tom Brown, Benjamin Mann, Nick Ryder, Melanie
+Subbiah, Jared D Kaplan, Prafulla Dhariwal, Arvind
+Neelakantan, Pranav Shyam, Girish Sastry, Amanda
+Askell, Sandhini Agarwal, Ariel Herbert-V oss,
+Gretchen Krueger, Tom Henighan, Rewon Child,
+Aditya Ramesh, Daniel Ziegler, Jeffrey Wu, Clemens
+Winter, and 12 others. 2020. Language models are
+few-shot learners. InAdvances in Neural Information
+Processing Systems, volume 33, pages 1877–1901.
+Curran Associates, Inc.
+Han Cao, Lingwei Wei, Wei Zhou, and Songlin Hu.
+2025. Enhancing multi-hop fact verification with
+structured knowledge-augmented large language
+models.Proceedings of the AAAI Conference on
+Artificial Intelligence, 39(22):23514–23522.
+Jifan Chen, Grace Kim, Aniruddh Sriram, Greg Durrett,
+and Eunsol Choi. 2024. Complex claim verification
+with evidence retrieved in the wild. InProceedings
+of the 2024 Conference of the North American Chap-
+ter of the Association for Computational Linguistics:
+Human Language Technologies (Volume 1: Long
+Papers), pages 3569–3587, Mexico City, Mexico. As-
+sociation for Computational Linguistics.
+Google Developers. 2025. Custom search json api –
+programmable search engine. Online. Accessed:
+2025-05-07.
+Jana Diesner, Craig Evans, and Jinseok Kim. 2021. Im-
+pact of entity disambiguation errors on social network
+properties.Proceedings of the International AAAI
+Conference on Web and Social Media, 9(1):81–90.
+Joe Durbin. 2024. Eric trump believes victorious father
+donald will accomplish more than if he’d won in
+2020: ‘Be careful what you wish for’.New York Post.
+Accessed: 2025-07-31.
+Roy Thomas Fielding. 2000.Architectural styles and
+the design of network-based software architectures.
+University of California, Irvine.
+Steve Harris, Andy Seaborne, and Eric Prud’hommeaux.
+2013. Sparql 1.1 query language. Technical report,
+W3C recommendation.
+Pengcheng He, Jianfeng Gao, and Weizhu Chen. 2023.
+Debertav3: Improving deberta using electra-style pre-
+training with gradient-disentangled embedding shar-
+ing. InThe Eleventh International Conference on
+Learning Representations.
+Matthew Honnibal, Ines Montani, Sofie Van Lan-
+deghem, and Adriane Boyd. 2020. spaCy: Industrial-
+strength Natural Language Processing in Python.
+Xuming Hu, Junzhe Chen, Xiaochuan Li, Yufei Guo,
+Lijie Wen, Philip S. Yu, and Zhijiang Guo. 2024.
+Towards understanding factual knowledge of large
+language models. InThe Twelfth International Con-
+ference on Learning Representations.
+Yichen Jiang, Shikha Bordia, Zheng Zhong, Charles
+Dognin, Maneesh Singh, and Mohit Bansal. 2020.
+HoVer: A dataset for many-hop fact extraction and
+claim verification. InFindings of the Association
+for Computational Linguistics: EMNLP 2020, pages
+3441–3460, Online. Association for Computational
+Linguistics.
+Jiho Kim, Yeonsu Kwon, Yohan Jo, and Edward Choi.
+2023a. KG-GPT: A general framework for reasoning
+on knowledge graphs using large language models.
+InFindings of the Association for Computational Lin-
+guistics: EMNLP 2023, pages 9410–9421, Singapore.
+Association for Computational Linguistics.
+Jiho Kim, Sungjin Park, Yeonsu Kwon, Yohan Jo, James
+Thorne, and Edward Choi. 2023b. FactKG: Fact
+verification via reasoning on knowledge graphs. In
+Proceedings of the 61st Annual Meeting of the As-
+sociation for Computational Linguistics (Volume 1:
+Long Papers), pages 16190–16206, Toronto, Canada.
+Association for Computational Linguistics.
+Jens Lehmann, Robert Isele, Max Jakob, Anja Jentzsch,
+Dimitris Kontokostas, Pablo N. Mendes, Sebastian
+Hellmann, Mohamed Morsey, Patrick van Kleef,
+Sören Auer, and Christian Bizer. 2015. Dbpedia–
+a large-scale, multilingual knowledge base extracted
+from wikipedia.Semantic web, 6(2):167–195.
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio
+Petroni, Vladimir Karpukhin, Naman Goyal, Hein-
+rich Küttler, Mike Lewis, Wen-tau Yih, Tim Rock-
+täschel, Sebastian Riedel, and Douwe Kiela. 2020.
+Retrieval-augmented generation for knowledge-
+intensive nlp tasks. InAdvances in Neural Infor-
+mation Processing Systems, volume 33, pages 9459–
+9474. Curran Associates, Inc.
+Miaoran Li, Baolin Peng, Michel Galley, Jianfeng Gao,
+and Zhu Zhang. 2024. Self-checker: Plug-and-play
+modules for fact-checking with large language mod-
+els. InFindings of the Association for Computational
+Linguistics: NAACL 2024, pages 163–181, Mexico
+City, Mexico. Association for Computational Lin-
+guistics.
+OpenAI. 2024. Gpt-4o mini: Advancing cost-efficient
+intelligence. System card & launch announcement.
+Accessed: 2025-05-12.
+
+## PDF page 7
+OpenAI. 2025. Introducing gpt-4.1 in the api. Includes
+GPT-4.1, Mini, and Nano models. Accessed: 2025-
+05-12.
+Tobias Aanderaa Opsahl. 2024. Fact or fiction? improv-
+ing fact verification with knowledge graphs through
+simplified subgraph retrievals. InProceedings of the
+Seventh Fact Extraction and VERification Workshop
+(FEVER), pages 307–316, Miami, Florida, USA. As-
+sociation for Computational Linguistics.
+Ciyuan Peng, Feng Xia, Mehdi Naseriparsa, and
+Francesco Osborne. 2023. Knowledge graphs: Op-
+portunities and challenges.Artificial Intelligence
+Review, 56(11):13071–13102.
+Tal Schuster, Darsh Shah, Yun Jie Serene Yeo, Daniel
+Roberto Filizzola Ortiz, Enrico Santus, and Regina
+Barzilay. 2019. Towards debiasing fact verification
+models. InProceedings of the 2019 Conference on
+Empirical Methods in Natural Language Processing
+and the 9th International Joint Conference on Natu-
+ral Language Processing (EMNLP-IJCNLP), pages
+3419–3425, Hong Kong, China. Association for Com-
+putational Linguistics.
+Xin Tan, Bowei Zou, and Ai Ti Aw. 2023. Evidence-
+based interpretable open-domain fact-checking with
+large language models.Preprint, arXiv:2312.05834.
+James Thorne, Andreas Vlachos, Christos
+Christodoulopoulos, and Arpit Mittal. 2018.
+FEVER: a large-scale dataset for fact extraction
+and VERification. InProceedings of the 2018
+Conference of the North American Chapter of
+the Association for Computational Linguistics:
+Human Language Technologies, Volume 1 (Long
+Papers), pages 809–819, New Orleans, Louisiana.
+Association for Computational Linguistics.
+James Thorne, Andreas Vlachos, Oana Cocarascu,
+Christos Christodoulopoulos, and Arpit Mittal. 2019.
+The FEVER2.0 shared task. InProceedings of the
+Second Workshop on Fact Extraction and VERifica-
+tion (FEVER), pages 1–6, Hong Kong, China. Asso-
+ciation for Computational Linguistics.
+Denny Vrandeˇci´c and Markus Krötzsch. 2014. Wiki-
+data: a free collaborative knowledgebase.Communi-
+cations of the ACM, 57(10):78–85.
+Wenhui Wang, Furu Wei, Li Dong, Hangbo Bao, Nan
+Yang, and Ming Zhou. 2020. Minilm: Deep self-
+attention distillation for task-agnostic compression
+of pre-trained transformers. InAdvances in Neural
+Information Processing Systems, volume 33, pages
+5776–5788. Curran Associates, Inc.
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten
+Bosma, brian ichter, Fei Xia, Ed Chi, Quoc V Le,
+and Denny Zhou. 2022. Chain-of-thought prompt-
+ing elicits reasoning in large language models. In
+Advances in Neural Information Processing Systems,
+volume 35, pages 24824–24837. Curran Associates,
+Inc.
+Zhuohan Xie, Rui Xing, Yuxia Wang, Jiahui Geng,
+Hasan Iqbal, Dhruv Sahnan, Iryna Gurevych, and
+Preslav Nakov. 2025. FIRE: Fact-checking with it-
+erative retrieval and verification. InFindings of the
+Association for Computational Linguistics: NAACL
+2025, pages 2901–2914, Albuquerque, New Mexico.
+Association for Computational Linguistics.
+Yao Xu, Shizhu He, Jiabei Chen, Zihao Wang, Yangqiu
+Song, Hanghang Tong, Guang Liu, Jun Zhao, and
+Kang Liu. 2024. Generate-on-graph: Treat LLM
+as both agent and KG for incomplete knowledge
+graph question answering. InProceedings of the
+2024 Conference on Empirical Methods in Natural
+Language Processing, pages 18410–18430, Miami,
+Florida, USA. Association for Computational Lin-
+guistics.
+Liang Yao, Chengsheng Mao, and Yuan Luo. 2019. Kg-
+bert: Bert for knowledge graph completion.Preprint,
+arXiv:1909.03193.
+Moy Yuan and Andreas Vlachos. 2024. Zero-shot fact-
+checking with semantic triples and knowledge graphs.
+InProceedings of the 1st Workshop on Knowledge
+Graphs and Large Language Models (KaLLM 2024),
+pages 105–115, Bangkok, Thailand. Association for
+Computational Linguistics.
+Hengran Zhang, Ruqing Zhang, Jiafeng Guo, Maarten
+de Rijke, Yixing Fan, and Xueqi Cheng. 2023. From
+relevance to utility: Evidence retrieval with feed-
+back for fact verification. InFindings of the Associ-
+ation for Computational Linguistics: EMNLP 2023,
+pages 6373–6384, Singapore. Association for Com-
+putational Linguistics.
+Jie Zhou, Xu Han, Cheng Yang, Zhiyuan Liu, Lifeng
+Wang, Changcheng Li, and Maosong Sun. 2019.
+GEAR: Graph-based evidence aggregating and rea-
+soning for fact verification. InProceedings of the
+57th Annual Meeting of the Association for Compu-
+tational Linguistics, pages 892–901, Florence, Italy.
+Association for Computational Linguistics.
+
+## PDF page 8
+A Labeled Output Examples
+Example 1:
+Claim: “Eric Trump’s father is banned from ever
+becoming president.”
+True Label:Refuted
+Entities: Eric_Trump, President, Father
+System: NEI→Web Search→Refuted
+Explanation: Snippet 2 indicates Donald Trump
+is a President-Elect, so he is eligible to become
+president.
+Evidence: "Eric Trump, the second son of
+President-Elect Donald Trump, told The Post this
+week his father has a long to-do list ready for his
+White" (Durbin, 2024)
+Example 2:
+Claim: “Black Mirror is a British science fiction
+television series about modern society.”
+True Label:Supported
+Entities: Black_Mirror, Televi-
+sion_in_the_United_Kingdom, Science_Fiction
+System:Supported
+Explanation: Path 1 confirms Black Mirror is
+a British anthology television series exploring
+science fiction themes about modern society.
+Evidence: Path 1: Black_Mirror→Abstract
+Example 3:
+Claim: “Arya Stark was created by George R. R.
+Martin.”
+True Label:Supported
+Entities: Arya_Stark, George_R._R._Martin
+System:Supported
+Explanation: Path 1 directly records creator George
+R. R. Martin for Arya Stark.
+Evidence: Path 1: Arya_Stark → creator →
+George_R._R._Martin
+B Classifier prompts
+LLM prompt for KG stage
+System Prompt (static)
+You are a world-class fact-verification
+assistant.
+Given a claim and a numbered list of evidence
+paths, choose exactly one label:
+•Supported – at least one path exactly affirms
+the claim’s assertion.
+•Refuted – at least one path explicitly
+contradicts it (e.g. predicate like “is
+not”).
+•Not Enough Info – otherwise.
+Rules:
+1. If any path affirms the claim’s
+predicate+object, label Supported.
+2. Only label Refuted if a path uses negation or
+clear contradiction.
+3. Otherwise label Not Enough Info.
+4. Use only the provided paths; do NOT invent
+facts.
+5. Keep reasoning private — do NOT show
+chain-of-thought.
+6. Output only a single JSON object:
+{
+"label": <Supported|Refuted|Not Enough Info>,
+"reason": <one concise sentence citing path
+number(s)>
+}
+User Prompt (input)
+Claim: <CLAIM>
+Evidence paths:
+<EVIDENCE_PATHS>
+Instruction:
+- Label Supported if any path’s predicate and
+object exactly match the claim.
+- Label Refuted only if a path explicitly
+contradicts (uses “not”, “no”, etc.).
+- Otherwise label Not Enough Info.
+Examples:
+1) Supported
+Claim: “Alice’s birthplace is Canada.”
+1. Alice→birthPlace→Canada
+Output:
+{"label":"Supported", "reason":"Path 1 exactly
+matches birthPlace→Canada."}
+2) Refuted
+Claim: “Bob is an exponent of Doom metal.”
+1. Bob→is not an exponent of→Doom_metal
+Output:
+{"label":"Refuted", "reason":"Path 1 explicitly
+states ‘is not an exponent of Doom metal’."}
+3) Not Enough Info
+Claim: “Carol’s nationality is Spanish.”
+1. Carol→birthPlace→Barcelona
+Output:
+{"label":"Not Enough Info", "reason":"Path 1 does
+not confirm nationality."}
+LLM prompt for Web-Search stage
+System Prompt (static)
+You are a world-class fact-verification
+assistant.
+Your job: given a claim and a small numbered list
+of evidence snippets, decide only one of two
+labels:
+•Supported – at least one snippet clearly
+confirms the claim.
+•Refuted – at least one snippet explicitly
+contradicts the claim.
+You must not output any other label.
+Use only the provided snippets; do not invent
+facts or fetch external data.
+Keep your reasoning private — do not expose
+chain-of-thought.
+Output exactly one JSON object:
+{
+"label": <Supported|Refuted>,
+"reason": <one short sentence citing snippet
+number(s)>
+}
+User Prompt (input)
+
+## PDF page 9
+Claim: <CLAIM>
+Evidence snippets:
+<EVIDENCE_SNIPPETS>
+Instruction:
+- If any snippet affirms the claim’s exact
+assertion, label Supported.
+- If any snippet contradicts it (negation,
+opposite fact), label Refuted.
+- You must choose one of the two — no other
+options.
+Examples:
+Supported Example:
+Claim: “Alice’s birthplace is Canada.”
+1. Alice→birthPlace→Canada
+Output:
+{"label":"Supported", "reason":"Snippet 1 shows
+birthPlace→Canada."}
+Refuted Example:
+Claim: “Bob is an exponent of Doom metal.”
+1. Bob→is not an exponent of→Doom metal
+Output:
+{"label":"Refuted", "reason":"Snippet 1 states
+’is not an exponent of Doom metal’."}
+LLM prompt for zero-shot baselines
+System Prompt (static)
+You are a world-class fact checker. You will
+receive a claim, and your job is to verify its
+factual accuracy based only on your knowledge.
+You must choose one of two labels:
+•Supported – the claim is clearly true.
+•Refuted – the claim is clearly false.
+If unsure, make your best guess. Avoid using
+vague language.
+Output exactly one JSON object like this:
+{
+"label": "Supported" or "Refuted",
+"reason": "short explanation of why you chose
+this label"
+}
+User Prompt (input)
+Claim: <CLAIM>
+Decide whether this is Supported or Refuted.
+Prompt for Web-Search Paraphrasing
+System Prompt (static)
+You are an expert fact-checking assistant who
+writes superb web-search queries.
+Given a claim, reformulate it into 3–5 concise,
+high-recall search queries. Each query should:
+•be under 12 words
+•keep critical named entities, dates, and
+numbers
+•add quotation marks for exact phrases when
+helpful
+•avoid hashtags or advanced operators other
+than quotes
+Return exactly one JSON object like this:
+{"queries": [ ... ]}
+User Prompt (input)
+Claim: <CLAIM>
+Column Description
+nr Row number for easy refer-
+ence
+claim The factual statement to be
+verified
+true_label Original FEVER dataset la-
+bel (always “NOT ENOUGH
+INFO” for these samples)
+predicted_label Our system’s prediction
+(“Supported”, “Refuted”, or
+“Not Enough Info”)
+found_evidence Evidence found by our system
+(see format explanations be-
+low)
+llm_explanation LLM’s reasoning for cases
+where prediction ̸= “Not
+Enough Info” (should be hid-
+den during annotation)
+human_annotated [YOUR TASK]Mark as “suf-
+ficient” or “not sufficient”
+notes [OPTIONAL]Space for your
+reasoning or additional com-
+ments
+Table 4: Column structure of our exported CSV file.
+C Fact-Checking System Evaluation:
+Annotation Guidelines for NEI claims
+Annotation Instructions
+For each row, you need to evaluate whether the evi-
+dence provided is sufficient to support the predicted
+label.
+Step-by-Step Process
+1. Read the claim carefully
+• Understand exactly what factual state-
+ment is being made.
+2. Note the predicted label
+• Check if the system predicts Supported,
+Refuted, orNot Enough Info.
+3. Analyze the found evidence
+• For DBpedia evidence:Assess if the
+knowledge paths logically support or re-
+fute the claim.
+
+## PDF page 10
+• For Web evidence:Evaluate the quality
+and relevance of the snippets, consider-
+ing source reliability.
+4. Consider additional context (optional)
+• You are welcome to search for additional
+sources online if needed.
+• Remember that our system considered
+many more sources than shown.
+5. Make your judgment
+• In thehuman_annotatedcolumn, enter:
+–sufficient if the evidence ade-
+quately supports the predicted label.
+–not sufficient if the evidence is
+inadequate, unreliable, or contradic-
+tory.
+6. Add notes (optional)
+• Use the notes column to explain your
+reasoning.
+• Particularly helpful for borderline cases
+or when you disagree with the prediction.
+Evaluation Criteria
+Forsufficientevidence:
+• Evidence directly relates to the claim.
+• Sources appear credible and reliable.
+• Information is specific and detailed enough to
+support the conclusion.
+• Multiple independent sources corroborate the
+finding (when available).
+Fornot sufficientevidence:
+• Evidence is tangentially related or off-topic.
+• Sources appear unreliable or biased.
+• Information is too vague or general.
+• Evidence contradicts itself or the predicted
+label.
+Figure 2: Agreement Scores Comparison. LLM–Human
+Cohen’sκand Human Fleiss’κ.
+Figure 3: Sufficiency rate differs slightly between anno-
+tators.
+Figure 4: Confusion matrix comparing the LLM’s suffi-
+ciency judgments with the human majority vote.

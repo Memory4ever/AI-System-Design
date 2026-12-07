@@ -1,0 +1,1218 @@
+A Simple Yet Strong Baseline forLong-Term Conversational Memory of LLM Agents
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Memory Architectures for LLM Agents
+2.2 Structured and Graph-Based Memory
+3 Methodology
+3.1 Problem Setting
+3.2 Event-Centric Memory Graph
+EDUs vs. relation triples.
+EDU extraction.
+Event-argument extraction.
+Graph construction.
+3.3 Graph-Based Retrieval and QA (EMem-G)
+Dense retrieval of EDUs and arguments.
+Recall-oriented LLM filtering.
+Seed initialization.
+Personalized PageRank.
+Selecting EDUs and QA.
+3.4 Lightweight Retrieval (EMem)
+4 Experiment
+4.1 Experimental Setup
+4.2 Main Results
+4.3 Graph Statistics
+4.4 Ablation Study
+4.5 Retrieval Hyperparameters Anaysis
+5 Conclusion
+References
+A Dataset-Specific EDU Extraction for LongMemEval
+User utterances.
+Assistant utterances: atomic EDUs and structured chunks.
+License: arXiv.org perpetual non-exclusive license
+arXiv:2511.17208v1 [cs.CL] 21 Nov 2025
+A Simple Yet Strong Baseline for
+Long-Term Conversational Memory of LLM Agents
+Sizhe Zhou
+Affiliation: University of Illinois Urbana-Champaign
+Correspondence to: sizhez@illinois.edu
+Abstract
+LLM-based conversational agents still struggle to maintain coherent, personalized interaction over many sessions:
+fixed context windows limit how much history can be kept in view, and most external memory approaches trade off between coarse retrieval over large chunks and fine-grained but fragmented views of the dialogue.
+Motivated by neo-Davidsonian event semantics, we propose an event-centric alternative that represents conversational history as short, event-like propositions which bundle together participants, temporal cues, and minimal local context, rather than as independent relation triples or opaque summaries.
+In contrast to work that aggressively compresses or forgets past content, our design aims to preserve information in a non-compressive form and make it more accessible, rather than more lossy.
+Concretely, we instruct an LLM to decompose each session into enriched elementary discourse units (EDUs)—self-contained statements with normalized entities and source turn attributions—and organize sessions, EDUs, and their arguments in a heterogeneous graph that supports associative recall.
+On top of this representation we build two simple retrieval-based variants that use dense similarity search and LLM filtering, with an optional graph-based propagation step to connect and aggregate evidence across related EDUs.
+Experiments on the LoCoMo and LongMemEvalS{}_{\text{S}} benchmarks show that these event-centric memories match or surpass strong baselines, while operating with much shorter QA contexts.
+Our results suggest that structurally simple, event-level memory provides a principled and practical foundation for long-horizon conversational agents.
+Our code and data will be released at https://github.com/KevinSRR/EMem.
+Keywords: Machine Learning, ICML
+1 Introduction
+Large Language Models (LLMs) have demonstrated impressive conversational abilities, but their fixed context windows severely limit long-term coherence and personalization in extended interactions.
+Even in so–called long-context variants, performance can degrade sharply (Liu et al., 2024) and the LLMs can struggle to faithfully recall information that is many sessions old (Maharana et al., 2024; Wu et al., 2025a).
+Meanwhile, naively concatenating entire multi-session histories into the prompt is computationally expensive and still bounded by a finite context window.
+A natural solution is to maintain an external store of dialogue history and retrieve relevant content.
+However, retrieval at the granularity of entire sessions or whole rounds often fails to recall fine-grained details while retrieval of turns fails to recover the larger context.
+Other approaches compress conversation histories into summaries or distilled “facts” before indexing (Chhikara et al., 2025; Kim et al., 2025; Huang et al., 2025; Fang et al., 2025), which improves efficiency but inevitably discards information. For long-term conversational memory—where queries may refer back to seemingly minor details many sessions ago—such lossy compression is risky.
+To address these issues, recent research has drawn on cognitive science and structured knowledge representations.
+Cognitively-inspired architectures (Nan et al., 2025; Xu et al., 2025; Fang et al., 2025; Li et al., 2025) organize memory into episodic and semantic stores, employ multi-stage consolidation, or treat memory as a managed system resource.
+In parallel, graph-based systems (Gutiérrez et al., 2024; Gutiérrez et al., 2025; Rasmussen et al., 2025; Wu et al., 2025b; Wang et al., 2025; Chhikara et al., 2025) represent memories as networks of entities, relations, and text chunks, and perform graph search to support associative recall.
+These approaches highlight the importance of structure, yet most use entity–relation triples or coarse chunks as basic units, which fragments or coarsens the original discourse: a single utterance may be split into disconnected triples, while large chunks mix unrelated information.
+Our starting point is the observation from neo-Davidsonian event semantics that the meaning of a sentence is often best represented as an event with multiple arguments, rather than as a collection of independent binary relations (Davidson, 1967; Parsons, 1990).
+Inspired by this view, we model long-term conversational memory at the level of event-like elementary discourse units (EDUs).
+Instead of taking raw clauses, we instruct an LLM to rewrite each session into a set of enriched EDUs.
+Unlike traditional EDUs from discourse parsing, our EDUs are short event-style statements that may span multiple utterances, enrich the text with normalized entities and minimal context information, and sometimes include lightly inferred information so that each EDU is as self-contained and precise as possible.11
+1
+For example, from a dialogue about a trip to Tokyo we derive EDUs such as “Bob traveled to Tokyo for five days to attend the Global AI Innovation Symposium 2024 in March 2024” and “Bob presented his team’s multimodal learning work at the Global AI Innovation Symposium 2024.”. Here the entity mentions are normalized, and the timestamp is inferred based on the session timestamp. Note that the “event” concept also covers the expression of triple-style facts or knowledge.
+Together, these EDUs recover the information conveyed by the original session while making each atomic event explicit and maximally self-complete.
+We also attach turn-level source attributions to support downstream agentic behaviors to connect to larger and nuanced conversation contexts.
+We then organize all sessions, EDUs, and extracted arguments from EDUs into an event-centric memory graph to support associative recall and dense-sparse integration that are difficult to realize with flat retrieval over independent chunks.
+At query time, conversational questions often refer to unnamed or generic entities (“my pet”, “that conference”), so we perform entity and concept mention detection on the query and retrieve both EDUs and argument nodes in embedding space, using mentions as anchors into the graph rather than relying solely on exact entity strings.
+Because similarity scores and fixed thresholds alone are brittle in this setting, we employ lightweight LLM-based relevance filters over both EDUs and arguments, designed to favor recall, and use the resulting scores to define query-specific seed weights on the graph.
+The full model, EMem-G, applies a Personalized PageRank step from these seeds to propagate relevance over EDU and argument nodes and select a small set of graph-consistent EDUs for augmenting the QA model, thereby capturing indirect associations across sessions.
+The lightweight variant, EMem, omits the graph and argument components and instead uses dense retrieval over EDUs followed by the same recall-oriented LLM filter, providing an efficient, conceptually simple baseline that still benefits from the event-centric representation.
+In summary, our contributions are:
+1.
+We introduce an event-centric conversational memory representation based on EDUs and a heterogeneous graph linking sessions, EDUs, and argument nodes, grounded in neo-Davidsonian event semantics.
+2.
+We propose two retrieval variants: EMem-G, which combines dense retrieval, LLM-based relevance filtering, and graph propagation via PPR; and EMem, a lightweight dense-retrieval+filter baseline that avoids graph computation while retaining strong performance.
+3.
+We empirically demonstrate that these simple designs form competitive baselines on LoCoMo and LongMemEvalS{}_{\text{S}}.
+2 Related Work
+2.1 Memory Architectures for LLM Agents
+Cognitively-inspired memory systems such as Nemori (Nan et al., 2025), LightMem (Fang et al., 2025), LiCoMemory (Huang et al., 2025), and A-Mem (Xu et al., 2025) seek to emulate human memory processes by organizing interactions into episodes, applying multi-stage consolidation, and dynamically restructuring memories.
+Many of these frameworks perform explicit compression or abstraction—through clustering, summarization, or note-taking—to maintain a compact store, which improves efficiency but can drop fine-grained details.
+PREMem (Kim et al., 2025) moves part of the reasoning to the write phase, storing enriched memory fragments that encode inferred relations across sessions.
+System-level frameworks like MemOS (Li et al., 2025) and Mem0 (Chhikara et al., 2025) treat memory as an operating system primitive or services layer, focusing on scalable storage and retrieval and often combining summarization with fact extraction.
+In contrast, our approach intentionally avoids lossy compression: we aim at memory representations that preserve all the original information and we rely on event-centric structure plus inference-time efforts to manage relevance and satisfy information seeking requests.
+Figure 1: Overview of our memory framework. Offline, conversations are decomposed into enriched EDUs, arguments, and an event graph; online, EMem-G retrieves EDUs/arguments and propagates relevance over the graph, while EMem uses only EDU retrieval and filtering to efficiently supply a compact memory context for QA.
+2.2 Structured and Graph-Based Memory
+Graph-based approaches have emerged as a powerful way to endow LLMs with associative recall.
+HippoRAG and HippoRAG 2 (Gutiérrez et al., 2024; Gutiérrez et al., 2025) build graphs over entities and passages and use personalized PageRank to retrieve multi-hop evidence.
+Zep (Rasmussen et al., 2025) and Mem0’s graph extension (Chhikara et al., 2025) maintain temporal knowledge graphs as a memory layer for agents, while ComoRAG (Wang et al., 2025) organizes long narratives into cognitively-inspired memory structures for iterative RAG.
+SGMem (Wu et al., 2025b) represents dialogue as sentence-level graphs, connecting sentences within and across sessions.
+Our work is closest in spirit to HippoRAG 2 and SGMem but differs in two key aspects:
+(i) we adopt an event-centric representation rooted in neo-Davidsonian semantics (Davidson, 1967; Parsons, 1990), where enriched EDUs—rather than triples or raw sentences—are the primary memory units;
+and (ii) we couple graph-based retrieval with LLM-based recall-oriented filtering over both EDUs and argument nodes, which is particularly important for the implicit, unnamed references prevalent in less knowledge-intensive conversations.
+3 Methodology
+Figure 1 illustrates the overall offline indexing and online retrieval pipelines.
+3.1 Problem Setting
+A conversation consists of sessions 𝒮={s1,…,sT}\mathcal{S}=\{s_{1},\dots,s_{T}\} ordered by timestamps τ⁡(s)\tau(s).
+Each session ss is a sequence of turns
+s=((spk1,u1),…,(spkLs,uLs)),s=\big((\textsc{spk}_{1},u_{1}),\dots,(\textsc{spk}_{L_{s}},u_{L_{s}})\big),
+where uℓu_{\ell} is the utterance from speaker spkℓ\textsc{spk}_{\ell}.
+At query time, the agent receives a natural language question qq and answer it conditioned on the entire conversation history.
+We assume access to an embedding encoder h⁡(⋅)h(\cdot) that maps any text xx to an embedding h⁡(x)∈ℝdh(x)\in\mathbb{R}^{d}, and a powerful QA model fQAf_{\text{QA}} that takes (q,memory)(q,\text{memory}) as input and generates an answer.
+3.2 Event-Centric Memory Graph
+EDUs vs. relation triples.
+To make the notion of EDUs concrete, consider a short multi-turn exchange where the user describes a trip: from several utterances the extractor may produce an EDU such as “Bob spent five days in Tokyo in March 2024 to attend the Global AI Innovation Symposium 2024 at Tokyo University.”
+This EDU is mildly abstractive but self-contained: it unifies details mentioned across different turns and normalizes entities into their canonical forms.
+Here, “March 2024” is inferred from the session timestamp and Bob’s utterance; and the mentions “Global AI Innovation Symposium 2024” and “Tokyo University” are expanded to full forms and normalized based on session context.
+As a memory item, this single EDU captures a complete event—who did what, where, when, and for what purpose.
+In a triple-based knowledge graph, the same content would typically be decomposed into multiple relation triples, e.g.,
+(Bob,attend,Global AI Innovation Symposium 2024)(\textit{Bob},\textit{attend},\textit{Global AI Innovation Symposium 2024}),
+(Bob,stay_in,Tokyo)(\textit{Bob},\textit{stay\_in},\textit{Tokyo}),
+(Bob,stay_duration,five days)(\textit{Bob},\textit{stay\_duration},\textit{five days}),
+(Symposium 2024,held_at,Tokyo University)(\textit{Symposium 2024},\textit{held\_at},\textit{Tokyo University}),
+(Symposium 2024,time,March 2024)(\textit{Symposium 2024},\textit{time},\textit{March 2024}),
+which are stored as separate edges that may be scattered across the graph. While such triples are useful for schema-driven reasoning, they fragment the original discourse: a retrieval step must find and recombine several triples to reconstruct the event, and fine-grained temporal or participant constraints can be lost or inconsistently represented. In contrast, our enriched EDUs follow the neo-Davidsonian intuition of treating the event as a single unit with multiple arguments; each EDU node in the memory graph is therefore a self-complete, human-readable memory cell that preserves the local coherence of the original conversation while still being small enough to enable fine-grained retrieval.
+EDU extraction.
+For each session ss, we invoke an LLM-based extractor gEDUg_{\text{EDU}} with a single in-context exemplar that describes the session (including the timestamp and all speaker names) and asks for a list of EDUs.
+The extractor outputs
+Es={e1(s),…,eNs(s)},E_{s}=\{e^{(s)}_{1},\dots,e^{(s)}_{N_{s}}\},
+where each EDU ee is a short natural language description plus metadata:
+e=(text​(e),src​(e),τ⁡(e)).e=(\text{text}(e),\text{src}(e),\tau(e)).
+Here, src​(e)\text{src}(e) is the set of turn indices in ss that support ee, and τ⁡(e)\tau(e) is a timestamp derived from the session date (if available).
+For long, structured assistant responses (e.g., enumerated suggestions) from LongMemEvalS{}_{\text{S}}, we allow the extractor to output structured chunks: multi-sentence blocks, each accompanied by a 2–3 sentence summary that states the user request addressed, the information categories covered, and salient entities.
+We treat the summary as text​(e)\text{text}(e) for indexing and retrieval, and reserve the full chunk for the QA stage.
+For completeness, our dataset-specific treatment of long assistant responses in LongMemEvalS{}_{\text{S}} is detailed in Appendix A.
+Across all sessions, the global EDU set is ℰ=⋃sEs\mathcal{E}=\bigcup_{s}E_{s}.
+Event-argument extraction.
+For each EDU e∈ℰe\in\mathcal{E}, we invoke a second LLM gARGg_{\text{ARG}} that treats ee as a single event and returns an event type t⁡(e)t(e) and a set of role–argument pairs
+{(rk,ak)}k=1Ke.\{(r_{k},a_{k})\}_{k=1}^{K_{e}}.
+We collect all unique argument strings into a global argument set 𝒜\mathcal{A}.
+Each argument a∈𝒜a\in\mathcal{A} is associated with a node-level embedding harg​(a)h_{\text{arg}}(a).
+We do not enforce a fixed ontology of roles; the usage of rkr_{k} is not explored in our framework, while arguments themselves become nodes in the memory graph.
+Graph construction.
+We construct a heterogeneous graph
+G=(V,E)G=(V,E)
+with three node types:
+•
+Session nodes vsv_{s} for s∈𝒮s\in\mathcal{S}.
+•
+EDU nodes vev_{e} for e∈ℰe\in\mathcal{E}.
+•
+Argument nodes vav_{a} for a∈𝒜a\in\mathcal{A}.
+Edges are defined as:
+Esess-edu\displaystyle E_{\text{sess-edu}}
+={(vs,ve)∣e∈Es},\displaystyle=\{(v_{s},v_{e})\mid e\in E_{s}\},
+Eedu-arg\displaystyle E_{\text{edu-arg}}
+={(ve,va)∣a​ is an argument of ​e},\displaystyle=\{(v_{e},v_{a})\mid a\text{ is an argument of }e\},
+Esyn\displaystyle E_{\text{syn}}
+={(va,va′)∣sim​(a,a′)≥δ}.\displaystyle=\{(v_{a},v_{a^{\prime}})\mid\text{sim}(a,a^{\prime})\geq\delta\}.
+Here, sim​(a,a′)\text{sim}(a,a^{\prime}) is cosine similarity between harg​(a)h_{\text{arg}}(a) and harg​(a′)h_{\text{arg}}(a^{\prime}), and we cap the number of synonym neighbors per aa (e.g., at 100).
+The final node set is V={vs}∪{ve}∪{va}V=\{v_{s}\}\cup\{v_{e}\}\cup\{v_{a}\} and edge set E=Esess-edu∪Eedu-arg∪EsynE=E_{\text{sess-edu}}\cup E_{\text{edu-arg}}\cup E_{\text{syn}}.
+For later retrieval we cache embeddings for EDU texts, hedu​(e)=h⁡(text​(e))h_{\text{edu}}(e)=h(\text{text}(e)).
+Graph construction is performed offline as new sessions arrive.
+3.3 Graph-Based Retrieval and QA (EMem-G)
+Given a query qq, EMem-G performs the following steps (corresponding to the middle row in Figure 1).
+Dense retrieval of EDUs and arguments.
+We encode the query with the same encoder:
+zq=h⁡(q).z_{q}=h(q).
+We first retrieve the top-KeK_{e} EDUs by cosine similarity between zqz_{q} and hedu​(e)h_{\text{edu}}(e), obtaining a candidate set Cedu​(q)C^{\text{edu}}(q). In parallel, we run an LLM-based mention detector on qq to extract a set of surface mentions M⁡(q)={m1,…,mM}M(q)=\{m_{1},\dots,m_{M}\} corresponding to entities, noun phrases, and salient concepts. Each mention is embedded as h⁡(m)h(m), and we retrieve top-KaK_{a} argument nodes for each mention using similarity between h⁡(m)h(m) and harg​(a)h_{\text{arg}}(a), forming a candidate argument set Carg​(q)C^{\text{arg}}(q).
+Recall-oriented LLM filtering.
+Embedding similarity alone is brittle when mentions are generic (“pet”, “that trip”) or when arguments are highly specific.
+We therefore apply an LLM-based relevance filter to both candidate sets. For EDUs, we prompt a LLM once with the query qq and the list {text​(e)∣e∈Cedu​(q)}\{\text{text}(e)\mid e\in C^{\text{edu}}(q)\}, asking it to select the EDUs that are relevant to answering qq. Its discrete selection induces a binary indicator
+fEDU​(q,e)∈{0,1},f_{\text{EDU}}(q,e)\in\{0,1\},
+and we keep EDUs with fEDU​(q,e)=1f_{\text{EDU}}(q,e)=1. Similarly, for arguments we prompt the LLM with qq and the list {a∣a∈Carg​(q)}\{a\mid a\in C^{\text{arg}}(q)\} in minimal context, obtaining a binary indicator fARG​(q,a)∈{0,1}f_{\text{ARG}}(q,a)\in\{0,1\}. The filtered sets are
+C~edu​(q)\displaystyle\tilde{C}^{\text{edu}}(q)
+={e∈Cedu​(q)∣fEDU​(q,e)=1},\displaystyle=\{e\in C^{\text{edu}}(q)\mid f_{\text{EDU}}(q,e)=1\},
+C~arg​(q)\displaystyle\tilde{C}^{\text{arg}}(q)
+={a∈Carg​(q)∣fARG​(q,a)=1}.\displaystyle=\{a\in C^{\text{arg}}(q)\mid f_{\text{ARG}}(q,a)=1\}.
+This design differs from precision-oriented filters (e.g., HippoRAG 2’s filter (Gutiérrez et al., 2025)): we intentionally keep borderline candidates by biasing the LLM toward recall, and rely on subsequent graph propagation and final QA to down-weight spurious ones.
+Seed initialization.
+We initialize a nonnegative weight function s:V→ℝ≥0s:V\rightarrow\mathbb{R}_{\geq 0} over graph nodes using embedding similarities. For EDU nodes we set
+s⁡(ve)=sim⁡(zq,hedu​(e)),ve∈C~edu​(q),s(v_{e})=\mathrm{sim}(z_{q},h_{\text{edu}}(e)),\qquad v_{e}\in\tilde{C}^{\text{edu}}(q),
+and for argument nodes
+s⁡(va)=sim⁡(h⁡(m),harg​(a)),va∈C~arg​(q),s(v_{a})=\mathrm{sim}(h(m),h_{\text{arg}}(a)),\qquad v_{a}\in\tilde{C}^{\text{arg}}(q),
+with s⁡(v)=0s(v)=0 for all remaining nodes and m∈M⁡(q)m\in M(q) is the corresponding mention that retrieves this candidate argument vav_{a}.
+If more than KK argument nodes receive nonzero scores, we keep only the KK highest-scoring ones and set the rest to zero, so that propagation remains focused and the initial mass is not diluted over many weakly related arguments. The resulting vector 𝐬\mathbf{s} is used as the personalization (seed) vector for personalized PageRank.
+Personalized PageRank.
+Let TT be the column-stochastic transition matrix derived from GG (e.g., uniform over neighbors). We compute a Personalized PageRank vector
+π=PPR⁡(G,𝐬)≜(1−α)​𝐬+α​T⊤​π,\pi=\mathrm{PPR}(G,\mathbf{s})\;\triangleq\;(1-\alpha)\mathbf{s}+\alpha T^{\top}\pi,
+with a fixed damping factor α∈(0,1)\alpha\in(0,1) using a small number of power iterations. The resulting π⁡(v)\pi(v) scores reflect how strongly each node is connected to the query seeds under random walks that repeatedly return to 𝐬\mathbf{s}.
+Selecting EDUs and QA.
+We restrict π\pi to EDU nodes and select the top-KK EDUs,
+R⁡(q)=TopK⁡{(e,π⁡(ve)):e∈ℰ}.R(q)=\operatorname{TopK}\{(e,\pi(v_{e})):e\in\mathcal{E}\}.
+For EDUs corresponding to structured chunks, we replace text​(e)\text{text}(e) by the full chunk content before QA. We assemble a memory context by concatenating the selected EDUs along with their source session timestamps and source-turns’ speaker names.
+Finally, the QA model produces the answer:
+y^=fQA​(q,{(text​(e),src​(e),τ⁡(e)):e∈R⁡(q)}),\hat{y}=f_{\text{QA}}\big(q,\;\{(\text{text}(e),\text{src}(e),\tau(e)):e\in R(q)\}\big),
+using a prompt that asks the model to first reason using the retrieved memories and then output a concise answer in zero-shot manner (Wei et al., 2022).
+3.4 Lightweight Retrieval (EMem)
+EMem shares the same event graph and EDU extraction as EMem-G but removes graph propagation and argument-level retrieval.
+Given a query qq, we compute zq=h⁡(q)z_{q}=h(q) and retrieve the top-KeK_{e} EDUs by similarity to hedu​(e)h_{\text{edu}}(e), obtaining Cedu​(q)C^{\text{edu}}(q).
+We then apply the same recall-oriented LLM filter fEDUf_{\text{EDU}} as in Section 3.3: the LLM is prompted once with qq and the list {text​(e):e∈Cedu​(q)}\{\text{text}(e):e\in C^{\text{edu}}(q)\} and selects a subset of relevant EDUs, inducing binary decisions fEDU​(q,e)∈{0,1}f_{\text{EDU}}(q,e)\in\{0,1\}. The retained set is
+Rlite​(q)={e∈Cedu​(q)∣fEDU​(q,e)=1},R_{\text{lite}}(q)=\{e\in C^{\text{edu}}(q)\mid f_{\text{EDU}}(q,e)=1\},
+so the number of EDUs passed to QA is determined adaptively by the filter rather than fixed a priori. The QA model then answers as
+y^=fQA​(q,{(text​(e),src​(e),τ⁡(e)):e∈Rlite​(q)}).\hat{y}=f_{\text{QA}}\bigl(q,\{(\text{text}(e),\text{src}(e),\tau(e)):e\in R_{\text{lite}}(q)\}\bigr).
+Because EDUs are short, self-contained, and enriched with canonical entities and time information, dense retrieval over them already yields high-quality candidates.
+Retrieving a relatively large pool and then applying a recall-biased LLM filter captures most relevant memories without requiring personalized PageRank, while adaptively reducing the final context length.
+Empirically, this lightweight EMem variant is competitive with EMem-G and sometimes outperforms more sophisticated designs, making it a practical reference point for future work.
+4 Experiment
+4.1 Experimental Setup
+Table 1: Category distributions of the LoCoMo (Maharana et al., 2024) and LongMemEvalS{}_{\text{S}} (Wu et al., 2025a) datasets.
+LoCoMo
+LongMemEvalS{}_{\text{S}}
+Category
+Count
+Category
+Count
+Multi-Hop
+278
+knowledge-update
+72
+Temporal
+320
+multi-session
+121
+Open Domain
+93
+single-session-assistant
+56
+Single-Hop
+829
+single-session-preference
+30
+–
+–
+single-session-user
+64
+–
+–
+temporal-reasoning
+127
+Total
+1,520
+Total
+470
+Table 2: Performance on LoCoMo dataset (Maharana et al., 2024) categorized by question type. Bold indicates the best performance. Underline indicates the second best performance. The baseline performance comes from Nan et al., 2025.
+Method
+Temporal Reasoning
+Open Domain
+Multi-Hop
+Single-Hop
+Overall
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+gpt-4o-mini
+FullContext
+0.562±0.0040.562\pm 0.004
+0.4410.441
+0.3610.361
+0.486±0.0050.486\pm 0.005
+0.2450.245
+0.1720.172
+0.668±0.0030.668\pm 0.003
+0.3540.354
+0.2610.261
+0.830±0.0010.830\pm 0.001
+0.5310.531
+0.4470.447
+0.723±0.0000.723\pm 0.000
+0.4620.462
+0.3780.378
+LangMem
+0.249±0.0030.249\pm 0.003
+0.3190.319
+0.2620.262
+0.476±0.0050.476\pm 0.005
+0.294\mathbf{0.294}
+0.235¯\underline{0.235}
+0.524±0.0030.524\pm 0.003
+0.3350.335
+0.2390.239
+0.614±0.0020.614\pm 0.002
+0.3880.388
+0.3310.331
+0.513±0.0030.513\pm 0.003
+0.3580.358
+0.2940.294
+Mem0
+0.504±0.0010.504\pm 0.001
+0.4440.444
+0.3760.376
+0.406±0.0000.406\pm 0.000
+0.2710.271
+0.1940.194
+0.603±0.0000.603\pm 0.000
+0.3430.343
+0.2520.252
+0.681±0.0000.681\pm 0.000
+0.4440.444
+0.3770.377
+0.613±0.0000.613\pm 0.000
+0.4150.415
+0.3420.342
+RAG
+0.237±0.0000.237\pm 0.000
+0.1950.195
+0.1570.157
+0.326±0.0050.326\pm 0.005
+0.1900.190
+0.1350.135
+0.313±0.0030.313\pm 0.003
+0.1860.186
+0.1170.117
+0.320±0.0010.320\pm 0.001
+0.2220.222
+0.1860.186
+0.302±0.0000.302\pm 0.000
+0.2080.208
+0.1640.164
+Zep
+0.589±0.0030.589\pm 0.003
+0.4480.448
+0.3810.381
+0.396±0.0000.396\pm 0.000
+0.2290.229
+0.1570.157
+0.505±0.0070.505\pm 0.007
+0.2750.275
+0.1930.193
+0.632±0.0010.632\pm 0.001
+0.3970.397
+0.3370.337
+0.585±0.0010.585\pm 0.001
+0.3750.375
+0.3090.309
+Nemori
+0.710±0.0000.710\pm 0.000
+0.5670.567
+0.4660.466
+0.448±0.0050.448\pm 0.005
+0.2080.208
+0.1510.151
+0.653±0.0020.653\pm 0.002
+0.365¯\underline{0.365}
+0.2560.256
+0.821±0.0020.821\pm 0.002
+0.544\mathbf{0.544}
+0.432\mathbf{0.432}
+0.744¯±0.001\underline{0.744}\pm 0.001
+0.495\mathbf{0.495}
+0.3850.385
+EMem-G
+0.760¯±0.003\underline{0.760}\pm 0.003
+0.581\mathbf{0.581}
+0.468\mathbf{0.468}
+0.573¯±0.013\underline{0.573}\pm 0.013
+0.2420.242
+0.1990.199
+0.747±0.006\mathbf{0.747}\pm 0.006
+0.406\mathbf{0.406}
+0.305¯\underline{0.305}
+0.823¯±0.001\underline{0.823}\pm 0.001
+0.504¯\underline{0.504}
+0.422¯\underline{0.422}
+0.780±0.000\mathbf{0.780}\pm 0.000
+0.487¯\underline{0.487}
+0.397\mathbf{0.397}
+EMem
+0.771±0.004\mathbf{0.771}\pm 0.004
+0.574¯\underline{0.574}
+0.461¯\underline{0.461}
+0.602±0.009\mathbf{0.602}\pm 0.009
+0.285¯\underline{0.285}
+0.237\mathbf{0.237}
+0.702¯±0.004\underline{0.702}\pm 0.004
+0.406\mathbf{0.406}
+0.307\mathbf{0.307}
+0.830±0.002\textbf{0.830}\pm 0.002
+0.4970.497
+0.4140.414
+0.780±0.001\mathbf{0.780}\pm 0.001
+0.4830.483
+0.393¯\underline{0.393}
+gpt-4.1-mini
+FullContext
+0.742±0.0040.742\pm 0.004
+0.4750.475
+0.4000.400
+0.566±0.0100.566\pm 0.010
+0.2840.284
+0.2220.222
+0.772±0.0030.772\pm 0.003
+0.4420.442
+0.3370.337
+0.869±0.0020.869\pm 0.002
+0.6140.614
+0.5340.534
+0.806±0.0010.806\pm 0.001
+0.5330.533
+0.4500.450
+LangMem
+0.508±0.0030.508\pm 0.003
+0.4850.485
+0.409¯\underline{0.409}
+0.590±0.0050.590\pm 0.005
+0.328\mathbf{0.328}
+0.264\mathbf{0.264}
+0.710±0.0020.710\pm 0.002
+0.415¯\underline{0.415}
+0.325
+0.845±0.0010.845\pm 0.001
+0.510¯\underline{0.510}
+0.436¯\underline{0.436}
+0.734±0.0010.734\pm 0.001
+0.476¯\underline{0.476}
+0.400¯\underline{0.400}
+Mem0
+0.569±0.0010.569\pm 0.001
+0.3920.392
+0.3320.332
+0.479±0.0000.479\pm 0.000
+0.2370.237
+0.1770.177
+0.682±0.0030.682\pm 0.003
+0.4010.401
+0.3030.303
+0.714±0.0010.714\pm 0.001
+0.4860.486
+0.4200.420
+0.663±0.0000.663\pm 0.000
+0.4350.435
+0.3650.365
+RAG
+0.274±0.0000.274\pm 0.000
+0.2230.223
+0.1910.191
+0.288±0.0050.288\pm 0.005
+0.1790.179
+0.1390.139
+0.317±0.0030.317\pm 0.003
+0.2010.201
+0.1280.128
+0.359±0.0020.359\pm 0.002
+0.2580.258
+0.2200.220
+0.329±0.0020.329\pm 0.002
+0.2350.235
+0.1920.192
+Zep
+0.602±0.0010.602\pm 0.001
+0.2390.239
+0.2000.200
+0.438±0.0000.438\pm 0.000
+0.2420.242
+0.1930.193
+0.537±0.0030.537\pm 0.003
+0.3050.305
+0.2040.204
+0.669±0.0010.669\pm 0.001
+0.4550.455
+0.4000.400
+0.616±0.0000.616\pm 0.000
+0.3690.369
+0.3090.309
+Nemori
+0.776±0.0030.776\pm 0.003
+0.577\mathbf{0.577}
+0.502\mathbf{0.502}
+0.510±0.0090.510\pm 0.009
+0.2580.258
+0.1930.193
+0.751±0.0020.751\pm 0.002
+0.417\mathbf{0.417}
+0.319¯\underline{0.319}
+0.849±0.0020.849\pm 0.002
+0.588\mathbf{0.588}
+0.515\mathbf{0.515}
+0.794±0.0010.794\pm 0.001
+0.534\mathbf{0.534}
+0.456\mathbf{0.456}
+EMem-G
+0.808±0.001\mathbf{0.808}\pm 0.001
+0.513¯\underline{0.513}
+0.4060.406
+0.717±0.005\mathbf{0.717}\pm 0.005
+0.291¯\underline{0.291}
+0.253¯\underline{0.253}
+0.796±0.002\mathbf{0.796}\pm 0.002
+0.3760.376
+0.3080.308
+0.905±0.001\textbf{0.905}\pm 0.001
+0.5100.510
+0.4320.432
+0.853±0.000\mathbf{0.853}\pm 0.000
+0.4730.473
+0.3930.393
+EMem
+0.800¯±0.003\underline{0.800}\pm 0.003
+0.4910.491
+0.3890.389
+0.652¯±0.010\underline{0.652}\pm 0.010
+0.2700.270
+0.2370.237
+0.790¯±0.002\underline{0.790}\pm 0.002
+0.3500.350
+0.2730.273
+0.897¯±0.001\underline{0.897}\pm 0.001
+0.5090.509
+0.4300.430
+0.842¯±0.001\underline{0.842}\pm 0.001
+0.4610.461
+0.3810.381
+Table 3: Performance on LongMemEvalS{}_{\text{S}} dataset (Wu et al., 2025a) across different question types. LLM-judged QA accuracy is reported. Bold indicates the best performance.
+Question Type
+Full-context
+Nemori
+EMem-G
+EMem
+(101K tokens)
+(3.7-4.8K tokens)
+(1.0K-3.6K tokens)
+(0.6K-2.5K tokens)
+gpt-4o-mini
+single-session-preference
+6.7%
+46.7%
+32.2%
+32.2%
+single-session-assistant
+89.3%
+83.9%
+87.5%
+82.1%
+temporal-reasoning
+42.1%
+61.7%
+74.8%
+69.8%
+multi-session
+38.3%
+51.1%
+73.6%
+78.0%
+knowledge-update
+78.2%
+61.5%
+94.4%
+87.5%
+single-session-user
+78.6%
+88.6%
+87.0%
+86.5%
+Average
+55.0%
+64.2%
+77.9%
+76.0 %
+gpt-4.1-mini
+single-session-preference
+16.7%
+86.7%
+50%
+46.7%
+single-session-assistant
+98.2%
+92.9%
+87.5%
+82.1%
+temporal-reasoning
+60.2%
+72.2%
+83.7%
+80.6%
+multi-session
+51.1%
+55.6%
+82.6%
+82.1%
+knowledge-update
+76.9%
+79.5%
+94.4%
+95.4%
+single-session-user
+85.7%
+90.0%
+94.8%
+93.8%
+Average
+65.6%
+74.6%
+84.9%
+83.0%
+We evaluated EMem and EMem-G on two widely used long-term conversational QA benchmark dataset, LoCoMo22
+2
+The raw dataset provides four category labels (Categories 1–4), which we map to semantic categories: Category 1 to Multi-Hop, Category 2 to Temporal Reasoning, Category 3 to Open-Domain, and Category 4 to Single-Hop according to the discussion in this PR. (Maharana et al., 2024) and LongMemEvalS{}_{\text{S}} (Wu et al., 2025a).
+LoCoMo contains 10 multi-session dialogues between two speakers with around 24K tokens on average while LongMemEvalS{}_{\text{S}} consists of 500 multi-session dialogues between user and assistant with around 105K average tokens.
+We exclude the adversarial type of questions following the prior research.
+The distribution of the evaluated questions are shown in Table 133
+3
+Note that questions in LongMemEvalS{}_{\text{S}} are assumed to be asked by the user. So we prepend the timestamp of the query and a prefix “User: ” to each question in QA stage. An example processed query is “Date of user query: 2023/05/30 (Tue) 21:54\nUser: How old was I when my grandma gave me the silver necklace?”..
+We follow Nemori (Nan et al., 2025) to set up the evaluation framework44
+4
+Please refer to the Nemori repository for detailed implementation including the LLM-judge prompts., leveraging LLM-judge55
+5
+The LLM-judge is based on gpt-4o-mini. to score the final QA accuracy on two benchmark datasets, and additionally report the F1 and BLEU-1 scores for QA on the LoCoMo dataset.
+The LLM-judge runs three times with mean and standard deviation reported.
+We also follow Nemori (Nan et al., 2025) baseline setup to have: a full-context LLM that receives the entire dialogue history; a retrieval-augmented model (RAG-4096) that splits the dialogue into 4096-token chunks and uses dense retrieval to select context; and three memory-augmented systems, namely LangMem (LangChain AI, 2025) with a hierarchical memory organization, Zep (Rasmussen et al., 2025) based on temporal knowledge graphs, and Mem0 (Chhikara et al., 2025) which maintains a store of extracted personalized memories.
+For EMem and EMem-G, we utilize the OpenAI text-embedding-3-small embedding model across all of our experiments, and use OpenAI gpt-4o-mini and gpt-4.1-mini as our backbone LLM respectively.
+In event graph construction, we set the similarity threshold δ\delta for synonym edges to be 0.90.9.
+The number of initially retrieved EDUs top-KeK_{e} is set to be 3030 and the number of initially retrieved arguments top-KaK_{a} is set to 1010.
+The upper bound of the initialized argument nodes is 3030.
+The upper bound of the final retrieved EDUs top-KK is 1010.
+For PPR, we followed HippoRAG 2 (Gutiérrez et al., 2025)’s default parameters.
+4.2 Main Results
+Table 4: Statistics of graphs constructed by EMem-G. All metrics except the first row are averaged per conversation. For LongMemEvalS{}_{\text{S}}, “Avg Speaker EDU or Chunk Dist/Conv” and “Avg Speaker EDU or Chunk Len (words) Dist” show the averaged count and averaged word length respectively in the format of “User EDUs:Assistant EDUs:Assistant Chunks”. For LoCoMo, the two speakers of each conversation are ordered by their number of EDUs. The results are shown in the format of “max-EDUs speaker:min-EDUs speaker”.
+LongMemEvalS{}_{\text{S}} (GPT-4o-mini)
+LongMemEvalS{}_{\text{S}} (GPT-4.1-mini)
+LoCoMo (GPT-4o-mini)
+LoCoMo (GPT-4.1-mini)
+Number of Conversations
+470
+470
+10
+10
+Avg Sessions/Conv
+47.7
+47.7
+27.2
+27.2
+Avg Session Length (words)
+1,644.4
+1,644.4
+536.9
+536.9
+Avg Turns/Session
+10.3
+10.3
+21.6
+21.6
+Avg EDU Nodes/Conv
+861.1
+1391.5
+552.8
+570.2
+Avg Arg Nodes/Conv
+2,780.9
+3,786.2
+1,144.7
+1,184.9
+Avg Total Nodes/Conv
+3,689.7
+5,225.4
+1,724.7
+1,782.3
+Avg Session Node Degree
+18.1
+29.2
+20.3
+21.0
+Avg EDU Node Degree
+5.5
+4.7
+4.9
+4.7
+Avg Arg Node Degree
+1.5
+1.4
+1.9
+1.8
+Avg Session-EDU Edges/Conv
+861.3
+1391.8
+552.9
+570.3
+Avg EDU-Arg Edges/Conv
+3,908.3
+5,106.4
+2,149.9
+2,100.3
+Avg Synonym Edges/Conv
+105.8
+189.0
+24.5
+38.7
+Avg Total Edges/Conv
+4,875.4
+6,687.1
+2,727.3
+2,709.3
+Avg User EDUs/Conv
+314.6
+469.2
+–
+–
+Avg Asst EDUs/Conv
+421.6
+725.6
+–
+–
+Avg Asst Chunks/Conv
+125.9
+197.7
+–
+–
+Avg Speaker EDU or Chunk Dist/Conv
+314.6:421.6:125.9
+469.2:725.6:197.7
+98.1:16.7
+105.9:18.5
+Avg Speaker EDU or Chunk Len (words) Dist
+23.2:21.3:193.8
+20.3:21.1:121.3
+15.0:15.4
+16.9:17.9
+Avg Asst Chunk Summary Len (words)
+43.7
+40.1
+–
+–
+Across both datasets and backbones, our method substantially improves over the memory baselines, while using comparable or fewer tokens (Tables 2 and 3).
+On LoCoMo, EMem and EMem-G consistently outperform in LLM-judged accuracy.
+With gpt-4o-mini, the overall LLM score improves from 0.7440.744 for Nemori to 0.7800.780 for both EMem and EMem-G.
+The gains concentrate on the categories that truly require long-term and structured reasoning: temporal reasoning, open-domain, multi-hop questions.
+Single-hop questions are already easy for strong baselines, and all three top systems are effectively saturated there.
+The same pattern holds for gpt-4.1-mini: EMem-G reaches 0.8530.853 overall vs. 0.8060.806 for full-context and 0.7940.794 for Nemori, indicating that memory retrieval can efficiently surpass naive full-context prompting even when the backbone LLM is strong.
+On LoCoMo, this accuracy is achieved with compact QA contexts: EMem passes only 509509–10391039 tokens to the backbone (average 738.2738.2), and EMem-G 924924–10621062 tokens (average 987.8987.8), which is substantially below Nemori’s reported 2,7452{,}745 tokens and far below the 23,65323{,}653-token full-context baseline (Nan et al., 2025).
+While Nemori remains slightly ahead in F1 on LoCoMo, EMem/EMem-G match or exceed Nemori on BLEU-1 and, more importantly, achieve higher LLM-judged correctness, suggesting that our answers are semantically more often correct even if word overlap is not always maximal.
+The LongMemEvalS{}_{\text{S}} results highlight the benefit of EMem/EMem-G in truly long conversations.
+With gpt-4o-mini, the average LLM-judged accuracy improves to 77.9% for EMem-G and 76.0% for EMem, while reducing the effective context from 101K tokens to 1.0K–3.6K and 0.6K–2.5K, respectively.
+With the stronger gpt-4.1-mini, we see the same trend.
+The largest gains come from temporal-reasoning, multi-session, and knowledge-update questions.
+These categories are exactly where the design of EDUs and event arguments matters: the EDU abstraction keeps who–did–what–when–where bundled into self-contained units, and recall-oriented LLM filtering plus event-aware retrieval makes it easier to locate and recombine the right long-range evidence than either full-context prompting or heuristic memory stores.
+At the same time, Nemori remains competitive on single-session questions, especially preference and assistant-related ones.
+These questions depend more on local stylistic cues and summarizing user habits within a short window than on integrating long-range event structure.
+Nemori’s dual episodic–semantic memory, which first generates rich narrative episodes and then distills them into semantic knowledge (including user habits and inclinations), is therefore often sufficient and sometimes better aligned with the judge on these tasks.
+By contrast, the EDU extractor is deliberately tuned toward factual, event-like content; as a result, purely attitudinal or stylistic information can be over-compressed or dropped, which limits performance on single-session-preference questions.
+Comparing EMem and EMem-G directly, we see that the graph-based retrieval is helpful but not universally necessary.
+On LoCoMo, EMem and EMem-G attain essentially identical overall LLM scores with gpt-4o-mini, with EMem slightly stronger on open-domain questions and EMem-G slightly stronger on multi-hop questions.
+With gpt-4.1-mini, EMem-G leads by about one percentage point overall.
+On LongMemEvalS{}_{\text{S}}, EMem-G has a modest edge in average accuracy, and clearly helps on tasks that require stitching together scattered information (temporal reasoning, multi-session).
+In contrast, EMem is often on par or slightly better on knowledge-update questions, where a small number of highly relevant, recent EDUs dominate and graph propagation adds limited additional signal.
+Overall, these patterns suggest that (i) the event-semantics-centric EDU representation plus recall-oriented LLM filtering is the primary source of gains over baselines; (ii) graph-based propagation over arguments provides additional benefit mainly for queries that require relational and temporal integration across distant parts of the dialogue; and (iii) the lightweight EMem variant is already a strong, practical default, with EMem-G offering extra headroom on the most structurally demanding long-term memory tasks at a modest additional complexity cost.
+Table 5: Ablation performance on LoCoMo dataset (Maharana et al., 2024) categorized by question type. gpt-4o-mini is adopted as base LLM and OpenAI text-embedding-3-small is adopted as base embedding model.
+Temporal Reasoning
+Open Domain
+Multi-Hop
+Single-Hop
+Overall
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+LLM Score
+F1
+BLEU-1
+EMem-G
+0.760±0.0030.760\pm 0.003
+0.5810.581
+0.4680.468
+0.573±0.0130.573\pm 0.013
+0.2420.242
+0.1990.199
+0.747±0.0060.747\pm 0.006
+0.4060.406
+0.3050.305
+0.823±0.0010.823\pm 0.001
+0.5040.504
+0.4220.422
+0.780±0.0000.780\pm 0.000
+0.4870.487
+0.3970.397
+w/o Query MD to node
+0.754±0.0060.754\pm 0.006
+0.5810.581
+0.4680.468
+0.559±0.0090.559\pm 0.009
+0.2760.276
+0.2360.236
+0.675±0.0070.675\pm 0.007
+0.4050.405
+0.3050.305
+0.823±0.0020.823\pm 0.002
+0.5070.507
+0.4190.419
+0.766±0.0010.766\pm 0.001
+0.4900.490
+0.3970.397
+w/ Query NED to node
+0.760±0.0010.760\pm 0.001
+0.5800.580
+0.4620.462
+0.559±0.0090.559\pm 0.009
+0.2750.275
+0.2260.226
+0.695±0.0020.695\pm 0.002
+0.4070.407
+0.3020.302
+0.820±0.0000.820\pm 0.000
+0.5050.505
+0.4200.420
+0.769±0.0010.769\pm 0.001
+0.4890.489
+0.3950.395
+w/o EDU Filter
+0.747±0.0030.747\pm 0.003
+0.5650.565
+0.4580.458
+0.516±0.0000.516\pm 0.000
+0.2520.252
+0.2010.201
+0.602±0.0070.602\pm 0.007
+0.3570.357
+0.2440.244
+0.796±0.0010.796\pm 0.001
+0.5020.502
+0.4200.420
+0.733±0.0020.733\pm 0.002
+0.4730.473
+0.3820.382
+w/o QA zero-shot CoT
+0.765±0.0040.765\pm 0.004
+0.5950.595
+0.4850.485
+0.595±0.0050.595\pm 0.005
+0.2580.258
+0.2080.208
+0.819±0.0010.819\pm 0.001
+0.4130.413
+0.3080.308
+0.819±0.0010.819\pm 0.001
+0.5290.529
+0.4430.443
+0.775±0.0030.775\pm 0.003
+0.5050.505
+0.4130.413
+w/o Graph & PPR (EMem)
+0.771±0.0040.771\pm 0.004
+0.5740.574
+0.4610.461
+0.602±0.0090.602\pm 0.009
+0.2850.285
+0.2370.237
+0.702±0.0040.702\pm 0.004
+0.4060.406
+0.3070.307
+0.830±0.0020.830\pm 0.002
+0.4970.497
+0.4140.414
+0.780±0.0010.780\pm 0.001
+0.4830.483
+0.3930.393
+w/o EDU Filter
+0.748±0.0050.748\pm 0.005
+0.5670.567
+0.4620.462
+0.588±0.0050.588\pm 0.005
+0.2680.268
+0.2210.221
+0.633±0.0100.633\pm 0.010
+0.3630.363
+0.2520.252
+0.805±0.0020.805\pm 0.002
+0.5020.502
+0.4170.417
+0.748±0.0030.748\pm 0.003
+0.4760.476
+0.3840.384
+w/o QA zero-shot CoT
+0.768±0.0040.768\pm 0.004
+0.5960.596
+0.4760.476
+0.595±0.0050.595\pm 0.005
+0.2910.291
+0.2440.244
+0.701±0.0030.701\pm 0.003
+0.4150.415
+0.3070.307
+0.819±0.0010.819\pm 0.001
+0.5200.520
+0.4310.431
+0.773±0.0010.773\pm 0.001
+0.5030.503
+0.4070.407
+Table 6: Ablation performance on LongMemEvalS{}_{\text{S}} dataset (Wu et al., 2025a) across different question type. gpt-4o-mini is adopted as base LLM and OpenAI text-embedding-3-small is adopted as base embedding model. LLM-judged QA accuracy is reported.
+single-session-preference
+single-session-assistant
+temporal-reasoning
+multi-session
+knowledge-update
+single-session-user
+Average
+EMem-G
+32.2%
+87.5%
+74.8%
+73.6%
+94.4%
+87.0%
+77.9%
+w/o Query MD to node
+26.7%
+83.3%
+72.7%
+73.3%
+88.9%
+88.5%
+75.8%
+w/ Query NED to node
+26.7%
+86.3%
+76.1%
+77.7%
+91.7%
+89.6%
+78.8%
+w/o QA zero-shot CoT
+3.3%
+87.5%
+72.4%
+68.3%
+90.3%
+86.5%
+73.4%
+w/o EDU Filter
+10.0%
+85.1%
+74.5%
+62.0%
+90.3%
+91.1%
+73.1%
+w/o Graph & PPR (EMem)
+32.2%
+82.1%
+69.8%
+78.0%
+87.5%
+86.5%
+76.0%
+w/o EDU Filter
+26.7%
+87.5%
+70.1%
+64.7%
+84.7%
+85.9%
+72.4%
+w/o QA zero-shot CoT
+15.5%
+85.7%
+56.7%
+66.1%
+94.4%
+92.2%
+70.6%
+10102020303040400.7380.7380.7670.7670.7800.7800.7720.772Linking Top-kkPerformance (%)LoCoMo10102020303040400.7550.7550.7700.7700.7600.7600.7570.757Linking Top-kkQA AccuracyLongMemEvalS{}_{\text{S}}
+Figure 2: LLM-judged QA accuracy of EMem with different linking Top-kk setup. gpt-4o-mini is adopted as base LLM and OpenAI text-embedding-3-small is adopted as base embedding model.
+10102020303040400.7510.7510.7700.7700.7800.7800.7730.773Linking Top-kkQA AccuracyLoCoMo10102020303040400.7550.7550.7720.7720.7790.7790.7740.774Linking Top-kkQA AccuracyLongMemEvalS{}_{\text{S}}
+Figure 3: LLM-judged QA accuracy of EMem-G with different linking Top-kk setup. gpt-4o-mini is adopted as base LLM and OpenAI text-embedding-3-small is adopted as base embedding model.
+113355101015150.5010.5010.7120.7120.7460.7460.7800.780Memory Augmentation Top-kkQA AccuracyLoCoMo113355101015150.3410.3410.6790.6790.7430.7430.7880.788Memory Augmentation Top-kkQA AccuracyLongMemEvalS{}_{\text{S}}
+Figure 4: LLM-judged QA accuracy of EMem with different memory augmentation Top-kk setup. gpt-4o-mini is adopted as base LLM and OpenAI text-embedding-3-small is adopted as base embedding model.
+4.3 Graph Statistics
+Table 4 summarizes the graphs constructed by EMem-G and confirms that both benchmarks are structurally challenging. Conversations span dozens of sessions with long sessions in terms of word count, especially on LongMemEvalS{}_{\text{S}}, where assistant turns are very long. After EDU abstraction, however, each conversation is reduced to a manageable graph with on the order of 500500–1,4001{,}400 EDUs and 1,0001{,}000–4,0004{,}000 argument nodes, depending on the dataset and backbone.
+Moving from gpt-4o-mini to gpt-4.1-mini produces a large increase in EDUs and arguments on LongMemEvalS{}_{\text{S}} but only a modest change on LoCoMo, indicating that stronger extractors matter most when turns are long and heterogeneous.
+Despite the scale, the graphs are sparse: EDU nodes connect to only a handful of arguments, argument nodes have degree around one or two, and synonym edges are comparatively rare.
+This means that events form small, well-localized neighborhoods, which is favorable for personalized PageRank—random walks remain concentrated around a few relevant clusters rather than diffusing through a dense graph.
+This could also indicate that a better event argument extraction method producing more normalized, atomic arguments could form a more dense graph for better graph-based retrieval performance.
+The speaker-wise statistics further show that the number of memory units per role is both manageable and highly imbalanced: in LongMemEvalS{}_{\text{S}} the assistant contributes the majority of EDUs and chunks, and in LoCoMo one interlocutor dominates the EDU count, reflecting where most factual content actually resides.
+At the same time, individual EDUs are short (roughly one to two sentences) and long assistant responses are represented by compact summaries, so most of the information that retrieval and QA operate on is concentrated into concise, event-centric nodes rather than raw turns.
+These properties together explain why our event-centric graph scales to very long conversations while still enabling efficient, focused retrieval.
+4.4 Ablation Study
+We ablate the main components of EMem and EMem-G on LoCoMo and LongMemEvalS{}_{\text{S}} (Tables 5 and 6).
+On LoCoMo, the LLM-based EDU filter is the most critical piece: removing it reduces the overall LLM score from 0.7800.780 to 0.7330.733 for EMem-G and to 0.7480.748 for EMem, with multi-hop performance dropping by 77–1515 points, confirming that recall-oriented filtering is key to suppressing noisy EDUs while preserving relevant events.
+Removing query mention–argument node weight initialization in EMem-G leads to a smaller overall drop (0.780→0.7660.780\rightarrow 0.766) but hurts multi-hop reasoning (0.747→0.6750.747\rightarrow 0.675);
+replacing the LLM-based mention detector with a named entity mention variant largely closes this gap, indicating that graph propagation benefits from some form of query–argument anchoring but is fairly robust to the choice of detector.
+Dropping QA chain-of-thought has only a minor effect on the LoCoMo average (less than one point) for both models, mainly trading a small decrease in LLM score for slightly higher F1/BLEU.
+On LongMemEvalS{}_{\text{S}}, the same components remain important but their impact is larger.
+For EMem-G, removing the EDU filter or QA CoT reduces the average accuracy from 77.9%77.9\% to 73.1%73.1\% and 73.4%73.4\%, respectively, with multi-session questions dropping by up to 11.611.6 points, showing that pruning and explicit reasoning both matter when information is spread over many sessions.
+This could be related to our EDU extraction which leads to lots of topic-wise similar EDUs from same sessions, hence requiring a relatively more powerful embedding model, reranker, or filter to remove noisy information.
+Removing the graph and PPR (EMem) lowers the average to 76.0%76.0\%: the graph particularly helps temporal-reasoning and knowledge-update questions, while EMem slightly improves multi-session performance, consistent with the trade-offs in the main results.
+For EMem, ablations of the EDU filter and QA CoT again mainly harm multi-session and temporal-reasoning questions.
+Overall, these results support our design choice that event-semantics based EDUs plus recall-oriented filtering carry most of the gains, with graph propagation and QA CoT providing additional, dataset-dependent improvements on the hardest long-term reasoning cases.
+4.5 Retrieval Hyperparameters Anaysis
+We first vary the number of retrieved candidate EDUs before filtering (linking Top-KeK_{e}) in EMem (Figure 2). Across both LoCoMo and LongMemEvalS{}_{\text{S}}, performance is relatively flat once KeK_{e} is in the range of 20–40, with a mild optimum around 20–30 depending on the dataset.
+This indicates that the combination of dense retrieval and recall-oriented EDU filtering is robust: as long as we retrieve a moderately sized candidate pool, the LLM filter is able to discard noisy EDUs and preserve most relevant information, and there is no need to aggressively tune KeK_{e}.
+For EMem-G, we similarly vary linking Top-KeK_{e}, which also determines the upper bound on non-zero argument seeds (see Figure 3).
+Accuracy improves as KeK_{e} grows from small values and peaks around 30 on both datasets, with only marginal degradation beyond that point, suggesting that graph propagation benefits from a richer set of seeds but becomes slightly more susceptible to noise when too many low-relevance EDUs and arguments are injected.
+Finally, varying the QA Top-KK (the number of EDUs passed to the QA model) for EMem-G with fixed linking Ke=30K_{e}=30 (Figure 4) shows a steep gain when moving from very small contexts (1–3 EDUs) to moderate ones (5–10 EDUs), after which performance quickly saturates around 10–15 EDUs.
+Overall, these trends indicate that our memory system is stable across a broad range of retrieval and augmentation hyperparameters, and that strong performance can be obtained with small, fixed context budgets that remain practical for real-world deployment.
+5 Conclusion
+We have argued for an event-centric view of conversational memory, grounded in neo-Davidsonian semantics, where long-term dialogue is reconstructed as a graph of enriched EDUs rather than as raw turns, coarse summaries, or fragmented triples.
+By instructing an LLM to produce self-contained, normalized event units and organizing them into a heterogeneous graph over sessions, EDUs, and arguments, our framework enables associative recall and dense–sparse integration that are difficult to realize with flat retrieval over text chunks.
+The two retrieval variants, EMem and EMem-G, differ only in whether they invoke graph propagation, but share the same design philosophy: use simple, high-recall dense retrieval, apply a lightweight LLM filter to remove noisy candidates, and then reason over a compact set of event memories.
+Experiments on LoCoMo and LongMemEvalS{}_{\text{S}} show that this design yields strong performance on temporal, multi-hop, and knowledge-update questions while operating with modest context budgets, and that the induced memory graphs are sparse, interpretable, and robust to retrieval hyperparameters.
+At the same time, weaker performance on single-session preference questions highlights a limitation of a purely event-centric representation for capturing fine-grained user attitudes and styles.
+An important direction for future work is to pair event-level memory with complementary models of user profiles and interaction patterns, and to extend this framework beyond dialogue to other long-horizon settings such as tool-augmented agents and multi-document reasoning.
+References
+Chhikara et al. (2025)
+P. Chhikara, D. Khant, S. Aryan, T. Singh, and D. Yadav
+Mem0: building production-ready ai agents with scalable long-term memory.
+arXiv preprint arXiv:2504.19413.
+Cited by: §1,
+§1,
+§2.1,
+§2.2,
+§4.1.
+Davidson (1967)
+D. Davidson
+The logical form of action sentences.
+In The Logic of Decision and Action, N. Rescher (Ed.),
+pp. 81–95.
+Cited by: §1,
+§2.2.
+Fang et al. (2025)
+J. Fang, X. Deng, H. Xu, Z. Jiang, Y. Tang, Z. Xu, S. Deng, Y. Yao, M. Wang, S. Qiao, et al.
+LightMem: lightweight and efficient memory-augmented generation.
+arXiv preprint arXiv:2510.18866.
+Cited by: §1,
+§1,
+§2.1.
+Gutiérrez et al. (2024)
+B. J. Gutiérrez, Y. Shu, Y. Gu, M. Yasunaga, and Y. Su
+HippoRAG: neurobiologically inspired long-term memory for large language models.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §1,
+§2.2.
+Gutiérrez et al. (2025)
+B. J. Gutiérrez, Y. Shu, W. Qi, S. Zhou, and Y. Su
+From RAG to memory: non-parametric continual learning for large language models.
+In Forty-second International Conference on Machine Learning,
+External Links: Link
+Cited by: §1,
+§2.2,
+§3.3,
+§4.1.
+Huang et al. (2025)
+Z. Huang, Z. Tian, Q. Guo, F. Zhang, Y. Zhou, D. Jiang, and X. Zhou
+LiCoMemory: lightweight and cognitive agentic memory for efficient long-term reasoning.
+arXiv preprint arXiv:2511.01448.
+Cited by: §1,
+§2.1.
+Kim et al. (2025)
+S. Kim, Y. Lee, S. Kim, H. Kim, and S. Cho
+Pre-storage reasoning for episodic memory: shifting inference burden to memory for personalized dialogue.
+arXiv preprint arXiv:2509.10852.
+Cited by: §1,
+§2.1.
+LangChain AI (2025)
+LangChain AI
+LangMem: long-term memory sdk for llm agents.
+Note: https://langchain-ai.github.io/langmem/Accessed: 2025-11-20
+Cited by: §4.1.
+Li et al. (2025)
+Z. Li, S. Song, H. Wang, S. Niu, D. Chen, J. Yang, C. Xi, H. Lai, J. Zhao, Y. Wang, et al.
+MemOS: an operating system for memory-augmented generation (mag) in large language models.
+arXiv preprint arXiv:2505.22101.
+Cited by: §1,
+§2.1.
+Liu et al. (2024)
+N. F. Liu, K. Lin, J. Hewitt, A. Paranjape, M. Bevilacqua, F. Petroni, and P. Liang
+Lost in the middle: how language models use long contexts.
+Transactions of the Association for Computational Linguistics 12, pp. 157–173.
+External Links: Link,
+Document
+Cited by: §1.
+Maharana et al. (2024)
+A. Maharana, D. Lee, S. Tulyakov, M. Bansal, F. Barbieri, and Y. Fang
+Evaluating very long-term conversational memory of LLM agents.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), L. Ku, A. Martins, and V. Srikumar (Eds.),
+Bangkok, Thailand, pp. 13851–13870.
+External Links: Link,
+Document
+Cited by: §1,
+§4.1,
+Table 1,
+Table 2,
+Table 5.
+Nan et al. (2025)
+J. Nan, W. Ma, W. Wu, and Y. Chen
+Nemori: self-organizing agent memory inspired by cognitive science.
+arXiv preprint arXiv:2508.03341.
+Cited by: §1,
+§2.1,
+§4.1,
+§4.1,
+§4.2,
+Table 2.
+Parsons (1990)
+T. Parsons
+Events in the semantics of english.
+MIT Press, Cambridge, MA.
+Cited by: §1,
+§2.2.
+Rasmussen et al. (2025)
+P. Rasmussen, P. Paliychuk, T. Beauvais, J. Ryan, and D. Chalef
+Zep: a temporal knowledge graph architecture for agent memory.
+arXiv preprint arXiv:2501.13956.
+Cited by: §1,
+§2.2,
+§4.1.
+Wang et al. (2025)
+J. Wang, R. Zhao, W. Wei, Y. Wang, M. Yu, J. Zhou, J. Xu, and L. Xu
+ComoRAG: a cognitive-inspired memory-organized rag for stateful long narrative reasoning.
+arXiv preprint arXiv:2508.10419.
+Cited by: §1,
+§2.2.
+Wei et al. (2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al.
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §3.3.
+Wu et al. (2025a)
+D. Wu, H. Wang, W. Yu, Y. Zhang, K. Chang, and D. Yu
+LongMemEval: benchmarking chat assistants on long-term interactive memory.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: Appendix A,
+§1,
+§4.1,
+Table 1,
+Table 3,
+Table 6.
+Wu et al. (2025b)
+Y. Wu, Y. Zhang, S. Liang, and Y. Liu
+SGMem: sentence graph memory for long-term conversational agents.
+arXiv preprint arXiv:2509.21212.
+Cited by: §1,
+§2.2.
+Xu et al. (2025)
+W. Xu, Z. Liang, K. Mei, H. Gao, J. Tan, and Y. Zhang
+A-mem: agentic memory for llm agents.
+arXiv preprint arXiv:2502.12110.
+Cited by: §1,
+§2.1.
+Appendix A Dataset-Specific EDU Extraction for LongMemEval
+LongMemEval consists of multi-session dialogues between a user and an assistant (Wu et al., 2025a).
+We observed a systematic asymmetry in utterance style: user turns are typically short and focused, whereas assistant turns are often long, highly structured responses (e.g., enumerated lists, step-by-step plans, comparative analyses).
+Leveraging a relatively small LLMs (e.g., gpt-4o-mini) for EDU extraction on such long sessions, we frequently encounter the issue of missing EDUs, which is likely considered as unimportant information.
+To adapt our EDU extraction pipeline to this setting without overfitting the core method, we apply a slightly different treatment to the two speakers.
+User utterances.
+For the user side, we directly apply the generic EDU extraction procedure from Section 3.2. Each session is passed to the extractor gEDUg_{\text{EDU}} along with timestamps and speaker tags, and the model emits extracted EDUs with source turn index attributions.
+No dataset-specific modification is required.
+Assistant utterances: atomic EDUs and structured chunks.
+To mitigate the above discussed issues, each assistant turn is processed in two parallel views:
+1.
+Atomic EDUs. The extractor produces a set of fine-grained EDUs, analogous to the user side, each with its own source turn index. These capture localized facts (e.g., an atomic fact or an event).
+2.
+Structured chunks. In the same call, the extractor is asked to identify cohesive information blocks—“structured chunks”—that group related details presented in an organized way (comparisons, detailed overviews, comprehensive recommendations, step-by-step procedures, lists of related items, etc.). For each chunk cc, the model also generates a short summary s⁡(c)s(c) of 2–3 sentences that (i) states which user request or question the chunk addresses, (ii) describes the main information categories covered, and (iii) naturally includes key entities and terms.
+We treat each chunk as an additional EDU node in the memory graph, but use the summary s⁡(c)s(c) as the textual content text​(e)\text{text}(e) for argument extraction, indexing, and retrieval.
+Arguments for chunk nodes are extracted from s⁡(c)s(c) rather than from the full chunk text.
+The original chunk content is stored separately and is only revealed to the QA model at answer time when the corresponding EDU node is retrieved.
+This design preserves the organizational structure of long assistant responses while keeping the indexable text short and information-dense.
+In practice, both atomic EDUs and structured chunks share the same metadata schema, including source turn indices and session timestamps, and are handled uniformly by the retrieval and graph components.
+The only difference is that chunk nodes have a hidden “expanded” text used solely in the final QA prompt and we need to initiate two LLM calls on this dataset.
+This dataset-specific adaptation improves recall on LongMemEvalS{}_{\text{S}} without changing the core EMem/EMem-G algorithms.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,3948 @@
+
+
+
+Enhancing Diffusion-based Restoration Models via Difficulty-Adaptive Reinforcement Learning with IQA Reward
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Works
+
+3 Method
+
+
+3.1 Applying Reinforcement Learning to Diffusion
+
+3.2 Reward for Diffusion-based RL in Restoration
+
+3.3 Training Diffusion-based RL with Adaptive Manner for Fine-grained Alignment
+
+
+4 Experiments
+
+
+4.1 Datasets
+
+4.2 Implementation Details
+
+4.3 Comparisons
+
+4.4 Ablation Study
+
+
+5 Conclusion
+
+References
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01645v1 [cs.CV] 03 Nov 2025
+
+
+
+Enhancing Diffusion-based Restoration Models via Difficulty-Adaptive 
+Reinforcement Learning with IQA Reward
+
+
+Xiaogang Xu
+
+Affiliation:  The Chinese University of Hong Kong
+
+Email: xiaogangxu00@gmail.com
+
+  
+Ruihang Chu
+
+Affiliation:  Tsinghua University
+
+  
+Jian Wang
+
+Affiliation:  Snap Research
+
+  
+Kun Zhou
+
+Affiliation:  Shenzhen University
+
+  
+Wenjie Shu
+
+Affiliation:  HKUST
+
+  
+Harry Yang
+
+Affiliation:  HKUST
+
+  
+Ser-Nam Lim
+
+Affiliation:  University of Central Florida
+
+  
+Hao Chen
+
+Affiliation:  UC Davis
+
+  
+Liang Lin
+
+Affiliation:  Sun Yat-Sen University
+
+
+Abstract
+    
+
+Reinforcement Learning (RL) has recently been incorporated into diffusion models, e.g., tasks such as text-to-image. However, directly applying existing RL methods to diffusion-based image restoration models is suboptimal, as the objective of restoration fundamentally differs from that of pure generation: it places greater emphasis on fidelity.
+In this paper, we investigate how to effectively integrate RL into diffusion-based restoration models.
+First, through extensive experiments with various reward functions, we find that an effective reward can be derived from an Image Quality Assessment (IQA) model, instead of intuitive ground-truth-based supervision, which has already been optimized during the Supervised Fine-Tuning (SFT) stage prior to RL.
+Moreover, our strategy focuses on using RL for challenging samples that are significantly distant from the ground truth, and our RL approach is innovatively implemented using MLLM-based IQA models to align distributions with high-quality images initially. As the samples approach the ground truth’s distribution, RL is adaptively combined with SFT for more fine-grained alignment. This dynamic process is facilitated through an automatic weighting strategy that adjusts based on the relative difficulty of the training samples.
+Our strategy is plug-and-play that can be seamlessly applied to diffusion-based restoration models, boosting its performance across various restoration tasks.
+Extensive experiments across multiple benchmarks demonstrate the effectiveness of our proposed RL framework.
+  
+
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Diffusion-based generative restoration [37, 49, 18] has attracted increasing attention for its strong ability to synthesize photo-realistic content from severe degradations.
+This approach typically involves augmenting large pre-trained text-to-image models [28, 17] with a control branch [59], employing Supervised FineTuning (SFT).
+Compared with traditional image restoration methods [46, 56], diffusion-based approaches tend to produce outputs that are sharper and cleaner.
+However, hallucination also occurs since the generated content may include elements that do not exist in the original Low-Quality (LQ) image [25, 62], and some unnatural textures and colors may exist.
+This may be because SFT focuses solely on reference-based alignment, while most restoration tasks are ill-posed, making direct optimization toward references (ground truths) suboptimal.
+
+
+Figure 1: 
+IQA scores in this figure are computed using the MLLM-based IQA model DeQA-Score [54] on the widely-used real-world low-light image enhancement benchmark LOL-real [51].
+The original IQA score of the diffusion-based method (DiffBIR [18]) via SFT shows a significant gap compared to the IQA score of the ground truth.
+Thus, IQA can serve to distinguish the distribution between output images and ground truths.
+After our RL training, it aligns more closely with the ground-truth distribution.
+
+
+
+Figure 2: Visual comparisons using reconstruction error and IQA as the reward function. The reward guided by IQA leads to better visual performance, producing results that are closer to the ground truth, whereas the reconstruction-error-based reward fails.
+
+
+
+Figure 3: 
+The schematic diagram of our RL algorithm (the stars ★\bigstar of various colors in (a) and (b) represent the change of sample’s latent state during training).
+(a) Although diffusion-based restoration models via SFT can generate samples with satisfactory perception, there still exist challenging cases far away from ground truths.
+(b) Our proposed RL process is dynamic: guided by IQA-based rewards, focuses on these underperforming samples, first exploring potential optimization directions and gradually aligning with the target distribution. Once the results approach the target distribution, SFT is combined to ensure fine-grained reference-based alignment.
+(c) Results optimized via RL not only demonstrate improved fidelity but also retain generative advantages of diffusion-based models. The radar map shows the quantitative comparisons between the current SOTA diffusion-based method (e.g., DiffBIR) via SFT and its variants with our RL strategy across multiple datasets, including LOL-real (low-light image enhancement, LLIE), Rain100H (image deraining, I.D.), GoPro (image motion deblurring, I.M.D.), and DPDD (image defocus deblurring, I.D.D.). More results are provided in the experimental section.
+
+
+
+
+On the other hand, Reinforcement Learning (RL) has recently proven effective in behavior alignment of large models (such as text-to-image models [3, 10, 22, 61]) after SFT.
+To the best of our knowledge, it has not been applied to restoration tasks with large diffusion models. Here, we make the first attempt.
+The restoration task has a well-defined target: the high-quality ground truth [46, 48, 47, 39].
+A straightforward approach is to use the distance between the model output and the ground truth as the reward.
+However, we observe that this type of reward tends to have limited effectiveness.
+There may be two reasons. First, the SFT stage before RL already optimizes a distance-based objective. As a result, some samples may follow the same search direction established during SFT and fail to explore potentially better solutions.
+This is reflected in the similar IQA scores for RL with reconstruction reward compared to the baselines (Fig. 1) and unstable reward curve (Fig. 6).
+Moreover, it’s still a reference-based reward that is highly ill-posed to be optimize, and even produce worse results (Fig. 2).
+
+
+
+In this paper, we propose a novel RL strategy tailored for diffusion-based restoration.
+We demonstrate that RL can be effectively applied to diffusion-based restoration by using Multi-modal Large Language Models (MLLM)-based IQA models [54] as reward functions and adopting a difficulty-adaptive training strategy.
+Such a RL strategy plays two roles: 1) first guide the diffusion model toward alternative solutions to achieve distribution level alignment (exploration); 2) then enable the model exploit these new directions to better align with the target, collaborating with SFT (exploitation).
+This is similar to the iterative training of RL and SFT in DeepSeek [12], while it is grounded in a different theoretical framework that is more suitable for diffusion-based restoration networks.
+
+
+
+Distribution-level alignment. Modern MLLM-based methods can effectively regress accurate quality scores by leveraging their broad training and inherent adaptability [54, 42].
+Our key insight is that restored images with both high fidelity and realism should receive higher IQA scores compared to those containing fidelity-related artifacts [37, 44]. This is because IQA models are trained on real images and are inherently biased toward content that aligns with physical plausibility and human perception (one example for the IQA scores of real and generated outputs is shown in Fig. 1).
+Thus, guiding the generation process toward outputs with higher IQA scores naturally steers the model’s distribution toward the ground truth, i.e., the proposed reward encourages alignment at the distribution level.
+
+
+
+Fine-grained reference-based alignment. RL with distribution alignment may fall short of achieving full alignment with ground truths.
+To address this, we propose a difficulty-adaptive training strategy that combines the strengths of both RL and SFT.
+We apply IQA-based RL strategy primarily to hard samples (those with large discrepancies from the ground truth), where traditional SFT struggles to make progress. For such samples, RL can effectively help discover alternative generation paths that direct the model toward distributions of improved fidelity and realism.
+Once the distribution of RL-trained samples becomes sufficiently close to the target, we progressively reintroduce SFT to further refine the output and bring it closer to the ground truth via reference-based alignment.
+This mechanism can be viewed in Fig. 3.
+This adaptive switching is achieved via an automatic mechanism that assigns dynamic loss weights to individual samples based on difficulty levels.
+
+
+
+Furthermore, we identify several key techniques that enhance RL in restoration tasks. First, we observe that policy modeling can benefit from a reliable direction by using a better denoised latent as the target for the action, helping the model learn more meaningful updates.
+Additionally, our RL strategy differs from prior methods for text-to-image [3, 19], which typically apply the reward function only to the output at the final diffusion step. In contrast, we apply RL supervision at each intermediate step in the diffusion process. This step-wise reward application helps mitigate error accumulation and provides more consistent guidance throughout the denoising trajectory.
+
+
+
+We conduct extensive experiments across multiple datasets to validate the effectiveness of our strategy.
+Our method is general and plug-and-play, making it applicable to existing diffusion-based generative restoration networks.
+In summary, our contributions are three-fold:
+
+
+• 
+
+
+We are the first to propose an effective RL training pipeline tailored for restoration-targeted diffusion models, highlighting key implementation techniques.
+
+
+• 
+
+
+We highlight the impact of incorporating an IQA-based reward (not explored in previous studies) and propose a difficulty-adaptive strategy within the RL to better accommodate the unique property of restoration tasks.
+
+
+• 
+
+
+We conduct extensive experiments on public datasets to show the effectiveness of our RL strategy in improving the performance of current diffusion-based methods.
+
+
+
+
+
+Note that our method is primarily designed for diffusion models built upon large pre-trained base models (e.g., text-to-image models such as Stable Diffusion and Flux), as these models often face significant challenges in preserving fidelity and avoiding artifacts.
+
+
+
+
+
+2 Related Works
+
+
+
+Restoration Models using Pre-trained Diffusion.
+With the advancement of pre-trained diffusion models [28, 17], image restoration tasks have opened up new opportunities.
+Recent efforts in image super-resolution [37, 49, 18, 44, 32, 55, 26, 33, 8, 21, 38, 9, 26] have largely focused on developing control mechanisms.
+StableSR [37] and PASD [49] marks the initial attempts to implement the pre-trained diffusion strategy, utilizing the ControlNet.
+DiffBIR [18] further adds the region-adaptive restoration guidance, which can modify the denoising process during inference to enhance fidelity.
+Despite these advancements, aligning with ground truths remains a significant challenge.
+
+
+
+Reinforcement Learning for Diffusion Models.
+There have been several attempts to modify the biases of diffusion models using reinforcement learning [3, 10, 22, 61, 19].
+Denoising Diffusion Policy Optimization (DDPO) [3] is an RL-based approach that reframes the diffusion process as a multi-step Markov Decision Process (MDP) to optimize a given reward function.
+Later, the effectiveness of various reward functions has been demonstrated in the text-to-image generation task, including diversity-based rewards[61, 22], alignment rewards [3], and visual rewards like aesthetic quality [3].
+However, their applicability in image restoration remains underexplored.
+
+
+
+MLLM-based IQA Models.
+MLLM-based IQA methods leverage the foundational knowledge of MLLMs to achieve better performance [45, 64].
+E.g., Q-Bench [41, 63] proposes a binary softmax strategy that enables MLLMs to generate quality scores by predicting two discrete quality levels.
+Compare2Score [65] achieves quality scoring by training MLLMs to compare pairs of images. Inspired by human annotation processes, Q-Align [42] discretizes scores into five discrete levels using one-hot labels to train MLLMs, resulting in more accurate score regression. Dog-IQA [20] uses a one-hot label for training-free IQA, incorporating specific standards and local semantic objects. DeQA-Score [54] employs a distribution-based approach that discretizes the score distribution into soft labels, consistently outperforming other methods in score regression.
+
+
+Figure 4: The illustration of our RL process, especially including the policy modeling and difficulty weights computation. The computation of RL loss can be viewed in Fig. 5.
+
+
+
+
+
+
+3 Method
+
+
+
+
+3.1 Applying Reinforcement Learning to Diffusion
+
+
+
+Diffusion models: Markov chains [31] model the data generation process by gradually adding and removing noise. The forward process transforms input data 𝒙0\boldsymbol{x}_{0} into Gaussian noise 𝒙T\boldsymbol{x}_{T} over TT steps using a variance schedule βt\beta_{t}:
+
+
+
+
+
+
+q⁡(𝒙t|𝒙t−1)=𝓝⁡(1−βt​𝒙t−1,βt​𝑰),\displaystyle q(\boldsymbol{x}_{t}|\boldsymbol{x}_{t-1})=\boldsymbol{\mathcal{N}}(\sqrt{1-\beta_{t}}\boldsymbol{x}_{t-1},\beta_{t}\boldsymbol{I}),
+
+(1)
+
+
+
+
+q⁡(𝒙t|𝒙0)=𝓝⁡(αt¯​𝒙0,(1−αt¯)​𝑰),\displaystyle q(\boldsymbol{x}_{t}|\boldsymbol{x}_{0})=\boldsymbol{\mathcal{N}}(\sqrt{\bar{\alpha_{t}}}\boldsymbol{x}_{0},(1-\bar{\alpha_{t}})\boldsymbol{I}),
+
+
+
+where αt=1−βt\alpha_{t}=1-\beta_{t} and αt¯=∏s=1tαs\bar{\alpha_{t}}=\prod_{s=1}^{t}\alpha_{s}.
+The reverse diffusion process in DDPMs [13] removes noise using a trained model p𝜽​(𝒙t−1|𝒙t)p_{\boldsymbol{\theta}}(\boldsymbol{x}_{t-1}|\boldsymbol{x}_{t}), approximating the true posterior q⁡(𝒙t−1|𝒙t,𝒙0)q(\boldsymbol{x}_{t-1}|\boldsymbol{x}_{t},\boldsymbol{x}_{0}). The model is trained via variational inference by minimizing KL divergence between pp and qq.
+
+
+
+Diffusion with RL: The diffusion model can be be further optimized to maximize the expected reward
+
+
+
+
+
+J⁡(𝜽)=𝔼𝒄∼p⁡(𝒄),𝒙∼p𝜽​(𝒙|𝒄)​[r⁡(𝒙,𝒄)],J(\boldsymbol{\theta})=\mathbb{E}_{\boldsymbol{c}\sim p(\boldsymbol{c}),\boldsymbol{x}\sim p_{\boldsymbol{\theta}}(\boldsymbol{x}|\boldsymbol{c})}[r(\boldsymbol{x},\boldsymbol{c})],
+
+(2)
+
+
+where p⁡(𝒄)p(\boldsymbol{c}) is distribution over input conditions (LQ image in the restoration scenario) and p𝜽​(𝒙0|𝒄)p_{\boldsymbol{\theta}}(\boldsymbol{x}_{0}|\boldsymbol{c}) is the sample distribution. This is achieved by first re-framing the diffusion model as a multi-step Markov Decision Process (MDP), containing a set of states S, actions A, reward function R, and state transition distribution P.
+RL tries to maximize the reward function by learning the policy π⁡(𝒂t|𝒔t)\pi(\boldsymbol{a}_{t}|\boldsymbol{s}_{t}).
+Current diffusion-based RL methods [3, 19] often define MDP by using the denoising model backward process as the policy:
+
+
+
+
+
+
+𝒔t≜{𝒙t,𝒄,t},𝒂t≜𝒙^t−1,π(𝒂t|𝒔t)≜p𝜽(𝒙^t−1|𝒙t,𝒄),\displaystyle\boldsymbol{s}_{t}\triangleq\{\boldsymbol{x}_{t},\boldsymbol{c},t\},\;\boldsymbol{a}_{t}\triangleq\hat{\boldsymbol{x}}_{t-1},\;\pi(\boldsymbol{a}_{t}|\boldsymbol{s}_{t})\triangleq p_{\boldsymbol{\theta}}(\hat{\boldsymbol{x}}_{t-1}|\boldsymbol{x}_{t},\boldsymbol{c}),
+
+(3)
+
+
+
+
+P⁡(𝒔t+1|𝒔t,𝒂t)≜{δ⁡(𝒙^t−1),δ⁡(𝒄),δ⁡(t−1)},\displaystyle P(\boldsymbol{s}_{t+1}|\boldsymbol{s}_{t},\boldsymbol{a}_{t})\triangleq\{\delta(\hat{\boldsymbol{x}}_{t-1}),\delta(\boldsymbol{c}),\delta(t-1)\},
+
+
+
+
+
+R⁡(𝒔t,𝒂t)≜r⁡(𝒙^t−1,𝒄),\displaystyle R(\boldsymbol{s}_{t},\boldsymbol{a}_{t})\triangleq r(\hat{\boldsymbol{x}}_{t-1},\boldsymbol{c}),
+
+
+
+where the state 𝒔t\boldsymbol{s}_{t} is defined as the combination of latent 𝒙t\boldsymbol{x}_{t}, time tt, and the condition 𝒄\boldsymbol{c}. Policy π\pi for selecting the action is defined using the denoising model, δ⁡(𝒙)\delta(\boldsymbol{x}) denotes the Dirac function, and 𝒙^t−1\hat{\boldsymbol{x}}_{t-1} is the denoised version of 𝒙t−1\boldsymbol{x}_{t-1} via the diffusion network.
+While fine-tuning, we use the importance sampling estimator [14] which uses two models 𝜽\boldsymbol{\theta} and 𝜽old\boldsymbol{\theta}_{\text{old}} to calculate the policy gradients for 𝜽\boldsymbol{\theta}:
+
+
+
+
+
+J⁡(𝜽)=𝔼⁡[∑t=0Tmin⁡[w⁡(𝜽,𝜽old)​A^​(𝒙^t−1,𝒄),g⁡(ϵ,A^​(𝒙^t−1,𝒄))]],\resizebox{28328755}{}{$J(\boldsymbol{{\theta}})=\mathbb{E}\left[\sum_{t=0}^{T}\min\left[w({\boldsymbol{\theta}},{\boldsymbol{\theta}_{\text{old}}})\hat{A}(\hat{\boldsymbol{x}}_{t-1},\boldsymbol{c}),g(\epsilon,\hat{A}(\hat{\boldsymbol{x}}_{t-1},\boldsymbol{c}))\right]\right]$},
+
+(4)
+
+
+where
+
+
+
+
+
+w⁡(𝜽,𝜽old)=p𝜽​(𝒙^t−1|𝒙t,𝒄)p𝜽old​(𝒙^t−1|𝒙t,𝒄),g⁡(ϵ,A^)={(1+ϵ)​A^if A^≥0(1−ϵ)​A^if A^<0,\displaystyle\resizebox{28328755}{}{$w(\boldsymbol{\theta},\boldsymbol{\theta}_{\text{old}})=\frac{p_{\boldsymbol{\theta}}(\hat{\boldsymbol{x}}_{t-1}|\boldsymbol{x}_{t},\boldsymbol{c})}{p_{\boldsymbol{\theta}_{\text{old}}}(\hat{\boldsymbol{x}}_{t-1}|\boldsymbol{x}_{t},\boldsymbol{c})},\quad g(\epsilon,\hat{A})=\begin{cases}(1+\epsilon)\hat{A}&\text{if $\hat{A}\geq 0$}\\
+(1-\epsilon)\hat{A}&\text{if $\hat{A}<0$}\end{cases}$},
+
+
+
+where ϵ\epsilon is the hyper-parameter for clip interval, and A^​(𝒙^t−1,c)\hat{A}(\hat{\boldsymbol{x}}_{t-1},{c}) is the estimated advantage.
+A^\hat{A} is actually the normalized award, typically with zero mean and unit variance to increase training stability.
+In policy-based RL, a general approach is to subtract a baseline state value function from the reward to obtain the advantage function [34]
+
+
+
+
+
+A^​(𝒙^t−1,𝒄)=(r⁡(𝒙^t−1,𝒄)−μr)/σr2+ϵ.\hat{A}(\hat{\boldsymbol{x}}_{t-1},\boldsymbol{c})=(r(\hat{\boldsymbol{x}}_{t-1},\boldsymbol{c})-\mu_{r})/\sqrt{\sigma_{r}^{2}+\epsilon}.
+
+(5)
+
+
+Current diffusion-based RL normalizes rewards on a per-context basis by keeping track of a running mean and standard deviation for each prompt [3].
+Instead, we compute the mean and variance using both the track of rewards for each input image and the reward values from the current batch.
+
+
+Figure 5: The illustration of our RL process that compute the loss on multiple time steps with reward normalization and KL constraint.
+
+
+
+
+Note that, there are some modeling differences with current diffusion-based RL methods [3, 19], in terms of Eq. 3.
+
+
+
+Policy Modeling with A Better Direction.
+In the current diffusion-based RL, the policy model selects an action by denoising 𝒙t\boldsymbol{x}_{t} to obtain the next state 𝒙t−1\boldsymbol{x}_{t-1}.
+We observe that this process relates closely to the concept of exploration in RL—better actions correspond to better denoised results. In other words, we can improve the policy by providing a refined denoised result 𝒙^t−1\hat{\boldsymbol{x}}_{t-1} that is closer to the clean image 𝒙0\boldsymbol{x}_{0}. In this paper, we achieve this by applying an additional denoising step to 𝒙t\boldsymbol{x}_{t}, producing an enhanced estimate 𝒙^t−1\hat{\boldsymbol{x}}_{t-1}.
+
+
+
+Reward at Different Time Steps of Diffusion Generation.
+We observe that the current diffusion-based RL methods apply the reward only to the final output 𝒙0\boldsymbol{x}_{0}.
+However, we argue that this strategy is not well-suited for restoration tasks. In diffusion-based restoration models, intermediate results contain important signals related to fidelity. In other words, if fidelity degradation occurs at intermediate time steps during the diffusion process, the final output 𝒙0\boldsymbol{x}_{0} is likely to suffer from fidelity issues as well. Therefore, we propose to apply RL at each time step in the diffusion model, aiming to prevent artifact accumulation and fidelity loss throughout the denoising trajectory.
+
+
+
+
+
+3.2 Reward for Diffusion-based RL in Restoration
+
+
+
+A well-designed reward should guide the network in balancing exploration and exploitation within RL. We assume that exploration involves seeking additional possible solutions and information by trying different actions beyond the current choice, while exploitation focuses on leveraging known actions and information to obtain better results.
+
+
+
+Reward with GT supervision.
+Unlike generative tasks such as text-to-image, generative restoration tasks impose strict requirements on closing to the ground truths.
+Specifically, the quality of the generated images must be adapted to the target domain (e.g., from low-light to normal-light [46, 4]), while preserving fidelity.
+Therefore, a straightforward reward function approach is to measure the similarity between the output and the high-quality ground truth, as
+
+
+
+
+
+r⁡(𝒙^t−1,𝒄)=‖𝒙^t−1−𝒈‖,r(\hat{\boldsymbol{x}}_{t-1},\boldsymbol{c})=\|\hat{\boldsymbol{x}}_{t-1}-\boldsymbol{g}\|,
+
+(6)
+
+
+where 𝒈\boldsymbol{g} represents the ground truth.
+However, after extensive experimentation, we found that such a reference-based reward model does not yield positive effects. We think this is first because RL is applied to a SFT-trained diffusion model, whose training objective already minimizes the distance between the output and the ground truth [37]. In other words, the guidance from RL aligns with the objective of SFT, offering little additional benefits.
+Moreover, closing to a point in the latent space is highly ill-posed, which is hard and unstable to optimize and even has worse results.
+
+
+Figure 6: Reward curve comparisons using reconstruction error and IQA as the reward function. We observe that the reward guided by IQA increases steadily, whereas the reward based on reconstruction error exhibits noticeable fluctuations.
+
+
+
+
+Reward with IQA score: overview.
+In this work, we found that the IQA model is a rational choice for formulating the reward function.
+During SFT training, there are always some samples whose outputs from generative diffusion models cannot be well aligned with the ground truth. This occurs because these samples have reached a local optimization point that cannot be further improved.
+With IQA models, RL first help achieve the better distribution alignment between these model outputs and ground truths, helping to escape from the local optimization point by temporarily diverging from the ground-truth-based optimization direction (Fig. 3).
+Aligning distribution prompts the following fine-grained alignment with the ground truth, since samples lie within the similar distribution will have smaller Wasserstein distance, making alignment easier than between samples from different distributions.
+This foundation is built based on the optimal transport theory, as
+
+
+
+
+
+𝒪({𝒚i},{𝒈i}|𝒚i∈𝒜,𝒈i∈𝒜)≤𝒪({𝒚i},{𝒈i}|𝒚i∈𝒜,𝒈i∈ℬ),\resizebox{28328755}{}{$\mathcal{O}(\{\boldsymbol{y}_{i}\},\{\boldsymbol{g}_{i}\}|\boldsymbol{y}_{i}\in\mathcal{A},\boldsymbol{g}_{i}\in\mathcal{A})\leq\mathcal{O}(\{\boldsymbol{y}_{i}\},\{\boldsymbol{g}_{i}\}|\boldsymbol{y}_{i}\in\mathcal{A},\boldsymbol{g}_{i}\in\mathcal{B})$},
+
+(7)
+
+
+where 𝒪\mathcal{O} is the optimal transport value [36, 2, 35] and 𝒜\mathcal{A} and ℬ\mathcal{B} are two distributions.
+
+
+
+Reward with IQA score: distribution alignment.
+We will introduce the implementation of our RL and describe the distribution alignment phase first.
+Compared with traditional IQA models [60, 16, 40, 23], MLLM-based IQA models [43, 7, 53, 52] have shown the better ability to effectively regress accurate quality scores [54].
+We found that restored images with unsatisfactory restoration typically exhibit low IQA scores, as they differ from real images, i.e., the ground truth. These images often contain unrealistic artifacts (e.g., visual degradation or incorrectly generated objects that violate the laws of physics). Fortunately, we discovered that such artifacts can be detected by MLLM-based IQA models (Fig. 1), as they are trained to assign high scores only to real, high-quality images. Therefore, MLLM-based IQA models can effectively serve as reward functions to distinguish two distributions. Let the MLLM-based IQA score model be denoted as MM; then, the reward function in Eq. 2 can be
+
+
+
+
+
+r⁡(𝒙^t−1,𝒄)=M⁡(𝒙^t−1).r(\hat{\boldsymbol{x}}_{t-1},\boldsymbol{c})=M(\hat{\boldsymbol{x}}_{t-1}).
+
+(8)
+
+
+
+
+
+
+3.3 Training Diffusion-based RL with Adaptive Manner for Fine-grained Alignment
+
+
+
+It is important to note that RL with only the IQA reward lacks exact supervision, whereas restoration tasks do have such supervision.
+Therefore, once the network has identified a potential alternative generation path through RL with IQA, it should shift its focus back to optimizing towards the ground truth. In this work, we implement this transition using a difficulty-adaptive attention mechanism combined with SFT, as shown in Fig. 3 (b).
+
+
+
+Implementation. As mentioned above, the role of RL is to explore alternative generation directions for better distribution alignment first. When samples’ output distribution has been aligned with the ground truths, further exploration is unnecessary. Therefore, the primary impact of diffusion-based RL is on samples that are far away from the ground truth—i.e., the hard samples with large loss values.
+
+
+
+Suppose a batch of data is denoted as 𝒃1,…,𝒃m{\boldsymbol{b}_{1},...,\boldsymbol{b}_{m}} with mm samples. We first compute their inference results as 𝒚1,…,𝒚m{\boldsymbol{y}_{1},...,\boldsymbol{y}_{m}}, and denote the corresponding ground truth as 𝒈1,…,𝒈m{\boldsymbol{g}_{1},...,\boldsymbol{g}_{m}}. Based on this, we calculate the reconstruction differences between 𝒚1,…,𝒚m{\boldsymbol{y}_{1},...,\boldsymbol{y}_{m}} and 𝒈1,…,𝒈m{\boldsymbol{g}_{1},...,\boldsymbol{g}_{m}}, which reflect the difficulty of each sample—more difficult samples exhibit larger reconstruction errors. In this paper, we adopt a strategy of assigning loss weights to train diffusion-based RL in an adaptive manner, where the loss weight is
+
+
+
+
+
+wi=‖𝒚i−𝒈i‖/max⁡(‖𝒚j−𝒈j‖,j∈[1,m]),w_{i}=\|\boldsymbol{y}_{i}-\boldsymbol{g}_{i}\|/\mathrm{max}(\|\boldsymbol{y}_{j}-\boldsymbol{g}_{j}\|,j\in[1,m]),
+
+(9)
+
+
+where max\mathrm{max} is the maximize value computation in this batch.
+Loss weights wiw_{i} are incorporated into the diffusion-based RL loss as defined in Eq. 2. In this way, samples that are closer to the distribution of ground truth are assigned smaller RL loss weights, allowing fine-grained reference-based alignment with SFT.
+
+
+
+In this way, the final loss function is a combination of the diffusion loss and the diffusion-based RL loss. The diffusion-based RL loss, weighted by the difficulty measure, encourages hard samples to explore alternative optimization directions for distribution alignment. When closer to the admired distribution, diffusion loss is employed for SFT with higher weight.
+In summary, for a batch of data 𝒃1,…,𝒃m{\boldsymbol{b}_{1},...,\boldsymbol{b}_{m}}, the loss term is computed as follows
+
+
+
+
+
+L𝜽=∑i=1:m(1−wi)Ldiff,𝜽(𝒃i,𝒈i)+∑i=1:mwi×J(𝜽)(𝒃i)+LKL,𝜽,\small L_{\boldsymbol{\theta}}=\sum_{i=1:m}(1-w_{i})L_{\text{diff},\boldsymbol{\theta}}(\boldsymbol{b}_{i},\boldsymbol{g}_{i})+\sum_{i=1:m}w_{i}\times J(\boldsymbol{\theta})(\boldsymbol{b}_{i})+L_{\text{KL},\boldsymbol{\theta}},
+
+(10)
+
+
+where Ldiff,𝜽L_{\text{diff},\boldsymbol{\theta}} is the diffusion loss, and LKL,𝜽L_{\text{KL},\boldsymbol{\theta}} is optionally added to further stabilize training, ensuring that the model after RL does not deviate significantly from the original reference model [3]. This is implemented by measuring the difference between p𝜽p_{\boldsymbol{\theta}} and p𝜽oldp_{\boldsymbol{\theta}_{\text{old}}}.
+
+
+
+The overall pipeline can be visualized in Figs. 4 and 5.
+
+
+Table 1: The quantitative comparison between current SOTA methods and their versions with our strategy on LOL-real and LOL-synthetic. “+Diff.SFT” means using the selected hard samples for further supervised finetuning on the pretrained model. “+RL” denotes applying our RL strategy.
+
+
+
+
+
+
+LOL-real
+LOL-synthetic
+
+
+Methods
+
+
+PSNR↑\uparrow
+
+
+
+SSIM↑\uparrow
+
+
+
+LPIPS↓\downarrow
+
+
+
+FID↓\downarrow
+
+
+
+PSNR↑\uparrow
+
+
+
+SSIM↑\uparrow
+
+
+
+LPIPS↓\downarrow
+
+
+
+FID↓\downarrow
+
+
+
+
+
+DiffBIR
+
+
+16.89
+
+
+
+0.717
+
+
+
+0.1139
+
+
+
+88.61
+
+
+
+20.25
+
+
+
+0.752
+
+
+
+0.1004
+
+
+
+40.17
+
+
+
++Diff.SFT
+
+
+17.35
+
+
+
+0.720
+
+
+
+0.0988
+
+
+
+80.66
+
+
+
+20.56
+
+
+
+0.750
+
+
+
+0.0953
+
+
+
+38.29
+
+
+
++Our RL
+
+
+22.11
+
+
+
+0.744
+
+
+
+0.0846
+
+
+
+64.58
+
+
+
+21.27
+
+
+
+0.755
+
+
+
+0.0711
+
+
+
+35.47
+
+
+
+StableSR
+
+
+20.39
+
+
+
+0.735
+
+
+
+0.1227
+
+
+
+76.71
+
+
+
+23.42
+
+
+
+0.784
+
+
+
+0.1173
+
+
+
+42.66
+
+
+
++Diff.SFT
+
+
+21.68
+
+
+
+0.741
+
+
+
+0.1072
+
+
+
+74.79
+
+
+
+24.06
+
+
+
+0.801
+
+
+
+0.0918
+
+
+
+40.71
+
+
+
++Our RL
+
+
+22.47
+
+
+
+0.754
+
+
+
+0.0918
+
+
+
+71.22
+
+
+
+24.87
+
+
+
+0.812
+
+
+
+0.0901
+
+
+
+38.63
+
+
+
+PASD
+
+
+20.58
+
+
+
+0.729
+
+
+
+0.1095
+
+
+
+78.89
+
+
+
+22.86
+
+
+
+0.780
+
+
+
+0.0935
+
+
+
+38.76
+
+
+
++Diff.SFT
+
+
+21.43
+
+
+
+0.732
+
+
+
+0.1041
+
+
+
+76.48
+
+
+
+23.17
+
+
+
+0.791
+
+
+
+0.0827
+
+
+
+37.05
+
+
+
++Our RL
+
+
+22.46
+
+
+
+0.753
+
+
+
+0.0967
+
+
+
+73.90
+
+
+
+24.02
+
+
+
+0.803
+
+
+
+0.0806
+
+
+
+35.44
+
+
+
+XPSR [26]
+
+
+21.15
+
+
+
+0.730
+
+
+
+0.1003
+
+
+
+75.47
+
+
+
+23.04
+
+
+
+0.786
+
+
+
+0.0918
+
+
+
+36.28
+
+
+
++Diff.SFT
+
+
+21.46
+
+
+
+0.735
+
+
+
+0.0980
+
+
+
+74.01
+
+
+
+23.28
+
+
+
+0.792
+
+
+
+0.0893
+
+
+
+34.57
+
+
+
++Our RL
+
+
+22.03
+
+
+
+0.746
+
+
+
+0.0939
+
+
+
+71.12
+
+
+
+23.90
+
+
+
+0.798
+
+
+
+0.0841
+
+
+
+33.05
+
+
+
+TSD-SR [9]
+
+
+21.24
+
+
+
+0.737
+
+
+
+0.1026
+
+
+
+77.83
+
+
+
+23.15
+
+
+
+0.769
+
+
+
+0.0954
+
+
+
+38.42
+
+
+
++Diff.SFT
+
+
+21.82
+
+
+
+0.741
+
+
+
+0.1004
+
+
+
+76.09
+
+
+
+23.46
+
+
+
+0.770
+
+
+
+0.0928
+
+
+
+36.73
+
+
+
++Our RL
+
+
+22.46
+
+
+
+0.748
+
+
+
+0.0971
+
+
+
+73.60
+
+
+
+24.07
+
+
+
+0.775
+
+
+
+0.0890
+
+
+
+34.84
+
+
+
+RAP [38]
+
+
+21.79
+
+
+
+0.741
+
+
+
+0.1042
+
+
+
+79.55
+
+
+
+23.48
+
+
+
+0.753
+
+
+
+0.0972
+
+
+
+39.50
+
+
+
++Diff.SFT
+
+
+21.94
+
+
+
+0.746
+
+
+
+0.1015
+
+
+
+77.93
+
+
+
+23.87
+
+
+
+0.759
+
+
+
+0.0941
+
+
+
+37.82
+
+
+
++Our RL
+
+
+22.50
+
+
+
+0.752
+
+
+
+0.0968
+
+
+
+75.14
+
+
+
+24.53
+
+
+
+0.764
+
+
+
+0.0886
+
+
+
+35.17
+
+
+
+FaithDiff [8]
+
+
+22.05
+
+
+
+0.749
+
+
+
+0.0934
+
+
+
+74.07
+
+
+
+23.92
+
+
+
+0.771
+
+
+
+0.0883
+
+
+
+35.61
+
+
+
++Diff.SFT
+
+
+22.37
+
+
+
+0.755
+
+
+
+0.0902
+
+
+
+73.19
+
+
+
+24.16
+
+
+
+0.778
+
+
+
+0.0861
+
+
+
+34.23
+
+
+
++Our RL
+
+
+23.12
+
+
+
+0.763
+
+
+
+0.0871
+
+
+
+71.68
+
+
+
+24.83
+
+
+
+0.785
+
+
+
+0.0829
+
+
+
+32.08
+
+
+
+Pixel [33]
+
+
+21.08
+
+
+
+0.724
+
+
+
+0.0987
+
+
+
+78.46
+
+
+
+23.36
+
+
+
+0.750
+
+
+
+0.0975
+
+
+
+40.24
+
+
+
++Diff.SFT
+
+
+21.49
+
+
+
+0.728
+
+
+
+0.0956
+
+
+
+77.04
+
+
+
+23.67
+
+
+
+0.755
+
+
+
+0.0950
+
+
+
+38.43
+
+
+
++Our RL
+
+
+22.17
+
+
+
+0.740
+
+
+
+0.0905
+
+
+
+72.19
+
+
+
+24.21
+
+
+
+0.762
+
+
+
+0.0893
+
+
+
+36.59
+
+
+
+
+
+
+Table 2: The quantitative comparison between current SOTA methods and their versions with our strategy on SID and SMID. “+Diff.SFT” means using the selected hard samples for further supervised finetuning on the pretrained model. “+RL” denotes applying our RL strategy.
+
+
+
+
+
+
+SID
+SMID
+
+
+Methods
+
+
+PSNR↑\uparrow
+
+
+
+SSIM↑\uparrow
+
+
+
+LPIPS↓\downarrow
+
+
+
+FID↓\downarrow
+
+
+
+PSNR↑\uparrow
+
+
+
+SSIM↑\uparrow
+
+
+
+LPIPS↓\downarrow
+
+
+
+FID↓\downarrow
+
+
+
+
+
+DiffBIR
+
+
+17.85
+
+
+
+0.604
+
+
+
+0.2178
+
+
+
+90.62
+
+
+
+22.47
+
+
+
+0.763
+
+
+
+0.1836
+
+
+
+88.21
+
+
+
++Diff.SFT
+
+
+20.75
+
+
+
+0.619
+
+
+
+0.1882
+
+
+
+87.68
+
+
+
+23.81
+
+
+
+0.778
+
+
+
+0.1798
+
+
+
+83.09
+
+
+
++Our RL
+
+
+22.48
+
+
+
+0.634
+
+
+
+0.1733
+
+
+
+84.64
+
+
+
+24.56
+
+
+
+0.781
+
+
+
+0.1672
+
+
+
+80.47
+
+
+
+StableSR
+
+
+20.27
+
+
+
+0.620
+
+
+
+0.2074
+
+
+
+87.39
+
+
+
+24.08
+
+
+
+0.773
+
+
+
+0.1798
+
+
+
+85.75
+
+
+
++Diff.SFT
+
+
+21.38
+
+
+
+0.633
+
+
+
+0.1895
+
+
+
+85.76
+
+
+
+24.63
+
+
+
+0.780
+
+
+
+0.1727
+
+
+
+83.82
+
+
+
++Our RL
+
+
+22.04
+
+
+
+0.662
+
+
+
+0.1758
+
+
+
+83.87
+
+
+
+25.37
+
+
+
+0.790
+
+
+
+0.1601
+
+
+
+80.94
+
+
+
+PASD
+
+
+20.62
+
+
+
+0.674
+
+
+
+0.1958
+
+
+
+81.83
+
+
+
+24.78
+
+
+
+0.780
+
+
+
+0.1856
+
+
+
+83.14
+
+
+
++Diff.SFT
+
+
+20.90
+
+
+
+0.686
+
+
+
+0.1829
+
+
+
+78.96
+
+
+
+24.97
+
+
+
+0.786
+
+
+
+0.1809
+
+
+
+81.30
+
+
+
++Our RL
+
+
+21.91
+
+
+
+0.703
+
+
+
+0.1800
+
+
+
+76.75
+
+
+
+25.37
+
+
+
+0.792
+
+
+
+0.1778
+
+
+
+78.95
+
+
+
+
+
+
+Table 3: The comparison for image deraining results. 
+
+
+
+
+
+Method
+PSNR ↑{\color[rgb]{0,0,0}\uparrow}
+SSIM ↑{\color[rgb]{0,0,0}\uparrow}
+PSNR ↑{\color[rgb]{0,0,0}\uparrow}
+SSIM ↑{\color[rgb]{0,0,0}\uparrow}
+PSNR ↑{\color[rgb]{0,0,0}\uparrow}
+SSIM ↑{\color[rgb]{0,0,0}\uparrow}
+PSNR ↑{\color[rgb]{0,0,0}\uparrow}
+SSIM ↑{\color[rgb]{0,0,0}\uparrow}
+PSNR ↑{\color[rgb]{0,0,0}\uparrow}
+SSIM ↑{\color[rgb]{0,0,0}\uparrow}
+PSNR ↑{\color[rgb]{0,0,0}\uparrow}
+SSIM ↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+Test100
+Rain100H
+Rain100L
+Test2800
+Test1200
+Mean Value
+
+
+
+
+DiffBIR
+24.50
+0.707
+24.84
+0.702
+30.83
+0.765
+27.75
+0.734
+27.26
+0.721
+27.04
+0.726
+
+
+DiffBIR+Ours
+25.78
+0.739
+25.62
+0.724
+31.82
+0.781
+28.99
+0.750
+28.54
+0.738
+28.15
+0.746
+
+
+PASD
+25.30
+0.718
+25.59
+0.723
+31.17
+0.776
+28.79
+0.748
+28.54
+0.737
+27.88
+0.740
+
+
+PASD+Ours
+26.87
+0.740
+26.46
+0.745
+32.04
+0.792
+29.37
+0.763
+29.25
+0.750
+28.80
+0.758
+
+
+
+
+
+Table 4: Single-image motion deblurring results. 
+
+
+
+
+
+Method
+GoPro
+HIDE
+RealBlur-R
+RealBlur-J
+
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+
+
+DiffBIR
+
+
+27.99
+
+
+
+0.862
+
+
+
+26.88
+
+
+
+0.844
+
+
+
+31.87
+
+
+
+0.853
+
+
+
+24.53
+
+
+
+0.772
+
+
+
++Ours
+
+
+29.76
+
+
+
+0.887
+
+
+
+28.43
+
+
+
+0.862
+
+
+
+33.09
+
+
+
+0.872
+
+
+
+25.67
+
+
+
+0.790
+
+
+
+PASD
+
+
+28.67
+
+
+
+0.881
+
+
+
+27.41
+
+
+
+0.858
+
+
+
+32.64
+
+
+
+0.869
+
+
+
+25.36
+
+
+
+0.793
+
+
+
++Ours
+
+
+30.02
+
+
+
+0.893
+
+
+
+28.49
+
+
+
+0.870
+
+
+
+33.87
+
+
+
+0.876
+
+
+
+26.80
+
+
+
+0.802
+
+
+
+
+
+
+Table 5: Defocus deblurring comparisons on the DPDD testset (containing 37 indoor and 39 outdoor scenes). S: single-image defocus deblurring. D: dual-pixel defocus deblurring. I. S. and O. S. mean “Indoor Scenes” and “Outdoor Scenes”, respectively.
+
+
+
+
+
+
+Method
+I. S. (S)
+O. S. (S)
+I. S. (D)
+O. S. (D)
+
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+PSNR↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+SSIM↑{\color[rgb]{0,0,0}\uparrow}
+
+
+
+
+
+DiffBIR
+
+
+25.34
+
+
+
+0.808
+
+
+
+20.07
+
+
+
+0.663
+
+
+
+25.91
+
+
+
+0.835
+
+
+
+20.67
+
+
+
+0.684
+
+
+
++Ours
+
+
+26.28
+
+
+
+0.829
+
+
+
+21.62
+
+
+
+0.679
+
+
+
+27.20
+
+
+
+0.844
+
+
+
+21.05
+
+
+
+0.697
+
+
+
+PASD
+
+
+27.36
+
+
+
+0.844
+
+
+
+20.75
+
+
+
+0.702
+
+
+
+27.02
+
+
+
+0.863
+
+
+
+21.90
+
+
+
+0.708
+
+
+
++Ours
+
+
+27.97
+
+
+
+0.866
+
+
+
+21.73
+
+
+
+0.721
+
+
+
+27.74
+
+
+
+0.872
+
+
+
+22.43
+
+
+
+0.720
+
+
+
+
+
+
+
+
+
+LOL-real
+
+
+DiffBIR
+
+
++Ours
+
+
+GT
+
+
+LOL-syn.
+
+
+DiffBIR
+
+
++Ours
+
+
+GT
+
+
+SID
+
+
+StableSR
+
+
++Ours
+
+
+GT
+
+
+SMID
+
+
+PASD
+
+
++Ours
+
+
+GT
+
+
+Derain
+
+
+PASD
+
+
++Ours
+
+
+GT
+
+
+M.Deblur
+
+
+PASD
+
+
++Ours
+
+
+GT
+
+
+D.Deblur(S)
+
+
+PASD
+
+
++Ours
+
+
+GT
+
+
+D.Deblur(D)
+
+
+PASD
+
+
++Ours
+
+
+GT
+
+Figure 7: Visual comparisons on different datasets with various network structures. “LOL-syn.”: LOL-synthetic, “M.Deblur”: motion deblurring, “D.Deblur”: defocus deblurring.
+
+
+
+
+
+
+4 Experiments
+
+
+
+
+4.1 Datasets
+
+
+
+We conduct experiments on several representative image restoration tasks, including low-light image enhancement, deraining, motion and defocus deblurring.
+For low-light image enhancement, we evaluate our framework on LOL-real, LOL-synthetic [51], SID [5], and SMID [6].
+The experiments are conducted in the sRGB domain.
+For deraining, we use the Rain13K [56] dataset for training and evaluate on five benchmark datasets: Rain100H [50], Rain100L [50], Test100 [58], Test1200 [57], and Test2800 [11].
+For single-image motion deblurring, we train on the GoPro [24] dataset and evaluate on both synthetic (GoPro [24], HIDE [29]) and real-world datasets (RealBlur-R [27], RealBlur-J [27]).
+For defocus deblurring, we use the DPDD [1] dataset for training and evaluate on EBDB [15] and JNB [30].
+
+
+
+
+
+4.2 Implementation Details
+
+
+
+Traditionally, diffusion-based methods rely on a pre-trained restoration model to extract clean conditional inputs from degraded images. In our experiments, we adopt the SNR-aware network [46] as the pre-trained restoration model for the low-light image enhancement task. For other tasks, such as image deraining and deblurring, we employ Restormer [56] as the restoration backbone. Our baselines include several representative diffusion-based methods: StableSR [37], PASD [49], and DiffBIR [18]. In their original implementations, these methods typically use a text-to-image Stable Diffusion model as the pre-trained diffusion backbone.
+
+
+
+
+
+4.3 Comparisons
+
+
+
+To evaluate the effectiveness of our RL strategy in enhancing existing diffusion-based methods, we apply our RL approach to these methods and train them for a limited number of iterations—significantly fewer than those used in the SFT stage. We then observe the resulting performance changes.
+In addition to comparing the performance of these diffusion-based methods before and after applying RL, we also evaluate their results when trained for the same number of iterations using the SFT strategy. Unlike the standard SFT stage, this process focuses on fine-tuning the model specifically on difficult samples that exhibit large discrepancies from the ground truth. This is achieved through a weighting scheme defined in Eq. 9.
+This forms a meaningful baseline, as the only difference from our method is the absence of the RL process. Results obtained using our RL strategy are denoted as “+RL”, while those further fine-tuned using the difficulty-aware SFT are denoted as “+Diff.SFT”.
+
+
+
+As shown in Tables 1 and 2, the superiority of “+Diff.SFT” over the baseline highlights the importance of targeted alignment for hard samples. Moreover, the advantage of “+RL” over “+Diff.SFT” demonstrates that our dynamic RL approach, when combined with SFT, outperforms standalone SFT. This confirms the effectiveness of our RL strategy, which leverages IQA to discover new generation pathways for more effective distribution alignment.
+
+
+
+Moreover, experimental results on other tasks are presented in Tables 3, 4, and 5, where the advantages of using RL over the baseline are consistently demonstrated. Nontrivial improvements are observed across these tasks, confirming the effectiveness of our approach.
+Furthermore, visual comparisons in Fig. 7 illustrate the impact of RL in enhancing both the visual quality and perceptual fidelity.
+
+
+Table 6: The ablation study results. The experiments are conducted with DiffBIR and SNR-aware network as the pretrained diffusion and restoration models.
+
+
+
+
+
+
+LOL-real
+LOL-synthetic
+
+
+Methods
+
+
+PSNR↑\uparrow
+
+
+
+SSIM↑\uparrow
+
+
+
+LPIPS↓\downarrow
+
+
+
+FID↓\downarrow
+
+
+
+PSNR↑\uparrow
+
+
+
+SSIM↑\uparrow
+
+
+
+LPIPS↓\downarrow
+
+
+
+FID↓\downarrow
+
+
+
+Base
+
+
+16.89
+
+
+
+0.717
+
+
+
+0.1139
+
+
+
+88.61
+
+
+
+20.25
+
+
+
+0.752
+
+
+
+0.1004
+
+
+
+40.17
+
+
+
+Base +Diff.SFT
+
+
+17.35
+
+
+
+0.720
+
+
+
+0.0988
+
+
+
+80.66
+
+
+
+20.56
+
+
+
+0.750
+
+
+
+0.0953
+
+
+
+38.29
+
+
+
+with Rec.
+
+
+18.54
+
+
+
+0.728
+
+
+
+0.1186
+
+
+
+81.15
+
+
+
+20.88
+
+
+
+0.753
+
+
+
+0.0912
+
+
+
+38.49
+
+
+
+w/o wiw_{i}
+
+
+20.89
+
+
+
+0.727
+
+
+
+0.0944
+
+
+
+70.73
+
+
+
+20.96
+
+
+
+0.749
+
+
+
+0.0844
+
+
+
+37.22
+
+
+
+with xt−1x_{t-1}
+
+
+21.46
+
+
+
+0.739
+
+
+
+0.0910
+
+
+
+68.20
+
+
+
+20.83
+
+
+
+0.750
+
+
+
+0.0835
+
+
+
+37.64
+
+
+
+Reward x0x_{0}
+
+
+21.73
+
+
+
+0.724
+
+
+
+0.0906
+
+
+
+69.22
+
+
+
+20.72
+
+
+
+0.735
+
+
+
+0.0807
+
+
+
+38.28
+
+
+
+Norm. from track
+
+
+21.82
+
+
+
+0.740
+
+
+
+0.0895
+
+
+
+69.71
+
+
+
+20.97
+
+
+
+0.744
+
+
+
+0.0923
+
+
+
+38.70
+
+
+
+with Q-align
+
+
+22.04
+
+
+
+0.732
+
+
+
+0.0858
+
+
+
+66.87
+
+
+
+21.08
+
+
+
+0.751
+
+
+
+0.0816
+
+
+
+36.95
+
+
+
+with CLIP-IQA
+
+
+21.51
+
+
+
+0.725
+
+
+
+0.0923
+
+
+
+70.76
+
+
+
+20.95
+
+
+
+0.746
+
+
+
+0.0900
+
+
+
+37.01
+
+
+
+with Iter. RL
+
+
+23.37
+
+
+
+0.761
+
+
+
+0.0810
+
+
+
+61.94
+
+
+
+22.04
+
+
+
+0.762
+
+
+
+0.0695
+
+
+
+33.86
+
+
+
+Original
+
+
+22.11
+
+
+
+0.744
+
+
+
+0.0846
+
+
+
+64.58
+
+
+
+21.27
+
+
+
+0.755
+
+
+
+0.0711
+
+
+
+35.47
+
+
+
+
+
+
+
+
+
+4.4 Ablation Study
+
+
+
+In this section, we present several ablation studies to analyze the impact of our proposed different strategies. Here, we select the low-light image enhancement as the example.
+
+
+
+The comparison between using reconstruction error and IQA as the reward model.
+As mentioned above, using IQA as the reward model yields superior results compared to using reconstruction error. In this ablation setting, we report the exact results and refer to the reconstruction-based variant as “with Rec.”. As shown in Table 6, the results clearly support the superiority of IQA as reward.
+The visual comparison has been placed in Fig. 2.
+
+
+
+The effects of conducting RL with adaptive weights.
+One of the main contributions of this paper is the proposed method that assigns different weights to samples based on their difficulty. To evaluate its impact, we conduct an ablation study by removing this weighting mechanism, i.e., excluding wiw_{i} as defined Eq. 9. This setting is referred to as “w/o wiw_{i}”. The comparison between “w/o wiw_{i}” and “Original” in Table 6 supports the rationale behind our strategy: first applying RL for distribution-level alignment, followed by SFT for fine-grained alignment.
+
+
+
+The effects of conducting RL with denoised direction.
+As we have mentioned, better performance can be achieved by optimizing the policy modeling through the use of the more clean 𝒙^t−1\hat{\boldsymbol{x}}_{t-1} instead of 𝒙t−1\boldsymbol{x}_{t-1}.
+In this ablation study, we adopt 𝒙t−1\boldsymbol{x}_{t-1} for experiments instead, and refer to this configuration as “with 𝒙t−1\boldsymbol{x}_{t-1}”.
+As shown in Table 6, this variant yields inferior results compared to the original setting, validating the effectiveness of using 𝒙^t−1\hat{\boldsymbol{x}}_{t-1} instead of 𝒙t−1\boldsymbol{x}_{t-1} for policy modeling.
+
+
+
+The effects of conducting RL with rewards from multiple time steps.
+As we have mentioned, we utilize reward scores from all intermediate time steps to mitigate error accumulation over time.
+In this ablation setting, however, the reward is computed solely based on the final output 𝒙0\boldsymbol{x}_{0}, which we refer to as “Reward 𝒙0\boldsymbol{x}_{0}”.
+By comparing “Reward 𝒙0\boldsymbol{x}_{0}” with the “Original” setting in Table 6, we sho the advantage of leveraging rewards from multiple time steps rather than relying solely on the output of the final step.
+
+
+
+The effects of conducting RL with new normalization parameters.
+As described in Sec. 3.1, we normalize the reward by computing the mean and variance using both the historical reward trajectory for each input image and the reward values from the current batch. For ablation, we consider a variant where the normalization parameters are computed using only the reward history of each input image. This setting is referred to as “Norm. from track”. As shown in Table 6, our proposed design offers clear advantages over this traditional normalization approach.
+
+
+
+The effects of conducting RL with different IQA rewards.
+In addition to using DeQA-Score as the reward model, we also evaluate the performance of our RL algorithm with alternative IQA models, including the MLLM-based Q-align and the traditional CLIP-IQA model. These ablation settings are referred to as “with Q-align” and “with CLIP-IQA”, respectively. As shown in Table 6, although their performance is lower than that of the “Original” setting with DeQA-Score, they still outperform the baselines. This suggests that stronger VLM-based IQA models might offer better performance, likely due to their superior generalization capabilities.
+
+
+
+Using iterative RL by updating the reward model.
+In this section, we conduct experiments by labeling the quality scores of the outputs from the diffusion models after training for several epochs. We then fine-tune the IQA model and apply RL once again. This setting is referred to as “with Iter. RL”. As shown in Table 6, the iterative application of our method (with human in loop) leads to further improvements in performance.
+
+
+
+
+
+
+5 Conclusion
+
+
+
+In this paper, we investigate an effective RL strategy for pre-trained diffusion-based restoration frameworks. We find that IQA metrics serve as effective reward functions, offering an alternative optimization direction for aligning with the distribution of high-quality images (e.g., ground truths)—distinct from the reconstruction-based objectives used in SFT.
+To further enhance learning, we introduce difficulty-aware weighting, enabling RL to focus on hard samples—those that significantly differ from the ground truth.
+As the predictions increasingly align with the ground truth distribution, the optimization objective gradually shifts to incorporate SFT for fine-grained alignment.
+Our method is plug-and-play and can be seamlessly integrated with any pre-trained diffusion model, boosting performance across various restoration tasks.
+
+
+
+
+
+References
+
+
+      
+
+[1]
+
+Abdullah Abuolaim and Michael S Brown.
+
+
+Defocus deblurring using dual-pixel data.
+
+
+In ECCV, 2020.
+
+
+      
+
+[2]
+
+Theo Adrai, Guy Ohayon, Michael Elad, and Tomer Michaeli.
+
+
+Deep optimal transport: A practical algorithm for photo-realistic
+image restoration.
+
+
+Advances in Neural Information Processing Systems, 2023.
+
+
+      
+
+[3]
+
+Kevin Black, Michael Janner, Yilun Du, Ilya Kostrikov, and Sergey Levine.
+
+
+Training diffusion models with reinforcement learning.
+
+
+arXiv preprint arXiv:2305.13301, 2023.
+
+
+      
+
+[4]
+
+Yuanhao Cai, Hao Bian, Jing Lin, Haoqian Wang, Radu Timofte, and Yulun Zhang.
+
+
+Retinexformer: One-stage retinex-based transformer for low-light
+image enhancement.
+
+
+In ICCV, 2023.
+
+
+      
+
+[5]
+
+Chen Chen, Qifeng Chen, Jia Xu, and Vladlen Koltun.
+
+
+Learning to see in the dark.
+
+
+In CVPR, 2018.
+
+
+      
+
+[6]
+
+Chen Chen, Qifeng Chen, Minh N Do, and Vladlen Koltun.
+
+
+Seeing motion in the dark.
+
+
+In ICCV, 2019.
+
+
+      
+
+[7]
+
+Chaofeng Chen, Yang Sensen, Haoning Wu, Liang Liao, Zicheng Zhang, Annan Wang,
+Wenxiu Sun, Qiong Yan, and Weisi Lin.
+
+
+Q-Ground: Image quality grounding with large multi-modality models.
+
+
+In ACM MM, 2024.
+
+
+      
+
+[8]
+
+Junyang Chen, Jinshan Pan, and Jiangxin Dong.
+
+
+Faithdiff: Unleashing diffusion priors for faithful image
+super-resolution.
+
+
+In CVPR, 2025.
+
+
+      
+
+[9]
+
+Linwei Dong, Qingnan Fan, Yihong Guo, Zhonghao Wang, Qi Zhang, Jinwei Chen,
+Yawei Luo, and Changqing Zou.
+
+
+Tsd-sr: One-step diffusion with target score distillation for
+real-world image super-resolution.
+
+
+In CVPR, 2025.
+
+
+      
+
+[10]
+
+Ying Fan, Olivia Watkins, Yuqing Du, Hao Liu, Moonkyung Ryu, Craig Boutilier,
+Pieter Abbeel, Mohammad Ghavamzadeh, Kangwook Lee, and Kimin Lee.
+
+
+Dpok: Reinforcement learning for fine-tuning text-to-image diffusion
+models.
+
+
+NeurIPS, 2023.
+
+
+      
+
+[11]
+
+Xueyang Fu, Jiabin Huang, Delu Zeng, Yue Huang, Xinghao Ding, and John Paisley.
+
+
+Removing rain from single images via a deep detail network.
+
+
+In CVPR, 2017.
+
+
+      
+
+[12]
+
+Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Ruoyu Zhang, Runxin Xu,
+Qihao Zhu, Shirong Ma, Peiyi Wang, Xiao Bi, et al.
+
+
+Deepseek-r1: Incentivizing reasoning capability in llms via
+reinforcement learning.
+
+
+arXiv preprint arXiv:2501.12948, 2025.
+
+
+      
+
+[13]
+
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+
+
+Denoising diffusion probabilistic models.
+
+
+In NeurIPS, 2020.
+
+
+      
+
+[14]
+
+Sham Kakade and John Langford.
+
+
+Approximately optimal approximate reinforcement learning.
+
+
+In Proceedings of the nineteenth international conference on
+machine learning, pages 267–274, 2002.
+
+
+      
+
+[15]
+
+Ali Karaali and Claudio Rosito Jung.
+
+
+Edge-based defocus blur estimation with adaptive scale selection.
+
+
+TIP, 2017.
+
+
+      
+
+[16]
+
+Junjie Ke, Qifei Wang, Yilin Wang, Peyman Milanfar, and Feng Yang.
+
+
+MUSIQ: Multi-scale image quality transformer.
+
+
+In CVPR, 2021.
+
+
+      
+
+[17]
+
+Black Forest Labs.
+
+
+Flux.
+
+
+https://github.com/black-forest-labs/flux, 2024.
+
+
+      
+
+[18]
+
+Xinqi Lin, Jingwen He, Ziyan Chen, Zhaoyang Lyu, Bo Dai, Fanghua Yu, Yu Qiao,
+Wanli Ouyang, and Chao Dong.
+
+
+Diffbir: Toward blind image restoration with generative diffusion
+prior.
+
+
+In ECCV, 2024.
+
+
+      
+
+[19]
+
+Jie Liu, Gongye Liu, Jiajun Liang, Yangguang Li, Jiaheng Liu, Xintao Wang,
+Pengfei Wan, Di Zhang, and Wanli Ouyang.
+
+
+Flow-grpo: Training flow matching models via online rl.
+
+
+Advances in Neural Information Processing Systems, 2025.
+
+
+      
+
+[20]
+
+Kai Liu, Ziqing Zhang, Wenbo Li, Renjing Pei, Fenglong Song, Xiaohong Liu,
+Linghe Kong, and Yulun Zhang.
+
+
+Dog-IQA: Standard-guided zero-shot mllm for mix-grained image
+quality assessment.
+
+
+arXiv preprint arXiv:2410.02505, 2024.
+
+
+      
+
+[21]
+
+Ziwei Luo, Fredrik K Gustafsson, Zheng Zhao, Jens Sjölund, and Thomas B
+Schön.
+
+
+Photo-realistic image restoration in the wild with controlled
+vision-language models.
+
+
+In CVPR, 2024.
+
+
+      
+
+[22]
+
+Zichen Miao, Jiang Wang, Ze Wang, Zhengyuan Yang, Lijuan Wang, Qiang Qiu, and
+Zicheng Liu.
+
+
+Training diffusion models towards diverse image generation with
+reinforcement learning.
+
+
+In CVPR, 2024.
+
+
+      
+
+[23]
+
+Anish Mittal, Rajiv Soundararajan, and Alan C Bovik.
+
+
+Making a “completely blind” image quality analyzer.
+
+
+IEEE Sign. Process. Letters, 2012.
+
+
+      
+
+[24]
+
+Seungjun Nah, Tae Hyun Kim, and Kyoung Mu Lee.
+
+
+Deep multi-scale convolutional neural network for dynamic scene
+deblurring.
+
+
+In CVPR, 2017.
+
+
+      
+
+[25]
+
+Chenglu Pan, Xiaogang Xu, Ganggui Ding, Yunke Zhang, Wenbo Li, Jiarong Xu, and
+Qingbiao Wu.
+
+
+Boosting diffusion-based text image super-resolution model towards
+generalized real-world scenarios.
+
+
+arXiv preprint arXiv:2503.07232, 2025.
+
+
+      
+
+[26]
+
+Yunpeng Qu, Kun Yuan, Kai Zhao, Qizhi Xie, Jinhua Hao, Ming Sun, and Chao Zhou.
+
+
+Xpsr: Cross-modal priors for diffusion-based image super-resolution.
+
+
+In ECCV, 2024.
+
+
+      
+
+[27]
+
+Jaesung Rim, Haeyun Lee, Jucheol Won, and Sunghyun Cho.
+
+
+Real-world blur dataset for learning and benchmarking deblurring
+algorithms.
+
+
+In ECCV, 2020.
+
+
+      
+
+[28]
+
+Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn
+Ommer.
+
+
+High-resolution image synthesis with latent diffusion models.
+
+
+In CVPR, 2022.
+
+
+      
+
+[29]
+
+Ziyi Shen, Wenguan Wang, Xiankai Lu, Jianbing Shen, Haibin Ling, Tingfa Xu, and
+Ling Shao.
+
+
+Human-aware motion deblurring.
+
+
+In ICCV, 2019.
+
+
+      
+
+[30]
+
+Jianping Shi, Li Xu, and Jiaya Jia.
+
+
+Just noticeable defocus blur detection and estimation.
+
+
+In CVPR, 2015.
+
+
+      
+
+[31]
+
+Jascha Sohl-Dickstein, Eric A Weiss, Niru Maheswaranathan, and Surya Ganguli.
+
+
+Deep unsupervised learning using nonequilibrium thermodynamics.
+
+
+Journal of Statistical Mechanics: Theory and Experiment, 2015.
+
+
+      
+
+[32]
+
+Haoze Sun, Wenbo Li, Jianzhuang Liu, Haoyu Chen, Renjing Pei, Xueyi Zou,
+Youliang Yan, and Yujiu Yang.
+
+
+Coser: Bridging image and language for cognitive super-resolution.
+
+
+In CVPR, 2024.
+
+
+      
+
+[33]
+
+Lingchen Sun, Rongyuan Wu, Zhiyuan Ma, Shuaizheng Liu, Qiaosi Yi, and Lei
+Zhang.
+
+
+Pixel-level and semantic-level adjustable super-resolution: A
+dual-lora approach.
+
+
+In CVPR, 2025.
+
+
+      
+
+[34]
+
+Richard S Sutton, David McAllester, Satinder Singh, and Yishay Mansour.
+
+
+Policy gradient methods for reinforcement learning with function
+approximation.
+
+
+In NeurIPS, 1999.
+
+
+      
+
+[35]
+
+Xiaole Tang, Xin Hu, Xiang Gu, and Jian Sun.
+
+
+Residual-conditioned optimal transport: towards structure-preserving
+unpaired and paired image restoration.
+
+
+In International Conference on Machine Learning, 2024.
+
+
+      
+
+[36]
+
+Cédric Villani et al.
+
+
+Optimal transport: old and new.
+
+
+2008.
+
+
+      
+
+[37]
+
+Jianyi Wang, Zongsheng Yue, Shangchen Zhou, Kelvin CK Chan, and Chen Change
+Loy.
+
+
+Exploiting diffusion prior for real-world image super-resolution.
+
+
+IJCV, 2024.
+
+
+      
+
+[38]
+
+Jiangang Wang, Qingnan Fan, Jinwei Chen, Hong Gu, Feng Huang, and Wenqi Ren.
+
+
+Rap-sr: Restoration prior enhancement in diffusion models for
+realistic image super-resolution.
+
+
+In AAAI, 2025.
+
+
+      
+
+[39]
+
+Ruixing Wang, Xiaogang Xu, Chi-Wing Fu, Jiangbo Lu, Bei Yu, and Jiaya Jia.
+
+
+Seeing dynamic scene in the dark: A high-quality video dataset with
+mechatronic alignment.
+
+
+In ICCV, 2021.
+
+
+      
+
+[40]
+
+Zhou Wang, Alan C Bovik, Hamid R Sheikh, and Eero P Simoncelli.
+
+
+Image quality assessment: from error visibility to structural
+similarity.
+
+
+IEEE TIP, 2004.
+
+
+      
+
+[41]
+
+Haoning Wu, Zicheng Zhang, Erli Zhang, Chaofeng Chen, Liang Liao, Annan Wang,
+Chunyi Li, Wenxiu Sun, Qiong Yan, Guangtao Zhai, et al.
+
+
+Q-Bench: A benchmark for general-purpose foundation models on
+low-level vision.
+
+
+In ICLR, 2024a.
+
+
+      
+
+[42]
+
+Haoning Wu, Zicheng Zhang, Weixia Zhang, Chaofeng Chen, Liang Liao, Chunyi Li,
+Yixuan Gao, Annan Wang, Erli Zhang, Wenxiu Sun, et al.
+
+
+Q-Align: Teaching LMMs for visual scoring via discrete
+text-defined levels.
+
+
+In ICML, 2024b.
+
+
+      
+
+[43]
+
+Haoning Wu, Hanwei Zhu, Zicheng Zhang, Erli Zhang, Chaofeng Chen, Liang Liao,
+Chunyi Li, Annan Wang, Wenxiu Sun, Qiong Yan, et al.
+
+
+Towards open-ended visual quality comparison.
+
+
+In ECCV, 2024c.
+
+
+      
+
+[44]
+
+Rongyuan Wu, Lingchen Sun, Zhiyuan Ma, and Lei Zhang.
+
+
+One-step effective diffusion network for real-world image
+super-resolution.
+
+
+In NeurIPS, 2024d.
+
+
+      
+
+[45]
+
+Tianhe Wu, Kede Ma, Jie Liang, Yujiu Yang, and Lei Zhang.
+
+
+A comprehensive study of multimodal large language models for image
+quality assessment.
+
+
+In ECCV, 2024e.
+
+
+      
+
+[46]
+
+Xiaogang Xu, Ruixing Wang, Chi-Wing Fu, and Jiaya Jia.
+
+
+Snr-aware low-light image enhancement.
+
+
+In CVPR, 2022.
+
+
+      
+
+[47]
+
+Xiaogang Xu, Ruixing Wang, Chi-Wing Fu, and Jiaya Jia.
+
+
+Deep parametric 3d filters for joint video denoising and illumination
+enhancement in video super resolution.
+
+
+In AAAI, 2023a.
+
+
+      
+
+[48]
+
+Xiaogang Xu, Ruixing Wang, and Jiangbo Lu.
+
+
+Low-light image enhancement via structure modeling and guidance.
+
+
+In CVPR, 2023b.
+
+
+      
+
+[49]
+
+Tao Yang, Rongyuan Wu, Peiran Ren, Xuansong Xie, and Lei Zhang.
+
+
+Pixel-aware stable diffusion for realistic image super-resolution and
+personalized stylization.
+
+
+In ECCV, 2024.
+
+
+      
+
+[50]
+
+Wenhan Yang, Robby T Tan, Jiashi Feng, Jiaying Liu, Zongming Guo, and Shuicheng
+Yan.
+
+
+Deep joint rain detection and removal from a single image.
+
+
+In CVPR, 2017.
+
+
+      
+
+[51]
+
+Wenhan Yang, Wenjing Wang, Haofeng Huang, Shiqi Wang, and Jiaying Liu.
+
+
+Sparse gradient regularized deep Retinex network for robust
+low-light image enhancement.
+
+
+TIP, 2021.
+
+
+      
+
+[52]
+
+Zhiyuan You, Jinjin Gu, Zheyuan Li, Xin Cai, Kaiwen Zhu, Chao Dong, and Tianfan
+Xue.
+
+
+Descriptive image quality assessment in the wild.
+
+
+arXiv preprint arXiv:2405.18842, 2024a.
+
+
+      
+
+[53]
+
+Zhiyuan You, Zheyuan Li, Jinjin Gu, Zhenfei Yin, Tianfan Xue, and Chao Dong.
+
+
+Depicting beyond scores: Advancing image quality assessment through
+multi-modal language models.
+
+
+In ECCV, 2024b.
+
+
+      
+
+[54]
+
+Zhiyuan You, Xin Cai, Jinjin Gu, Tianfan Xue, and Chao Dong.
+
+
+Teaching large language models to regress accurate image quality
+scores using score distribution.
+
+
+arXiv preprint arXiv:2501.11561, 2025.
+
+
+      
+
+[55]
+
+Fanghua Yu, Jinjin Gu, Zheyuan Li, Jinfan Hu, Xiangtao Kong, Xintao Wang,
+Jingwen He, Yu Qiao, and Chao Dong.
+
+
+Scaling up to excellence: Practicing model scaling for
+photo-realistic image restoration in the wild.
+
+
+In CVPR, 2024.
+
+
+      
+
+[56]
+
+Syed Waqas Zamir, Aditya Arora, Salman Khan, Munawar Hayat, Fahad Shahbaz Khan,
+and Ming-Hsuan Yang.
+
+
+Restormer: Efficient transformer for high-resolution image
+restoration.
+
+
+In CVPR, 2022.
+
+
+      
+
+[57]
+
+He Zhang and Vishal M Patel.
+
+
+Density-aware single image de-raining using a multi-stream dense
+network.
+
+
+In CVPR, 2018.
+
+
+      
+
+[58]
+
+He Zhang, Vishwanath Sindagi, and Vishal M Patel.
+
+
+Image de-raining using a conditional generative adversarial network.
+
+
+TCSVT, 2019.
+
+
+      
+
+[59]
+
+Lvmin Zhang, Anyi Rao, and Maneesh Agrawala.
+
+
+Adding conditional control to text-to-image diffusion models.
+
+
+In ICCV, 2023.
+
+
+      
+
+[60]
+
+Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shechtman, and Oliver Wang.
+
+
+The unreasonable effectiveness of deep features as a perceptual
+metric.
+
+
+In CVPR, 2018.
+
+
+      
+
+[61]
+
+Yinan Zhang, Eric Tzeng, Yilun Du, and Dmitry Kislyuk.
+
+
+Large-scale reinforcement learning for diffusion models.
+
+
+In ECCV, 2024a.
+
+
+      
+
+[62]
+
+Yuzhe Zhang, Jiawei Zhang, Hao Li, Zhouxia Wang, Luwei Hou, Dongqing Zou, and
+Liheng Bian.
+
+
+Diffusion-based blind text image super-resolution.
+
+
+In CVPR, 2024b.
+
+
+      
+
+[63]
+
+Zicheng Zhang, Haoning Wu, Erli Zhang, Guangtao Zhai, and Weisi Lin.
+
+
+A benchmark for multi-modal foundation models on low-level vision:
+from single images to pairs.
+
+
+IEEE TPAMI, 2024c.
+
+
+      
+
+[64]
+
+Zicheng Zhang, Yingjie Zhou, Chunyi Li, Baixuan Zhao, Xiaohong Liu, and
+Guangtao Zhai.
+
+
+Quality assessment in the era of large models: A survey.
+
+
+arXiv preprint arXiv:2409.00031, 2024d.
+
+
+      
+
+[65]
+
+Hanwei Zhu, Haoning Wu, Yixuan Li, Zicheng Zhang, Baoliang Chen, Lingyu Zhu,
+Yuming Fang, Guangtao Zhai, Weisi Lin, and Shiqi Wang.
+
+
+Adaptive image quality assessment via teaching large multimodal model
+to compare.
+
+
+arXiv preprint arXiv:2405.19298, 2024.
+
+
+    
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

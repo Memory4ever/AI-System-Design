@@ -1,0 +1,645 @@
+Gated KalmaNet: A Fading Memory Layer Through Test-Time Ridge Regression Skip to main content Report GitHub Issue × Title:
+Content selection saved. Describe the issue below:
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+Abstract
+1 Introduction
+2 Prior Work and Preliminaries
+3 A Linear SSM Inspired by the Kalman Filter
+3.1 Motivation from Kalman Filter
+3.2 Hurdles Towards Scalable Kalman Filter SSMs
+4 Gated KalmaNet (GKA)
+4.1 CH with Adaptive Regularization & Weighting
+4.2 Chunk-wise Implementation
+4.2.1 Forward Pass
+4.2.2 Backward Pass
+4.2.3 Comparison to Other Iterative Solvers
+4.3 Architectural Consideration
+5 Experiments
+5.1 GKA on Synthetic Associative Recall Tasks
+5.2 Training Throughput of GKA
+5.3 GKA on Language Modeling
+5.3.1 Short-context Tasks
+5.3.2 Long-context Tasks
+6 Kalman Filter for Optimally Modelling Fading Memory
+6.1 A Dynamical System for Fading Memory
+6.2 Kalman Filter for Optimal Inference
+6.3 Gated KalmaNet: A Steady-State Dynamical System for Large-Scale Training
+6.4 Connection with Existing SSM Layers
+7 Discussions and Limitations
+References
+A Related Work
+A.1 Linear Attention
+A.2 Hybrid State Space Attention Models
+B Forward and Backward Passes of Chebyshev Iteration (Details)
+B.1 Forward Pass
+B.2 Backward Pass
+B.2.1 Computing d ​ L d ​ q t and d ​ L d ​ k t .
+C Proof of
+C.1 The Exact Backward Pass for d ​ q and d ​ H
+D Experimental Setup
+E How Does The Performance GKA Scale with Compute?
+F Ablations
+F.1 Does Adaptive Regularization Help?
+F.2 Does Adaptive Weighting Help?
+F.3 Does α -connection Improve Training of GKA?
+G Effects of Different Regularization Strengths
+H Latent Sketching for Approximate Solutions
+I Hybrid Gated KalmaNet
+License: arXiv.org perpetual non-exclusive license arXiv:2511.21016v1 [cs.LG] 26 Nov 2025
+Gated KalmaNet: A Fading Memory Layer Through Test-Time Ridge Regression
+Liangzu Peng † † thanks: Work done during an internship at AWS Agentic AI. Email: lpenn@seas.upenn.edu Aditya Chattopadhyay † † thanks: Correspondence to achatto@amazon.com Email: achatto@amazon.com Luca Zancato Email: zancato@amazon.com Elvis Nunez Email: elvisnun@amazon.com Wei Xia Email: wxia@amazon.com Stefano Soatto Email: soattos@amazon.com University of Pennsylvania AWS Agentic AI Abstract
+As efficient alternatives to softmax Attention, linear state-space models (SSMs) achieve constant memory and linear compute, but maintain only a lossy, fading summary of the past, often leading to inferior performance in recall oriented tasks.
+We propose Gated KalmaNet (GKA), a layer that reduces this gap by accounting for the full past when predicting the next token, while maintaining SSM-style efficiency. GKA achieves this by solving an online ridge regression problem at test time, with constant memory and linear compute cost in the sequence length.
+Drawing inspiration from the Kalman Filter, we iteratively solve the online ridge regression problem. However, a critical insight is that standard Kalman filter equations are numerically unstable in low-precision environments (like bfloat16) and difficult to parallelize in modern hardware.
+We address both challenges through two key innovations: (1) an adaptive regularization strategy with input-dependent gating that controls the condition number of the ridge regression, ensuring numerical stability while balancing memory retention. And (2) the use of Chebyshev Iteration instead of other conventional iterative solvers, which we demonstrate to be more stable in low-precision settings.
+To further improve scalability, we develop a hardware-aware chunk-wise implementation of Chebyshev Iteration along with custom kernels for backpropagating through our adaptive regularization and gating mechanisms. Empirically, GKA shows strong language understanding capabilites on short-context tasks outperforming existing SSM layers (like Mamba2, GLA and Gated DeltaNet).
+On long-context, GKA excels at real-world RAG and LongQA tasks up to 128k tokens, achieving more than 10 % relative improvement over other fading memory baselines.
+1 Introduction
+Large Language Models (LLMs) powered by (softmax) Attention mechanisms [ 57 ] have revolutionized sequence modeling through their ability to form rich associations within their context window. However, a fundamental challenge that LLMs face is that their time complexity scales quadratically and storage grows linearly with their input length.
+Recent years have seen intense efforts to develop Attention alternatives. Among them, memory layers based on linear State-Space models (SSMs) have grown popular for their linear-time computation and constant storage cost in the sequence length [ 9 , 65 ] . These SSMs find inspirations from classic techniques in adaptive signal processing, and integrating them into modern SSMs leads to principled layer design and enhanced performance [ 34 , 67 , 71 ] . However, pure SSM models still underperform Attention in many settings, especially on long-context tasks. This gap is a consequence of their different memory mechanisms: SSMs have a fading fixed dimensional lossy state of the past, while Attention has an eidetic ever increasing KV-cache state [ 71 ] .
+To bridge this gap, we aim at designing a memory layer that enjoys the efficiency of linear SSMs while performing computation conditioned on the exact past. Towards this goal, we first draw insights from the Kalman filter (KF) [ 28 ] . In signal processing terms, KF computes the most recent state conditioned on all data seen thus far, and, under mild assumptions, KF is optimal in the Maximum A-Posteriori (MAP) sense. In the LLM context, we use KF to update the state of an SSM layer and predict its output based on all past inputs. However, integrating KF into such a layer is non-trivial and faces two challenges:
+•
+Parallelizable Training. KF is an online algorithm and needs to be parallelized to fully utilize modern hardware that is highly optimized for large-scale LLM training.
+•
+Numerical Stability. KF involves matrix inversion, which can be numerically unstable in low precision arithmetic.
+In this work, we propose Gated KalmaNet (GKA), a memory layer that incorporates KF into its design and is both numerically stable and trainable on highly parallelizable hardware.
+We start by observing that the KF recursion solves a test-time ridge regression problem. Then, to solve such a regularized problem stably, we make the following choices:
+•
+At the modeling level, we adaptively choose the regularization strength of our test-time objective function based on the Frobenius norm of the regularized data covariance. With this choice we can easily upper bound the condition number of the optimization problem.
+•
+At the algorithmic level, we note that exact solvers (e.g., torch.linalg.solve ) are hard to parallelize (in a chunk-wise manner), so we resort to the classic Chebyshev Iteration (CH), which we show has high numerical accuracy and fast convergence compared with alternatives such as (accelerated) gradient descent and conjugate gradient.
+To make GKA scalable and efficient, we implement CH with adaptive regularization in Triton in a hardware-aware, chunk-wise manner. Our technical novelty here includes deriving a chunk-wise implementation that back-propagates through the Frobenius norm, for which the difficulty is the presence of a nested recurrence.
+Furthermore, we combine CH with a gating mechanism that decides the regression residual weights in an input-aware and time-varying fashion, enhancing the contribution of recent inputs and smoothly fading out distant contexts. Overall, to the best of our knowledge, this is a first adoption of the CH method for training sequence modeling layers in LLMs stably at scale.
+Finally, we demonstrate the efficacy of GKA on numerous LLM benchmarks. For example, on synthetic recall tasks (MQAR) [ 1 ] , our method achieves the highest recall accuracy among other state-of-the-art linear SSMs including Mamba2 [ 9 ] and (Gated) DeltaNet [ 67 , 64 ] . Also, GKA outperforms existing SSMs on several (short-context tasks from LM-Harness [ 15 ] ) and long-context tasks (from RULER [ 25 ] and HELMET [ 68 ] ). Specifically, GKA improves upon SSM baselines by at least 10% on real-world long-context tasks like Retrieval-Augmented Generation and Long Question-Answering tasks up to 128k tokens.
+2 Prior Work and Preliminaries
+In this section we briefly review prior work and preliminaries that will set the stage for motivating our choice of designing an SSM layer based on the Kalman Filter. For a more detailed exposition of related work refer Appendix A .
+(Softmax) Attention. At each time t , Attention [ 57 ] linearly projects the t -th input token to obtain three vectors, named query q t , key k t , value v t respectively. Then, it outputs a vector y t ∈ ℝ D as a convex combination of all values seen so far, with coefficients c 1 , … , c t given by inner products of the current query q t with all seen keys and a softmax mapping:
+y t = ∑ i = 1 t c i ​ v i , c i := exp ⁡ ( k i ⊤ ​ q t D ) ∑ i = 1 t exp ⁡ ( k i ⊤ ​ q t D ) . (Attn)
+From an optimization perspective, Eq. Attn can be viewed as solving the following regression objective 1 1 1 Concretely, for keys and queries of unit norm, Attention is precisely the Nadaraya-Watson estimator [ 39 , 62 ] with the Gaussian kernel to approximate the conditional expectation of the value given a query; cf. [ 4 , 58 ] . ,
+y t = argmin v ∑ i = 1 t exp ⁡ ( k i ⊤ ​ q t D ) ⋅ ‖ v − v i ‖ 2 2 . (1)
+The success of Eq. Attn is often attributed to its ability to perform verbatim retrieval of relevant context from the entire past. Here, the past refers to the entire key-value pairs observed thus far, also known as the KV-cache , which grows linearly with time t . Moreover, the computation is also linear at each time t , and doing so for all t results in a quadratic time complexity. This high computation and storage cost of Attention makes its use prohibitive in long context scenarios.
+Linear State-Space Models (SSMs). The high computation cost of Eq. Attn has motivated a flurry of work developing new LLM layers, like SSMs, with linear rather than quadratic cost.
+Most SSMs maintain a state matrix S t ∈ ℝ D × D and update it at each time step via a linear recursion of the form
+S t = γ t ⋅ S t − 1 + β t ⋅ v t ​ k t ⊤ , y t = S t ​ q t , (Linear-SSM)
+where γ t , β t are typically in [ 0 , 1 ] .
+Unlike the verbatim lookup of Eq. Attn , here Eq. Linear-SSM essentially compresses the entire KV-cache into a fixed-dimensional representation S t . Subsequent computation of the output y t relies on S t and no longer on the exact past. This results in a constant cost of storage and computation at every timestep.
+In many linear SSMs (e.g., RetNet [ 54 ] , Mamba2 [ 9 ] ), the use of γ t and β t is often heuristic and finds inspirations from nonlinear recurrent neural networks [ 23 ] ; in that light, γ t and β t are called forgetting and input gates, respectively. This basic form of Eq. Linear-SSM has been generalized by replacing γ t with a diagonal matrix (GLA [ 65 ] , RWKV-6 [ 44 ] , Longhorn [ 34 ] ) or low-rank-plus-identity matrix (Gated DeltaNet [ 51 , 67 , 64 ] , DeltaProduct [ 53 ] , RWKV-7 [ 45 ] ).
+Similarly to that of Eq. Attn the case with low-rank-plus-identity matrices can often be justified from an optimization perspective. For example, Gated DeltaNet [ 51 , 67 ] updates the state via ( I is the D × D identity matrix)
+S t = γ t ⋅ S t − 1 ​ ( I − β t ​ k t ​ k t ⊤ ) + β t ⋅ v t ​ k t ⊤ , (GDN)
+which can be viewed as applying one gradient descent step with stepsize β t and initialization γ t ​ S t − 1 to the objective
+min S ⁡ ‖ S ​ k t − v t ‖ 2 2 . (2)
+The objectives of Eq. GDN Eq. 2 and Eq. Attn Eq. 1 are prime examples that expose a general distinction between linear SSMs and Eq. Attn : The former updates its state based on a regression objective that considers only the previous lossy state and the current time step, whereas the latter uses the entire, exact KV-cache to solve its regression objective Eq. 1 .
+We hypothesize this myopic view of SSM objectives results in their lower performance and limited long-context abilities. We then ask: What is an objective or, equivalently, a recursion that considers the entire past as Eq. Attn while still being solvable in linear time as in Eq. Linear-SSM ?
+3 A Linear SSM Inspired by the Kalman Filter
+In Section 3.1 we show how the Kalman Filter (KF) gives insights into a new linear SSM layer that takes all past time instants into account. In Section 3.2 we explain the numerical and efficiency challenges of building such a layer.
+3.1 Motivation from Kalman Filter
+KF is an established online approach that takes the exact past into account to optimally solve a weighted ridge regression objective (e.g., see [ 47 , Proposition 2 & Lemma 3] ). In our context, this means that the optimal state
+S t = argmin S ∈ ℝ D × D λ ⋅ ‖ S ‖ F 2 + ∑ i = 1 t η i ⋅ ‖ S ​ k i − v i ‖ 2 2 (3)
+can be computed by the KF recursion
+S t = S t − 1 − ( S t − 1 ​ k t − v t ) ​ k t ⊤ ​ Φ t − 1 1 / η t + k t ⊤ ​ Φ t − 1 ​ k t , (KF)
+where η t is the weight for the t -th key-value pair, and Φ t − 1 is the Hessian inverse of Eq. 3 at time t − 1 ( Φ t − 1 itself can be continually updated via the Woodbury matrix identity ). It is now clear that objective Eq. 3 takes the entire KV-cache into account, similarly to Eq. Attn . It is also clear that Eq. KF is an efficient update scheme similarly to Eq. Linear-SSM ; indeed, Eq. KF is also a low-rank-plus-identity form (cf. Eq. GDN ).
+A key difference from Eq. Linear-SSM is that Eq. KF leverages second-order information from Φ t − 1 to solve Eq. 3 optimally, whereas Eq. Linear-SSM relies on instantaneous objectives akin to Eq. 2 (cf. [ 67 , Table 2] ). It is in this sense that we say Eq. KF is more expressive than other Eq. Linear-SSM or Eq. GDN . We now detail the differences in the objectives of Eq. KF and Eq. Attn :
+•
+Eq. KF computes a parametric linear estimator that enables a constant-sized memory, while Eq. 1 computes a non-parametric point estimate that entails storing the full cache.
+•
+In Eq. 1 , the weights of the same residual vary over time as the queries differ at each time, while in Eq. 3 i -th weight η i is constant once observed at time i . The former results in quadratically many weights—thus a quadratic time complexity—and the latter linearly many.
+•
+In Eq. 3 , the regularizer λ ⋅ ‖ S ‖ F 2 prevents overfitting our state to key-value pairs, as only a finite amount of “information" can be stored in a constant-sized memory beyond which will result in “fuzzy" recall. In this light, λ can be thought of as controlling the memorization “capacity" of the state.
+3.2 Hurdles Towards Scalable Kalman Filter SSMs
+Despite its optimality and (sequential) computational efficiency
+the Eq. KF recursion lacks a hardware-aware implementation that leverages parallelism in modern Tensors Cores. Moreover, for long sequences it can lose numerical precision due to division (and more significantly due to how the Hessian inverse Φ t is updated). The final hurdle is conceptual: Fixing weights η i and regularization λ over time as in Eq. 3 might make a layer less expressive.
+We are aware of the use of Eq. KF or Eq. 3 in neural network training three decades ago [ 52 ] or in deep continual learning recently [ 72 , 36 , 46 ] . We are also aware of the recent mentioning of Eq. 3 or efforts towards solving it, which go by the name test-time optimization [ 61 , 59 ] . However, to the best of our knowledge, none of the prior work has fully addressed the above hurdles that need to be solved to design an
+SSM layer that is trainable in parallel, numerical well-behaved, and sufficiently expressive.
+In particular, both [ 59 ] and [ 61 ] have overlooked a basic numerical concern: The worst-case numerical error in solving Eq. 3 can be ϵ ⋅ κ [ 19 ] , where κ is the condition number of the Hessian in Eq. 3 and ϵ the machine precision; since ϵ ≈ 0.007 (bf16), Eq. 3 has to be regularized strongly for κ and the worst-case error to be small, regardless of algorithmic choices to solve Eq. 3 . Indeed, the regularization enforced in [ 59 ] sets λ to be lower bounded by 0.25 , but this is not sufficient: Their κ is as large as 500 [ 59 , Fig. 13] , implying a worst-case error of 3.5 (The implementation of [ 59 ] available on GitHub is numerically vulnerable; we failed to train it without NaNs in various settings.). Also, the regression objective in [ 61 ] has no regularization, which makes it numerically ill-posed for low-precision training.
+4 Gated KalmaNet (GKA)
+We propose Gated KalmaNet (GKA) to address the above hurdles: We enhance numerical stability via adaptive regularization and the classic Chebyshev Iteration (CH), increase expressivity of KF via a standard gating mechanism, and improve parallelism via a hardware-friendly implementation.
+4.1 CH with Adaptive Regularization & Weighting
+Motivation. As alluded earlier, solving Eq. 3 via Eq. KF is sequential in nature, and here we consider alternatives amenable to parallelizable training. Our first step towards this is to write down a closed form solution to Eq. 3 and compute the output
+y t = S t ​ q t = ( ∑ i = 1 t η i ​ v i ​ k i ⊤ ) ​ ( ∑ i = 1 t η i ​ k i ​ k i ⊤ + λ ​ I ) − 1 ​ q t .
+With the weighted covariances U t := ∑ i = 1 t η i ​ v i ​ k i ⊤ and H t := ∑ i = 1 t η i ​ k i ​ k i ⊤ , we note that y t can be computed via first solving ( H t + λ ​ I ) ​ x = q t for x and then left-multiplying U t . An exact solver (e.g., torch.linalg.solve ) can do so with high accuracy, by parallelizing over the batch dimension. However, it is inefficient here for two reasons. First, it takes O ⁡ ( D 3 ) time for every t . Second, it requires explicitly forming and materializing all H t ’s, which would entail a large I/O cost. In light of this, we resort to first-order iterative methods that admit chunk-wise implementation without materializing all H t ’s, enabling parallelism over chunks and batches. Furthermore, they often take O ⁡ ( D 2 ) time complexity per iteration and can converge quickly in a few iterations. The iterative method we choose is the Chebyshev Iteration (CH); we proceed to describe its basic idea, with a justification of using CH deferred to Section 4.2.3 .
+Chebyshev Iteration (CH). CH can be seen as an accelerated gradient descent method (AGD) that applies Eq. grad descent and Eq. momentum to the strongly convex objective 1 2 ​ ξ ⊤ ​ H ​ ξ − ξ ⊤ ​ q , that is to solve the optimality condition H ​ ξ = q ( Algorithm 1 ). Different from AGD, CH incorporates a Eq. weight schedule and makes specific choices of different parameters; these choices makes CH optimal with the fastest convergence among first-order methods [ 43 ] .
+We now replace the above exact solver with CH:
+x ^ t = CH ​ ( H t + λ ​ I , q t , r ) , y t = U t ​ x ^ t .
+Here, CH ​ ( H t + λ ​ I , q t , r ) means r iterations of CH to approximately solve ( H t + λ t ​ I ) ​ x = q t . To improve stability and expressivity, next we allow regularization λ and weight η i to be time-varying and chosen adaptively. We write λ t and η t , i to make their dependency in time t explicit, with η t , i being the weight of the i -th token at time t .
+Algorithm 1 Chebyshev Iteration to solve H ​ ξ = q 1 Input : H ∈ ℝ D × D , q ∈ ℝ D , eigenvalue bounds L , μ with L ≥ μ > 0 , number of iterations r ; 2 Initialize : ρ ← L − μ L + μ ; ω 0 = 0 ; the first two iterates ξ − 1 ← 0 , ξ 0 ← 2 ​ q L + μ ; 3 For Loop ( i = 1 , … , r ) :
+5 ← 4 4 − ρ 2 ​ ω i − 1 (weight schedule) ξ i ← ξ i − 1 − 2 ⋅ ω i L + μ ​ ( H ​ ξ i − 1 − q ) (grad descent) ξ i ← ξ i + ( ω i − 1 ) ​ ( ξ i − 1 − ξ i − 2 ) (momentum)
+4 Output : ξ r
+Adaptive Regularization. As mentioned, the condition number κ t of H t + λ t ​ I has to be controlled for any method to be numerically stable.
+We choose λ t to be proportional to the Frobenius norm ‖ H t ‖ F , that is to set λ t = a ⋅ ‖ H t ‖ F for some constant a > 0 . An upper bound on κ t now ensures:
+κ t = λ max ​ ( H t ) + λ t λ min ​ ( H t ) + λ t ≤ ‖ H t ‖ F + λ t λ t = a + 1 a . (4)
+Here λ max ​ ( H t ) , λ min ​ ( H t ) are the maximum and minimum eigenvalues of H t , respectively. Given this choice of λ t , we set L = ‖ H t ‖ F + λ t and μ = λ t for Algorithm 1 .
+Adaptive Weighting (Gating). We use weights η t , i that are exponentially decaying in time: For all t ≥ i , we parameterize η t , i = ∏ j = i + 1 t γ j , with each γ j ∈ [ 0 , 1 ] learnable. The fading weights encode the “prior" of recency bias that has been shown to exist in LLMs [ 13 ] without even explicitly computing the weights from the query-key dot products as in Eq. Attn . Similarly to Eq. Attn , the weights on the residuals are now time-varying, but differently, the exponentially decay parameterization allows for linear-time implementation.
+Forward Recurrence. We now summarize our recurrence which arms CH with adaptive regularization and weighting:
+H t = γ t ⋅ H t − 1 + k t k t ⊤ , U t = γ t ⋅ U t − 1 + v t k t ⊤ , y t = U t x ^ t , x ^ t = CH ( H t + λ t I , q t , r ) . (CH)
+4.2 Chunk-wise Implementation
+In this subsection, we describe our hardware-aware implementation for the forward + backward passes for Eq. CH . More details can be found in Appendix B .
+4.2.1 Forward Pass
+Similarly to prior work [ 9 , 65 , 67 ] , we now describe a chunk-wise implementation for Eq. CH . In Eq. CH , given U t and x ^ t , computing y t = U t ​ x ^ t in a chunk-wise fashion is similar to that of Eq. Linear-SSM ; also similar is the calculation of H t ​ ξ i − 1 as needed in Eq. grad descent . For these we refer the reader to [ 65 , 67 ] for details. Our algorithmic novelty here is a chunk-wise computational formula for ‖ H t ‖ F , presented next.
+Let T be the sequence length and C the chunk size such that N := T / C is an integer. For t = 0 , … , N − 1 , write [ t ] := t ​ C . The core idea of a chunk-wise implementation is as follows. First, we compute and store the initial state H [ t ] of every chunk. This gives us implicit access to H [ t ] + c via unrolling the recurrence of H t for c steps and therefore allows us to carry out computation with H [ t ] + c ; for example, we can compute the matrix-vector product H [ t ] + 1 ​ ξ via H [ t ] ​ ξ + γ 1 ​ k [ t ] + 1 ​ k [ t ] + 1 ⊤ ​ ξ . This is without forming H [ t ] + 1 explicitly, thereby reducing the number of states to materialize on chip. To implement such a scheme, we need to precompute all H [ t ] ’s sequentially, and then do the computation with parallelism over chunks and within each chunk.
+We now make this idea precise for computing all ‖ H t ‖ F ’s within a chunk.
+Since the computation of each chunk is the same, we simplify by working with the first one where we have access to initial state H 0 , gates γ 1 , … , γ C , keys K C = [ k 1 , … , k C ] ∈ ℝ D × C ,and we aim to compute ‖ H 1 ‖ F , ‖ H 2 ‖ F , … , ‖ H C ‖ F . With these notations, we first compute the C -dimensional vector ζ = [ ζ 1 , … , ζ C ] ⊤ of cumulative products of γ i ’s, with ζ c = ∏ i = 1 c γ i . Then, form the C × C upper triangular matrix M whose ( i , j )-th entry M j , c is ζ c / ζ j ( ∀ c ≥ j ). Now, unroll the recurrence of H c :
+H c = ζ c ​ H 0 + ∑ j = 1 c M j , c ​ k j ​ k j ⊤ = ζ c ​ H 0 + ∑ j = 1 C M j , c ​ k j ​ k j ⊤ .
+Expanding ‖ H c ‖ F 2 gives the following sum of three terms:
+ζ c 2 ​ ‖ H 0 ‖ F 2 + 2 ​ ζ c ​ ∑ j = 1 C M j , c ​ k j ⊤ ​ H 0 ​ k j + ‖ ∑ j = 1 C M j , c ​ k j ​ k j ⊤ ‖ F 2 .
+With ζ , the first term ζ c 2 ⋅ ‖ H 0 ‖ F 2 is easily computed in parallel for all c . For the second term, we first compute the vector of quadratic forms k j ⊤ ​ H 0 ​ k j for all j in parallel, broadcast it and multiply it with M element-wise, sum over each column, and multiply the result with 2 ​ ζ element-wise. Finally, with Gram matrix G C := K C ⊤ ​ K C , one verifies the third term can be computed in parallel for all c via the following pseudocode:
+column-sum ​ ( ( ( G C ⊙ G C ) ​ M ) ⊙ M ) . (5)
+Here ⊙ denotes element-wise multiplication and the sum is over each column. Summing the three terms and taking the square root, we obtain ‖ H 1 ‖ F , … , ‖ H C ‖ F , as desired.
+4.2.2 Backward Pass
+Motivation. Typically, the backward pass is done automatically via torch.autograd . However, for iterative methods such as CH ( Algorithm 1 ), torch.autograd would store some activations or intermediate iterates, entailing large storage cost. While in principle we can back-propagate through CH without storing any intermediate activations or iterates (by our trick of reverting the CH iterations , cf. Section C.1 ), under this trick it is difficult to compute all the gradients in a chunk-wise fashion. Therefore, we resort to the implicit differentiation trick, which is practically efficient and chunk-wise implementable, for backpropagation through the linear equations that CH approximately solves.
+Implicit Differentiation. We derive the backward pass for our method with the standard implicit differentiation trick. It assumes we find an exact solution x t ∗ to the equations ( H t + λ t ​ I ) ​ x = q t . In the backward pass, we are given the gradient d ​ x t ∗ := d ​ ℒ d ​ x t ∗ of some loss function ℒ , and need to compute the corresponding gradients at q t , k t , γ t . For example, via the chain rule we obtain d ​ q t := d ​ ℒ d ​ q t via
+d ​ q t = ( H t + λ t ​ I ) − 1 ​ d ​ x t ∗ , (6)
+that is to solve linear equations similarly to the forward pass. Since the forward pass computes an approximate solution x ^ t via CH, we receive an approximate up stream gradient d ​ x ^ t (not exactly d ​ x t ∗ ). Thus we employ CH to obtain an approximate gradient d ​ q ^ t = CH ​ ( H t + λ t ​ I , d ​ x ^ t , r ) ; cf. Table 1 .
+Backward Recurrence. Besides d ​ q t , we need to compute d ​ H t from which we obtain d ​ k t and d ​ γ t via the chain rule. We describe d ​ γ t in the Appendix. Here we analyze d ​ k t :
+Lemma 1 .
+With λ t = a ​ ‖ H t ‖ F , w t = 2 ​ a ⋅ ( x t ∗ ) ⊤ ​ d ​ q t ‖ H t ‖ F , we have
+d ​ k i = ∑ t ≥ i M i , t ​ ( − d ​ q t ​ ( x t ∗ ) ⊤ − x t ∗ ​ d ​ q t ⊤ − w t ​ H t ) ​ k i . (7)
+With A i := ∑ t ≥ i M i , t ⋅ d ​ q t ​ ( x t ∗ ) ⊤ , we can compute the first two terms − A i ​ k i and − A i ⊤ ​ k i in Eq. 7 , similarly to Eq. Linear-SSM . Specifically, A i satisfies the recursion
+A i = γ i + 1 ​ A i + 1 + d ​ q i ​ ( x i ∗ ) ⊤ , (8)
+thus calculating A i ​ k i amounts to calculating U t ​ q t in Eq. Linear-SSM ; a difference is that the recursion here runs backwards.
+Similarly, with B i = ∑ t ≥ i M i , t ​ w t ​ H t , the third term in Eq. 7 can be written recursively as
+B i = γ i + 1 ​ B i + 1 + w i ​ H i , o i = B i ​ k i . (9)
+Chunk-wise Recurrence. As indicated, a chunk-wise implementation for computing A i ​ k i is known. On the other hand, computing B i ​ k i is more challenging than A i ​ k i , as the additive term w i ​ H i in the backward recursion Eq. 9 is not necessarily rank- 1 ; rather, H i itself is defined via the forward recursion in Eq. CH . Our contribution here is a derivation for computing B i ​ k i efficiently in a chunk-wise manner.
+We begin by unrolling B i to B C + 1 :
+B i = M i , C ⋅ γ C + 1 ​ B C + 1 + B i intra B i intra := ∑ c = i C M i , c ⋅ w c ​ H c (10)
+We next discuss the intra-chunk term B i intra ​ k i and cross-chunk term M i , C ⋅ γ C + 1 ​ B C + 1 in succession.
+Intra-chunk Computation. We now unroll H c and obtain an expression B i intra more amenable to parallelism:
+B i intra = ∑ c = i C M i , c ⋅ w c ​ H c = ∑ c = 1 C M i , c ​ w c ​ ( ζ c ​ H 0 + ∑ j = 1 C M j , c ​ k j ​ k j ⊤ ) = H 0 ​ ∑ c = 1 C M i , c ​ w c ​ ζ c + ∑ j = 1 C k j ​ k j ⊤ ​ ∑ c = 1 C M i , c ​ w c ​ M j , c .
+The coefficients of H 0 , written as b i , are easily computed in parallel for all i via element-wise operations, broadcasting, and summing. The coefficient of k j ​ k j ⊤ is precisely the ( i , j ) -th entry of the matrix M w := M ​ diag ⁡ ( w 1 , … , w C ) ​ M ⊤ . Thus [ B 1 intra ​ k 1 , … , B C intra ​ k C ] is equal to
+H 0 ​ ( diag ⁡ ( b 1 , … , b C ) ​ K C ) + K C ​ ( ( K C ⊤ ​ K C ) ⊙ M w ) .
+Here the mask M w is in general a full matrix with no zero entries, as opposed to the triangular matrix in the case of Eq. Linear-SSM . While the triangular mask in the backward pass allows the error feedback from future tokens to be leveraged for learning past tokens, here our full mask M w allows all tokens to interact with all other tokens in the backward pass, which facilitates the information flow and learning.
+(a) Empirical convergence (b) CG as a single layer (c) CG in 5-layer LLAMA (d) CH as a single layer (e) CH in 5-layer LLAMA
+Figure 1 : CH converges with smaller errors than CG and is more numerically stable. Convergence of different methods in residual norms during the forward pass with batch size 8 , sequence length 2048, 8 heads, head dimension 128 (a), and relative gradient differences from the exact solver ( torch.linalg.solve ) to CG (b, c) or CH (d, e). The backward pass is via implicit differentiation ( impl ) or torch.autograd ( auto ); cf. Table 1 . In (b, d) the gradients are those of [ q t , k t ] ; in (c, e) the gradients are those of network weights.
+Cross-chunk Computation. In Eq. 10 , both γ C + 1 and B C + 1 are from the future chunks, thus we revise Eq. 10 into the cross chunk recursion of B ~ C + 1 := γ C + 1 ​ B C + 1 which allows us to maintain a single term B ~ C + 1 from the future:
+B ~ 1 = ζ C ⋅ B ~ C + 1 + B ~ 1 intra , B ~ 1 intra := ∑ c = i C ζ c ⋅ w c ​ H c .
+In our intra-chunk computation, we store the intra-chunk term B ~ 1 intra of all chunks, implement the above with a simple for loop, and collect the terms ζ C ⋅ B ~ C + 1 ​ k i .
+4.2.3 Comparison to Other Iterative Solvers
+Here we validate our choice of Chebyshev Iteration (CH) by benchmarking it against other iterative methods.
+Convergence in the Forward Pass. We generate random regression problems, which we solve via CH and 3 other baselines: gradient descent (GD), accelerated GD with Nesterov’s momentum (AGD), conjugate gradient (CG). GD and AGD are run with stepsizes that are optimal for regression problems. Fig. 1 a shows CG converges the fastest within a few iterations, while CH reaches the same accuracy as CG at iteration 10 and eventually attains the smallest errors.
+Table 1 : Implicit differentiation for computing d ​ q t .
+forward pass backward pass exact x t ∗ = ( H t + λ t ​ I ) − 1 ​ q t d ​ q t ∗ = ( H t + λ t ​ I ) − 1 ​ d ​ x t ∗ CG x ^ t = CG ​ ( H t + λ t ​ I , q t , r ) d ​ q ^ t = CG ​ ( H t + λ t ​ I , d ​ x ^ t , r ) CH x ^ t = CH ​ ( H t + λ t ​ I , q t , r ) d ​ q ^ t = CH ​ ( H t + λ t ​ I , d ​ x ^ t , r )
+Stability of the Backward Pass. We then proceed and measure the gradient stability of CG and CH, whose backward passes are implemented either via implicit differentiation as per Table 1 ( impl ), or via torch.autograd ( auto ).
+In Fig. 1 b, CG (impl) as a standalone layer has its gradient close to that of the exact solver up to a 10 − 3 relative difference. In Fig. 1 c, this difference is amplified to almost 1 in a 5-layer LLAMA where Eq. Attn is replaced with Eq. 3 . This indicates CG (impl) completely deviates from the reference gradient (exact), defeating its purpose of training the network from the regression feedback. In contrast, the gradients of CH (impl) and CH (auto) are eventually close to that of the exact solver either as a single layer ( Fig. 1 c) or within multiple layers ( Fig. 1 d), up to a 10 − 6 difference. Moreover, the curves for CH (impl) and CH (auto) nearly overlap, suggesting that their gradients may be close. The following lemma confirms and formalizes this intuition (see Appendix C for a proof), thereby justifying our choice of CH over the alternatives:
+Lemma 2 .
+Let d ​ q t be the exact gradient of q t for CH, e.g., computed by CH (auto). Let d ​ q ^ t be the gradient of CH (impl), computed as per Table 1 . We have d ​ q t = d ​ q ^ t .
+Figure 2 : Our GKA block . Blue refers to established practices in the literature with the solid circles denote ℓ 2 normalization. Green components (CH and α -connection) are our proposals.
+(a) Accuracy vs. model dimension for different fading memory layers on MQAR. (b) Runtime of a single memory layer
+Figure 3 : MQAR results (a) Each plot corresponds to a particular sequence length and number of key-value pairs for the model to memorize. Runtime (b) Runtimes are for a single forward + backward pass (8 heads, head dim 128 , batch size 4 , averaged over 20 runs).
+4.3 Architectural Consideration
+Our GKA layer in Fig. 2 includes two components (in green) on top of established practices (in blue). The CH component is described in Section 4.1 , thus here we introduce the α -connection . First, the sigmoid activation ensures α t ∈ [ 0 , 1 ] , so the output of the α -connection is a convex combination of the original query q t and the output x ^ t of CH. Second, it plays a similar role to residual connection, which establishes a direct path that facilitates the gradient flow and improves training; we show this is indeed the case in Section F.3 . Finally, the full architecture for GKA is the standard Transformer, with its attention layer replaced by the GKA layer.
+5 Experiments
+In this section, we empirically validate the efficacy of our approach. We first evaluate memorization ability on synthetic associative recall tasks ( Section 5.1 ). We then report training throughput of GKA ( Section 5.2 ). Finally, we examine performance on short-context language understanding benchmarks such as commonsense reasoning and long-context modeling abilities in Section 5.3 . The Appendix details our experimental settings ( Appendix D ) and ablations of various modeling choices ( Appendix F , Appendix G ).
+Baselines. All experiments consider the following state-of-the-art linear SSM-based fading memory layers as baselines: Mamba2 [ 9 ] , DeltaNet [ 67 ] , Gated DeltaNet (GDN) [ 64 ] , and Gated Linear Attention (GLA) [ 65 ] . Each of these layers rely on instantaneous objectives that depend on the previous lossy state and current tokens (e.g., Eq. 2 ), as opposed to the entire history of tokens observed so far as in GKA. Finally, we contrast our results with (Softmax) Attention, which serves as our paragon.
+For our Attention-based model, we adopt the architecture proposed in Qwen3 models [ 63 ] .
+5.1 GKA on Synthetic Associative Recall Tasks
+We first assess the capability of our models to recall information on the multi-Query Associative Recall (MQAR) task, a synthetic task introduced by Arora et al. [ 1 ] .
+This task presents the model with a sequence of key-value pairs to memorize, followed by a sequence of queries. For each query, the model must retrieve the corresponding key from memory and accurately recall its associated value.
+Attention based layers perform the best in this task, while SSM-based memory layers are known to struggle as their memory fades away as the context length grows.
+We compare GKA with Attention and other linear SSM baselines on this task. For each memory layer type, we train 2-layer models on MQAR training data and evaluate on a held-out test set. We repeat this experiment for 4 different learning rates spanning from 10 − 4 to 10 − 2 . As shown in Fig. 3 a, GKA improves upon every other linear SSM baseline at all sequence lengths and model dimensions considered. Note, the complexity of the task increases with increasing sequence length and number of key-value pairs, while larger model dimensions improve memorization capacity through increased state size. The success of our layer can be attributed to our modeling choice: unlike other fading memory designs (like GDN or Mamba2), we construct states based on the optimal MAP estimate conditioned on the entire history, enabling better retention of remote information.
+5.2 Training Throughput of GKA
+In Fig. 3 b we measure the running time (forward + backward) of a single GKA layer and compare it with FlashAttention [ 18 ] , DeltaNet, and GDN. Our layer achieves comparable running time to GDN, a state-of-the-art SSM layer, despite having a more computationally expensive
+state update equation Eq. CH than Eq. GDN . This demonstrates that our chunk-wise parallelization strategy effectively
+compensates for the additional computational cost.
+Table 2 : On average GKA improves upon all fading memory baselines across all tasks. We report results for zero-shot evaluation of 2.8B language models for short-context tasks. For each task, bold indicates highest value followed by underlined.
+Model
+ARC-C
+ARC-E
+BoolQ COPA HellaSWAG PIQA SciQ Winogrande FDA SWDE Avg acc_n ↑ acc_n ↑ acc ↑ acc ↑ acc_n ↑ acc_n ↑ acc_n ↑ acc ↑ contains ↑ contains ↑ Transformer 32.25 56.10 64.28 80.00 60.96 73.56 79.50 61.72 58.53 72.28 63.92 Gated Linear Attention 27.82 50.80 52.57 78.00 48.83 70.13 69.60 54.54 2.81 20.43 47.55 DeltaNet 32.85 58.16 42.51 81.00 61.13 73.78 43.90 61.72 11.80 46.08 51.29 Mamba2 32.24 59.64 58.72 82.00 62.23 73.78 79.80 62.19 7.71 41.13 55.94 Gated DeltaNet 32.59 60.02 62.75 82.00 62.80 74.32 80.60 62.35 8.26 44.28 57.00 Gated KalmaNet (Ours) 32.51 59.89 61.68 85.00 63.84 74.81 83.20 64.17 12.89 50.95 58.89
+Figure 4 : Long Context Performance up to 128k tokens . GKA achieves strong RAG and LongQA capabilities, outperforming all baselines by 10% in relative improvement. Interestingly, we observe that there is no clear winner Synthetic Recall. All models struggle to perform better than random chance on ICL.
+5.3 GKA on Language Modeling
+5.3.1 Short-context Tasks
+Setup. For this set of experiments, we construct 2.8B LLM models for each memory layers (GKA and baselines described in Section 5 ) by cascading blocks of mem + Multi-Layer Perceptron (MLP) blocks. 2 2 2 For Mamba2 baseline, we consider cascading blocks of Mamba2 layer alone since a single Mamba2 layer has the Mamba2 SSM and MLP. Hereby, we refer to the 2.8B models with the same name as the layer used to construct them. We then train each model on DCLM [ 32 ] , a generic pre-training dataset for 100 B tokens at 4 K context length using the AdamW optimizer with a peak Learning Rate (LR) of 10 − 3 and gradient clipping of 1.0 . We used the cosine LR scheduler with a warmup period of 5 B tokens with a global batch size of 2 M tokens. All models employ the GPT2 tokenizer with a vocabulary size of 50 K tokens.
+Tasks. Following prior works [ 71 , 65 , 64 ] , to consider language modeling capabilities of our model we perform zero-shot evaluation on the following eight common-sense reasoning tasks from LM-Harness [ 15 ] : Arc-E, Arc-C, BoolQ, COPA, HellaSWAG, PIQA, SciQ, Winogrande. We also evaluate models on FDA and SWDE, real-world recall-intensive tasks which focus on extracting structured information like tagged content from raw text (for example, HTML files). All these tasks are relatively short ( < 2 K tokens).
+Results. We report our results in Table 2 . GKA outperforms all fading memory baselines on average across all tasks owing to its ability to better manage its state via solving Eq. 3 . In particular, GKA outperforms both GDN and Mamba2 on recall-intensive tasks (FDA and SWDE) by about 10 % (rel. improvement). We note that although GKA improves upon existing SSM layers there is still a gap with Attention-based Transformer especially on recall-tasks owing to the eidetic capabilities of Attention. Nevertheless, as discussed in Section 1 this improvement comes at a quadratic cost at training time, whereas our layer’s computational complexity is still comparable to existing SSM layers (cf. Section 5.2 ). In Appendix I we extend our results to Hybrid models (stack of SSM and Attention layers) and show that the gap with full Transformer models becomes negligible (while still benefiting the SSM’s computational advantages). Finally, in Appendix E we show that GKA exhibits stronger scaling with compute than other SSM baseline models.
+5.3.2 Long-context Tasks
+Setup. To enable long-context capabilities of our models, as is common practice, we perform continued pre-training of our 2.8B models obtained in Section 5.3.1 on 25 B tokens of long documents at 128 K context length (cf. Appendix). To the best of our knowledge we are the first to train and evaluate SSM models up to 128 K context (e.g., previous work [ 64 ] only considered up to 4 K/ 8 K context).
+Tasks. For long-context, we refrain from using perplexity as it is known to have limitations at assessing long-context performance of LLMs [ 40 , 14 , 16 ] . Instead, we turn to recently proposed benchmarks that mix synthetic and real datasets comprising several long-context tasks: synthetic Recall, Retrieval-Augmented Generation (RAG), Many shot In-Context Learning (ICL) and Long Question-Answering (LongQA). For synthetic Recall and LongQA we consider tasks from the RULER benchmark [ 25 ] . For RAG and ICL we consider tasks from HELMET [ 68 ] .
+Results. Fig. 4 reports our results. GKA shows strong RAG and LongQA capabilities, outperforming all fading memory baselines by at least 10 % (rel. improvement). Interestingly, on synthetic Recall tasks from RULER, GKA is competitive only at 4 K context length and starts to fall behind afterwards. We attribute this divergence to the fundamental differences between these task types. While both RAG and LongQA can be thought of as finding relevant information in long streams of text, they involve more realistic linguistic patterns and semantic relationships that align with natural text distributions seen during pretraining. In contrast, synthetic Recall tasks require models to find specific words, numbers, or UUIDs verbatim from long contexts filled with random distractors. This artificial setting does not reflect natural text distributions. Since GKA computes MAP estimates of the latent state based on learned representations of observed tokens, it relies on its pretrained weights to determine which information is important to retain. The synthetic and unnatural structure of Recall tasks makes it difficult for the model to identify what should be retained, as pretrained knowledge provides little signal about importance in these artificial contexts. This suggests that our approach excels in realistic scenarios where pretrained knowledge about natural language structure can guide information selection, but struggles when the signal-to-noise distinction is purely artificial.
+6 Kalman Filter for Optimally Modelling Fading Memory
+In this section, we show how the Kalman Filter (KF) provides a principled solution for constructing an optimal fading memory that accounts for the entire history. We begin by describing the standard Kalman Filter recurrence in the context of memory modeling. However, the KF has a fundamental limitation: its inherently sequential nature makes it impractical for large-scale training on modern hardware accelerators Section 3.2 . To address this, we make simplifying assumptions that makes KF amenable to parallelization on modern hardware accelerators. We then demonstrate that several recent state-space models (DeltaNet, Gated DeltaNet, and Kimi Delta Attention) can be viewed as approximations to the KF recurrence. Specifically, these methods approximate the “optimal" Kalman gain matrix while ignoring dependencies on the past. In contrast, GKA computes the exact Kalman gain by considering the full history. This theoretical advantage translates to improved empirical performance, as we demonstrate in Section 5 .
+6.1 A Dynamical System for Fading Memory
+The Kalman filter is a classical algorithm for online optimal inference in linear Gaussian State-Space Models. It gives a principled way to maintain and update a compact state as new noisy observations arrive. The latent state serves as a compressed "memory" of the past. More formally, it is a minimal sufficient statistic that makes past observations conditionally independent of future ones given the state.
+We begin by describing a linear Gaussian model for fading memory.
+s t = A t s t − 1 + B t u t + w t , w t ∼ 𝒩 ⁡ ( 0 , Q t ) (LGM) v t = k t ⊤ s t + μ t , μ t ∼ 𝒩 ⁡ ( 0 , r t ) ,
+where s t ∈ ℝ n is a latent state that summarizes the past, u t ∈ ℝ n is the control input that updates the state and v t is the scalar measurement observed at time t . A t , B t ∈ ℝ n × n are the state transition and input selection matrices, and k t ∈ ℝ n is the emission (readout) vector. Finally, w t and μ t are Gaussian process and measurement noise, respectively.
+Parameter interpretation. A t and B t control the forgetting (fading of the remote past) and input selectivity rates respectively, determining how the state evolves over time. The measurement noise μ t naturally gives rise to gating mechanisms commonly used in modern SSM layers, as we will show in Section 6.4 .
+Extension to multi-channel measurements. In attention mechanisms, the memory consists of verbatim key-value pairs that can be queried to retrieve past information [ 71 ] . Similarly, we want our state to reconstruct past values from their corresponding keys. To achieve this, we extend to a matrix-valued state S t ∈ ℝ n × d , where each column independently follows the dynamics in Eq. LGM .
+Specifically, for the i th channel:
+s t , i = A t , i s t − 1 , i + B t , i u t , i + w t , i , w t ∼ 𝒩 ⁡ ( 0 , Q t , i ) v t , i = k t ⊤ ​ s t , i + μ t , i μ t ∼ 𝒩 ⁡ ( 0 , r t , i ) ,
+where ( k t , v t ) is the key-value pair at time t and v t , i is the i th element of v t . In what follows, we focus on a single channel and drop the subscript i from the state for notational clarity.
+6.2 Kalman Filter for Optimal Inference
+Given the model in Eq. LGM and a sequence of measurements { v 1 , v 2 , … , v t } , the Kalman Filter computes the Maximum A-Posteriori (MAP) estimate of the latent state at time t :
+s ^ t = arg ⁡ max s ⁡ p ⁡ ( s ∣ v 1 , v 2 , … , v t ) , (11)
+where p is the probability density function. The MAP estimate is optimal in the sense that it minimizes the expected squared error between the true state and its estimation given all measurements up to time t .
+The KF recursion. The Kalman Filter updates the state estimate recursively as new measurements arrive. At time t , the update is:
+s t ^ = A t ​ s ^ t − 1 + B t ​ u t ⏟ Predicted state + G t ​ ( v t , i − k t ⊤ ​ [ A t ​ s ^ t − 1 + B t ​ u t ] ⏟ Predicted state ⏞ Innovation ) , (12)
+where the innovation measures the discrepancy between the actual measurement v t and the predicted measurement based on the predicted state estimate.
+The Kalman gain G t determines how much to trust the new measurement versus the predicted state. It is computed as follows:
+G t = [ A t ​ Σ t − 1 ​ A t T + Q t ] ​ k t k t ⊤ ​ [ A t ​ Σ t − 1 ​ A t T + Q t ] ​ k t + r t . (13)
+The error covariance Σ t quantifies the uncertainty in the state estimate. It represents the covariance of the estimation error ( s t − s ^ t ) conditioned on all measurements up to time t . The covariance is updated as:
+Σ t = ( I − G t ​ k t ⊤ ) ​ ( A t ​ Σ t − 1 ​ A t T + Q t ) (14)
+Equations ( 12 ), ( 13 ) and ( 14 ) constitute the KF recursion. We initialize with s ^ 0 = 0 and Σ 0 = σ ​ I n , where I n is the n × n identity matrix and σ represents our prior uncertainty about the state before observing any measurements.
+6.3 Gated KalmaNet: A Steady-State Dynamical System for Large-Scale Training
+Despite its optimality, the KF recursion in its most general form is inherently sequential; each update depends on the previous state estimate. This sequential dependency prevents the parallelization necessary for efficient large-scale training on modern hardware.
+To enable parallelization, we make a key simplifying assumption: the underlying state remains static over time. This reduces the problem from tracking a dynamic state to estimating a fixed but unknown parameter from sequential noisy measurements. Formally, we assume a steady-state model:
+s t = s t − 1 (15) v t , i = k t ⊤ s t + μ t , μ t ∼ 𝒩 ⁡ ( 0 , r t ) ,
+where A t = I n , B t = 0 , and w t = 0 (i.e., no state evolution, no control input, and no process noise).
+Adapting to evolving context. While the steady-state assumption may initially seem restrictive, contexts naturally evolve as topics change, GKA addresses this through adaptive weighting ( Section 4.1 ). By assigning higher weights to recent measurements, older observations are naturally faded out over time, allowing the model to track shifting context despite the static formulation.
+Under this simplification, the KF recursion reduces to:
+s ^ t = s ^ t − 1 + G t ​ ( v t , i − k t ⊤ ​ s ^ t − 1 ) . (16) G t = Σ t − 1 ​ k t k t ⊤ ​ Σ t − 1 ​ k t + r t . Σ t = ( I − G t ​ k t ⊤ ) ​ Σ t − 1 .
+Collecting all channels, these equations can be written compactly in matrix form as shown in ( KF ). 3 3 3 with columns of S t transposed to being rows of S t to be consistent with the notation in ( KF ) and taking the noise variance r t = 1 η t . . A key insight of this work is that the KF recursion for the steady-state model admits an efficient parallel implementation via chunked processing (detailed in Section 4 ) that results in Gated KalmaNet.
+Critically, the KF recursion accounts for the entire history when computing state estimates. The Kalman gain G t at each step depends on all previous measurements through Σ t − 1 . This contrasts with most existing SSMs, which we show next can be viewed as approximations that ignore historical dependencies when computing their gain matrices. This principled treatment of the full history is a key advantage of our approach.
+6.4 Connection with Existing SSM Layers
+DeltaNet [ 66 ] approximates the KF recursion in ( 16 ) by assuming fixed error covariance: Σ t = I n for all t . This simplifies the Kalman gain to:
+G t = k t k t ⊤ ​ k t + r t = k t 1 + r t , (17)
+where the second equality assumes unit-normalized keys, a common assumption in practical instantiations of DeltaNet. Substituting ( 17 ) into the state update ( 16 ) and defining β t = ( 1 + r t ) − 1 yields:
+s ^ t = ( I − β t ​ k t ​ k t ⊤ ) ​ s ^ t − 1 + β t ​ k t ​ v t , i , (DeltaNet)
+which is the DeltaNet recurrence. By fixing Σ t , DeltaNet avoids tracking the evolving uncertainty in the state estimate, a key simplification that sacrifices optimality for computational efficiency. In contrast, GKA maintains the full error covariance Σ t , allowing it to optimally weight measurements based on the entire history.
+Gated DeltaNet (GDN) [ 64 ] extends DeltaNet by incorporating explicit forgetting through a time-dependent decay factor α t . Like DeltaNet, GDN can be viewed as fixing Σ t = I n , but applying this approximation to the KF recursion for a fading dynamical system where the state decays over time.
+Specifically, GDN assumes
+s t = α t ​ s t − 1 + w t w t ∼ 𝒩 ⁡ ( 0 , I n ) (18) v t , i = k t ⊤ s t + μ t , μ t ∼ 𝒩 ⁡ ( 0 , r t ) ,
+where α t ∈ [ 0 , 1 ] is a learned decay factor controlling how much past information to retain. This corresponds to setting A t = α t ​ I n in ( LGM ). When α t → 0 , the state "forgets" the past completely; when α t → 1 , the state is fully retained.
+Under the identity covariance assumption Σ t = I n , the Kalman gain becomes:
+G t = ( α t 2 + 1 ) ​ k t ( α t 2 + 1 ) ​ k t ⊤ ​ k t + r t = k t 1 + r t / ( α t 2 + 1 ) , (19)
+where the second equality again assumed unit-normalized keys (as in DeltaNet). Defining β t = ( 1 + r t α t 2 + 1 ) − 1 and substituting into the state update ( 12 ) yields:
+s ^ t = α t ​ s ^ t − 1 + β t ​ k t ​ ( v t , i − k t ⊤ ​ [ α t ​ s ^ t − 1 ] ) , (GDN) = [ I n − β t ​ k t ​ k t ⊤ ] ​ α t ​ s ^ t − 1 + β t ​ k t ​ v t , i ,
+which recovers the GDN recurrence. In practice, β t is an input-dependent learnable parameter.
+Like DeltaNet, GDN avoids tracking the evolving uncertainty Σ t , trading optimality for computational simplicity. The key difference is that GDN’s explicit forgetting factor α t provides additional control over the memory horizon. However, by fixing Σ t = I n , GDN still ignores how measurement history should optimally influence the Kalman gain, leading to suboptimal performance compared to GKA (see Section 5 ).
+Kimi Delta Attention (KDA) [ 56 ] further extends GDN by using channel-specific decay factors α t , i in place of the global α t . This allows different channels to have independent memory horizons. In the KF framework, this corresponds to:
+s t , i = α t , i ​ s t − 1 , i + w t , i w t , i ∼ 𝒩 ⁡ ( 0 , I n ) , (20)
+for each channel i . While this added flexibility can improve expressiveness, KDA still assumes Σ t = I n and therefore does not optimally consider the entire past when computing its state update. Like DeltaNet and GDN, KDA sacrifices optimality for computational simplicity.
+7 Discussions and Limitations
+Thanks to its expressive test-time ridge regression objective, Gated KalmaNet extends previous fading memory layers like Mamba2, LongHorn and Gated DeltaNet, all of which only depend on an instantaneous test-time objective.
+However, GKA is only optimal among linear memory layers, solving our test-time objective leveraging non-linear updates while still maintaining hardware efficiency and numerical stability is an interesting area for future research. Despite the efficient kernels we implemented, we believe even faster implementations of our idea are possible, e.g., via sketching (see Appendix H for preliminary results). Finally, while we have showed promising results in combining GKA with Attention layers into Hybrid models ( Appendix I ), further scaling beyond 3B parameters models is required to validate GKA on more challenging real world problems.
+References
+[1] S. Arora, S. Eyuboglu, A. Timalsina, I. Johnson, M. Poli, J. Zou, A. Rudra, and C. Ré (2023) Zoology: measuring and improving recall in efficient language models . arXiv preprint arXiv:2312.04927 . Cited by: §A.1 , Appendix D , §1 , §5.1 .
+[2] S. Bae, B. Acun, H. Habeeb, S. Kim, C. Lin, L. Luo, J. Wang, and C. Wu (2025) Hybrid architectures for language models: systematic analysis and design insights . arXiv preprint arXiv:2510.04800 . Cited by: §A.2 .
+[3] M. Beck, K. Pöppel, M. Spanring, A. Auer, O. Prudnikova, M. Kopp, G. Klambauer, J. Brandstetter, and S. Hochreiter (2024) Xlstm: extended long short-term memory . Advances in Neural Information Processing Systems 37 , pp. 107547–107603 . Cited by: §A.1 .
+[4] S. Chaudhari, V. Mithal, G. Polatkan, and R. Ramanath (2021) An attentive survey of attention models . ACM Transactions on Intelligent Systems and Technology 12 ( 5 ), pp. 1–32 . Cited by: footnote 1 .
+[5] A. Chen, A. Li, B. Gong, B. Jiang, B. Fei, B. Yang, B. Shan, C. Yu, C. Wang, C. Zhu, et al. (2025) MiniMax-m1: scaling test-time compute efficiently with lightning attention . arXiv preprint arXiv:2506.13585 . Cited by: §A.2 .
+[6] Z. Chen, S. Chen, Y. Ning, Q. Zhang, B. Wang, B. Yu, Y. Li, Z. Liao, C. Wei, Z. Lu, et al. (2024) Scienceagentbench: toward rigorous assessment of language agents for data-driven scientific discovery . arXiv preprint arXiv:2410.05080 . Cited by: Appendix A .
+[7] H. Cui, Z. Shamsi, G. Cheon, X. Ma, S. Li, M. Tikhanovskaya, P. Norgaard, N. Mudur, M. Plomecka, P. Raccuglia, et al. (2025) CURIE: evaluating llms on multitask scientific long context understanding and reasoning . arXiv preprint arXiv:2503.13517 . Cited by: Appendix A .
+[8] Z. Dai, Z. Yang, Y. Yang, J. G. Carbonell, Q. Le, and R. Salakhutdinov (2019) Transformer-xl: attentive language models beyond a fixed-length context . In Proceedings of the 57th annual meeting of the association for computational linguistics , pp. 2978–2988 . Cited by: Appendix A .
+[9] T. Dao and A. Gu (2024) Transformers are SSMs: generalized models and efficient algorithms through structured state space duality . In International Conference on Machine Learning , Cited by: §A.1 , §A.1 , §A.2 , §1 , §1 , §2 , §4.2.1 , §5 .
+[10] T. Dao and A. Gu (2024) Transformers are ssms: generalized models and efficient algorithms through structured state space duality . arXiv preprint arXiv:2405.21060 . Cited by: §A.2 .
+[11] S. De, S. L. Smith, A. Fernando, A. Botev, G. Cristian-Muraru, A. Gu, R. Haroun, L. Berrada, Y. Chen, S. Srinivasan, et al. (2024) Griffin: mixing gated linear recurrences with local attention for efficient language models . arXiv preprint arXiv:2402.19427 . Cited by: §A.1 , §A.2 .
+[12] X. Dong, Y. Fu, S. Diao, W. Byeon, Z. Chen, A. S. Mahabaleshwarkar, S. Liu, M. Van Keirsbilck, M. Chen, Y. Suhara, et al. (2024) Hymba: a hybrid-head architecture for small language models . arXiv preprint arXiv:2411.13676 . Cited by: §A.2 .
+[13] H. Fang, S. Tao, N. Chen, K. Chang, and T. Sakai (2025) Do large language models favor recent content? a study on recency bias in llm-based reranking . arXiv preprint arXiv:2509.11353 . Cited by: §4.1 .
+[14] L. Fang, Y. Wang, Z. Liu, C. Zhang, S. Jegelka, J. Gao, B. Ding, and Y. Wang (2024) What is wrong with perplexity for long-context language modeling? . arXiv preprint arXiv:2410.23771 . Cited by: §5.3.2 .
+[15] L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou (2024) The language model evaluation harness . Zenodo . Cited by: §1 , §5.3.1 .
+[16] T. Gao, A. Wettig, H. Yen, and D. Chen (2025) How to train long-context language models (effectively) . In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pp. 7376–7399 . Cited by: §5.3.2 .
+[17] P. Glorioso, Q. Anthony, Y. Tokpanov, J. Whittington, J. Pilault, A. Ibrahim, and B. Millidge (2024) Zamba: a compact 7b ssm hybrid model . arXiv preprint arXiv:2405.16712 . Cited by: §A.2 .
+[18] A. Golden, S. Hsia, F. Sun, B. Acun, B. Hosmer, Y. Lee, Z. DeVito, J. Johnson, G. Wei, D. Brooks, et al. (2024) Is flash attention stable? . arXiv preprint arXiv:2405.02803 . Cited by: §5.2 .
+[19] G. H. Golub and C. F. Van Loan (2013) Matrix computations (4th ed.) . The Johns Hopkins University Press . Cited by: §3.2 .
+[20] A. Gu and T. Dao (2023) Mamba: linear-time sequence modeling with selective state spaces . arXiv preprint arXiv:2312.00752 . Cited by: §A.1 , §A.1 , §A.2 .
+[21] A. Gu, K. Goel, and C. Ré (2021) Efficiently modeling long sequences with structured state spaces . CoRR abs/2111.00396 . External Links: Link , 2111.00396 Cited by: §A.1 .
+[22] A. Gu, I. Johnson, K. Goel, K. Saab, T. Dao, A. Rudra, and C. Ré (2021) Combining recurrent, convolutional, and continuous-time models with linear state space layers . Advances in neural information processing systems 34 , pp. 572–585 . Cited by: §A.1 .
+[23] S. Hochreiter and J. Schmidhuber (1997) Long short-term memory . Neural Computation 9 ( 8 ), pp. 1735–1780 . Cited by: §2 .
+[24] J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, A. Clark, et al. (2022) An empirical analysis of compute-optimal large language model training . Advances in neural information processing systems 35 , pp. 30016–30030 . Cited by: Table 5 , Table 5 .
+[25] C. Hsieh, S. Sun, S. Kriman, S. Acharya, D. Rekesh, F. Jia, Y. Zhang, and B. Ginsburg (2024) RULER: what’s the real context size of your long-context language models? . arXiv preprint arXiv:2404.06654 . Cited by: 3rd item , 4th item , §1 , §5.3.2 .
+[26] S. Jelassi, D. Brandfonbrener, S. M. Kakade, and E. Malach (2024) Repeat after me: transformers are better than state space models at copying . arXiv preprint arXiv:2402.01032 . Cited by: §A.2 .
+[27] C. E. Jimenez, J. Yang, A. Wettig, S. Yao, K. Pei, O. Press, and K. Narasimhan (2023) Swe-bench: can language models resolve real-world github issues? . arXiv preprint arXiv:2310.06770 . Cited by: Appendix A .
+[28] R. E. Kalman (1960) A new approach to linear filtering and prediction problems . Journal of Basic Engineering 82 ( 1 ), pp. 35–45 . Cited by: §A.1 , §1 .
+[29] G. Kamradt (2023) Needle in a haystack - pressure testing llms . Note: https://github.com/gkamradt/LLMTest_NeedleInAHaystack Cited by: 3rd item .
+[30] N. Kitaev, Ł. Kaiser, and A. Levskaya (2020) Reformer: the efficient transformer . arXiv preprint arXiv:2001.04451 . Cited by: Appendix A .
+[31] W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, and I. Stoica (2023) Efficient memory management for large language model serving with pagedattention . In Proceedings of the ACM SIGOPS 29th Symposium on Operating Systems Principles , Cited by: §A.2 .
+[32] J. Li, A. Fang, G. Smyrnis, M. Ivgi, M. Jordan, S. Y. Gadre, H. Bansal, E. Guha, S. S. Keh, K. Arora, et al. (2024) Datacomp-lm: in search of the next generation of training sets for language models . Advances in Neural Information Processing Systems 37 , pp. 14200–14282 . Cited by: §5.3.1 .
+[33] O. Lieber, B. Lenz, H. Bata, G. Cohen, J. Osin, I. Dalmedigos, E. Safahi, S. Meirom, Y. Belinkov, S. Shalev-Shwartz, et al. (2024) Jamba: a hybrid transformer-mamba language model . arXiv preprint arXiv:2403.19887 . Cited by: §A.2 .
+[34] B. Liu, R. Wang, L. Wu, Y. Feng, P. Stone, and Q. Liu (2025) Longhorn: state space models are amortized online learners . In International Conference on Learning
+Representations , Cited by: §1 , §2 .
+[35] S. Ljung and L. Ljung (1985) Error propagation properties of recursive least-squares adaptation algorithms . Automatica 21 ( 2 ), pp. 157–167 . External Links: ISSN 0005-1098 , Document , Link Cited by: §A.1 .
+[36] M. D. McDonnell, D. Gong, A. Parvaneh, E. Abbasnejad, and A. van den Hengel (2023) RanPAC: random projections and pre-trained models for continual learning . Advances in Neural Information Processing Systems . Cited by: §3.2 .
+[37] A. Mohtashami and M. Jaggi (2023) Landmark attention: random-access infinite context length for transformers . arXiv preprint arXiv:2305.16300 . Cited by: Appendix A .
+[38] T. Munkhdalai, M. Faruqui, and S. Gopal (2024) Leave no context behind: efficient infinite context transformers with infini-attention . arXiv preprint arXiv:2404.07143 101 . Cited by: Appendix A .
+[39] E. A. Nadaraya (1964) On estimating regression . Theory of Probability & Its Applications 9 ( 1 ), pp. 141–142 . Cited by: footnote 1 .
+[40] E. Nunez, L. Zancato, B. Bowman, A. Golatkar, W. Xia, and S. Soatto (2024) Expansion span: combining fading memory and retrieval in hybrid state space models . arXiv preprint arXiv:2412.13328 . Cited by: Appendix A , §5.3.2 .
+[41] A. Orvieto, S. L. Smith, A. Gu, A. Fernando, C. Gulcehre, R. Pascanu, and S. De (2023) Resurrecting recurrent neural networks for long sequences . In International Conference on Machine Learning , pp. 26670–26698 . Cited by: §A.1 .
+[42] R. Pan, Z. Wang, Z. Jia, C. Karakus, L. Zancato, T. Dao, Y. Wang, and R. Netravali (2024) Marconi: prefix caching for the era of hybrid llms . arXiv preprint arXiv:2411.19379 . Cited by: §A.2 .
+[43] F. Pedregosa (2020) Residual polynomials and the Chebyshev method . Note: http://fa.bianp.net/blog/2020/polyopt/ Cited by: §4.1 .
+[44] B. Peng, D. Goldstein, Q. G. Anthony, A. Albalak, E. Alcaide, S. Biderman, E. Cheah, T. Ferdinan, K. K. GV, H. Hou, S. Krishna, R. M. Jr., N. Muennighoff, F. Obeid, A. Saito, G. Song, H. Tu, R. Zhang, B. Zhao, Q. Zhao, J. Zhu, and R. Zhu (2024) Eagle and finch: RWKV with matrix-valued states and dynamic recurrence . In Conference on Language Modeling , Cited by: §2 .
+[45] B. Peng, R. Zhang, D. Goldstein, E. Alcaide, X. Du, H. Hou, J. Lin, J. Liu, J. Lu, W. Merrill, et al. (2025) Rwkv-7" goose" with expressive dynamic state evolution . Technical report arXiv preprint arXiv:2503.14456 . Cited by: §2 .
+[46] L. Peng, J. Elenter, J. Agterberg, A. Ribeiro, and R. Vidal (2025) TSVD: bridging theory and practice in continual learning with pre-trained models . In International Conference on Learning
+Representations , Cited by: §3.2 .
+[47] L. Peng and R. Vidal (2025) Mathematics of continual learning . Technical report arXiv:2504.17963 [cs.LG] . Cited by: §3.1 .
+[48] F. Petroni, A. Piktus, A. Fan, P. Lewis, M. Yazdani, N. De Cao, J. Thorne, Y. Jernite, V. Karpukhin, J. Maillard, et al. (2021) KILT: a benchmark for knowledge intensive language tasks . In Proceedings of the 2021 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies , pp. 2523–2544 . Cited by: 1st item .
+[49] A.H. Sayed (2003) Fundamentals of adaptive filtering . IEEE Press , Wiley . External Links: ISBN 9780471461265 , LCCN 2003273186 , Link Cited by: §A.1 .
+[50] A.H. Sayed (2011) Adaptive filters . IEEE Press , Wiley . External Links: ISBN 9781118210840 , Link Cited by: §A.1 .
+[51] I. Schlag, K. Irie, and J. Schmidhuber (2021) Linear transformers are secretly fast weight programmers . In International conference on machine learning , Cited by: §2 , §2 .
+[52] S. Shah, F. Palmieri, and M. Datum (1992) Optimal filtering algorithms for fast learning in feedforward neural networks . Neural Networks 5 ( 5 ), pp. 779–787 . Cited by: §3.2 .
+[53] J. Siems, T. Carstensen, A. Zela, F. Hutter, M. Pontil, and R. Grazzi (2025) Deltaproduct: improving state-tracking in linear rnns via householder products . Technical report arXiv:2502.10297v6 [cs.LG] . Cited by: §2 .
+[54] Y. Sun, L. Dong, S. Huang, S. Ma, Y. Xia, J. Xue, J. Wang, and F. Wei (2023) Retentive network: a successor to transformer for large language models . Technical report arXiv:2307.08621v4 [cs.CL] . Cited by: §2 .
+[55] Y. Sun, L. Dong, S. Huang, S. Ma, Y. Xia, J. Xue, J. Wang, and F. Wei (2023) Retentive network: a successor to transformer for large language models . arXiv preprint arXiv:2307.08621 . Cited by: §A.1 .
+[56] K. Team, Y. Zhang, Z. Lin, X. Yao, J. Hu, F. Meng, C. Liu, X. Men, S. Yang, Z. Li, et al. (2025) Kimi linear: an expressive, efficient attention architecture . arXiv preprint arXiv:2510.26692 . Cited by: §6.4 .
+[57] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin (2017) Attention is all you need . Advances in Neural Information Processing Systems . Cited by: Appendix A , §1 , §2 .
+[58] R. Vidal (2022) Attention: self-expression is all you need . External Links: Link Cited by: footnote 1 .
+[59] J. von Oswald, N. Scherrer, S. Kobayashi, L. Versari, S. Yang, M. Schlegel, K. Maile, Y. Schimpf, O. Sieberling, A. Meulemans, et al. (2025) MesaNet: sequence modeling by locally optimal test-time training . Technical report arXiv:2506.05233 [cs.LG] . Cited by: Appendix D , item 2 , §3.2 .
+[60] R. Waleffe, W. Byeon, D. Riach, B. Norick, V. Korthikanti, T. Dao, A. Gu, A. Hatamizadeh, S. Singh, D. Narayanan, et al. (2024) An empirical study of mamba-based language models . arXiv preprint arXiv:2406.07887 . Cited by: §A.2 .
+[61] K. A. Wang, J. Shi, and E. B. Fox (2025) Test-time regression: a unifying framework for designing sequence models with associative memory . Technical report arXiv:2501.12352v3 [cs.LG] . Cited by: §3.2 .
+[62] G. S. Watson (1964) Smooth regression analysis . Sankhyā: The Indian Journal of Statistics, Series A , pp. 359–372 . Cited by: footnote 1 .
+[63] A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. (2025) Qwen3 technical report . arXiv preprint arXiv:2505.09388 . Cited by: Appendix I , §5 .
+[64] S. Yang, J. Kautz, and A. Hatamizadeh (2025) Gated delta networks: improving mamba2 with delta rule . In International Conference on Learning Representations , Cited by: §A.1 , §A.1 , §1 , §2 , §5.3.1 , §5.3.2 , §5 , §6.4 .
+[65] S. Yang, B. Wang, Y. Shen, R. Panda, and Y. Kim (2024) Gated linear attention transformers with hardware-efficient training . In International Conference on Machine Learning , Cited by: §A.1 , §A.1 , §1 , §2 , §4.2.1 , §5.3.1 , §5 .
+[66] S. Yang, B. Wang, Y. Zhang, Y. Shen, and Y. Kim (2024) Parallelizing linear transformers with the delta rule over sequence length . In Advances in Neural Information Processing Systems , A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (Eds.) , Vol. 37 , pp. 115491–115522 . External Links: Document , Link Cited by: §A.1 , §6.4 .
+[67] S. Yang, B. Wang, Y. Zhang, Y. Shen, and Y. Kim (2024) Parallelizing linear transformers with the delta rule over sequence length . In Neural Information Processing Systems , Cited by: §1 , §1 , §2 , §2 , §3.1 , §4.2.1 , §5 .
+[68] H. Yen, T. Gao, M. Hou, K. Ding, D. Fleischer, P. Izsak, M. Wasserblat, and D. Chen (2025) HELMET: how to evaluate long-context language models effectively and thoroughly . In International Conference on Learning Representations (ICLR) , Cited by: 1st item , 2nd item , §1 , §5.3.2 .
+[69] J. Yuan, H. Gao, D. Dai, J. Luo, L. Zhao, Z. Zhang, Z. Xie, Y. Wei, L. Wang, Z. Xiao, et al. (2025) Native sparse attention: hardware-aligned and natively trainable sparse attention . In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pp. 23078–23097 . Cited by: Appendix A .
+[70] L. Zancato, A. Achille, G. Paolini, A. Chiuso, and S. Soatto (2022) Stacked residuals of dynamic layers for time series anomaly detection . arXiv preprint arXiv:2202.12457 . Cited by: §A.1 .
+[71] L. Zancato, A. Seshadri, Y. Dukler, A. Golatkar, Y. Shen, B. Bowman, M. Trager, A. Achille, and S. Soatto (2024) B'mojo: hybrid state space realizations of foundation models with eidetic and fading memory . In Advances in Neural Information Processing Systems , A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (Eds.) , Vol. 37 , pp. 130433–130462 . External Links: Document , Link Cited by: §A.2 , §A.2 , §1 , §5.3.1 , §6.1 .
+[72] G. Zeng, Y. Chen, B. Cui, and S. Yu (2019) Continual learning of context-dependent processing in neural networks . Nature Machine Intelligence 1 ( 8 ), pp. 364–372 . Cited by: §3.2 .
+Appendix A Related Work
+Since the introduction of Self-Attention [ 57 ] , significant research has been conducted to reduce its quadratic cost in processing long input sequences.
+As models and systems scale to million-token contexts, Attention’s bottlenecks have become critical blockers to frontier agentic applications in coding, information gathering, and scientific discovery [ 6 , 7 , 27 ] .
+Prior works have proposed various approximation schemes to overcome these limitations. For example, Reformer [ 30 ] uses locality-sensitive hashing to group tokens with similar embeddings. This enables the model to attend only to a subset of tokens rather than the entire sequence. Other works equip Transformer models with "compressed" memory tokens that are updated dynamically and causally over sliding windows on entire sequence chunks [ 8 , 38 , 37 ] .
+While a lot of prior work have focused on reducing the quadratic complexity of Attention with sparse approximations [ 40 , 69 ] , this work focuses on linear approximations of Attention.
+A.1 Linear Attention
+Linear Attention methods approximate the Attention mechanism with constant-size recurrent dynamical systems [ 9 , 65 , 3 , 64 ] . Numerous State-Space Model (SSM) variations have been proposed, ranging from those closely resembling Linear Attention [ 55 ] or Linear Time-Invariant dynamical systems [ 22 , 70 ] , to those introducing novel adaptive or gated state updates [ 65 , 9 , 41 ] .
+Despite their differences, all SSMs follow the same basic working principle inspired by classical state-space models [ 28 ] : they process the input sequence by maintaining a fixed-size state that acts as a compressed (lossy) representation of all processed tokens. Moreover, when implemented in hardware, the state must have finite precision and “fades away the past" as more samples are processed. Successful SSM layers typically employ hardware-aware implementations that efficiently utilize modern matrix multiplication accelerators through highly parallelizable and scalable primitives, including associative scans [ 20 , 11 ] , chunking mechanisms [ 9 , 65 ] , and techniques that avoid materializing the entire state in slow high-bandwidth memory [ 20 ] .
+From a modeling perspective, most Linear Attention implementations introduce data-dependent gating factors to control the speed of their “fading” memory, balancing expressivity with scalability. For example, the transition from Mamba to Mamba2 replaced channel-wise data-dependent gating with head-wise gating for better scalability and Tensor Cores utilization. Input-dependent Gating has been shown to empirically improve training stability [ 1 , 64 ] and has driven the development of Linear Attention models (e.g., from S4 [ 21 ] to Mamba [ 20 ] and from DeltaNet [ 66 ] to Gated DeltaNet [ 64 ] ). In our work, we demonstrate that gating emerges naturally as a consequence of solving a weighted least squares objective function, establishing a connection to the favorable numerical properties classically described in the adaptive filtering literature [ 35 , 49 , 50 ] .
+A.2 Hybrid State Space Attention Models
+While extending the recurrent state in SSM layers has yielded performant models, they typically underperform on tasks requiring recall of information from the distant past [ 60 , 26 ] . Hybrid State-Space Models address this limitation by complementing SSMs’ “fading" state with Attention layers [ 10 , 11 , 33 , 17 ] . Early architectures simply stacked SSMs and Attention layers with different blending ratios [ 60 , 20 , 9 ] or replaced full Attention layers with Sliding Window Attention [ 11 ] . More sophisticated designs have recently emerged [ 17 , 71 ] .
+Notably, B’MOJO [ 71 ] complements SSMs’ fading state with "eidetic" memory by combining SSMs with Sliding Window Attention (SWA) in a single layer. Within the window, tokens can attend to a selected set of past tokens that were deemed difficult to predict using an asynchronous causal selection mechanism. B’MOJO was the first hybrid model to propose a parallel fusion of SSM and SWA at the layer level. Subsequent works [ 12 , 2 ] have shown this parallel fusion approach to be more performant (at equivalent compute) than the stacked approach of earlier works.
+Thanks to their lower memory footprint and test-time scalability over long sequences, Hybrid architectures are expanding into long-range agentic tasks and have recently been trained with Reinforcement Learning at scale [ 5 ] . When coupled with system-level optimizations like prefix caching [ 42 ] and specialized inference engines [ 31 ] , Hybrid models can increase the number of rollouts (exploration), thereby improving end-to-end performance in Reinforcement Learning loops.
+Appendix B Forward and Backward Passes of Chebyshev Iteration (Details)
+In Section 4.2 we described our chunk-wise implementation of the CH method with adaptive regularization and gating. We now give full details omitted there.
+B.1 Forward Pass
+CH in Detail. We begin with describing the CH method ( Algorithm 1 ) in more detail. Assume we have a linear system of equations H ​ ξ = q where H is a D × D positive definite matrix. We assume H has its all eigenvalues lie in the interval [ μ , L ] and the values of μ and L is known. Note that solving this system is equivalent to solving the following quadratic problem:
+min ξ ∈ ℝ D ⁡ 1 2 ​ ξ ⊤ ​ H ​ ξ − ξ ⊤ ​ q . (21)
+The classic Chebyshev Iteration in its standard form is presented in Algorithm 1 . In the initialization phase, we set ρ = L − μ L + μ , which is the typical convergence rate of gradient descent applied to the above quadratic problem with stepsize 2 L + μ ; vaguely speaking, in this setting, this stepsize choice is optimal (e.g., that allows gradient descent to converge the fastest possible). Algorithm 1 initializes two points, ξ − 1 and ξ 0 . Here ξ − 1 is zero, and ξ 0 is a gradient step for Eq. 21 starting at ξ − 1 and with stepsize 2 L + μ . The final component in initialization is the weight ω 0 = 2 . This is the starting point for the weight schedule recursion of ω i in Eq. weight schedule . Similarly, the initialization of ξ − 1 , ξ 0 is where we start to compute ξ i , whose update consists of Eq. grad descent and Eq. momentum . Note that Eq. grad descent is with stepsize 2 ⋅ ω i / ( L + μ ) . Since ω i > 1 , this stepsize is strictly larger than 2 / ( L + μ ) , the latter being the optimal stepsize for vanilla gradient descent. Such a large stepsize alone might not guarantee convergence, but it is balanced by the Eq. momentum term ξ i − 1 − ξ i − 2 with positive weight ω i − 1 so that the convergence of the Chebyshev iterative method is ensured.
+Numerical Stability Considerations. Now we analyze the numerical properties of the Chebyshev Iteration. The major computation consists of matrix-vector multiplication; in a batched parallel implementation, this turns out to be matrix-matrix multiplication. For this, the numerical accuracy is well controlled (e.g., in Triton we could specify the accuracy in tl.dot ). The update of ω i in Eq. weight schedule might raise numerical concerns as it involves division. That said, we show this division operates in a numerically well-behaved range as ω i is decreasing with i yet lower bounded by 1 :
+Lemma 3 .
+For any r , we have 2 = ω 0 ≥ ⋯ ≥ ω r ≥ ω 1 ∗ > 1 , where ω 1 ∗ is defined as
+ω 1 ∗ := 2 ​ ( 1 − 1 − ρ 2 ) ρ 2 .
+As a consequence, we have 4 − ρ 2 ​ ω i ∈ [ 2 , 4 ] for all i = 0 , … , r .
+Proof.
+If L = μ , then H is a scaled identity matrix, and the algorithm is simplified a lot. So we assume L > μ in what follows.
+With L > μ > 0 we have ρ ∈ ( 0 , 1 ) . Since ω 0 = 2 , we have 4 − ρ 2 ​ ω 0 ≥ 2 and therefore 0 < ω 1 ≤ 2 . Repeating this argument and we see ω i ∈ ( 0 , 2 ] for all i . By the definition of ω i , to show ω i ≤ ω i − 1 is to show
+4 4 − ρ 2 ​ ω i − 1 ≤ ω i − 1 ⇔ g ⁡ ( ω i ) ≤ 0
+where g is defined as g ⁡ ( ω ) = ρ 2 ​ ω 2 − 4 ​ ω + 4 . Note that g ⁡ ( ω ) has two roots, ω 1 ∗ , as defined earlier, and ω 2 ∗ = 2 ​ ( 1 + 1 − ρ 2 ) ρ 2 ; ω 1 ∗ , ω 2 ∗ are the two fixed points of the update Eq. weight schedule . Observing that ω 0 = 2 lies in the interval ( ω 1 ∗ , ω 2 ∗ ) , and moreover, for any i ≥ 1 , if ω i − 1 > ω 1 ∗ we must have
+ω i = 4 4 − ρ 2 ​ ω i − 1 > 4 4 − ρ 2 ​ ω 1 ∗ = ω 1 ∗ .
+This proves ω i > ω 1 ∗ for all i = 1 , … , r . Next, since ω 0 = 2 lies in the interval ( ω 1 ∗ , ω 2 ∗ ) where g ⁡ ( ω ) decreases, therefore we have ω 1 ≤ ω 0 . Thus ω 1 lies in ( ω 1 ∗ , ω 2 ∗ ) again. We could then conclude inductively that ω 1 ∗ < ω i ≤ ω i − 1 for all i = 1 , … , r .
+∎
+From Lemma 3 we know that the update of ω i in Eq. weight schedule would not create much numerical concern in a forward pass, as we have ω i ∈ [ 1 , 2 ] for all i . Furthermore, we can bound the rate at which ω i converges to ω 1 ∗ :
+Lemma 4 .
+Define κ := L μ . For any i = 1 , … , r , we have
+( ω i − ω 1 ∗ ) ≤ R i ⋅ ( ω 0 − ω 1 ∗ ) ,
+where R is defined as
+R := κ − 1 κ + 1 ⋅ κ − 1 κ + 1 .
+Proof.
+From the update rule of ω i in Eq. weight schedule and the fixed point property of ω 1 ∗ , we have
+ω i − ω 1 ∗ = 4 4 − ρ 2 ​ ω i − 1 − 4 4 − ρ 2 ​ ω 1 ∗ = 4 ​ ρ 2 ( 4 − ρ 2 ​ ω i − 1 ) ​ ( 4 − ρ 2 ​ ω 1 ∗ ) ⋅ ( ω i − 1 − ω 1 ∗ ) = (i) ​ ρ 2 ​ ω 1 ∗ 4 − ρ 2 ​ ω i − 1 ⋅ ( ω i − 1 − ω 1 ∗ ) ≤ (ii) ​ ρ 2 ​ w i − 1 ​ ω 1 ∗ 4 ⋅ ( ω i − 1 − ω 1 ∗ ) ≤ (iii) ​ ( 1 − 1 − ρ 2 ) ⋅ ( ω i − 1 − ω 1 ∗ ) = (iv) ​ ( κ − 1 κ + 1 ⋅ κ − 1 κ + 1 ) ⋅ ( ω i − 1 − ω 1 ∗ )
+Here, (i) follows from the fact that ω 1 ∗ is a fixed point, (ii) follows from Lemma 3 that ω i ≤ ω i − 1 , (iii) follows from the definition of ω 1 ∗ and the fact w i − 1 ≤ 2 , and (iv) follows from the definitions of κ and ρ . The proof is concluded by unrolling the above recurrence.
+∎
+Remark 1 .
+Here, we call R the linear convergence rate (or contraction factor ) of ω i to ω 1 ∗ . First-order methods for solving H ​ ξ = q converge at most at a rate R a := κ − 1 κ + 1 , and we see ω i converges at an even faster rate. Numerically, assuming κ = L μ = 1.02 0.02 = 51 , we then have:
+R ≈ 0.7253 , R 5 ≈ 0.2 , R 10 ≈ 0.04 , R 20 ≈ 0.0016 , R 30 ≈ 6 × 10 − 5 R a ≈ 0.7543 , R a 5 ≈ 0.244 , R a 10 ≈ 0.0597 , R a 20 ≈ 0.0036 , R a 30 ≈ 0.0002 .
+Thus, with κ = 51 , the update of ω i in Eq. weight schedule converges in at most 20 iterations up to the bfloat16 precision.
+B.2 Backward Pass
+We now give details for backpropagation through the Chebyshev Iteration ( Algorithm 1 ) via implicit differentiation.
+Computing d ​ L d ​ q t and d ​ L d ​ k t . First, we follow Table 1 and Lemma 2 , and compute d ​ q t . Then, given the equation ( H t + λ t ​ I ) ​ d ​ q t = d ​ x t ∗ , we have that
+d ⁡ ( H t + λ t ​ I ) = − d ​ q t ​ ( x t ∗ ) ⊤ . (22)
+Therefore d ​ λ t = tr ​ ( d ⁡ ( H t + λ t ​ I ) ) = − ( x t ∗ ) ⊤ ​ d ​ q t . Since we set λ t = a ⋅ ‖ H t ‖ F , this indicates
+d ​ H t = − d ​ q t ​ ( x t ∗ ) ⊤ − a ⋅ H t ‖ H t ‖ F ⋅ ( ( x t ∗ ) ⊤ ​ d ​ q t ) . (23)
+Note that this expression of d ​ H t is partial : It accounts for the upstream gradient from d ​ q t only and one might think of the subsequent states all depend on H t . We will accumulate the gradients later when needed.
+Now, the recursion of H t in Eq. CH implies
+d ​ k i = ∑ t ≥ i ( d ​ H t + ( d ​ H t ) ⊤ ) ​ k i ⋅ ζ t ζ i (24) = ∑ t ≥ i ζ t ζ i ( − d q t ⊗ ( x t ∗ ) ⊤ − x t ∗ ⊗ ( d q t ) ⊤ + w t H t ) k i , (25)
+which proves Lemma 1 . We refer the reader to Section B.2.1 for more detailed derivations of d ​ q t and d ​ k t .
+Derivatives for Gating. In practice we often parameterize γ t in the log space to ensure numerical stability. Thus, let us first revise our notations for this case. Let g t = log ⁡ γ t and G t := ∑ i = 1 t g i = log ⁡ ( ∏ i = 1 t γ i ) . Then the mask matrix M is
+M i , j = { exp ⁡ ( G j − G i ) j ≥ i ; 0 otherwise . (26)
+Now, since for any c = 1 , … , C we have
+H c = exp ⁡ ( G c ) ⋅ H 0 + ∑ j = 1 c exp ⁡ ( G c − G j ) ⋅ k j ​ k j ⊤ , (27)
+for any G i we have the following basic derivatives:
+d ​ H c d ​ G i = { 0 c < i ; exp ⁡ ( G i ) ⋅ H 0 + ∑ j = 1 i − 1 exp ⁡ ( G i − G j ) ⋅ k j ​ k j ⊤ c = i ; − exp ⁡ ( G c − G i ) ​ k i ​ k i ⊤ c > i , i = 1 , … , C , c = 1 , … , C ; (28) d ​ H C + 1 d ​ G i = − exp ( G C + 1 − G i ) k i k i ⊤ i = 1 , … , C (29)
+With d ​ H C + 1 being the aggregated gradient from the future, we have for i = 1 , … , C that
+d ​ G i = ∑ c = i C + 1 ⟨ d ​ H c , d ​ H c d ​ G i ⟩ (30) = e G i ​ ⟨ d ​ H i , H 0 ⟩ + ∑ j = 1 i − 1 e G i − G j ​ ⟨ d ​ H i , k j ​ k j ⊤ ⟩ − ∑ c = i + 1 C e G c − G i ​ ⟨ d ​ H c , k i ​ k i ⊤ ⟩ − e G C + 1 − G i ​ ⟨ d ​ H C + 1 , k i ​ k i ⊤ ⟩ (31) = e G i ​ ⟨ d ​ H i , H 0 ⟩ + ∑ j = 1 i e G i − G j ​ ⟨ d ​ H i , k j ​ k j ⊤ ⟩ − ∑ c = i C e G c − G i ​ ⟨ d ​ H c , k i ​ k i ⊤ ⟩ − e G C + 1 − G i ​ ⟨ d ​ H C + 1 , k i ​ k i ⊤ ⟩ (32) d ​ G C + 1 = e G C + 1 ​ ⟨ d ​ H C + 1 , H 0 ⟩ + ∑ j = 1 C e G C + 1 − G j ​ ⟨ d ​ H C + 1 , k j ​ k j ⊤ ⟩ (33)
+Note that in one of the above equations we add and subtract the term ⟨ d ​ H i , k i ​ k i ⊤ ⟩ , which will simplify the implementation.
+Recall that d ​ H t = − d ​ q t ​ ( x t ∗ ) ⊤ − 1 2 ⋅ w t ​ H t with w t = 2 ​ a ⋅ ( x t ∗ ) ⊤ ​ d ​ q t ‖ H t ‖ F . In computing the derivatives of G i the first term d ​ q t ​ ( x t ∗ ) ⊤ is the standard term that arises in that of Eq. Linear-SSM , which we omit here. We now focus on the second term 1 2 ⋅ w t ​ H t . This implies the gradients d ​ G i and d ​ G C + 1 are partly given respectively by (using the notations in Section 4.2.2 and omitting some algebraic operations)
+1 2 ⋅ ⟨ w i ​ H i , H i ⟩ − 1 2 ⋅ k i ⊤ ​ B i ​ k i and 1 2 ⋅ e G C ​ ⟨ B ~ C + 1 , H 0 ⟩ + 1 2 ⋅ ∑ j = 1 C e G C − G j ⋅ k j ⊤ ​ B ~ C + 1 ​ k j . (34)
+Computing the first term ⟨ w i ​ H i , H i ⟩ in parallel is easy by invoking the definition of w i and the Frobenius norm of H i we stored during the forward pass. Computing the quadratic terms k i ⊤ ​ B i ​ k i and k j ⊤ ​ B ~ C + 1 ​ k j in parallel is easy and follows from our computation of B i ​ k i and B ~ C + 1 ​ k i for d ​ k i in Section 4.2.2 . Computing ⟨ B ~ C + 1 , H 0 ⟩ is easy since we recompute the initial states H 0 of each chunk and have them available during the backward pass, while B ~ C + 1 is updated backwards in a for loop.
+B.2.1 Computing d ​ L d ​ q t and d ​ L d ​ k t .
+In forward pass we solve
+( H t + λ t ​ I ) ​ x t = q t
+x t = ( H t + λ t ​ I ) − 1 ​ q t (35) ⟹ d ​ x t = ( H t + λ t ​ I ) − 1 ⏟ J q t → x t ​ d ​ q t
+Recall that the gradient is transpose of the Jacobian, thus we obtain
+d ​ L d ​ q t = ( H t + λ t ​ I ) − 1 ​ d ​ L d ​ x t . (36)
+Thus, we can obtain d ​ L d ​ q t by running a Chebyshev iteration to solve (for z ) the linear system of equations
+( H t + λ t ​ I ) ​ z = d ​ L d ​ x t .
+Now we have
+d ​ x t = d ​ ( H t + λ t ​ I ) − 1 ​ q t (37) d ​ x t = − ( H t + λ t ​ I ) − 1 ​ d ​ ( H t + λ t ​ I ) ​ ( H t + λ t ​ I ) − 1 ​ q t d ​ x t = − ( H t + λ t ​ I ) − 1 ​ d ​ ( H t + λ t ​ I ) ​ x t = ( x t ⊤ ⊗ − ( H t + λ t I ) − 1 ) vec ( d ( H t + λ t I ) )
+In the last equality we have used the identity vec ​ ( A ​ B ​ C ) = ( C ⊤ ⊗ A ) ​ vec ​ ( B ) .
+Now we will compute the Jacobian of λ with respect to H t :
+λ t = a ​ ‖ H t ‖ F (38) = a ​ Tr ​ ( H t ⊤ ​ H t ) ⟹ d ​ λ = a ​ d ​ ( Tr ​ ( H t ⊤ ​ H t ) ) = a ​ 1 2 ​ ‖ H t ‖ F ​ Tr ​ ( ( d ​ H t ) ⊤ ​ H t + H t ⊤ ​ ( d ​ H t ) ) = a ​ 1 ‖ H t ‖ F ​ vec ​ ( H t ) ⊤ ​ d ​ vec ​ ( H t )
+Substituting ( 38 ) in ( 37 ).
+d ​ x t = ( x t ⊤ ⊗ − ( H t + λ t I ) − 1 ) ( vec ( d H t ) + a ‖ H t ‖ F vec ( I ) vec ( H t ) ⊤ vec ( d H t ) ) ) (39)
+Thus, we can obtain vec ​ ( d ​ L d ​ H t ) as,
+vec ( d ​ L d ​ H t ) = ( x t ⊗ − ( H t + λ t I ) − 1 ) d ​ L d ​ x t + a ‖ H t ‖ F vec ( H t ) vec ( I ) ⊤ ( x t ⊗ − ( H t + λ t I ) − 1 ) d ​ L d ​ x t (40)
+Substituting from ( 36 ),
+vec ​ ( d ​ L d ​ H t ) = − ( x t ⊗ d ​ L d ​ q t ) − a ‖ H t ‖ F ​ vec ​ ( H t ) ​ vec ​ ( I ) ⊤ ​ ( x t ⊗ d ​ L d ​ q t ) (41) = − ( x t ⊗ d ​ L d ​ q t ) − a ‖ H t ‖ F ​ vec ​ ( H t ) ​ ⟨ d ​ L d ​ q t , x t ⟩
+Now, with gating, we have H t = γ t ​ H t − 1 + k t ​ k t ⊤ . Which can be unrolled as
+H l = ∑ i = 0 l ( ∏ k = i l − 1 γ k ) ​ k i ​ k i ⊤ (42)
+We will compute d ​ L d ​ k l for some l ≤ t ,
+d ​ L d ​ k l = ∑ t ≥ l d ​ vec ​ ( H t ) d ​ k l ​ vec ​ ( d ​ L d ​ H t ) (43)
+Computing d ​ vec ​ ( H t ) d ​ k l for some t ≥ l
+H t = ∏ i = l t − 1 γ i ​ k l ​ k l ⊤ + terms indep. of k l . (44)
+Taking differentials on both sides,
+d ​ H t = ∏ i = l t − 1 γ i ​ [ d ​ k l ​ k l ⊤ + k l ​ ( d ​ k l ) ⊤ ] (45) d ​ ( vec ​ ( H t ) ) = ∏ i = l t − 1 γ i ​ [ vec ​ ( d ​ k l ​ k l ⊤ ) + vec ​ ( k l ​ ( d ​ k l ) ⊤ ) ] = ( ∏ i = l t − 1 γ i ) ​ [ ( k l ⊗ I ) + ( I ⊗ k l ) ] ⏟ J k l → vec ​ ( H ) ​ d ​ k l
+where in the last equality we used the identity vec ​ ( k l ​ d ​ k l ⊤ ) = d ​ k l ⊗ k l = ( I ⊗ k l ) ​ d ​ k l .
+Subsituting the Jacobian (transposed for gradients) from ( 45 ) to ( 43 ) we obtain.
+d ​ L d ​ k l = ∑ t ≥ l ( ∏ i = l t − 1 γ i ) ​ [ ( k l ⊤ ⊗ I ) + ( I ⊗ k l ⊤ ) ] ​ vec ​ ( d ​ L d ​ H t ) (46)
+Substituting the expression for vec ​ ( d ​ L d ​ H t ) into equation ( 46 ) we get:
+d ​ L d ​ k l = − ∑ t ≥ l ( ∏ i = l t − 1 γ i ) [ ( k l ⊤ ⊗ I ) + ( I ⊗ k l ⊤ ) ] ​ [ ( x t ⊗ d ​ L d ​ q t ) + a ‖ H t ‖ F ​ vec ​ ( H t ) ​ ⟨ d ​ L d ​ q t , x t ⟩ ] = (47) = − ∑ t ≥ l ( ∏ i = l t − 1 γ i ) [ ( ( k l ⊤ ⊗ I ) ( x t ⊗ d ​ L d ​ q t ) + a ‖ H t ‖ F ( k l ⊤ ⊗ I ) vec ( H t ) ⟨ d ​ L d ​ q t , x t ⟩ ) + ( I ⊗ k l ⊤ ) ( x t ⊗ d ​ L d ​ q t ) + a ‖ H t ‖ F ( I ⊗ k l ⊤ ) vec ( H t ) ⟨ d ​ L d ​ q t , x t ⟩ ]
+Note that the following equations hold:
+( k l ⊤ ⊗ I ) ​ ( x t ⊗ d ​ L d ​ q t ) = ( k l ⊤ ​ x t ⊗ d ​ L d ​ q t ) = ⟨ k l , x t ⟩ ​ d ​ L d ​ q t (48) ( I ⊗ k l ⊤ ) ​ ( x t ⊗ d ​ L d ​ q t ) = x t ⊗ k l ⊤ ​ d ​ L d ​ q t = ⟨ k l , d ​ L d ​ q t ⟩ ​ x t
+since ( A ⊗ B ) ​ ( C ⊗ D ) = A ​ C ⊗ B ​ D and the fact that the Kronecker products after the simplification is a scalar times a vector.
+For the other terms is holds:
+( k l ⊤ ⊗ I ) ​ vec ​ ( H t ) = vec ​ ( H t ​ k l ) (49) ( I ⊗ k l ⊤ ) ​ vec ​ ( H t ) = vec ​ ( k l ⊤ ​ H t ) = vec ​ ( H t ⊤ ​ k l )
+where we used the fact vec ​ ( A ​ X ​ B ) = ( B ⊤ ⊗ A ) ​ vec ​ ( X ) and the fact that the vec operator applied to a row vector returns the same result as applying it on its transpose (so we go from k l ⊤ ​ H t to H t ⊤ ​ k l ). Since H t is symmetric we can sum both contributions and get twice that amount.
+Eventually we get:
+d ​ L d ​ k l = − ∑ t ≥ l ( ∏ i = l t − 1 γ i ) [ ⟨ k l , x t ⟩ d ​ L d ​ q t + ⟨ k l , d ​ L d ​ q t ⟩ x t + 2 ​ a ‖ H t ‖ F ⟨ x t , d ​ L d ​ q t ⟩ H t k l ] (50)
+Or equivalently, collecting the terms that are linear in the gradient:
+d ​ L d ​ k l = − ∑ t ≥ l ( ∏ i = l t − 1 γ i ) [ ⟨ k l , x t ⟩ d ​ L d ​ q t + ⟨ k l , d ​ L d ​ q t ⟩ x t + 2 ​ a ​ ⟨ x t , d ​ L d ​ q t ⟩ ‖ H t ‖ F H t k l ] (51)
+Note: The last term creates a dependence on k l through H t ​ k l , which is expected since the regularization λ t couples the gradient computation.
+Appendix C Proof of Lemma 2
+Lemma 2 describes an interesting phenomenon where, for the CH method ( Algorithm 1 ), the gradient d ​ q ^ obtained from implicit differentiation coincides with the exact gradient d ​ q obtained via backpropagation (chain rule). To prove this result, one way is to derive an analytic expression for d ​ q ( Section C.1 ) and then inspect the recursions. However, this can be algebraically involved. Here, we present a clear proof based on some simple observations.
+First, note that the output ξ r is linear in q and moreover there is a matrix function p r ​ ( H ) ∈ ℝ D × D such that
+ξ r = p r ​ ( H ) ⋅ q . (52)
+Here p r ​ ( H ) is a polynomial function of H that encodes the Chebyshev iteration ( Algorithm 1 ). Conversely, we understand that p r ​ ( H ) ⋅ q can be computed by applying the Chebyshev iteration with H , q for r iterations (together with other parameters such as μ , L ). Then, given the output gradient d ​ ξ r , we have
+d ​ q = p r ​ ( H ) ⊤ ⋅ d ​ ξ r = p r ​ ( H ) ⋅ d ​ ξ r , (53)
+where the last equality follows, since H is symmetric, which implies p r ​ ( H ) is symmetric. The proof is finished by observing that p r ​ ( H ) ⋅ d ​ ξ r can be computed via Algorithm 1 with H = H , q = d ​ ξ r and other parameters, which gives us d ​ q .
+C.1 The Exact Backward Pass for d ​ q and d ​ H
+Here we show how to obtain the exact gradients of d ​ H and d ​ q in Algorithm 1 given the output gradient d ​ ξ r , which might be of independent interests. The key insight here is that the Chebyshev iteration can be reversed .
+Backward Pass for dq. Let I be the identity matrix of suitable size. To derive a backward pass of Algorithm 1 , we first write down the update of ξ i concisely in the following recursion
+ξ i = A i ​ ξ i − 1 + b i ​ ξ i − 2 + c i ​ q , (54)
+where A i , b i , c i are defined as
+A i = ω i ​ I − 2 ⋅ ω i L + μ ​ H , b i = − ( ω i − 1 ) , c i = 2 ⋅ ω i L + μ . (55)
+Note that A i is symmetric. Define d ​ ξ i := d ​ ℒ d ​ ξ i for every i . With some loss function ℒ , assume we are now given d ​ ξ r , and our goal is to compute d ​ q := d ​ ℒ d ​ q . Since q appears in Eq. 54 for every i , we know ξ 0 , ξ 1 , … , ξ r all depend on q . Therefore, with c 0 := 2 L + μ , we have
+d ​ q = ∑ i = 0 r c i ⋅ d ​ ξ i .
+It remains to compute d ​ ξ i for every i . Applying the chain rule to Eq. 54 , we obtain
+d ​ ξ r − 1 = A r ⋅ d ​ ξ r d ​ ξ i − 2 = A i − 1 ⋅ d ξ i − 1 + b i ⋅ d ξ i , ∀ i = r , … , 2 . (56)
+Note that A i , b i , c i depend on some constant terms and ω i . Thus, to compute them backward we assume access to ω r and these constants. By reversing Eq. weight schedule we derive the following recursion:
+ν r ← ω r ν i − 1 ← 4 ρ 2 ( 1 − 1 ν i ) , ∀ i = r , … , 1 . (57)
+Similarly to how ω i decreases with i and converges to ω 1 ∗ , we may prove ν i is convergent to the other fixed point, ω 2 ∗ , as i decreases (and the iterate does not stop at i = 1 ).
+Backward Pass for dA. From Eq. 54 and Eq. 55 we see that
+d A i = d ξ i ⊗ ξ i − 1 ⊤ , d H = − 2 ⋅ ω i L + μ ⋅ d A i (58)
+where ⊗ denotes the Kronecker product; this is the out product of d ​ ξ i and ξ i − 1 ⊤ , as d ​ ξ i and ξ i − 1 are vectors.
+Reverse Chebyshev Iteration. At first glance, computing d ​ A i = d ​ ξ i ⊗ ξ i − 1 ⊤ requires storing ξ i − 1 in the forward pass, and the actual calculation of d ​ A i is done after we run the backward pass for d ​ ξ i in Eq. 56 . However, storing all ξ i ’s would be memory-inefficient. To address this issue, a main insight here is that we can reverse Eq. 54 and write
+ξ i − 2 = 1 b i ​ ( ξ i − A i ​ ξ i − 1 + c i ​ q ) . (59)
+This implies that we can recover all the iterates ξ r , … , ξ 0 as soon as we have access to the last two, ξ r , ξ r − 1 . Therefore, to obtain d ​ A i , we can run two iteration schemes in Eq. 56 and Eq. 59 simultaneously.
+Remark 2 .
+We find that being able to run the iterative update backward in a numerically stable fashion is a main feature of the Chebyshev iterative method (or more generally, gradient descent variants with momentum). Vanilla gradient descent can not efficiently reverse its iterate ξ i = ξ i − 1 − γ i ​ ( H ​ ξ i − 1 − q ) with stepsize γ i , as it requires inverting ( I − γ i ​ H ) . Moreover, reversing Eq. 59 can be done stably, as b i is often in a good numerical range, which means division by b i in Eq. 59 is not an issue. To see this, first note that by Lemma 3 we have
+1 ≥ − b i = ω i − 1 ≥ ω 1 ∗ − 1 .
+Note that ω 1 ∗ defined in Lemma 3 is an increasing function of ρ and therefore of κ . We then have that − b i ∈ [ 0.25 , 1 ] for any κ ≥ 10 (we will not consider the case κ < 10 as this means we need to add a very large regularization strength which might harm the minimization of the regression loss). In comparison, if we were to reverse the CG iteration, we would need to divide a quantity that is often numerically as small as 10 − 3 or as large as 10 10 (see Fig. 5 ). This is why it is numerically unstable to reverse CG.
+(a) (b)
+Figure 5 : (a) The theoretical lower and upper bounds for the values of the divisor b i that arise in reversing Chebyshev Eq. 59 ; (b) The empirical lower and upper bounds for the divisor that arises in reversing CG.
+Algorithm 2 Backward Pass of Chebyshev Iteration 1 Input : H , d ​ ξ r , L , μ , , number of iterations r , the final weight ω r ; 2 Initialize ρ ← L − μ L + μ , d ​ ξ r + 1 ← 0 , ν r ← ω r , ν r + 1 ← 0 , ν 0 ← 1 , d ​ q ← 2 ​ ν r L + μ ⋅ d ​ ξ r , d H ← − 2 ​ ν r L + μ d ξ r ⊗ ξ r − 1 ⊤ ; 3 For i = r , … , 1 :
+ξ i − 2 ← − 1 ν i − 1 ​ ( ξ i − ( ν i ​ I − 2 ⋅ ν i L + μ ​ H ) ​ ξ i − 1 + 2 ⋅ ν i L + μ ​ q ) (60) d ​ ξ i − 1 ← ( ν i ⋅ d ​ ξ i − 2 ⋅ ν i L + μ ⋅ H ⋅ d ​ ξ i ) − ( ν i + 1 − 1 ) ⋅ d ​ ξ i + 1 (61) ν i − 1 ← 4 ρ 2 ​ ( 1 − 1 ν i ) (62) d ​ q ← d ​ q + 2 ​ ν i − 1 L + μ ⋅ d ​ ξ i − 1 (63) d ​ H ← d ​ H − 2 ​ ν i − 1 L + μ ⋅ d ​ ξ i − 1 ⊗ ξ i − 2 ⊤ (64)
+Output : d ​ q , d ​ H ;
+Appendix D Experimental Setup
+Model Configurations. We consider models of 3 different sizes: 440M, 1B, and 2.8B. This is summarized in Table 3 . All models are with the GPT2 tokenizer similarly to [ 59 ] .
+Table 3 : Model sizes and the corresponding architectural configurations.
+Model Size Number of Layers Number of Heads Hidden Dimension 440M 28 8 1024 1B 28 12 1536 2.8B 32 20 2560
+Training Configurations. All models are trained with the AdamW optimizer with initial learning rate 10 − 3 , 5 % warm-up steps, cosine schedule, gradient clipping with maximum norm 1 .
+Table 4 : Model sizes and the corresponding architectural configurations.
+Model Size Global Batch Size Total Number of Training Tokens Sequence Length 440M 1M 8B 2048 1B 2M 20B 2048 2.8B 2M 100B 4096
+Models of the same scale use the same training configurations. Specifically (see also Table 4 ):
+•
+For 440M models, we use sequence length 2048 and 8B DCLM tokens.
+•
+For 1B models, we use sequence length 2048 and 20B DCLM tokens.
+•
+For 2.8B models, we use sequence length 4096 and 100B DCLM tokens.
+Model Hyperparameters. We use default parameters for all other models as given in the Flash-Linear-Attention v0.4.0 library (except the ones mentioned in Table 3 ). For our approach, we use λ t = 0.02 ⋅ ‖ H t ‖ F , with gating and α -connection enabled by default, unless otherwise specified. We also run CH for 30 iterations for all experiments.
+Individual Experiments. We now describe the setups for each individual experiment.
+In Fig. 1 a, we randomly generate tensors k ∈ ℝ B × T × H × D and q and normalize them along the last dimension ( D ). Here B , T , H , D simulate the batch size, sequence length, number of heads, and head dimension, respectively. Then we compute the covariance matrices H ∈ ℝ B × T × H × D × D of k , normalize its every D × D slice by its Frobenius norm. The code to generate data is shown below.
+k = torch.randn(B, T, H, D).to(dtype).to(’cuda’)
+q = torch.randn(B, T, H, D).to(dtype).to(’cuda’)
+q = q / torch.linalg.vector_norm(q, dim=-1, keepdim=True).to(q)
+k = k / torch.linalg.vector_norm(k, dim=-1, keepdim=True).to(k)
+kk = torch.einsum(’...i,...j->...ij’, k, k).cumsum(1)
+kk = kk / torch.linalg.matrix_norm(kk, ord=’fro’)[..., None, None]
+kk.diagonal(dim1=-2, dim2=-1).add_(ridge_strength)
+For Fig. 1 c and Fig. 1 e, we generate random input ids with vocabulary size 5000, sequence length 2048 within a 5-layer LLAMA; we set 2 heads and head dimension 128 for this architecture.
+In the MQAR experiments of Fig. 3 a, we follow the standard experimental setting but consider a strictly harder setting with smaller model dimension (or hidden dimension). Indeed, in the setting of [ 1 ] , the model dimension is always larger than or equal to the number of KV pairs, while in the setting here, in some cases the model dimension is smaller than the number of KV pairs, in which case linear SSMs could not perfectly memorize all KV pairs.
+In the main paper, Fig. 3 a is without any gating or α -connection.
+In Fig. 4 we considered the following tasks for long context evaluations. Reported results for each task is average over the score obtained for individual datasets in that task.
+•
+Retrieval-Augmented Generation (RAG) : These tasks consist of open-domain question answer where the model is given a gold passage (passage containing the answer) interspersed between many other retrieved passages from a corpus [ 48 , Wikipedia dump split into 100-word passages] . The model is tasked with answering the question based on the obtained passages. We consider the following datasets from HELMET [ 68 ] for this task: Natural Questions, TriviaQA, PopQA, HotpotQA.
+•
+Many-shot In-Context Learning (ICL) : ICL tests LLMs ability to learn new skills from a few examples. Here the task is to learn to classify between different concepts based on several in-context examples of the said concept. We consider the following datasets from HELMET [ 68 ] for this task: TREC Coarse, TREC Fine, NLU, BANKING77, CLINIC150.
+•
+Synthetic Recall : These tasks are variations of the “Needle-in-a-Haystack" task [ 29 ] where the goal is to retrieve an important piece of information, the “needle" from a long context of distractor tokens, the “haystack". These variations also test multi-hop tracing and aggregation capabilities of the model.
+We consider the following datasets from RULER [ 25 ] for this task: S-NIAH-1/2/3, MK-NIAH-1,2,3, MV-NIAH, MQ-NIAH, VT, CWE, FWE.
+•
+LongQA : These are long document based question-answering tasks. The documents are typically made long by randomly sampling different paragraphs from the same dataset along with the paragraph that contains the answer. We consider the following datasets from RULER [ 25 ] for this task: SQuAD, HotpotQA.
+Appendix E How Does The Performance GKA Scale with Compute?
+We consider models at three different scales: 440M, 1B and 2.8B. For training configurations and architecture refer to Appendix D . We use prototypical tasks from LM-Harness (see Section 5.3.1 for list of tasks) to evaluate language modeling capabilities of GKA and compare with baseline SSM/fading memory layers. Table 5 shows that at 440M scale, GKA is competitive with GDN and Deltanet. However, differences emerge at larger scales, with GKA showing increasing benefits. In particular, the retrieval capabilities of our model, as measured by FDA and SWDE consistently outperform all SSM baselines at 1B and 2.8B scale. We also report the results of equal-sized Transformer for completeness, which serves as a performance ceiling at each scale.
+Table 5 : GKA shows stronger scaling with compute that other SSM baseline models. LM-Harness results for models at different scales: 440M, 1B and 2.8B. All models were trained from scratch. 440M and 1B models were trained on 8B and 20B tokens respectively in accordance to the Chinchila scaling laws [ 24 ] . For the 2.8B model we trained on 100B tokens.
+Model
+ARC-C
+ARC-E
+BoolQ
+COPA
+HellaSWAG
+PIQA
+SciQ
+Winogrande
+FDA
+SWDE
+Avg
+acc_n ↑ acc_n ↑ acc ↑ acc ↑ acc_n ↑ acc_n ↑ acc_n ↑ acc ↑ contains ↑ contains ↑ 440M Models Transformer 24.40 42.26 59.88 70.00 36.19 64.15 61.50 51.70 5.17 35.64 45.09 Gated Linear Attention 24.06 40.28 56.57 71.00 32.70 62.24 57.80 50.67 1.00 9.18 40.55 Gated DeltaNet 25.17 41.96 58.23 72.00 36.96 64.69 63.6 51.7 1.91 11.88 42.81 DeltaNet 25.09 41.92 61.13 65.00 37.20 64.47 64.00 49.49 2.81 14.31 42.54 Gated KalmaNet (Ours) 24.57 43.22 56.94 71.00 37.22 64.47 62.8 50.83 1.45 14.04 42.65 1B Models Transformer 26.62 46.42 59.94 77.00 44.01 67.14 68.30 54.06 8.35 45.18 49.70 Mamba2 28.07 46.63 60.21 70.00 44.57 67.57 65.50 54.30 1.45 15.75 45.40 Gated Linear Attention 25.94 42.00 58.84 70.00 36.34 63.60 58.20 51.85 1.45 10.53 41.88 Gated DeltaNet 27.05 47.98 59.54 74.00 44.27 67.36 66.2 53.83 2.18 17.82 46.02 DeltaNet 27.56 46.25 59.97 71.00 43.18 67.74 65.90 55.41 3.09 20.61 46.07 Gated KalmaNet (Ours) 25.43 46.55 60.73 74.00 44.59 68.88 67.60 52.41 6.17 21.87 46.82 2.8B Models Transformer 32.25 56.10 64.28 80.00 60.96 73.56 79.50 61.72 58.53 72.28 63.92 Mamba2 32.24 59.64 58.72 82.00 62.23 73.78 79.80 62.19 7.71 41.13 55.94 Gated Linear Attention 27.82 50.80 52.57 78.00 48.83 70.13 69.60 54.54 2.81 20.43 47.55 Gated DeltaNet 32.59 60.02 62.75 82.00 62.8 74.32 80.6 62.35 8.26 44.28 57.00 DeltaNet 32.85 58.16 42.51 81.00 61.13 73.78 43.90 61.72 11.80 46.08 51.29 Gated KalmaNet (Ours) 32.51 59.89 61.68 85.00 63.84 74.81 83.2 64.17 12.89 50.95 58.89
+Appendix F Ablations
+In this section we consider ablations for various modeling choices made in arriving at our final GKA model. For all ablations, we consider 2.8B models trained on 100B tokens on DCLM at 4K context length (unless mentioned otherwise). We use the same architecture and training configurations for these ablations as mentioned in Appendix D .
+F.1 Does Adaptive Regularization Help?
+As discussed in Section 4.1 , we introduced adaptive regularization to control the condition number of H T + λ t ​ I for numerical stability. Here we ablate this choice, specifically we compare the following runs.
+1.
+Adaptive regularization . We train a model with λ t = a ​ ‖ H t ‖ F . We report results for a = 0.02 for this run.
+2.
+Constant regularization We train same model architecture (as above) with λ t = 0.25 (a constant). This choice of 0.25 is motivated from concurrent work [ 59 ] which explored a similar ridge regression objective for LLM training.
+As shown in Fig. 6 , without strict condition number control, gradient norms spike during training, leading to increased cross entropy loss (compared to the run with adaptive regularization).
+Figure 6 : Adaptive regularization results in smoother and better training curves. (a) Plots the training curve for 2.8B models on 100B tokens from DCLM. (b) Plots the corresponding gradient norm. The model with constant regularization (red curve) results in a higher loss that can be attributed to its non-smooth trajectory over the course of its training run (spiky gradient norms).
+F.2 Does Adaptive Weighting Help?
+In Section 4.1 , we discussed increasing the expressivity of our layer by introducing adaptive weights η t , i which re-weigh the past to be exponentially decaying in time. Given constant-sized memory, we hypothesize this adaptive weighting (gating) allows GKA to learn an effective representation by incorporating recency bias into its computation. In this subsection we test this hypothesis. We carry out the following runs.
+1.
+Adaptive weighting (gating) . We train a model with adaptive weights. Specifically, for all t ≥ i , we parameterize the weight for the i th sample at time-step t as η t , i = ∏ j = i + 1 t γ j , with each γ j ∈ [ 0 , 1 ] learnable.
+2.
+No weighting . We train the same model architecture as above, but with no weights. This essentially results in an unweighted ridge regression objective obtained by setting η i = 1 in Eq. 3 .
+Table 6 shows clear benefits of adapting weighting with improvements across the board on all LM-Harness tasks considered, thereby validating our hypothesis.
+Table 6 : Adaptive weighting outperforms across the board on LM-Harness tasks. Results for 2.8B models trained on 100B tokens from DCLM with and without adaptive weights as introduced in Section 4.1 .
+Adaptive Weights
+ARC-C
+ARC-E
+BoolQ
+COPA
+HellaSWAG
+PIQA
+SciQ
+Winogrande
+FDA
+SWDE
+Avg
+acc_n ↑ acc_n ↑ acc ↑ acc ↑ acc_n ↑ acc_n ↑ acc_n ↑ acc ↑ contains ↑ contains ↑ ✗ 28.24 51.73 57.68 76 53.87 71.87 71.6 54.38 6.08 33.03 50.45 ✓ 32.51 59.89 61.68 85 63.84 74.81 83.2 64.17 12.89 50.95 58.89
+F.3 Does α -connection Improve Training of GKA?
+In Section 4.3 , we introduce the α -connection as a residual connection that establishes a direct path for gradient flow through the GLA solution, improving training stability. This allows the model to fall back on the GLA solution when CH produces poor-quality results due to non-convergence of the iterative solver within the fixed iteration budget. To validate this design choice, we perform two runs.
+R1.
+with α -connection . We train a model with the α -connection as shown in our GKA block in Fig. 2 .
+R2.
+without α -connection . We train the same model architecture as above, but with no α connection. This can be simply understood as setting α t = 1 for all time-steps t in Fig. 2 .
+On LM-Harness, both models perform similarly, with R1 and R2 achieving aggregate scores of 58.89 and 58.39, respectively. However, clear differences emerge under long-context evaluation, where we trained both models on an additional 25B tokens from long documents at 128K context length. Fig. 7 shows that GKA without the α -connection exhibits inferior long-context performance on average, with Synthetic Recall and LongQA showing major degradation.
+Figure 7 : GKA without the α - connection severaly underperforms on Synthetic Recall and LongQA. On ICL all SSMs struggle to perform better than random chance (see Fig. 4 ). Interestingly, although R2 exhibits poorer long-context abilities in aggregate, it outperforms R1 on RAG by a few points.
+Appendix G Effects of Different Regularization Strengths
+Recall that we proposed setting adaptive regularization λ t = a ⋅ ‖ H t ‖ F . We now present experiments validating this choice.
+Synthetic Experiments. First, we generate data as per Fig. 1 a, where the covariance matrix is normalized by its Frobenius norm. In this case we set λ t = a for a varying in { 0.01 , 0.02 , 0.05 , 0.1 } . Fig. 8 shows that the maximum regularized residual norm (computed as the maximum of ‖ ( H t + λ t ​ I ) ​ ξ i − q ‖ 2 over all dimensions where ξ i is the estimate of CH at iteration i ) decreases as we enlarge λ t . This is because having a large λ t reduces the condition number. The downside, though, with a large λ t is that it reduces the memorization capacity, namely, it might enlarge ‖ H t ​ ξ i − q ‖ 2 , the true residual of interest.
+(a) λ t = 0.01 (b) λ t = 0.02 (c) λ t = 0.05 (d) λ t = 0.1
+Figure 8 : Convergence for varying regularization strengths (batch size 8 , sequence length 2048, 8 heads, and head dimension 128).
+GKA with different regularization strengths. We train several 2.8B models with varying regularization strength by choosing a ∈ [ 0.01 , 0.02 , 0.05 , 0.1 ] . While performance on LM-Harness ( Table 7 ) shows little discrepancy, we observe noticeable differences in long-context performance—where memorization capacity matters most—( Fig. 9 ). Specifically, the long-context performance of GKA improves initially as we decrease a from 0.1 → 0.05 . This is expected since this increases the memorization capacity of the model. However, decreasing further from 0.05 → 0.02 → 0.01 causes performance to decrease. This can be attributed to the increasing condition number of the problem, which reduces the quality of the solution computed by CH ( Fig. 8 ).
+Figure 9 : Long context performance GKA for different regularization strengths. The long-context performance of GKA improves initially as we decrease a from 0.1 → 0.05 . This is expected since this increases the memorization capacity of the model. However, decreasing further from 0.05 → 0.02 → 0.01 causes performance to decrease. This can be attributed to the increasing condition number of the problem, which reduces the quality of the solution computed by CH ( Fig. 8 )
+Table 7 : Ablation over different choices of regularization strength λ t = a ⋅ ‖ H t ‖ F . Short-context performance on LM-Harness shows little discrepancy with different regularization strengths.
+a
+ARC-C
+ARC-E
+BoolQ
+COPA
+HellaSWAG
+PIQA
+SciQ
+Winogrande
+FDA
+SWDE
+Avg
+acc_n ↑ acc_n ↑ acc ↑ acc ↑ acc_n ↑ acc_n ↑ acc_n ↑ acc ↑ contains ↑ contains ↑ 0.01 33.45 58.63 62.63 85.00 63.36 73.99 81.40 63.14 11.16 51.49 58.43 0.02 32.51 59.89 61.68 85.00 63.84 74.81 83.20 64.17 12.89 50.95 58.89 0.05 32.68 61.66 53.57 79.00 63.46 74.84 82.60 63.77 11.98 49.68 57.32 0.1 32.76 59.85 63.52 84.00 63.95 75.08 83.20 63.54 11.43 51.22 58.86
+Table 8 : Latent sketching increases training throughput (by up to 10%) while marginally reducing accuracy (< 1%). Training throughput is reported in # Billion tokens/day/node. It is measured on a single H200 GPU with a batch size of 1M tokens. Our results indicate minimal regression on LM-harness tasks but up to 10% improvement in training throughput (going from no-sketch to sketch dim 32). However, long context performance is adversely affected with sketching with up to 60% relative drop in performance. Future work will address this by exploring the use of sketching adaptively depending on the "complexity" of the task.
+Sketch dimension LM-Harness avg. Training throughput 32 57.57 8.37 no-sketch 58.89 7.65
+Appendix H Latent Sketching for Approximate Solutions
+We introduce the idea of sketching from random matrix theory to further control the amount of FLOPs vs accuracy in GKA.
+Sketching involves down projecting the normal equations into a low-dimensional subspace, solving the equations in this subspace and finally up-projecting the solution back to the original space. This reduces the worst-case computational complexity of our approach from 𝒪 ⁡ ( D 2 ​ r ) to 𝒪 ⁡ ( d 2 ​ r ) , where d ≪ D and r is the number of iterations in Algorithm 1 .
+To the best of our knowledge our work is the first one introducing sketching as a viable solution to increase efficiency of neural network layers that are defined implicitly by the solution to an optimization problem. Sketching can be thought of as an analogous to the Multi Latent Attention idea introduced by DeepSeek but applied to fading memory layers. Table 8 shows preliminary results of this idea applied to GKA. Both models (no-sketch and sketch dim 32) are trained from scratch at 2.8B scale on 100B tokens.
+Appendix I Hybrid Gated KalmaNet
+As discussed in Section A.2 , augmenting SSM models with Attention layers has proven to be an effective way of improving performance on tasks that require recalling information from the distant past. In this section, we show that our Gated KalmaNet layer can be interleaved with Attention layers to yield even stronger models. Our Hybrid GKA model is based on the Qwen3 architecture [ 63 ] . Namely, our Hybrid model consists of a stack of “decoder” blocks, each of which contains a sequence mixer—either Attention or GKA—followed by an MLP. Similar to Qwen3, our Attention layers use QK normalization layers. Our Hybrid model consists of 30 decoder blocks, 26 of which use GKA as the sequence mixer, and 4 that use Attention. The Attention decoder blocks are at indices 6, 14, 22, and 29. Our Hybrid models follow the same training procedure as our non-Hybrid models. Specifically, we pretrain our Hybrid model on 100B tokens with a 4K context size, followed by fine-tuning on 25B tokens at a 128K context size.
+When evaluating our pretrained Hybrid model standard NLP benchmarks, we observe that it improves substantially on recall-oriented tasks (FDA & SWDE) compared to the non-Hybrid model 4 4 4 Note, our non-hybrid model shares the same architecture as the hybrid with the distinction that all 4 Attention layers are replaced with GKA layers. , as shown in Table 9 . Further, when evaluating our fine-tuned long-context model on tasks that require effective modeling of long-range dependencies, we observe a significant improvement across all context lengths, as shown in Fig. 10 .
+Table 9 : Our Hybrid GKA + Attention model improves language modeling performance. When interleaving Attention layers into our GKA models, we observe a significant improvement on recall-oriented tasks, such as FDA and SWDE, while preserving a similar performance on short-context tasks.
+Model
+ARC-C
+ARC-E
+BoolQ
+COPA
+HellaSWAG
+PIQA
+SciQ
+Winogrande
+FDA
+SWDE
+Avg
+acc_n ↑ acc_n ↑ acc ↑ acc ↑ acc_n ↑ acc_n ↑ acc_n ↑ acc ↑ contains ↑ contains ↑ Gated KalmaNet (Hybrid) 33.02 59.47 64.07 80.00 62.74 74.59 81.40 64.64 53.18 72.46 64.56 Gated KalmaNet 32.51 59.89 61.68 85.00 63.84 74.81 83.20 64.17 12.89 50.95 58.89
+Figure 10 : Our Hybrid GKA + Attention model significantly improves performance across all long-context benchmarks compared to our non-Hybrid model. Adding a few Attention layers to our GKA model improves long-range dependency modeling, improving performance across all sequence lengths on RAG, ICL, Synthetic Recall, and Long-QA.
+Experimental support, please view the build logs for errors. Generated by L A T E xml .
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" ( ) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders , member institutions , ,
+and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

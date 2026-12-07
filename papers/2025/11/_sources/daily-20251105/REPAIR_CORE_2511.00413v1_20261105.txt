@@ -1,0 +1,1496 @@
+
+
+
+1Illustration of shared prefixes. Left: Multiple trajectories share common prefix segments (e.g., all trajectories share → r u ), while smaller subsets may share longer prefixes (e.g., trajectories 1–3 share r → u → v 1 ). Right: Merging these overlapping prefixes forms a hierarchical tree, where shared computation is explicitly represented by internal nodes, and unique continuations correspond to leaf branches. This tree structure enables efficient reuse of common computation across trajectories.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+    
+    arXiv is now an independent nonprofit!
+    Learn more
+    ×
+  
+
+
+  
+    
+      Back to arXiv
+    
+  
+  
+  
+    Why HTML?
+    
+      
+        
+      
+      Report Issue
+    
+    
+      
+        
+        
+      
+      Back to Abstract
+    
+    
+    
+      
+        
+      
+      Download PDF
+    
+    
+      
+        
+        
+      
+    
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+    
+  
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Tree Training
+
+
+2.1 Overview
+
+2.2 Tree Packing
+
+
+2.2.1 Single-Path Packing
+
+
+Notation and constraint
+
+DP definition with feasibility
+
+
+2.2.2 Multi-Path Tree Packing
+
+
+Notation
+
+State
+
+Initialization
+
+Recurrence (child →\to parent)
+
+Termination
+
+Complexity and Approximation
+
+
+
+2.3 Gradient Restoration
+
+
+2.3.1 Parameter Updates with Gradients
+
+2.3.2 Algorithm and Analysis
+
+
+Linear Operation
+
+Attention Operation
+
+Other Operations
+
+
+2.3.3 Implementation
+
+
+Shared Prefix Attention Mask
+
+Position Embedding
+
+Gradient Scaler
+
+
+
+
+3 Experiments
+
+
+3.1 Experimental Settings
+
+3.2 End-to-end Performance
+
+
+4 Conclusion
+
+References
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.00413v1 [cs.LG] 01 Nov 2025
+
+
+
+
+marginparsep has been altered.
+topmargin has been altered.
+marginparwidth has been altered.
+marginparpush has been altered.
+
+
+
+
+The page layout violates the ICML style.
+
+
+
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+
+
+
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+ 
+
+
+Tree Training: Accelerating Agentic LLMs Training via Shared Prefix Reuse
+ 
+
+
+Shaojie Wang * † 1  
+Jinghui Wang * † 1  
+Yinghan Cui * 1  
+Xuxing Chen * 1  
+Chao Wang * 1  
+Liang Huang 1  
+Xiaojiang Zhang 1  
+Junyi Peng 1  
+Li Wan 1  
+Haotian Zhang 1  
+Bin Chen 1 
+††footnotetext: *Equal contribution 
+1Kwai Inc.
+Correspondence to: Shaojie Wang <wangshaojie05@kuaishou.com>, Jinghui Wang <wangjinghui05@kuaishou.com>.
+ 
+
+
+Figure 1: Illustration of shared prefixes.
+Left: Multiple trajectories share common prefix segments (e.g., all trajectories share r→ur\!\rightarrow\!u), while smaller subsets may share longer prefixes (e.g., trajectories 1–3 share r→u→v1r\!\rightarrow\!u\!\rightarrow\!v_{1}).
+Right: Merging these overlapping prefixes forms a hierarchical tree, where shared computation is explicitly represented by internal nodes, and unique continuations correspond to leaf branches.
+This tree structure enables efficient reuse of common computation across trajectories.
+
+Abstract
+    
+
+In agentic LLM scenarios, an agent’s interaction process during a single rollout often exhibits branching behaviors. Due to memory retrieval and concurrent tool executions at certain decision points, the token trajectory of one task evolves into a tree-like structure rather than a linear sequence.
+However, current training pipelines decompose such tree-structured trajectories into separate linear segments, treating each branch as an independent sequence. As a result, shared prefixes across these branches are repeatedly recomputed during both forward and backward passes.
+To address this inefficiency, we propose Tree Training — a novel paradigm that computes each shared prefix only once and reuses its intermediate results across related branches during both forward and backward passes, substantially improving computation efficiency in large-scale agentic training. This is achieved through (1) Tree Packing, which efficiently reuses shared computations across trajectories, (2) Gradient Restoration, which ensure correct gradient propagation across reused prefixes and improve computational efficiency.
+Experiments on multiple open-source models demonstrate up to 3.9x reduction in total training time, enabling more efficient agentic LLM SFT and RL training.
+  
+
+
+
+
+1 Introduction
+
+
+
+Training Large Language Models (LLMs) in agentic scenarios involves multi-turn interactions with environments. During a single task, mechanisms like tree structured planning Yao et al. (2023); Zhang et al. (2024), concurrent multiple tool invocations Kim et al. (2024); Abdelaziz et al. (2024), and memory mechanisms Xu et al. (2025); Packer et al. (2024); Zhong et al. (2023) cause the interaction flow to diverge into multiple parallel paths. As a result, the generated token trajectories cannot be represented as a single linear sequence but naturally form a tree-structured trajectory, where internal nodes represent shared token prefixes and leaves correspond to the outcomes of distinct interactions (e.g. Figure 1).
+
+
+
+Despite this structural overlap, current training pipelines Luo et al. (2025); Zhang et al. (2025); Zhou et al. (2025) decompose such tree-structured trajectories into separate linear segments, treating each branch as an independent sequence. This results in shared prefixes across these branches being repeatedly recomputed during both forward and backward passes, introducing significant computational and memory redundancy. In large-scale supervised fine-tuning (SFT) or reinforcement learning (RL), such inefficiency severely limits overall training throughput.
+
+
+
+Previous works in reinforcement learning has recognized that trajectories often overlap during generation. Several approaches Hou et al. (2025); Li et al. (2025); Ji et al. (2025); Liu et al. (2025); Wang & Hegde (2024) have exploited shared prefixes during rollout to improve sample efficiency or inference-time generation. However, these methods focus on optimization of the rollout stage. During the subsequent training stage, trajectories are still treated as independent samples, leading to repeated computation of shared prefixes. As a result, substantial redundancy at the training level remains unaddressed.
+
+
+
+A natural idea to address this problem is that: if a agent’s trajectorie forms a tree, each shared prefix should be computed only once and its activations reused for all descendant token branches. Realizing this idea at scale presents two primary challenges. First, memory constraint: the full trajectory tree—especially in agentic settings with large branching factors and interaction turns—typically cannot be materialized in GPU memory at once, so an efficient packing and scheduling mechanism is needed to represent and process the tree under memory limits. Second, gradient correctness: ensuring that shared prefixes are computed only once during the forward pass and still contribute correctly to the backward pass is non-trivial. A typical counterproposal is to reuse cached key/value (KV) activations (as commonly done during inference) to avoid redundant forward computation. However, merely reusing KV cache Pope et al. (2022) during the backward pass is insufficient because the attention outputs for a shared prefix also depend on the subsequent suffix branches; skipping prefix recomputation without compensating for suffix-dependent contributions leads to incorrect gradients.
+
+
+
+To overcome these challenges, we introduce Tree Training, comprising (i) Tree Packing, which converts tree-structured trajectories into a compact packed-sequence representation that naturally detects and reuses shared prefixes, eliminating redundant forward/backward computation under memory constraints; (ii) Gradient Restoration, derived from a formal analysis of gradient flow on packed prefixes to preserve full gradient fidelity; and (iii) custom kernel and runtime optimizations that realize these gains with minimal overhead.
+
+
+
+In summary, our contributions are:
+
+
+1. 
+
+
+We identify and quantify a pervasive but underexplored phenomenon in LLM training: token trajectories produced in agentic scenarios exhibit extensive overlap, inducing a natural tree-structured data structure that admits considerable computation reuse.
+
+
+2. 
+
+
+We propose Tree Training, a novel paradigm that computes each shared prefix once and reuses both activations and gradient contributions across descendant branches. The design integrates Tree Packing, Gradient Restoration, and custom kernels to guarantee correctness and efficiency.
+
+
+3. 
+
+
+We empirically validate our approach on multiple Qwen3 models and diverse data distributions. Our method yields substantial end-to-end gains—up to 2.85× throughput improvement in typical SFT/RL settings and up to 3.9× in highly overlapping agentic RL scenarios—while preserving training fidelity and final model quality.
+
+
+
+
+
+
+
+2 Tree Training
+
+
+Figure 2: Schematic of the preprocess (sequence packing), forward pass, and backward pass in a tree-structured dataset. Pink blocks represent the (X,Q,K,V,O,d​O,d​V)(X,Q,K,V,O,dO,dV) for the prefix, while yellow blocks correspond to those of the suffix parts.
+
+
+Figure 3: Comparison between single-path and multi-path tree packing.
+Step 1 packs the shared prefix r→u→v1r\!\rightarrow\!u\!\rightarrow\!v_{1}, and Step 2 packs r→u→v5r\!\rightarrow\!u\!\rightarrow\!v_{5} separately.
+The optimal strategy instead treats r→u→{v1,v5}r\!\rightarrow\!u\!\rightarrow\!\{v_{1},v_{5}\} as a hierarchical shared prefix, enabling greater computation reuse, as discussed in section 2.2.2.
+
+
+
+
+2.1 Overview
+
+
+
+The standard approach for reusing computations of a shared prefix across two sequences is to employ a prefix-caching Qin et al. (2025) method. Although this method is universally effective during inference and the forward pass of training, prefix-caching method can not be applied on the backward pass, because the gradient of each token in a sentence affects the gradients of the preceding tokens. Figure 2 contrasts the forward and backward pass (using d​VdV as an example) of the attention operator. The Q,K,VQ,K,V are the inputs to the attention operation, the forward pass can be expressed as:
+
+
+
+
+
+
+
+S=Q×KTP=s​o​f​t​m​a​x​(S)O=P×V\begin{gathered}S=Q\times K^{T}\\
+P=softmax(S)\\
+O=P\times V\end{gathered}
+
+(1)
+
+
+
+
+The OO is the outputs of the attention operation and the d​OdO is the gradient of OO, the backward pass of dV can be expressed as:
+
+
+
+
+
+
+
+d​V=PT×d​O\begin{gathered}dV=P^{T}\times dO\end{gathered}
+
+(2)
+
+
+
+
+As illustrated in Figure 2, (Q1,K1,V1,O1,d​O1,d​V1)(Q_{1},K_{1},V_{1},O_{1},dO_{1},dV_{1}) correspond to the query, key, value, output, gradient of output and gradient of value matrices of the shared prefix between the two sequences, while (Q2,K2,V2,O2,d​O2,d​V2)(Q_{2},K_{2},V_{2},O_{2},dO_{2},dV_{2}) and (Q3,K3,V3,O3,d​O3,d​V3)(Q_{3},K_{3},V_{3},O_{3},dO_{3},dV_{3}) correspond to those of their respective suffixes. Sm​nS_{mn} denotes the result of the matmul between QmQ_{m} and KnK_{n}, Pm​nP_{mn} denotes the result obtained by applying the softmax function to Sm​nS_{mn}.
+
+
+
+It logically follows that the Q1Q_{1}, K1K_{1}, and V1V_{1} matrices for the shared prefix are identical across both sequences. Therefore, in the forward pass, the causal mask ensures that the outputs O1O_{1} and O1′O_{1}^{\prime} are identical, thus eliminating the redundant computation of the shared prefix. Furthermore, the computation of O3O_{3} can leverage the cached key-value pairs (K1,V1)(K_{1},V_{1}) from the prior computations of O1O_{1}, resulting in more computational savings.
+
+
+
+However, it differs significantly during the backward pass. Firstly, d​V1dV_{1} and d​V1′dV_{1}^{\prime} are not only dependent on the value of P11P_{11} but also on P21P_{21} and P31P_{31}, respectively, resulting in different values for d​V1dV_{1} and d​V1′dV_{1}^{\prime}. One might consider saving K1K_{1} and d​O1dO_{1}, analogously to saving K1K_{1} and V1V_{1} in the forward pass. Nevertheless, in practical models composed of multiple stacked transformer blocks, the discrepancy between d​V1dV_{1} and d​V1′dV_{1}^{\prime} leads to different d​O1dO_{1} and d​O1′dO_{1}^{\prime} passing to subsequent attention layers. This divergence thereby renders a KV cache-like mechanism for saving d​O​1dO1 ineffective.
+
+
+
+Addressing this challenge, we propose processing (Q1,K1,V1)(Q_{1},K_{1},V_{1}), (Q2,K2,V2)(Q_{2},K_{2},V_{2}), and (Q3,K3,V3)(Q_{3},K_{3},V_{3}) concurrently within a single micro-batch. Which ensures that the complete values of P21P_{21} and P31P_{31} are available for calculating d​V1dV_{1} and d​V1′dV_{1}^{\prime}, while P11P_{11} is computed only once. The gradient for d​V1′dV_{1}^{\prime} can then be accurately restored using the gradient restoration method detailed in Section 2.3. Although our solution eliminates redundant computation, it increases memory usage per micro-batch. To mitigate this overhead, we designed a Tree Packing algorithm, which will be thoroughly elaborated in Section 2.2.
+
+
+
+
+
+2.2 Tree Packing
+
+
+
+Instead of repeatedly processing shared prefixes, we merge trajectories into a tree structure that explicitly captures shared computation.
+However, fitting the entire trajectory tree into GPU memory is often infeasible, motivating the need for an efficient partitioning strategy.
+Tree Packing formulates this as optimizing how to split the computation tree into subtrees under a total trajectory-length budget CC, ensuring that each batch stays within capacity while maximizing reuse of shared prefixes to minimize overall training cost.
+
+
+
+
+2.2.1 Single-Path Packing
+
+
+
+Within the trajectory tree, each node represents a token segments shared across multiple rollouts, such as a common prompt or an intermediate environment feedback.
+Selecting an internal node uu and using its root-to-uu path as a shared segment allows all descendant leaves to reuse this computation.
+We first analyze a simplified setting where each training step establishes only a single shared path within the trajectory tree.
+In this case, a training step selects one node uu whose shared and residual trajectory lengths jointly fit within the global capacity CC.
+Dynamic programming is employed to enforce this feasibility constraint and compute the optimal selection efficiently.
+
+
+
+Notation and constraint
+
+
+
+Let T=(V,E)T=(V,E) denote the trajectory tree with root rr.
+Each edge e=(x,y)∈Ee=(x,y)\in E has a length l⁡(y)l(y) corresponding to the token length of the child sub-trajectory yy.
+For the root rr, l⁡(r)l(r) denotes the segment length of the root itself.
+For nodes p,q∈Vp,q\in V, define d⁡(p,q)d(p,q) as the total token length along the path from pp to qq.
+For an internal node u∈Vu\in V, we define:
+
+
+• 
+
+
+L⁡(u)=d⁡(r,u)L(u)=d(r,u) is the length of the shared prefix [r→u][r\to u].
+
+
+• 
+
+
+ℒ⁡(u)\mathcal{L}(u) is the set of leaves in the subtree rooted at uu, and nu=|ℒ⁡(u)|n_{u}=|\mathcal{L}(u)| its cardinality.
+
+
+• 
+
+
+R⁡(u)=∑ℓ∈ℒ⁡(u)d⁡(u,ℓ)R(u)=\sum_{\ell\in\mathcal{L}(u)}d(u,\ell) is the total residual length under uu.
+
+
+
+
+
+A node uu is feasible if it satisfies
+
+
+
+
+
+L⁡(u)+R⁡(u)≤C.L(u)+R(u)\leq C.
+
+(3)
+
+
+
+
+The length saving achieved by selecting uu as a shared node is
+
+
+
+
+
+S⁡(u)=(nu−1)​L​(u).\mathrm{S}(u)=(n_{u}-1)\,L(u).
+
+(4)
+
+
+
+
+If uu is infeasible, it cannot be chosen as a shared node in any valid training step.
+
+
+
+
+DP definition with feasibility
+
+
+
+Define D​P​(u)DP(u) as the maximum total length saving achievable while covering the entire subtree rooted at uu,
+using only feasible shared-node selections.
+If it is impossible to cover all leaves within uu’s subtree under the constraint, we set D​P​(u)=−∞DP(u)=-\infty.
+
+
+
+The recurrence is:
+
+
+
+
+
+D​P​(u)={0,if u is a leaf,max{𝟏f​(u)⋅(nu−1)L(u),∑v∈child​(u)DP(v)},otherwise.DP(u)=\begin{cases}0,&\text{if $u$ is a leaf},\\[2.0pt]
+\max\Bigg\{\mathbf{1}_{\text{f}(u)}\cdot(n_{u}-1)L(u),\\
+\sum_{v\in\text{child}(u)}DP(v)\Bigg\},&\text{otherwise}.\end{cases}
+
+(5)
+
+
+
+
+Here 𝟏f​(u)=1\mathbf{1}_{\text{f}(u)}=1 if uu is feasible and 00 otherwise.
+The term ∑v∈child​(u)D​P​(v)\sum_{v\in\text{child}(u)}DP(v) is −∞-\infty if any child vv has D​P​(v)=−∞DP(v)=-\infty.
+Quantities L⁡(u)L(u), nun_{u}, and R⁡(u)R(u) can be precomputed in a single post-order DFS traversal in O⁡(|V|)O(|V|) time.
+
+
+
+Intuitively, the dynamic program either places a shared prefix at node uu, or recursively delegates coverage to its child subtrees.
+However, restricting each training step to a single shared prefix may fail to achieve maximal reuse,
+especially when the capacity CC is relatively large.
+As illustrated in Figure 3, packing r→u→v1r\!\rightarrow\!u\!\rightarrow\!v_{1} and r→u→v5r\!\rightarrow\!u\!\rightarrow\!v_{5} in separate steps leads to redundant computation,
+whereas the optimal multi-path strategy jointly reuses r→u→{v1,v5}r\!\rightarrow\!u\!\rightarrow\!\{v_{1},v_{5}\} as a hierarchical shared prefix.
+We therefore extend the formulation to the multi-path setting,
+where multiple shared prefixes can be activated simultaneously within a single training step.
+
+
+
+
+
+
+2.2.2 Multi-Path Tree Packing
+
+
+
+We now generalize Tree Packing to the multi-path setting.
+Selecting an internal node uu activates multiple shared paths: the root-to-uu path becomes the upper-level shared trajectory, and for each child of uu, additional root-to-child trajectories may be nested and reused.
+In this way, shared sub-trajectories can branch and overlap, covering multiple subtrees in one step and further reducing the total length, as some sub-trajectories are shared across more leaves.
+
+
+
+This leads to a dynamic programming formulation in which each subtree yields a set of candidate states.
+Parent states are constructed via two operations:
+(Lift) propagating child states upward by adding the edge length,
+and (Bin packing) combining the lifted demands into feasible traversals under capacity CC.
+
+
+
+Notation
+
+
+
+We reuse the notation from the single-path setting.
+The local remaining capacity at node uu is
+
+
+
+
+
+Cu=C−L⁡(u).C_{u}=C-L(u).
+
+(6)
+
+
+
+
+
+State
+
+
+
+For each node uu, we maintain a candidate set
+
+
+
+
+
+𝒜u={(𝐛,cost⁡(𝐛))},\mathcal{A}_{u}=\big\{(\mathbf{b},\,\mathrm{cost}(\mathbf{b}))\big\},
+
+(7)
+
+
+where 𝐛=(b1,…,bk)\mathbf{b}=(b_{1},\dots,b_{k}) is a non-decreasing vector with 0≤bi≤Cu0\leq b_{i}\leq C_{u}.
+Here, kk is the number of traversals that arrive at uu,
+each bib_{i} represents the capacity already used in that traversal upon entering uu,
+and cost⁡(𝐛)\mathrm{cost}(\mathbf{b}) denotes the minimum cumulative length required to cover all leaves in ℒ⁡(u)\mathcal{L}(u) under this configuration.
+
+
+
+
+Initialization
+
+
+
+If uu is a leaf, then
+
+
+
+
+
+𝒜u={((0), 0)}.\mathcal{A}_{u}=\{\,((0),\,0)\,\}.
+
+(8)
+
+
+
+
+
+Recurrence (child →\to parent)
+
+
+
+Suppose uu has children {v1,…,vm}\{v_{1},\dots,v_{m}\} with corresponding candidate sets 𝒜vj\mathcal{A}_{v_{j}}.
+We construct 𝒜u\mathcal{A}_{u} in two steps:
+
+
+
+
+• 
+
+
+Lift: For each child vv and each entry (𝐭,costv​(𝐭))∈𝒜v(\mathbf{t},\,\mathrm{cost}_{v}(\mathbf{t}))\in\mathcal{A}_{v}, define
+
+
+
+
+
+𝐭(u)=𝐭+w⁡(v)⋅𝟏,\mathbf{t}^{(u)}=\mathbf{t}+\operatorname{w}(v)\cdot\mathbf{1},
+
+(9)
+
+
+and keep only those with max⁡(𝐭(u))≤Cu\max(\mathbf{t}^{(u)})\leq C_{u}.
+Each component of 𝐭(u)\mathbf{t}^{(u)} is treated as an item and inserted into a multiset SS,
+with its associated cost contribution costv​(𝐭)\mathrm{cost}_{v}(\mathbf{t}).
+
+
+• 
+
+
+Bin packing: For each feasible packing of SS into bins of capacity CuC_{u},
+let the bin loads be b1,…,bkb_{1},\dots,b_{k} (sorted non-decreasingly).
+This defines the parent state 𝐛=(b1,…,bk)\mathbf{b}=(b_{1},\dots,b_{k}).
+For each child vv, let tvt_{v} be the number of bins containing items lifted from vv.
+The total cost is
+
+
+
+
+
+cost⁡(𝐛)=∑vcostv​(𝐭v)+∑vw⁡(v)⋅tv.\mathrm{cost}(\mathbf{b})\;=\;\sum_{v}\mathrm{cost}_{v}(\mathbf{t}_{v})\;+\;\sum_{v}\operatorname{w}(v)\cdot t_{v}.
+
+(10)
+
+
+Insert (𝐛,cost⁡(𝐛))(\mathbf{b},\,\mathrm{cost}(\mathbf{b})) into 𝒜u\mathcal{A}_{u},
+keeping only the minimal cost for identical 𝐛\mathbf{b}.
+
+
+
+
+
+
+Termination
+
+
+
+At the root rr, we obtain 𝒜r\mathcal{A}_{r}.
+The optimal total length is
+
+
+
+
+
+Cost=min(𝐛,c)∈𝒜r⁡c.\mathrm{Cost}=\min_{(\mathbf{b},c)\in\mathcal{A}_{r}}c.
+
+(11)
+
+
+
+
+
+Complexity and Approximation
+
+
+
+The multi-path dynamic programming formulation provides a theoretically optimal solution
+but is computationally expensive in practice.
+The state space may grow exponentially in the worst case,
+since each child contributes multiple candidate vectors
+and their combinations grow multiplicatively across children.
+Furthermore, the bin-packing step on the multiset SS is locally NP-hard.
+
+
+
+Thus, the exact DP is tractable only for small to medium trees
+but remains valuable as a ground truth for evaluating approximations.
+For larger instances, we complement the exact DP with a heuristic algorithm
+that approximates the bin-packing step while scaling efficiently to large trees.
+In practice, the heuristic algorithm follows three guiding principles:
+it prioritizes allocating the deepest leaves first (as they contribute most to the total trajectory length),
+groups leaves of similar depths within each subtree to improve packing homogeneity,
+and traverses the tree in depth-first order, initiating a new traversal whenever the accumulated length exceeds capacity CC.
+
+
+
+
+
+
+
+2.3 Gradient Restoration
+
+
+Figure 4: A Comparative Illustration of Backward V-Gradient Computation Tree-Packing and Original Packing. Pink blocks represent the (Q,K,d​O,d​V)(Q,K,dO,dV) for the prefix parts, while yellow blocks correspond to those of the suffix parts. The orange blocks signify that their corresponding (S or P) values are active in the attention computation, whereas the white blocks indicate that their (S or P) values are masked out, the green blocks represent the (S or P) computations that can be omitted in our tree packing.
+
+
+
+Figure 5: Implementation of flattened tree trajectory.
+Each flattened tree trajectory requires (1) a gradient scale tensor for prefix reuse, (2) a position embedding tensor that restores original token positions,
+and (3) a shared-prefix attention mask that enables proper computation reuse across overlapping prefixes during both forward and backward passes.
+
+
+Figure 6: Backward computation with gradient scaling in Tree Training.
+After the first gradient of the flattened tree trajectory (d​YdY) is computed,
+the gradient scaler is applied to scale the gradients of shared prefixes by their reuse counts.
+For example, the shared prefix r→ur\!\rightarrow\!u is used by five trajectories (scale = 5),
+and v1v_{1} is used by three trajectories (scale = 3),
+ensuring correct gradient accumulation.
+
+
+
+
+Figure 7: 
+Real agentic trajectory trees and their overlap characteristics. The upper row visualizes representative trajectory trees extracted from multi-turn agentic RL rollouts,
+exhibiting different degrees of prefix sharing: Low Overlap (POR = 28.0%), Medium Overlap (POR = 70.5%), and High Overlap (POR = 88.7%).
+The lower row plots the corresponding active trajectory counts over trajectory length for both the baseline (Sequence Packing, dashed) and Tree Training (solid). The area under each curve represents the total number of tokens processed by each method, and the ratio between the baseline and Tree Training areas reflects the theoretical token reuse achievable through tree-based computation sharing.
+
+
+
+Figure 8: 
+
+End-to-end training speedup of Tree Training across datasets with varying Potential Overlap Ratios (POR).
+Each subfigure reports the relative reduction in total training time of Tree Training compared to the baseline Sequence Packing.
+From left to right: (a) synthetic datasets where the full tree fits in GPU memory, (b) synthetic datasets requiring tree packing under memory constraints, and (c) real agentic RL rollouts.
+Tree Training achieves consistent acceleration that scales with POR, reaching up to 5.7× speedup in the ideal full-tree case and 3.9× reduction in total training time on real-world agentic data.
+
+
+
+
+In the forward pass, due to the causal mask, the results of the shared prefix tokens across packed sequences in the Tree are mathematically identical. During the backward pass, things become more complicated: in the attention computation, non-prefix tokens contribute gradients to prefix tokens. As a result, the gradients of the prefix tokens are no longer identical across different sequences.
+
+
+
+The primary challenge, therefore, lies in determining how to eliminate gradient discrepancies such that the shared prefix can be computed only once across packed sequences, while preserving computational correctness.
+
+
+
+The remainder of this section is devoted to contrasting the two packing methods in terms of their backpropagation behavior, deriving a gradient restoration algorithm that compensates for the gradient loss from omitting redundant computations for shared prefixes.
+
+
+
+
+2.3.1 Parameter Updates with Gradients
+
+
+
+For a linear transformation: Y=X×w​e​i​g​h​tY=X\times weight. The gradient d​w​e​i​g​h​t=XT×d​Ydweight=X^{T}\times dY. Consider the data structure of XX is a Trie tree wherein all n leaf nodes share a common prefix path. In the Trie tree, the matrix X produced by the baseline packing method is:
+
+
+
+
+
+xi=[P;Si],∀i∈[1,n]Xb​a​s​e=p​a​c​kb​a​s​e​[x1;x2;…;xn]\begin{gathered}x_{i}=[P;S_{i}],\forall i\in[1,n]\\
+X_{base}=pack_{base}[x_{1};x_{2};...;x_{n}]\end{gathered}
+
+(12)
+
+
+
+
+the matrix X obtained by our sequence packing method is:
+
+
+
+
+
+Xo​u​r​s=p​a​c​ko​u​r​s​[P;S1;S2;…;Sn]\begin{gathered}X_{ours}=pack_{ours}[P;S_{1};S_{2};...;S_{n}]\end{gathered}
+
+(13)
+
+
+
+
+Where P denotes prefix token, S denotes suffix token.
+
+
+
+The computation of d​w​e​i​g​h​t=XT∗d​Ydweight=X^{T}*dY can be interpreted as each column of XTX^{T} multiplied by each row of d​YdY, which yields the contribution of t​o​k​e​nitoken_{i} to the entire weight gradient, denoted as d​w​e​i​g​h​tidweight_{i}. The total d​w​e​i​g​h​tdweight is equal to the sum of the d​w​e​i​g​h​tidweight_{i} for each individual token. Hence, if we can ensure that:
+
+
+
+
+
+PT×d​YPo​u​r​s=PT×(∑i=1nd​Ypib​a​s​e)\begin{gathered}P^{T}\times dY_{P}^{ours}=P^{T}\times(\sum_{i=1}^{n}dY^{base}_{p_{i}})\end{gathered}
+
+(14)
+
+
+
+
+We can guarantee that the contribution of the prefix P to dweight in our Trie-packed method will be equivalent to its contribution in the original sequence packing method. Equation 14 serves as the foundation for our gradient correction.
+
+
+
+
+
+2.3.2 Algorithm and Analysis
+
+
+
+In order to guarantee the equivalence of our tree packing method and the conventional sequence packing method with respect to gradient updates, the two equations below must be identically satisfied for every trainable linear parameter.
+
+
+
+
+
+
+
+PT×d​YPo​u​r​s=PT×(∑i=1nd​Ypib​a​s​e)∑i=1nSiT×d​YSio​u​r​s=∑i=1nSiT×d​YSib​a​s​e,∀i∈[1,n]\begin{gathered}P^{T}\times dY_{P}^{ours}=P^{T}\times(\sum_{i=1}^{n}dY^{base}_{p_{i}})\\
+\sum_{i=1}^{n}S_{i}^{T}\times dY_{S_{i}}^{ours}=\sum_{i=1}^{n}S_{i}^{T}\times dY_{S_{i}}^{base},\forall i\in[1,n]\end{gathered}
+
+(15)
+
+
+
+
+Given that the values of P and S are determined exclusively by the dataset, which is identical for both packing methods, the requirement reduces to ensuring that:
+
+
+
+
+
+
+
+d​YPo​u​r​s=d​Yp1b​a​s​e+d​Yp2b​a​s​e+…+d​Ypnb​a​s​ed​YSio​u​r​s=d​YSib​a​s​e,∀i∈[1,n]\begin{gathered}dY_{P}^{ours}=dY^{base}_{p_{1}}+dY^{base}_{p_{2}}+...+dY^{base}_{p_{n}}\\
+dY_{S_{i}}^{ours}=dY_{S_{i}}^{base},\forall i\in[1,n]\end{gathered}
+
+(16)
+
+
+
+
+The remainder of this chapter will focus on explaining how to achieve identical satisfaction of the two aforementioned equations in the Transformer model through a straightforward correction.
+
+
+
+Linear Operation
+
+
+
+The linear operation is ubiquitous in the Transformer architecture. Assuming the following linear model:
+
+
+
+
+
+
+
+Y=X×w​e​i​g​h​t\begin{gathered}Y=X\times weight\end{gathered}
+
+(17)
+
+
+
+
+The gradient for the input, d​XdX, used during backpropagation is calculated as follows:
+
+
+
+
+
+
+
+d​X=d​Y×w​e​i​g​h​tT\begin{gathered}dX=dY\times weight^{T}\end{gathered}
+
+(18)
+
+
+
+
+The computation of d​X=d​Y×w​e​i​g​h​tTdX=dY\times weight^{T} can be viewed as each row of d​YdY being multiplied by the entire matrix w​e​i​g​h​tTweight^{T} to yield the corresponding row of d​XdX.
+Which illustrates that linear operation is a pointwise operation, where each d​XidX_{i} is obtained by multiplying d​YidY_{i} by w​e​i​g​h​tTweight^{T}, without dependence on the gradients of preceding or subsequent tokens. Which guarantees that during backpropagation, if Equation 16 holds, then:
+
+
+
+
+
+
+
+d​XPo​u​r​s=d​Xp1b​a​s​e+d​Xp2b​a​s​e+…+d​Xpnb​a​s​ed​XSio​u​r​s=d​XSib​a​s​e,∀i∈[1,n]\begin{gathered}dX_{P}^{ours}=dX^{base}_{p_{1}}+dX^{base}_{p_{2}}+...+dX^{base}_{p_{n}}\\
+dX_{S_{i}}^{ours}=dX_{S_{i}}^{base},\forall i\in[1,n]\end{gathered}
+
+(19)
+
+
+
+
+Equations 16 and 19 reveal that the gradient correction is transitive across linear operations. Therefore, for a sequence of multiple pointwise operations, it is sufficient to apply the correction only to the gradient of the first operation during backpropagation.
+
+
+
+
+Attention Operation
+
+
+
+Assume Q,K,V∈ℝS×dQ,K,V\in\mathbb{R}^{S\times d} are the inputs to the Attention Operation, where S denotes the sequence length and d is the head dimension. The forward pass and backward pass can be expressed as Equation 1 and Equation 2.
+
+
+
+For the sake of clarity, this section will exemplify our gradient correction method for the attention operation using the computation of dV, which is illustrated in Figure 4.
+
+
+
+Since the training dataset and weights (such as WqW_{q} and WkW_{k}) are consistent between the two packing methods, the Si​jS_{ij} and Pi​jP_{ij} at corresponding positions are equal.
+
+
+
+According to the matrix computation depicted in Figure 4, if the following condition holds:
+
+
+
+
+
+
+
+d​OPo​u​r​s=d​Op1b​a​s​e+d​Op2b​a​s​e+…+d​Opnb​a​s​ed​OSio​u​r​s=d​OSib​a​s​e,∀i∈[1,n]\begin{gathered}dO_{P}^{ours}=dO^{base}_{p_{1}}+dO^{base}_{p_{2}}+...+dO^{base}_{p_{n}}\\
+dO_{S_{i}}^{ours}=dO_{S_{i}}^{base},\forall i\in[1,n]\end{gathered}
+
+(20)
+
+
+
+
+then:
+
+
+
+
+
+
+
+d​VPo​u​r​s=d​Vp1b​a​s​e+d​Vp2b​a​s​e+…+d​Vpnb​a​s​ed​VSio​u​r​s=d​VSib​a​s​e,∀i∈[1,n]\begin{gathered}dV_{P}^{ours}=dV^{base}_{p_{1}}+dV^{base}_{p_{2}}+...+dV^{base}_{p_{n}}\\
+dV_{S_{i}}^{ours}=dV_{S_{i}}^{base},\forall i\in[1,n]\end{gathered}
+
+(21)
+
+
+
+
+This demonstrates that the gradient correction also exhibits transitivity within the attention operation, implying that the same correction method used for linear operations can be applied.
+
+
+
+
+Other Operations
+
+
+
+Taking the Rope operation as a case study, this section explains our general strategy for performing gradient corrections on some specific pointwise operations within the Transformer.
+
+
+
+For any pointwise operation Yi=f⁡(Xi)Y_{i}=f(X_{i}), the gradient with respect to the input, dX, in backpropagation can be calculated as follows:
+
+
+
+
+
+
+
+d​Xi=d​Yi∗∂Yi∂Xi\begin{gathered}dX_{i}=dY_{i}*\frac{\partial Y_{i}}{\partial X_{i}}\end{gathered}
+
+(22)
+
+
+
+
+To satisfy the transitivity of gradient correction outlined in Equations 19 and 16, the following condition should be guaranteed:
+
+
+
+
+
+
+
+∂Yio​u​r​s∂Xio​u​r​s=∂Yib​a​s​e∂Xib​a​s​e\begin{gathered}\frac{\partial Y_{i}^{ours}}{\partial X_{i}^{ours}}=\frac{\partial Y_{i}^{base}}{\partial X_{i}^{base}}\end{gathered}
+
+(23)
+
+
+
+
+For the Rope operation, defined as Y=R​o​p​e​(X,m)Y=Rope(X,m) with position-dependent m, the gradient ∂Yi∂Xi\frac{\partial Y_{i}}{\partial X_{i}} depends on m. Consequently, it is imperative that the forward pass of Rope in our tree training uses position_id values identical to those in the original packing method. Equation 23 decouples the entire backpropagation chain, allowing us to correct a specific operation without considering the influence of previous or subsequent operators.
+
+
+
+
+
+
+2.3.3 Implementation
+
+
+
+Building upon the analysis in 2.3.2, our implementation comprises three key components. Firstly, during the forward pass, we implement a shared prefix attention mask and correct position embedding by aligning each element with its original position in the original trajectory. Secondly, we introduce a Gradient Scaler mechanism in the backward pass to compensate for the gradient loss from skipped computations.
+
+
+
+Shared Prefix Attention Mask
+
+
+
+In the forward pass, due to tree packing, we introduce a shared prefix mask to ensure correctness in attention computation. The shared prefix mask is a modified causal mask that restricts the attention scope of each token so that tokens of different trajectories can safely share the same prefix representation without leaking information across branches. Based on the Flash Attention V3 project Shah et al. (2024); Wang et al. (2025), we have implemented a high-performance attention GPU kernel with node level shared prefix mask.
+
+
+
+
+Position Embedding
+
+
+
+The position_ids of the tree-packed data differs from those before packing. Therefore, we need to recompute the position IDs.
+In sequence packing, position_ids are simply reassigned based on the packed sequence layout. However, in tree training, we must instead restore the original (pre-packing) position IDs onto the packed sequences, so that each token’s positional information remains consistent with its original trajectory. A schematic diagram of the shared prefix mask and position embedding is shown in Figure 5.
+
+
+
+
+Gradient Scaler
+
+
+
+Based on the analysis in 2.3.2, we can safely recover the correct gradients by scaling. Specifically, after we calculate how many sequences reuse each node in the Tree — a coefficient we call the tree-scale, we multiply the gradient of each node by its corresponding tree-scale factor. The workflow of the Gradient Scaler is illustrated in Figure 6.
+
+
+
+In the overall training pipeline, we only need to insert a gradient scaling step before the backward propagation. This operation restores the correct influence of each sequence’s prefix on the model update, ensuring training consistency. At the same time, for linear-type computations, we can avoid redundant computation on shared prefixes altogether.
+
+
+
+Here, the gradient scaler acts as a correction factor that compensates for how many packed sequences share the same prefix. In other words, if a prefix node is reused by multiple sequences, its gradient is scaled accordingly so that the total gradient contribution remains mathematically equivalent to processing each sequence independently.
+
+
+
+
+
+
+
+
+3 Experiments
+
+
+
+We evaluate the proposed Tree Training paradigm in terms of gradient correctness, efficiency under memory constraints, and end-to-end performance.
+Our experiments demonstrate that reusing shared prefixes across multiple overlapping trajectories can significantly reduce redundant computation while maintaining training equivalence with standard sequence-based methods.
+
+
+
+
+3.1 Experimental Settings
+
+
+
+All experiments were conducted on clusters of 64 NVIDIA Hopper GPUs using Megatron-LM Shoeybi et al. (2020) for distributed training.
+Sequence Packing serves as our baseline, representing the standard batching strategy used in large-scale LLM fine-tuning and RL training.
+We consider two representative model scales and conduct experiments on Qwen3-8B and Qwen3-32B Yang et al. (2025) to verify the generality of our approach.
+
+
+
+We evaluate Tree Training on synthetic and real-world agentic datasets to analyze its behavior under varying levels of sub-trajectory overlap.
+To clearly separate dataset structure from runtime effects, we define two complementary metrics.
+The Potential Overlap Ratio (POR) measures the intrinsic sub-trajectory overlap in a dataset and represents the theoretical upper bound of computation reuse if memory were unlimited.
+The Effective Reuse Ratio (ERR) measures the fraction of tokens actually reused during training, reflecting how much of the potential overlap is realized after tree packing under memory constraints.
+
+
+
+For controlled experiments, we construct synthetic datasets with POR values from 20% to 92%, while keeping the number of leaf trajectories and total tokens constant across settings. This setup allows us to systematically study how the overlap degree influences computation reuse and throughput. To assess real-world applicability, we further evaluate on agentic RL rollouts collected from multi-turn reinforcement learning tasks.
+
+
+
+To better illustrate this structural diversity, Figure 7 presents representative agentic trajectory trees (top) alongside their corresponding token-overlap distributions (bottom).
+These examples illustrate a broad spectrum of prefix sharing, ranging from low to high POR (from 28.0% to 88.7%), and reveal that real agentic datasets tend to exhibit sparse, unbalanced trees with highly variable reuse across different depths and branching factors.
+This diversity provides a realistic and challenging benchmark for evaluating Tree Training under complex agentic RL rollouts.
+
+
+
+
+
+3.2 End-to-end Performance
+
+
+
+We evaluate the end-to-end training efficiency by comparing the total wall-clock time required to process equivalent data between Tree Training and the baseline Sequence Packing.
+Tree Training reproduces the baseline’s loss and gradient behaviors, with numerical deviations consistently maintained within acceptable precision tolerance.
+Experiments are performed on three dataset settings introduced in Section 3.1: synthetic datasets where the full trajectory tree fits in GPU memory, synthetic datasets requiring tree packing under memory limits, and real agentic RL rollouts collected from multi-turn reasoning and dialogue tasks.
+These settings collectively capture the effects of intrinsic overlap, memory constraints, and structural irregularity in practical training scenarios.
+
+
+
+As shown in Figure 8, Tree Training consistently reduces total training time across all conditions, with the improvement magnitude increasing monotonically with the Potential Overlap Ratio (POR).
+In the ideal setting where full trees fit in memory, Tree Training achieves up to 5.7× speedup by eliminating redundant computation through shared prefix reuse.
+Under realistic memory constraints, partial tree packing introduces moderate overhead but still yields 4.5–5.3× acceleration.
+On real agentic RL datasets, which exhibit unbalanced and sparse overlap structures, Tree Training maintains substantial efficiency gains, achieving up to 3.9× reduction in end-to-end training time.
+
+
+
+The performance scaling with POR confirms that Tree Training effectively reduces total computation by reusing shared forward and backward passes.
+Consistent results across Qwen3-8B and Qwen3-32B demonstrate that the method generalizes well to larger models and complex datasets, providing scalable end-to-end acceleration for both synthetic and real-world agentic LLM training.
+
+
+
+
+
+
+4 Conclusion
+
+
+
+In this paper, we propose Tree Training, a performance optimization algorithm during the training phase. It aims to minimize redundant computation and boost efficiency while strictly maintaining the gradient values of the parameters undergoing optimization. In contrast to existing prefix reuse schemes, our Tree Training is applicable to a wider range of scenarios. It is not only suitable when the prefix is a prompt that does not contribute to gradients but also when the prefix is involved in gradient updates.
+
+
+
+
+
+
+References
+
+
+      
+
+Abdelaziz et al. (2024)
+
+Abdelaziz, I., Basu, K., Agarwal, M., Kumaravel, S., Stallone, M., Panda, R., Rizk, Y., Bhargav, G. P. S., Crouse, M., Gunasekara, C., Ikbal, S., Joshi, S., Karanam, H., Kumar, V., Munawar, A., Neelam, S., Raghu, D., Sharma, U., Soria, A. M., Sreedhar, D., Venkateswaran, P., Unuvar, M., Cox, D. D., Roukos, S., Lastras, L. A., and Kapanipathi, P.
+
+
+Granite-function calling model: Introducing function calling abilities via multi-task learning of granular tasks.
+
+
+In Dernoncourt, F., Preoţiuc-Pietro, D., and Shimorina, A. (eds.), Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing: Industry Track, pp.  1131–1139, Miami, Florida, US, November 2024. Association for Computational Linguistics.
+
+
+doi: 10.18653/v1/2024.emnlp-industry.85.
+
+
+URL https://aclanthology.org/2024.emnlp-industry.85/.
+
+
+      
+
+Hou et al. (2025)
+
+Hou, Z., Hu, Z., Li, Y., Lu, R., Tang, J., and Dong, Y.
+
+
+Treerl: Llm reinforcement learning with on-policy tree search, 2025.
+
+
+URL https://arxiv.org/abs/2506.11902.
+
+
+      
+
+Ji et al. (2025)
+
+Ji, Y., Ma, Z., Wang, Y., Chen, G., Chu, X., and Wu, L.
+
+
+Tree search for llm agent reinforcement learning, 2025.
+
+
+URL https://arxiv.org/abs/2509.21240.
+
+
+      
+
+Kim et al. (2024)
+
+Kim, S., Moon, S., Tabrizi, R., Lee, N., Mahoney, M. W., Keutzer, K., and Gholami, A.
+
+
+An llm compiler for parallel function calling, 2024.
+
+
+URL https://arxiv.org/abs/2312.04511.
+
+
+      
+
+Li et al. (2025)
+
+Li, Y., Gu, Q., Wen, Z., Li, Z., Xing, T., Guo, S., Zheng, T., Zhou, X., Qu, X., Zhou, W., Zhang, Z., Shen, W., Liu, Q., Lin, C., Yang, J., Zhang, G., and Huang, W.
+
+
+Treepo: Bridging the gap of policy optimization and efficacy and inference efficiency with heuristic tree-based modeling, 2025.
+
+
+URL https://arxiv.org/abs/2508.17445.
+
+
+      
+
+Liu et al. (2025)
+
+Liu, Z., Yue, T., Tang, Y., Guo, L., Cai, J., Liu, Q., Chen, X., and Liu, J.
+
+
+Prefix grouper: Efficient grpo training through shared-prefix forward, 2025.
+
+
+URL https://arxiv.org/abs/2506.05433.
+
+
+      
+
+Luo et al. (2025)
+
+Luo, X., Zhang, Y., He, Z., Wang, Z., Zhao, S., Li, D., Qiu, L. K., and Yang, Y.
+
+
+Agent lightning: Train any ai agents with reinforcement learning, 2025.
+
+
+URL https://arxiv.org/abs/2508.03680.
+
+
+      
+
+Packer et al. (2024)
+
+Packer, C., Wooders, S., Lin, K., Fang, V., Patil, S. G., Stoica, I., and Gonzalez, J. E.
+
+
+Memgpt: Towards llms as operating systems, 2024.
+
+
+URL https://arxiv.org/abs/2310.08560.
+
+
+      
+
+Pope et al. (2022)
+
+Pope, R., Douglas, S., Chowdhery, A., Devlin, J., Bradbury, J., Levskaya, A., Heek, J., Xiao, K., Agrawal, S., and Dean, J.
+
+
+Efficiently scaling transformer inference, 2022.
+
+
+URL https://arxiv.org/abs/2211.05102.
+
+
+      
+
+Qin et al. (2025)
+
+Qin, R., Li, Z., He, W., Zhang, M., Wu, Y., Zheng, W., and Xu, X.
+
+
+Mooncake: A kvcache-centric disaggregated architecture for llm serving, 2025.
+
+
+URL https://arxiv.org/abs/2407.00079.
+
+
+      
+
+Shah et al. (2024)
+
+Shah, J., Bikshandi, G., Zhang, Y., Thakkar, V., Ramani, P., and Dao, T.
+
+
+Flashattention-3: Fast and accurate attention with asynchrony and low-precision, 2024.
+
+
+URL https://arxiv.org/abs/2407.08608.
+
+
+      
+
+Shoeybi et al. (2020)
+
+Shoeybi, M., Patwary, M., Puri, R., LeGresley, P., Casper, J., and Catanzaro, B.
+
+
+Megatron-lm: Training multi-billion parameter language models using model parallelism, 2020.
+
+
+URL https://arxiv.org/abs/1909.08053.
+
+
+      
+
+Wang & Hegde (2024)
+
+Wang, F. and Hegde, S.
+
+
+Accelerating direct preference optimization with prefix sharing, 2024.
+
+
+URL https://arxiv.org/abs/2410.20305.
+
+
+      
+
+Wang et al. (2025)
+
+Wang, G., Zeng, J., Xiao, X., Wu, S., Yang, J., Zheng, L., Chen, Z., Bian, J., Yu, D., and Wang, H.
+
+
+Flashmask: Efficient and rich mask extension of flashattention, 2025.
+
+
+URL https://arxiv.org/abs/2410.01359.
+
+
+      
+
+Xu et al. (2025)
+
+Xu, W., Mei, K., Gao, H., Tan, J., Liang, Z., and Zhang, Y.
+
+
+A-mem: Agentic memory for llm agents.
+
+
+arXiv preprint arXiv:2502.12110, 2025.
+
+
+      
+
+Yang et al. (2025)
+
+Yang, A., Li, A., Yang, B., Zhang, B., Hui, B., Zheng, B., Yu, B., Gao, C., Huang, C., Lv, C., Zheng, C., Liu, D., Zhou, F., Huang, F., Hu, F., Ge, H., Wei, H., Lin, H., Tang, J., Yang, J., Tu, J., Zhang, J., Yang, J., Yang, J., Zhou, J., Zhou, J., Lin, J., Dang, K., Bao, K., Yang, K., Yu, L., Deng, L., Li, M., Xue, M., Li, M., Zhang, P., Wang, P., Zhu, Q., Men, R., Gao, R., Liu, S., Luo, S., Li, T., Tang, T., Yin, W., Ren, X., Wang, X., Zhang, X., Ren, X., Fan, Y., Su, Y., Zhang, Y., Zhang, Y., Wan, Y., Liu, Y., Wang, Z., Cui, Z., Zhang, Z., Zhou, Z., and Qiu, Z.
+
+
+Qwen3 technical report, 2025.
+
+
+URL https://arxiv.org/abs/2505.09388.
+
+
+      
+
+Yao et al. (2023)
+
+Yao, S., Yu, D., Zhao, J., Shafran, I., Griffiths, T., Cao, Y., and Narasimhan, K.
+
+
+Tree of thoughts: Deliberate problem solving with large language models.
+
+
+Advances in neural information processing systems, 36:11809–11822, 2023.
+
+
+      
+
+Zhang et al. (2024)
+
+Zhang, D., Zhoubian, S., Hu, Z., Yue, Y., Dong, Y., and Tang, J.
+
+
+Rest-mcts*: Llm self-training via process reward guided tree search.
+
+
+Advances in Neural Information Processing Systems, 37:64735–64772, 2024.
+
+
+      
+
+Zhang et al. (2025)
+
+Zhang, H., Liu, X., Lv, B., Sun, X., Jing, B., Iong, I. L., Hou, Z., Qi, Z., Lai, H., Xu, Y., Lu, R., Wang, H., Tang, J., and Dong, Y.
+
+
+Agentrl: Scaling agentic reinforcement learning with a multi-turn, multi-task framework, 2025.
+
+
+URL https://arxiv.org/abs/2510.04206.
+
+
+      
+
+Zhong et al. (2023)
+
+Zhong, W., Guo, L., Gao, Q., Ye, H., and Wang, Y.
+
+
+Memorybank: Enhancing large language models with long-term memory, 2023.
+
+
+URL https://arxiv.org/abs/2305.10250.
+
+
+      
+
+Zhou et al. (2025)
+
+Zhou, Y., Jiang, S., Tian, Y., Weston, J., Levine, S., Sukhbaatar, S., and Li, X.
+
+
+Sweet-rl: Training multi-turn llm agents on collaborative reasoning tasks, 2025.
+
+
+URL https://arxiv.org/abs/2503.15478.
+
+
+    
+
+
+
+
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from
+        our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About
+        ·
+        Help
+        ·
+        Contact
+        ·
+        Subscribe
+        ·
+        Copyright
+        ·
+        Privacy
+        ·
+        Accessibility
+        ·
+        Operational Status (opens in new tab)
+      
+    
+
+    
+      Major funding support from
+      
+        
+          
+        
+        
+          
+        
+        
+          
+        
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

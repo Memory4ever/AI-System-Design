@@ -1,0 +1,669 @@
+DecoHD: Decomposed Hyperdimensional Classification under Extreme Memory Budgets
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I Introduction
+II Related Work
+II-A HDC and Vector Symbolic Architectures
+II-B Model-Size Reduction for HDC-based Classifiers
+II-C Decomposition in DNNs and HDC for Model Compression
+III Methodology
+III-A Preliminaries
+III-B DecoHD Train
+III-C DecoHD Inference
+III-D Memory and Compute
+IV Experiments
+IV-A Experimental Setup
+IV-B Performance of DecoHD
+IV-C Comparison to feature-axis reduction
+IV-D Robustness of DecoHD
+IV-E Impact of latent dimensionality
+IV-F Impact of the number of layers
+IV-G Hardware Efficiency and Trade-offs
+V Conclusions
+References
+[infobox]
+License: arXiv.org perpetual non-exclusive license
+[watermark-tr]
+arXiv:2511.03911v1 [cs.LG] 05 Nov 2025
+DecoHD: Decomposed Hyperdimensional Classification under Extreme Memory Budgets
+Sanggeon Yun
+Affiliation: Department of Computer Science
+University of California, Irvine
+Irvine, USA
+sanggeoy@uci.edu
+Hyunwoo Oh
+Affiliation: Department of Computer Science
+University of California, Irvine
+Irvine, USA
+hyunwooo@uci.edu
+Ryozo Masukawa
+Affiliation: Department of Computer Science
+University of California, Irvine
+Irvine, USA
+rmasukaw@uci.edu
+Affiliation:
+Mohsen Imani
+Affiliation: Department of Computer Science
+University of California, Irvine
+Irvine, USA
+m.imani@uci.edu
+[abstract1] Abstract
+Decomposition is a proven way to shrink deep networks without changing I/O. We bring this idea to hyperdimensional computing (HDC), where footprint cuts usually shrink the feature axis and erode concentration and robustness. Prior HDC decompositions decode via fixed atomic hypervectors, which are ill-suited for compressing learned class prototypes. We introduce DecoHD, which learns directly in a decomposed HDC parameterization: a small, shared set of per-layer channels with multiplicative binding across layers and bundling at the end, yielding a large representational space from compact factors. DecoHD compresses along the class axis via a lightweight bundling head while preserving native bind–bundle–score; training is end-to-end, and inference remains pure HDC, aligning with in/near-memory accelerators. In evaluation, DecoHD attains extreme memory savings with only minor accuracy degradation under tight deployment budgets. On average it stays within about 0.10.1–0.15%0.15\% of a strong non-reduced HDC baseline (worst case 5.7%5.7\%), is more robust to random bit-flip noise, reaches its accuracy plateau with up to ∼97%\sim 97\% fewer trainable parameters, and—in hardware—delivers roughly 277×/35×277\times/35\times energy/speed gains over a CPU (AMD Ryzen 9 9950X), 13.5×/3.7×13.5\times/3.7\times over a GPU (NVIDIA RTX 4090), and 2.0×/2.4×2.0\times/2.4\times over a baseline HDC ASIC.
+Index Terms: Hyperdimensional computing, DecoHD, class-axis compression, HDC decomposition, HDC-aware DNN, Test Time Composing, bit-flip robustness
+[S1]
+I Introduction
+[S1.p1]
+Hyperdimensional computing (HDC), rooted in vector-symbolic architectures (VSA), has gained traction as a lightweight and noise-tolerant paradigm for classification and learning on constrained platforms [1, 2, 3, 4, 5, 6, 7, 8]. By encoding data into dense high-dimensional hypervectors and manipulating them with simple algebraic operations, HDC classifiers combine attractive traits: inherent robustness to device-level non-idealities, parallelism amenable to hardware acceleration, and compact compute/memory footprints. These characteristics align naturally with the demands of energy-constrained or near-memory execution environments, where classical deep learning often proves too heavy [9, 10, 11, 12, 13].
+Fig. 1: Our proposed prototype reduction strategy. Conventional models store one dense hypervector per class (𝒪⁡(C​D)\mathcal{O}(CD)). DecoHD composes prototypes from a small shared set of channels, yielding M=∏iLiM=\prod_{i}L_{i} bound paths with ∑iLi≤M≤C\sum_{i}L_{i}\leq M\leq C, reducing memory while preserving full-DD representations. As illustrated in the bottom-left figure, varying the number of layers NN and the channel count ∑iLi\sum_{i}L_{i} enables a tunable trade-off among memory footprint, inference cost, accuracy, and robustness, whereas prior feature-axis methods collapse to a single point at fixed dimensionality.
+[S1.p2]
+A conventional HDC classifier stores one prototype hypervector per class and predicts by measuring similarity between a query and these prototypes, typically via dot product [3]. While this layout is simple and hardware-friendly, its storage requirement grows as 𝒪⁡(C​D)\mathcal{O}(CD) for CC classes and dimensionality DD, which quickly dominates memory in multi-class problems. Prior work has largely reduced this footprint by compressing along the feature axis: lowering DD, imposing sparsity, or quantizing encodings [14, 15, 16, 17, 18]. Although effective in reducing memory and multiply–accumulate cost, such strategies erode the concentration-of-measure properties that stabilize similarity in high dimensions. At extreme budgets, they degrade both robustness to analog noise [19, 20] and classification accuracy.
+[S1.p3]
+This tension is especially acute in deployment scenarios where memory is the first-order constraint. Across emerging AI-on-edge applications—such as TinyML-based sensing and recognition [21, 22, 23], batteryless IoT platforms [10, 24], and federated/distributed AI in heterogeneous systems [25, 26, 27]—models must be aggressively compressed while retaining resilience to device-level imperfections. In these regimes, preserving DD while reducing the number of stored dense hypervectors offers a more principled pathway than shrinking dimensionality.
+[S1.p4]
+Inspired by decomposition techniques successful in compact deep neural networks—such as low-rank adaptation, modular fine-tuning, and shared-codebook representations [28, 29, 30, 31, 32]—we propose a complementary direction tailored to HDC. Rather than compressing hypervector dimensionality, we reduce the number of stored dense hypervectors by parameterizing class prototypes as structured compositions of a small, shared set of channels, combined using HDC-native binding (⊗\otimes) and weighted bundling (⊕\oplus), as illustrated in Figure 1. Concretely, NN layers expose {Li}\{L_{i}\} learnable channels; selecting one channel per layer yields M=∏iLiM=\prod_{i}L_{i} bound paths. A lightweight class-specific head W∈ℝC×MW\in\mathbb{R}^{C\times M} aggregates these paths to form logits. This design scales memory roughly with ∑iLi\sum_{i}L_{i}, while maintaining full-DD representations and their robustness benefits. This decomposition also introduces a tunable memory–compute trade-off: increasing the number of layers NN or channels reduces storage but raises test-time computation, since more bound-path compositions must be evaluated; deeper factorizations with small LL provide larger representational capacity at the cost of higher inference cost, a favorable exchange in regimes where memory is the primary constraint.
+[S1.p5]
+Naively decomposing dense prototypes post hoc is unstable in high dimensions, since binding is multiplicative and orderless, making the inverse factorization ill-posed [33, 34]. Instead, we introduce DecoHD, which learns directly in the decomposed space. Low-dimensional latents are expanded into channel hypervectors via fixed random projections, and training optimizes the bind–bundle pipeline end-to-end using cross-entropy. At inference, the method relies solely on ⊗\otimes, ⊕\oplus, and dot products, ensuring compatibility with existing HDC/VSA accelerators and memory-centric hardware paths.
+[S1.p6]
+In summary, DecoHD tackles the memory bottleneck of conventional HDC by decomposing class prototypes into a compact set of shared channels while preserving the ambient dimensionality DD. This design retains the stability and robustness of high-dimensional representations under extreme budgets and aligns with the needs of edge-AI deployments across TinyML, federated learning, and memory-centric accelerators, where compact yet reliable models are critical [12]. Our evaluation shows that DecoHD achieves accuracy comparable to conventional HDC while delivering up to 277×277\times higher energy efficiency and 35×35\times faster inference than CPU baselines, 14×14\times and 3.7×3.7\times improvements over GPU, and 2.0×2.0\times and 2.4×2.4\times gains over a conventional HDC ASIC, all with only 0.38×0.38\times memory.
+[S1.p7]
+The main contributions of this work are:
+1.
+[S1.I1.i1.p1]
+Decomposed HDC classifier. We propose DecoHD, which replaces CC dense prototypes with a compact set of shared channels and a lightweight bundling head. This reduces memory from 𝒪⁡(C​D)\mathcal{O}(CD) to 𝒪⁡(L​D)\mathcal{O}(LD) with L≪CL\!\ll\!C, while preserving dimensionality DD and robustness to device-level noise.
+2.
+[S1.I1.i2.p1]
+End-to-end HDC-aware training. We develop a bind–bundle pipeline that jointly optimizes low-dimensional latents (expanded via fixed random projections) and class bundling weights. Unlike post hoc factorization, this preserves holographic properties of HDC and enables stable learning directly in decomposed space, reducing trainable parameters by up to 97%.
+3.
+[S1.I1.i3.p1]
+Efficiency and deployment. We analyze memory and compute complexity of the stacked binding design (M=∏iLiM{=}\prod_{i}L_{i} bound paths from ∑iLi\sum_{i}L_{i} channels) and show that DecoHD supports a pure-HDC inference flow using only ⊗\otimes, ⊕\oplus, and dot products. An ASIC implementation achieves up to 277×277\times energy efficiency and 35×35\times speedup at 0.38×0.38\times memory usage compared to the baseline, underscoring suitability for near-memory accelerators, TinyML, and federated/edge systems under tight memory and energy budgets.
+[S2]
+II Related Work
+[S2.SS1]
+II-A HDC and Vector Symbolic Architectures
+[S2.SS1.p1]
+Hyperdimensional computing—also known as vector symbolic architectures—represents symbols and compositional structure with high-dimensional hypervectors manipulated by binding (⊗\otimes), bundling (⊕\oplus), and permutation (π\pi) [1].
+Classification typically superposes encoded examples into per-class prototypes and scores by dot product.
+This operation set maps well to emerging in/near-memory platforms and low-power edge contexts: recent work demonstrates robust HDC pipelines under voltage scaling and binary encodings [20], specialized VSA/HDC designs for efficiency [35], and accelerator paths that preserve the native HDC interface [13].
+At the system level, the push toward consumer edge-AI [12] and intermittently powered/batteryless devices [9, 10, 24] further motivates lightweight, memory-frugal models.
+Concurrently, the embedded-systems community highlights in/near-memory directions [11] and 3D integration trends [28, 29] that favor linear, data-parallel HDC kernels.
+Our design intentionally keeps HDC’s native bind–bundle–dot scoring to remain drop-in compatible with such accelerators.
+[S2.SS2]
+II-B Model-Size Reduction for HDC-based Classifiers
+[S2.SS2.p1]
+Many efficiency efforts in HDC implicitly shrink along the feature axis—e.g., binary/low-precision encodings or simplified encoders—which reduce stored bits and arithmetic but also reduce effective dimensionality, weakening high-DD averaging that stabilizes similarity and increasing sensitivity to perturbations under tight power/voltage budgets [20, 36].
+In contrast, DecoHD preserves the ambient DD and compresses orthogonally along the class axis by sharing a small pool of per-layer channels across classes and learning only the light bundling head.
+This reduces the # of dense hypervectors without altering the bind–bundle–score pipeline, and complements systems work on efficient HDC datapaths and accelerators [13, 35].
+[S2.SS3]
+II-C Decomposition in DNNs and HDC for Model Compression
+[S2.SS3.p1]
+Decomposition is a standard route to shrink DNNs while preserving input/output dimensionality—e.g., trainable low-rank/tensor factorizations and related adapters [30, 31].
+Our approach brings this spirit to HDC but avoids ill-posed post hoc factorization of dense class prototypes.
+Instead, DecoHD learns in a decomposed parameterization: a small, shared set of per-layer channels whose stacked bindings yield MM path features, followed by class-wise weighted bundling.
+This keeps DD unchanged, retains native HDC operations (⊗,⊕\otimes,\oplus), and shifts storage from C×DC\times D prototypes to compact channels plus a light bundling head—well-suited to near-memory execution and resource-constrained edge deployment [11, 12, 9].
+Finally, our end-to-end training of low-dimensional latents (expanded by fixed random projections) aligns with recent trends in efficient/edge training and personalization [32, 25, 26].
+[S3]
+III Methodology
+Algorithm 1 DecoHD: Training & Inference
+[alg1.8]
+[alg1.8.1]
+[alg1.8.2] Input : Data 𝒟={(x,y)}\mathcal{D}=\{(x,y)\}, fixed encoder ϕ:ℝdin→ℝD\phi:\mathbb{R}^{d_{\text{in}}}\!\to\!\mathbb{R}^{D}, layers NN, channels {Li}i=1N\{L_{i}\}_{i=1}^{N}, latent dim dd, fixed projectors R(i)∈ℝd×DR^{(i)}\!\in\!\mathbb{R}^{d\times D}.
+[alg1.8.3] Output : Latents {aℓ(i)∈ℝd}\{a^{(i)}_{\ell}\!\in\!\mathbb{R}^{d}\} and bundling weights W∈ℝC×MW\!\in\!\mathbb{R}^{C\times M} with M=∏i=1NLiM=\prod_{i=1}^{N}L_{i}.
+[alg1.8.4] Init:
+[alg1.8.5] aℓ(i)∼𝒩⁡(0,σ2)a^{(i)}_{\ell}\!\sim\!\mathcal{N}(0,\sigma^{2}),
+[alg1.8.6] Wc,m←1/MW_{c,m}\!\leftarrow\!1/M;
+[alg1.8.7] freeze ϕ\phi and all R(i)R^{(i)}.
+[alg1.8.8] Training (for epochs):
+[alg1.8.9]
+1.
+[S3.I1.i1.p1]
+Sample mini-batch {(xb,yb)}b=1B\{(x_{b},y_{b})\}_{b=1}^{B}; encode hb←ϕ⁡(xb)h_{b}\!\leftarrow\!\phi(x_{b}).
+2.
+[S3.I1.i2.p1]
+Compose channels: Aℓ(i)←aℓ(i)​R(i)∈ℝDA^{(i)}_{\ell}\!\leftarrow\!a^{(i)}_{\ell}R^{(i)}\in\mathbb{R}^{D} for all i,ℓi,\ell.
+3.
+[S3.I1.i3.p1]
+For each bb: form all path HVs by stacked binding
+Zm​(hb)←hb⊗⨂i=1NAmi(i)Z_{m}(h_{b})\leftarrow h_{b}\otimes\bigotimes_{i=1}^{N}A^{(i)}_{m_{i}} for m=1..Mm\!=\!1..M.
+4.
+[S3.I1.i4.p1]
+Bundle per class and score:
+Yc​(hb)←⨁m=1MWc,m​Zm​(hb)Y_{c}(h_{b})\!\leftarrow\!\bigoplus_{m=1}^{M}W_{c,m}Z_{m}(h_{b}),
+[alg1.8.10] sc​(xb)←⟨Yc​(hb),hb⟩s_{c}(x_{b})\!\leftarrow\!\langle Y_{c}(h_{b}),\,h_{b}\rangle.
+5.
+[S3.I1.i5.p1]
+Loss: ℒ=1B∑b−logesyb​(xb)∑cesc​(xb)\mathcal{L}\!=\!\frac{1}{B}\sum_{b}\!-\log\frac{e^{s_{y_{b}}(x_{b})}}{\sum_{c}e^{s_{c}(x_{b})}};
+[alg1.8.11] update {aℓ(i)}\{a^{(i)}_{\ell}\} and WW with AdamW.
+[alg1.8.12] Inference (Predict(xq)(x_{q})):
+[alg1.8.13]
+1.
+[S3.I2.i1.p1]
+h←ϕ⁡(xq)h\!\leftarrow\!\phi(x_{q});
+[alg1.8.14] materialize {Aℓ(i)}\{A^{(i)}_{\ell}\}.
+2.
+[S3.I2.i2.p1]
+Compute Zm​(h)Z_{m}(h) sequantially;
+[alg1.8.15] Yc​(h)←⨁mWc,m​Zm​(h)Y_{c}(h)\!\leftarrow\!\bigoplus_{m}W_{c,m}Z_{m}(h);
+[alg1.8.16] sc←⟨Yc​(h),h⟩s_{c}\!\leftarrow\!\langle Y_{c}(h),h\rangle.
+3.
+[S3.I2.i3.p1]
+return y^=arg⁡maxc⁡sc\hat{y}\!=\!\arg\max_{c}s_{c}.
+[alg1.8.17]
+[S3.p1]
+Conventional HDC stores one DD-dimensional prototype per class, yielding 𝒪⁡(C​D)\mathcal{O}(CD) memory.
+Directly decomposing trained class hypervectors into a small set of shared factors is ill-posed in HD spaces: binding is multiplicative and orderless, and many distinct factorizations yield near-identical similarities.
+DecoHD sidesteps this by learning directly in a decomposed parameterization as illustrated in Figure 2.
+We introduce NN layers; layer ii exposes LiL_{i} learnable channels—each channel is a factor hypervector that can bind with the input.
+Selecting one channel per layer defines a path; all M=∏i=1NLiM=\prod_{i=1}^{N}L_{i} paths are formed by stacked binding and then bundled with class-specific weights to produce class vectors.
+This turns a small linear budget in ∑iLi\sum_{i}L_{i} channels into a combinatorial set of MM bound paths while keeping the HD operations native. Detailed procedures for each stage is described in algorithm 1.
+Fig. 2: DecoHD overview.
+A fixed encoder maps inputs to hypervectors h∈ℝDh\!\in\!\mathbb{R}^{D}.
+NN layers each provide LiL_{i} learnable channels {Aℓ(i)}\{A^{(i)}_{\ell}\} generated from low-dimensional latents via frozen projections.
+For an input, all M=∏iLiM=\prod_{i}L_{i} path hypervectors are formed by successive binding (⊗\otimes); class-wise vectors are then produced by weighted bundling (⊕\oplus) with W∈ℝC×MW\!\in\!\mathbb{R}^{C\times M} and scored against hh via dot products.
+Training updates only the latents and WW.
+[S3.SS1]
+III-A Preliminaries
+[S3.SS1.p1]
+Let DD denote the hypervector dimension and CC the number of classes.
+HDC represents items as DD-dimensional real hypervectors and uses two primitives:
+binding (⊗\otimes) as elementwise multiplication and bundling (⊕\oplus) as (weighted) elementwise addition.
+An encoder ϕ:ℝdin→ℝD\phi:\mathbb{R}^{d_{\mathrm{in}}}\!\rightarrow\!\mathbb{R}^{D} maps inputs to hypervectors; we use a fixed random projection ϕ⁡(x)=x​Wenc\phi(x)=xW_{\mathrm{enc}} (Gaussian or ternary).
+Similarity is measured by the dot product, and we train with cross-entropy.
+[S3.SS1.p2]
+We write NN for the number of layers, LiL_{i} for the number of channels in layer ii, and
+[S3.Ex1]
+M=∏i=1NLiM\;=\;\prod_{i=1}^{N}L_{i}
+for the number of binding paths.
+The class-wise bundling weights are W∈ℝC×MW\!\in\!\mathbb{R}^{C\times M}.
+[S3.SS2]
+III-B DecoHD Train
+[S3.SS2.p1]
+Channels from low-dimensional latents.
+Layer ii contains LiL_{i} low-dimensional latents aℓ(i)∈ℝda^{(i)}_{\ell}\!\in\!\mathbb{R}^{d} with d≪Dd\!\ll\!D.
+Each latent is expanded by a frozen random projector R(i)∈ℝd×DR^{(i)}\!\in\!\mathbb{R}^{d\times D} to a channel (factor) hypervector:
+[S3.E1]
+Aℓ(i)=aℓ(i)​R(i)∈ℝD.A^{(i)}_{\ell}\;=\;a^{(i)}_{\ell}\,R^{(i)}\;\in\;\mathbb{R}^{D}.
+(1)
+Only the latents {aℓ(i)}\{a^{(i)}_{\ell}\} and the class bundling weights WW are learned; all R(i)R^{(i)} and the input encoder WencW_{\mathrm{enc}} remain fixed.
+[S3.SS2.p2]
+Path composition by stacked binding.
+Given h=ϕ⁡(x)h=\phi(x), picking one channel per layer yields a path m=(m1,…,mN)∈[L1]×⋯×[LN]m=(m_{1},\dots,m_{N})\in[L_{1}]\!\times\!\cdots\!\times\![L_{N}].
+We construct the path hypervector by binding hh with the selected channels:
+[S3.E2]
+Zm​(h)=h⊗⨂i=1NAmi(i)∈ℝD.Z_{m}(h)\;=\;h\;\otimes\;\bigotimes_{i=1}^{N}A^{(i)}_{m_{i}}\;\in\;\mathbb{R}^{D}.
+(2)
+Broadcasted binding realizes all MM paths layer-by-layer.
+[S3.SS2.p3]
+Class bundling and logits.
+Class cc aggregates path hypervectors with learned weights Wc,mW_{c,m}:
+[S3.E3]
+Yc​(h)=⨁m=1MWc,m​Zm​(h)∈ℝD,Y_{c}(h)\;=\;\bigoplus_{m=1}^{M}W_{c,m}\,Z_{m}(h)\;\in\;\mathbb{R}^{D},
+(3)
+and we compute dot-product logits
+[S3.E4]
+sc​(x)=⟨Yc​(h),h⟩.s_{c}(x)\;=\;\langle Y_{c}(h),\,h\rangle.
+(4)
+[S3.SS2.p4]
+Training. During training, we minimize cross-entropy over logits Equation 4:
+[S3.E5]
+ℒCE​(x,y)=−log⁡exp⁡(sy​(x))∑c=1Cexp⁡(sc​(x)).\mathcal{L}_{\mathrm{CE}}(x,y)\;=\;-\log\frac{\exp\big(s_{y}(x)\big)}{\sum_{c=1}^{C}\exp\big(s_{c}(x)\big)}.
+(5)
+Gradients backpropagate through the ⊗→⊕\otimes\!\rightarrow\!\oplus pipeline to the latents {aℓ(i)}\{a^{(i)}_{\ell}\} and WW.
+Keeping R(i)R^{(i)} and WencW_{\mathrm{enc}} fixed (i) preserves holography in the HD space and (ii) makes optimization efficient because the learnable parameters reside in the low-dimensional latent space.
+[S3.SS3]
+III-C DecoHD Inference
+[S3.SS3.p1]
+At test time we materialize the channels {Aℓ(i)}\{A^{(i)}_{\ell}\} once from the trained latents and perform sequential test-time composition under extreme memory budgets. Rather than materializing all MM path features, we stream them one-by-one:
+[S3.SS3.p2]
+[S3.Ex2]
+stacked binding⏟⊗\displaystyle\underbrace{\text{stacked binding}}_{\otimes}
+⇒class bundling (accumulate)⏟⊕\displaystyle\Rightarrow\;\underbrace{\text{class bundling (accumulate)}}_{\oplus}
+⇒dot-product scoring⏟⟨⋅,⋅⟩.\displaystyle\Rightarrow\;\underbrace{\text{dot-product scoring}}_{\langle\cdot,\cdot\rangle}.
+[S3.SS3.p3]
+Concretely, we iterate over m=1,…,Mm=1,\dots,M: (i) form Zm​(h)Z_{m}(h) via Equation 2 by sequentially binding the selected channels; (ii) immediately accumulate into class bundles Yc←Yc⊕Wc,m​Zm​(h)Y_{c}\!\leftarrow\!Y_{c}\oplus W_{c,m}Z_{m}(h) via Equation 3; after the sweep, (iii) compute logits sc​(h)=⟨Yc​(h),h⟩s_{c}(h)=\langle Y_{c}(h),h\rangle (Equation 4) and return arg⁡maxc​sc​(x)\arg\max_{c}s_{c}(x). All operations stay in ℝD\mathbb{R}^{D} and use native HDC primitives.
+We can further shrink peak memory by conducting score-only streaming, skipping storing YcY_{c} and updating scores directly as sc←sc+Wc,m​⟨Zm​(h),h⟩s_{c}\!\leftarrow\!s_{c}+W_{c,m}\,\langle Z_{m}(h),h\rangle, discarding Zm​(h)Z_{m}(h) after each step.
+[S3.SS4]
+III-D Memory and Compute
+[S3.SS4.p1]
+A conventional HDC table stores CC prototypes, i.e., 𝒪⁡(C​D)\mathcal{O}(CD) reals. DecoHD stores (i) ∑i=1NLi\sum_{i=1}^{N}L_{i} shared channels in ℝD\mathbb{R}^{D} (or, during training, only low-dimensional latents plus fixed R(i)R^{(i)}), and (ii) a lightweight bundling head W∈ℝC×MW\!\in\!\mathbb{R}^{C\times M} with M=∏iLiM=\prod_{i}L_{i}.
+Per sample, we use only native HDC primitives, but the arithmetic differs from a prototype table (which needs only CC dot products). In the streaming regime we iterate over paths m=1,…,Mm=1,\dots,M: (i) form Zm​(h)Z_{m}(h) by NN element-wise bindings, (ii) compute tm=⟨Zm​(h),h⟩t_{m}=\langle Z_{m}(h),h\rangle, and (iii) update scores sc←sc+Wc,m​tms_{c}\leftarrow s_{c}+W_{c,m}\,t_{m}. Streaming keeps peak memory to one working hypervector (𝒪⁡(D)\mathcal{O}(D)) plus CC scalars, trading extra per-sample work for a much smaller footprint than storing CC full prototypes. If memory permits pre-materializing class prototypes YcY_{c}, inference reduces to the conventional CC dot products.
+[S4]
+IV Experiments
+TABLE I: Datasets used in evaluations. CC denotes the number of classes.
+[S4.T1.2]
+[S4.T1.2.1]
+Dataset
+# Features
+𝑪\boldsymbol{C}
+# Train
+# Test
+Description
+ISOLET [37]
+617
+26
+6,238
+1,559
+Voice recognition
+UCIHAR [38]
+261
+12
+6,213
+1,554
+Activity recognition (mobile)
+PAMAP2 [39]
+75
+5
+611,142
+101,582
+Activity recognition (IMU)
+PAGE [40]
+10
+5
+4,925
+548
+Page layout blocks classification
+Fig. 3: Accuracy versus a strong HDC baseline.
+Values in parentheses denote the target memory budget mm enforced relative to a conventional prototype table.
+We report test accuracy across numeric precisions and hypervector dimensionalities DD, and compare to OnlineHD (no parameter reduction).
+Fig. 4: Accuracy compared to state-of-the-art feature-axis compression.
+Values in parentheses denote the target memory budget mm.
+To isolate the impact of class-axis decomposition, we compare against SparseHD, a representative feature-axis reduction method, under matched budgets.
+Fig. 5: Robustness to random bit-flip noise.
+Values in parentheses denote the target memory budget mm.
+We inject independent random bit flips into 32-bit floating-point representations and evaluate accuracy as the flip probability increases.
+Fig. 6: Sensitivity to latent dimensionality.
+We evaluate a two-layer ⌊C⌋×⌊C⌋\lfloor\sqrt{C}\rfloor\times\lfloor\sqrt{C}\rfloor configuration with d∈{256,1024,4096}d\in\{256,1024,4096\} at D∈{1,000,10,000}D\in\{1{,}000,10{,}000\} and report test accuracy.
+Fig. 7: Sensitivity to the number of layers.
+We vary the number of layers (N∈{1,2,3}N\in\{1,2,3\}) under multiple target memory budgets, with up to five channels per layer, and report test accuracy for d∈{256,4096}d\in\{256,4096\}.
+The dotted curve is a logarithmic fit for visualization.
+[S4.SS1]
+IV-A Experimental Setup
+[S4.SS1.p1]
+Implementation and precision.
+All models are implemented in PyTorch with a precision-aware training loop.
+Unless otherwise stated, training uses 32-bit floating point with AdamW.
+We additionally evaluate reduced-precision execution via native fp16/bf16 (AMP on GPUs and bf16 on CPU) and emulated fp8/fp4 by rounding mantissa/exponent bits.
+When available, we also include CUDA fp8_e4m3fn/fp8_e5m2.
+No integer quantization or post-training calibration is applied.
+[S4.SS1.p2]
+Datasets and preprocessing.
+We follow the standard train/test splits for ISOLET, UCIHAR, PAGE, and PAMAP2 (see Table I for details).
+Features are standardized to zero mean and unit variance using statistics from the training split only, and all results are reported on the held-out test split.
+[S4.SS1.p3]
+Encoder.
+Inputs are mapped to DD-dimensional real hypervectors using a fixed random encoder ϕ⁡(x)=x​Wenc\phi(x){=}xW_{\text{enc}} (Gaussian by default; ternary ablations included).
+Unless noted, we use D=10,000D{=}10{,}000 and d=4,096d{=}4{,}096.
+[S4.SS1.p4]
+Our model (DecoHD).
+We train directly in a decomposed HDC parameterization with N∈{1,2,3}N\in\{1,2,3\} layers and per-layer channel counts Li∈{1,…,5}L_{i}\in\{1,\dots,5\} (grid over all nonempty tuples).
+Each channel is generated from a low-dimensional latent (default d=4096d{=}4096) through a frozen random projection into ℝD\mathbb{R}^{D}.
+Given an encoded input hh, stacked binding (⊗\otimes) across layers yields M=∏iLiM{=}\prod_{i}L_{i} path hypervectors that are aggregated by a lightweight class bundling head W∈ℝC×MW\in\mathbb{R}^{C\times M} via ⊕\oplus.
+Logits are dot products with hh; we train with cross-entropy.
+Optimization uses AdamW (learning rate ×10−31\!\times\!10^{-3}, weight decay ×10−55\!\times\!10^{-5}), batch size 10241024 with microbatches of 128128, for 10001000 epochs.
+WW is initialized uniformly to 1/M1/M; the input and per-layer projections remain fixed.
+Inference follows the same bind →\rightarrow bundle →\rightarrow dot pipeline.
+[S4.SS1.p5]
+Baselines.
+We compare against (i) a conventional HDC prototype table constructed by class-wise summation and (ii) OnlineHD with iterative refinement for 200200 epochs (learning rate 0.10.1).
+For feature-axis reduction, we include SparseHD under matched memory budgets.
+All baselines share the same encoder ϕ\phi and preprocessing and are evaluated under identical precision settings.
+[S4.SS1.p6]
+Target memory budgets.
+Results are reported under budgets ≤m∈(0,1]\leq m\in(0,1] and denoted in parentheses as (≤m)(\leq m), where mm is the model size relative to a conventional HDC table with C×DC\times D parameters (at bb bits each). DecoHD replaces this table with a lightweight bundling head W∈ℝC×MW\!\in\!\mathbb{R}^{C\times M} and a bank of channel latents totaling Ltot=∑iLiL_{\mathrm{tot}}=\sum_{i}L_{i} of size dd, yielding the approximate normalized footprint
+[S4.Ex3]
+m≈C​M+Ltot​DC​D,m\;\approx\;\frac{CM+L_{\mathrm{tot}}D}{CD},
+with M=∏iLiM=\prod_{i}L_{i}. Selecting (N,{Li},D)(N,\{L_{i}\},D) to satisfy mm enforces the target budget.
+[S4.SS2]
+IV-B Performance of DecoHD
+[S4.SS2.p1]
+Figure 3compares DecoHD to the strong non-reduced HDC baseline, OnlineHD, across numeric precisions and hypervector dimensionalities DD under target memory budgets mm (values shown in parentheses). Despite operating with substantially fewer trainable parameters, DecoHD tracks OnlineHD closely across datasets and settings. At D=10​KD{=}10\mathrm{K}, the average accuracy gaps are small—approximately 0.15%0.15\% at m≤0.7m{\leq}0.7 and 0.1%0.1\% at m≤0.5m{\leq}0.5—with a worst case of about 5.7%5.7\% even at the tight m≤0.5m{\leq}0.5 budget. When both precision and dimensionality are reduced, the gap grows modestly as expected (e.g., roughly 0.7%0.7\% at 16-bit and D=1​KD{=}1\mathrm{K} for m≤0.5m{\leq}0.5), yet remains minor in absolute terms. Two trends recur across settings. First, lower numeric precision slightly increases the gap to OnlineHD but does not alter the qualitative ranking, indicating that the decomposition does not introduce precision-specific failure modes. Second, lowering DD reduces the usual concentration-of-measure benefits of HDC; nevertheless, DecoHD remains competitive, suggesting that composing class prototypes from a shared channel bank preserves much of the structure that OnlineHD leverages at full size. Overall, across budgets, precisions, and dimensionalities, DecoHD delivers accuracy within a tight margin of OnlineHD while meeting strict memory targets, demonstrating that training directly in the decomposed parameterization is an effective route to compress HDC models with negligible loss.
+[S4.SS3]
+IV-C Comparison to feature-axis reduction
+[S4.SS3.p1]
+Figure 4contrasts DecoHD with SparseHD, a state-of-the-art feature-axis reduction method that compresses by shrinking DD. Under matched budgets, DecoHD outperforms SparseHD in all cases for m≤0.7m{\leq}0.7 and in six of eight cases for m≤0.5m{\leq}0.5. The difference reflects where compression is applied. Feature-axis reduction weakens high-dimensional orthogonality and the concentration properties central to HDC’s separability and robustness; as DD is reduced, prototype quality and similarity estimates degrade, and the classifier becomes more sensitive to noise and incidental correlations. DecoHD, by contrast, preserves the full ambient dimensionality and instead compresses along the class axis via decomposition, sharing a compact set of expressive channels across classes using binding and bundling. The class head WW then allocates these shared channels adaptively. This strategy is more resilient at tight budgets because it amortizes parameters over classes while retaining the geometric advantages of a large DD.
+[S4.SS4]
+IV-D Robustness of DecoHD
+[S4.SS4.p1]
+Figure 5evaluates tolerance to random bit-flip noise injected into 32-bit floating-point representations. At a fixed D=10​KD{=}10\mathrm{K}, DecoHD maintains higher accuracy than OnlineHD as the flip probability increases, indicating that the decomposition does not merely match clean accuracy but also confers stability under perturbation. The effect can be understood through two complementary mechanisms that operate within the same encoder and hyperspace. First, bundling averages over multiple bound channels, so perturbations that affect individual channels tend to be attenuated when aggregated, reducing the variance of the effective class representation encountered at inference. Second, binding behaves like a quasi-orthogonalizing transformation; independent bit flips in one channel yield perturbations that are largely decorrelated from those in other channels, limiting coherent error accumulation. Since both methods share the same input encoding and dimensionality, the robustness margin is attributable to DecoHD’s representation strategy rather than differences in DD or preprocessing, which is particularly relevant for near-memory or in-sensor deployments where soft errors and read-disturb effects are non-negligible.
+[S4.SS5]
+IV-E Impact of latent dimensionality
+[S4.SS5.p1]
+Figure 6studies latent sizes d∈{256,1024,4096}d\in\{256,1024,4096\} at D∈{1,000,10,000}D\in\{1{,}000,10{,}000\} using a two-layer ⌊C⌋×⌊C⌋\lfloor\sqrt{C}\rfloor\times\lfloor\sqrt{C}\rfloor configuration. Accuracy generally saturates by d=4096d{=}4096 across datasets, indicating that channel latents need not match the ambient dimension to achieve strong performance. Tasks with fewer classes, such as PAGE and PAMAP2, reach their accuracy plateau as early as d=256d{=}256, reflecting lower intrinsic class complexity and correspondingly lighter demands on channel expressivity. Because the latent bank scales with Ltot​dL_{\mathrm{tot}}d, choosing d≪Dd\!\ll\!D yields substantial parameter savings: in our settings, up to 97.44%97.44\% fewer trainable parameters compared to directly learning a full C×DC{\times}D prototype table, with minimal or no loss once the dataset-specific plateau is reached. A practical guideline is to select the smallest dd on the observed saturation plateau for the target dataset; combined with a modest MM, this typically meets the memory target mm while preserving accuracy.
+[S4.SS6]
+IV-F Impact of the number of layers
+[S4.SS6.p1]
+Figure 7varies the number of layers N∈{1,2,3}N\in\{1,2,3\} (with up to five channels per layer) across memory budgets for d∈{256,4096}d\in\{256,4096\}. The results reveal a clear interaction between latent capacity and architectural depth. When dd is large (40964096), fewer layers often achieve the best accuracy at a fixed budget, because channels are already expressive and additional binding primarily increases MM—and thus the size of WW—without commensurate gains. When dd is small (256256), increasing NN is beneficial: deeper binding expands the combinatorial basis of path hypervectors and improves class separability at the same overall budget, effectively trading a modest increase in head size for a disproportionately large increase in representational diversity. From a budget-allocation standpoint, recall that M=∏iLiM=\prod_{i}L_{i} grows multiplicatively with NN; increasing layers shifts budget from the latent bank (Ltot​dL_{\mathrm{tot}}d) toward the class head (C​MCM). At small dd, the marginal utility of enlarging MM is high, whereas at large dd it is lower because channels already encode rich structure. In practice, given a target mm, it is effective to first pick the smallest dd that lies on the latent-dimension plateau (as identified in Figure 6); if this dd is small, favor N≥2N\geq 2 with moderate per-layer channel counts to grow MM, whereas if dd is large, prefer N∈{1,2}N\in\{1,2\} with slightly larger per-layer channel counts and allocate remaining budget to the class head. This recipe consistently stays within budget while preserving or improving accuracy.
+[S4.SS7]
+IV-G Hardware Efficiency and Trade-offs
+TABLE II: System-level efficiency of 1-layer DecoHD (ASIC) vs. a conventional HDC baseline executed on CPU/GPU/ASIC (ISOLET; D=10,000D{=}10{,}000, C=26C{=}26, Li=101/NL_{i}{=}10^{1/N}).
+[S4.T2.4]
+[S4.T2.4.1]
+Platform
+Energy eff. (×\times) ↑\uparrow
+Speedup (×\times) ↑\uparrow
+Memory usage (×\times) ↓\downarrow
+CPU (Ryzen 9 9950X)
+277.40
+34.87
+0.38
+GPU (RTX 4090)
+13.53
+3.66
+0.38
+ASIC
+2.02
+2.42
+0.38
+TABLE III: Depth trade-offs of DecoHD (ASIC) vs. a conventional HDC (ASIC) on ISOLET (D=10,000D{=}10{,}000, C=26C{=}26, Li=101/NL_{i}{=}10^{1/N}).
+[S4.T3.4]
+[S4.T3.4.1]
+# Layers
+Speedup (×\times) ↑\uparrow
+Memory usage (×\times) ↓\downarrow
+Accuracy drop (%) ↓\downarrow
+1-layer
+2.42
+0.38
+1.01
+2-layer
+0.94
+0.12
+9.81
+3-layer
+0.89
+0.08
+28.7
+[S4.SS7.p1]
+Table IIshows that mapping DecoHD to an ASIC yields up to 277×277\times higher energy efficiency and strong speedups over CPU/GPU baselines, while remaining both faster and more energy-efficient than a conventional HDC ASIC, at only 0.38×0.38\times memory. As Table III indicates, depth induces a clear trade-off: a shallow (1-layer) design maximizes throughput with minimal accuracy loss; increasing depth further reduces memory but increases test time per-sample compute (reducing speed) and increases per-channel interference (reducing accuracy). Therefore, our findings suggest selecting the shallowest factorization that meets the memory budget to preserve throughput and accuracy; deeper configurations are justified only when memory is the primary system bottleneck.
+[S5]
+V Conclusions
+[S5.p1]
+We presented DecoHD, a class-axis decomposition for HDC that yields memory-lean inference. Across benchmarks, it matches a strong non-reduced HDC baseline closely (average accuracy gap ≈\approx0.1–0.15%), improves robustness to random bit-flip noise, and reduces trainable parameters by up to ∼\sim97% at saturation. In hardware, an ASIC realization delivers up to 277×277\times higher energy efficiency at 0.38×0.38\times memory with consistent speedups over CPU/GPU and a conventional HDC ASIC. Depth reduces memory but increases test-time computation and can reduce accuracy under fixed bound paths; our findings suggest selecting the shallowest factorization that meets the memory budget to preserve throughput and accuracy.
+[Sx1]
+Acknowledgements
+[Sx1.p1]
+This work was supported in part by the DARPA Young Faculty Award, the National Science Foundation (NSF) under Grants #2431561, #2127780, #2319198, #2321840, #2312517, and #2235472, the Semiconductor Research Corporation (SRC), the Office of Naval Research through the Young Investigator Program Award, and Grants #N00014-21-1-2225 and #N00014-22-1-2067, and Army Research Office Grant #W911NF2410360. Additionally, support was provided by the Air Force Office of Scientific Research under Award #FA9550-22-1-0253, along with generous gifts from Xilinx and Cisco.
+[bib]
+References
+[1]
+P. Kanerva (2009)
+Hyperdimensional computing: an introduction to computing in distributed representation with high-dimensional vectors.
+Cognitive Computation.
+Cited by: §I,
+§II-A.
+[2]
+M. Imani, Y. Kim, S. Riazi, J. Messerly, P. Liu, F. Koushanfar, and T. Rosing (2019)
+A framework for collaborative learning in secure high-dimensional space.
+In 2019 IEEE 12th International Conference on Cloud Computing (CLOUD),
+pp. 435–446.
+Cited by: §I.
+[3]
+A. Hernández-Cano, N. Matsumoto, E. Ping, and M. Imani (2021)
+Onlinehd: robust, efficient, and single-pass online learning using hyperdimensional system.
+In 2021 Design, Automation & Test in Europe Conference & Exhibition (DATE),
+pp. 56–61.
+Cited by: §I,
+§I.
+[4]
+S. Yun, R. Masukawa, S. Jeong, and M. Imani (2024)
+NeuroHash: a hyperdimensional neuro-symbolic framework for spatially-aware image hashing and retrieval.
+arXiv preprint arXiv:2404.11025.
+Cited by: §I.
+[5]
+S. Yun, R. Masukawa, H. Chen, S. Jeong, W. Huang, A. Rezvani, M. Na, Y. Yamaguchi, and M. Imani (2025)
+Hyperdimensional intelligent sensing for efficient real-time audio processing on extreme edge.
+IEEE Access.
+Cited by: §I.
+[6]
+S. Yun, H. Chen, R. Masukawa, H. Errahmouni Barkam, A. Ding, W. Huang, A. Rezvani, S. Angizi, and M. Imani (2024)
+HyperSense: hyperdimensional intelligent sensing for energy-efficient sparse data processing.
+Advanced Intelligent Systems 6 (12), pp. 2400228.
+Cited by: §I.
+[7]
+S. Yun, R. Hassan, R. Masukawa, and M. Imani (2025)
+MissionHD: data-driven refinement of reasoning graph structure through hyperdimensional causal path encoding and decoding.
+arXiv preprint arXiv:2508.14746.
+Cited by: §I.
+[8]
+J. Wang, S. Huang, and M. Imani (2023)
+Disthd: a learner-aware dynamic encoding method for hyperdimensional classification.
+In 2023 60th ACM/IEEE Design Automation Conference (DAC),
+pp. 1–6.
+Cited by: §I.
+[9]
+S. Ahmed, B. Islam, K. S. Yildirim, M. Zimmerling, P. Pawełczak, M. H. Alizai, B. Lucia, L. Mottola, J. Sorber, and J. Hester (2024)
+The internet of batteryless things.
+Communications of the ACM 67 (3), pp. 64–73.
+Cited by: §I,
+§II-A,
+§II-C.
+[10]
+L. L. Custode, P. Farina, E. Yildiz, R. B. Kilic, K. S. Yildirim, and G. Iacca (2024)
+Fast-inf: ultra-fast embedded intelligence on the batteryless edge.
+In Proceedings of the 22nd ACM Conference on Embedded Networked Sensor Systems,
+pp. 239–252.
+Cited by: §I,
+§I,
+§II-A.
+[11]
+L. Shi, J. Shi, H. Amrouch, K. Chen, M. Zhao, and W. Liu (2024)
+Introduction to special issue on in/near memory and storage computing for embedded systems.
+Vol. 23, ACM New York, NY.
+Cited by: §I,
+§II-A,
+§II-C.
+[12]
+S. Laskaridis, S. I. Venieris, A. Kouris, R. Li, and N. D. Lane (2024)
+The future of consumer edge-ai computing.
+IEEE Pervasive Computing.
+Cited by: §I,
+§I,
+§II-A,
+§II-C.
+[13]
+A. K. M. Masum and S. Aygun (2025)
+ParaHDC: leveraging gpu acceleration for scalable hyperdimensional learning.
+In Proceedings of the Great Lakes Symposium on VLSI 2025,
+pp. 403–404.
+Cited by: §I,
+§II-A,
+§II-B.
+[14]
+M. Imani, S. Salamat, B. Khaleghi, M. Samragh, F. Koushanfar, and T. Rosing (2019)
+Sparsehd: algorithm-hardware co-optimization for efficient high-dimensional computing.
+In 2019 IEEE 27th Annual International Symposium on Field-Programmable Custom Computing Machines (FCCM),
+pp. 190–198.
+Cited by: §I.
+[15]
+J. Morris, M. Imani, S. Bosch, A. Thomas, H. Shu, and T. Rosing (2019)
+CompHD: efficient hyperdimensional computing using model compression.
+In 2019 IEEE/ACM International Symposium on Low Power Electronics and Design (ISLPED),
+pp. 1–6.
+Cited by: §I.
+[16]
+L. Ge and K. K. Parhi (2020)
+Classification using hyperdimensional computing: a review.
+IEEE Circuits and Systems Magazine 20 (2), pp. 30–47.
+Cited by: §I.
+[17]
+P. Vergés, M. Heddes, I. Nunes, D. Kleyko, T. Givargis, and A. Nicolau (2025)
+Classification using hyperdimensional computing: a review with comparative analysis.
+Artificial Intelligence Review 58 (6), pp. 173.
+Cited by: §I.
+[18]
+M. Imani, S. Bosch, S. Datta, S. Ramakrishna, S. Salamat, J. M. Rabaey, and T. Rosing (2019)
+Quanthd: a quantization framework for hyperdimensional computing.
+IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems 39 (10), pp. 2268–2278.
+Cited by: §I.
+[19]
+D. Liang, H. Awano, N. Miura, and J. Shiomi (2024)
+A robust and energy efficient hyperdimensional computing system for voltage-scaled circuits.
+ACM Transactions on Embedded Computing Systems 23 (6), pp. 1–20.
+Cited by: §I.
+[20]
+D. Liang, J. Shiomi, N. Miura, and H. Awano (2024)
+StrideHD: a binary hyperdimensional computing system utilizing window striding for image classification.
+IEEE Open Journal of Circuits and Systems 5, pp. 211–223.
+Cited by: §I,
+§II-A,
+§II-B.
+[21]
+A. E. Celen, R. Zhu, and Q. Wang (2025)
+TinyML-based traffic sign recognition on mcus.
+In EMERGE Workshop on Enabling Machine Learning Operations for Next-Gen Embedded Systems,
+Cited by: §I.
+[22]
+W. J. Li, R. Zhu, and Q. Wang (2025)
+Demo: tinyml-empowered indoor positioning with aging leds.
+In Proceedings of the International Conference on Embedded Wireless Sensor Networks (EWSN),
+Cited by: §I.
+[23]
+H. Liu, Q. Wang, and M. Zuniga (2025)
+SolarML: optimizing sensing and inference for solar-powered tinyml platforms.
+In Design, Automation and Test in Europe Conference (DATE),
+Cited by: §I.
+[24]
+S. Tabrizchi, M. S. Moghadam, A. S. Sarvestani, S. Aygun, M. H. Najafi, and R. Arman (2025)
+Always-on sensing in energy-harvested systems via stochastic intermittent computing.
+In Proceedings of the 30th ACM/IEEE International Symposium on Low Power Electronics and Design (ISLPED),
+Cited by: §I,
+§II-A.
+[25]
+L. Dudziak, S. Laskaridis, and J. Fernandez-Marques (2022)
+FedorAS: federated architecture search under system heterogeneity.
+arXiv preprint arXiv:2206.11239.
+Cited by: §I,
+§II-C.
+[26]
+R. Zhu, M. Yang, and Q. Wang (2024)
+ShuffleFL: addressing heterogeneity in multi-device federated learning.
+Proceedings of the ACM on Interactive, Mobile, Wearable and Ubiquitous Technologies 8 (2), pp. 1–34.
+Cited by: §I,
+§II-C.
+[27]
+T. Chu, M. Yang, N. Laoutaris, and A. Markopoulou (2025)
+Priprune: quantifying and preserving privacy in pruned federated learning.
+ACM Transactions on Modeling and Performance Evaluation of Computing Systems 10 (2), pp. 1–30.
+Cited by: §I.
+[28]
+M. Yin, Y. Sui, S. Liao, and B. Yuan (2021)
+Towards efficient tensor decomposition-based dnn model compression with optimization framework.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 10674–10683.
+Cited by: §I,
+§II-A.
+[29]
+M. Yin, H. Phan, X. Zang, S. Liao, and B. Yuan (2022)
+Batude: budget-aware neural network compression based on tucker decomposition.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 36, pp. 8874–8882.
+Cited by: §I,
+§II-A.
+[30]
+S. Horváth, S. Laskaridis, S. Rajput, and H. Wang (2023)
+Maestro: uncovering low-rank structures via trainable decomposition.
+arXiv preprint arXiv:2308.14929.
+Cited by: §I,
+§II-C.
+[31]
+N. Tastan, S. Laskaridis, M. Takac, K. Nandakumar, and S. Horvath (2025)
+LoFT: low-rank adaptation that behaves like full fine-tuning.
+arXiv preprint arXiv:2505.21289.
+Cited by: §I,
+§II-C.
+[32]
+Y. D. Kwon, R. Li, S. I. Venieris, J. Chauhan, N. D. Lane, and C. Mascolo (2023)
+TinyTrain: resource-aware task-adaptive sparse training of dnns at the data-scarce edge.
+arXiv preprint arXiv:2307.09988.
+Cited by: §I,
+§II-C.
+[33]
+E. P. Frady, S. J. Kent, B. A. Olshausen, and F. T. Sommer (2020)
+Resonator networks, 1: an efficient solution for factoring high-dimensional, distributed representations of data structures.
+Neural computation 32 (12), pp. 2311–2331.
+Cited by: §I.
+[34]
+P. P. Poduval, Z. Zou, and M. Imani (2024)
+Hdqmf: holographic feature decomposition using quantum algorithms.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 10978–10987.
+Cited by: §I.
+[35]
+M. S. Moghadam, A. K. M. Masum, S. Aygun, and M. H. Najafi (2025)
+ID-vsa: independent and dynamic vector symbolic architecture for energy-efficient edge ai.
+In Proceedings of the 30th ACM/IEEE International Symposium on Low Power Electronics and Design (ISLPED ’25),
+Cited by: §II-A,
+§II-B.
+[36]
+S. Zhang, R. Wang, J. J. Zhang, A. Rahimi, and X. Jiao (2021)
+Assessing robustness of hyperdimensional computing against errors in associative memory.
+In 2021 IEEE 32nd International Conference on Application-specific Systems, Architectures and Processors (ASAP),
+pp. 211–217.
+Cited by: §II-B.
+[37]
+R. Cole and M. Fanty (1991)
+ISOLET.
+Note: UCI Machine Learning RepositoryDOI: https://doi.org/10.24432/C51G69
+Cited by: TABLE I.
+[38]
+J. Reyes-Ortiz, D. Anguita, A. Ghio, L. Oneto, and X. Parra (2013)
+Human Activity Recognition Using Smartphones.
+Note: UCI Machine Learning RepositoryDOI: https://doi.org/10.24432/C54S4K
+Cited by: TABLE I.
+[39]
+A. Reiss (2012)
+PAMAP2 Physical Activity Monitoring.
+Note: UCI Machine Learning RepositoryDOI: https://doi.org/10.24432/C5NW2H
+Cited by: TABLE I.
+[40]
+D. Malerba (1994)
+Page Blocks Classification.
+Note: UCI Machine Learning RepositoryDOI: https://doi.org/10.24432/C5J590
+Cited by: TABLE I.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

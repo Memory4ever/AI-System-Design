@@ -1,0 +1,1202 @@
+Benchmark Designers Should “Train on the Test Set”to Expose Exploitable Non-Visual Shortcuts
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 The Challenge: Non-Visual Shortcuts Undermine Multimodal Evaluation
+2.1 What Constitutes a Non-Visual Shortcut?
+2.2 Non-visual Shortcuts from Knowledge
+2.3 Non-visual Shortcuts from Statistical Correlations
+The Harm: MLLMs Readily Exploit Statistical Shortcuts.
+3 Diagnosing Non-visual Shortcuts via Test-Set Stress-Testing
+3.1 The TsT Framework
+3.2 LLM-Based TsT Diagnostic
+3.3 RF-Based TsT Diagnostic
+3.4 Empirical Validation: TsT Reveals Widespread Shortcut Susceptibility
+4 Mitigating Non-Visual Shortcuts Guided by TsT Insights
+4.1 The Iterative Bias Pruning (IBP) Procedure
+4.2 Case Study: Creating VSI-Bench-Debiased with IBP
+5 Related Work
+5.1 VQA Debiasing: From Model Training to Benchmark Auditing
+5.2 Modern Benchmark Auditing and Diagnostic Tools
+5.3 Benchmarks Designed for Robustness
+6 Conclusion
+References
+A VSI-Train-10k Generation
+B TsT Diagnostic Details
+B.1 TsT-LLM Implementation Details
+B.2 TsT-RF Feature Extraction
+B.3 TsT-RF Feature Engineering
+VSI-Bench Features.
+CV-Bench Features.
+C Debiasing Details
+C.1 Iterative Bias Pruning (IBP) Details
+C.2 VSI-Bench-Debiased Dataset Statistics
+D TsT-RF Interpretability Analysis
+Task and Features.
+Diagnostic Performance.
+Feature Importance Analysis.
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.04655v1 [cs.CV] 06 Nov 2025
+Benchmark Designers Should “Train on the Test Set”
+to Expose Exploitable Non-Visual Shortcuts
+Ellis Brown Jihan Yang Shusheng Yang Rob Fergus Saining Xie
+New York University
+[abstract1] Abstract
+Robust benchmarks are crucial for accurately evaluating Multimodal Large Language Models (MLLMs).
+However, we find that models can ace many multimodal benchmarks without strong visual understanding by exploiting biases, linguistic priors, and superficial patterns. This is particularly problematic for vision-centric benchmarks, which explicitly aim to require visual inputs to be solved.
+We introduce a diagnostic principle for robust benchmark design: if a benchmark can be gamed, it will be.
+Therefore, designers should proactively try to “game” their own benchmarks first as a key step in the development lifecycle—adopting rigorous diagnostic and debiasing procedures to systematically identify, quantify, and mitigate non-visual biases.
+We demonstrate that effective diagnosis of these issues must involve directly “training on the test set”—i.e., probing the specific test set being released for its intrinsic, exploitable patterns.
+To demonstrate an effective realization of this standard, we propose a systematic approach involving two core components:
+First, we diagnose benchmark susceptibility using a “Test-set Stress-Test” (TsT) methodology.
+The primary diagnostic tool involves fine-tuning a powerful Large Language Model (LLM) via kk-fold cross-validation on exclusively the non-visual, textual inputs of the test set to unveil shortcut performance and derive a quantitative, sample-level bias score, s⁡(x)s(x).
+We complement this with a lightweight Random Forest-based diagnostic trained on hand-crafted features, enabling rapid auditing and interpretable bias analysis.
+Second, we debias benchmarks by systematically filtering samples identified as highly biased according to s⁡(x)s(x) using an “Iterative Bias Pruning” (IBP) procedure.
+Applying this framework to four prominent benchmarks—VSI-Bench, CV-Bench, MMMU, and VideoMME—we uncover substantial and pervasive non-visual biases.
+As a case study, we apply our full framework to create VSI-Bench-Debiased, demonstrating a marked reduction in non-visual solvability and a significantly wider vision-blind performance gap compared to the original.
+[p1]
+Project Page: https://cambrian-mllm.github.io
+[S1]
+1 Introduction
+Figure 1: The Evolving Landscape of Visual Understanding Benchmarks.
+As benchmarks evolved from controlled, narrow tasks to open-ended VQA, they gained expressivity but became vulnerable to non-visual shortcuts.
+Language-driven evaluation enables flexible querying but risks models exploiting linguistic patterns rather than visual understanding.
+[S1.p1]
+Despite significant advances in visual understanding, evaluating progress remains challenging. From MNIST [17] to ImageNet [11], from COCO [19] to VQA [4], benchmarks have served as the backbone of progress in computer vision. As tasks grew more complex and models more capable, benchmarks evolved accordingly—shifting from clean, domain-specific datasets to open-ended, real-world evaluations (Fig. 1). Today, with multimodal LLMs, we can ask models anything about an image—but this expressive power comes at a hidden cost: we’ve lost control over what’s being measured.
+[S1.p2]
+The uncomfortable truth is that models can ace multimodal benchmarks without strong visual understanding. They exploit biases, linguistic priors, and superficial patterns. A model can answer a visual question without looking at the image. It can ground language without grounding perception, yet still achieve a high score. Although concerns about language bias were raised years ago in the VQA era (see Section 5.1), the rise of LLMs as both knowledge engines and sources of shortcuts makes it necessary to reexamine evaluation methodology and benchmark design with greater attention to nuance and complexity [30].
+[S1.p3]
+This observation motivates the central argument of this paper: multimodal benchmark designers should proactively stress-test their creations for exploitable non-visual shortcuts.
+While it has become a common sanity check, the “blind” test [30]—where a multimodal benchmark is evaluated with vision disabled—only reveals when vision is unnecessary. It offers no insight into why specific samples are exploitable or how to fix the non-visual shortcuts.
+We demonstrate that the most rigorous and useful stress test involves directly “training on the test set”—not to overfit, but to adversarially probe the test set for such intrinsic vulnerabilities.
+This approach elevates robust benchmark design from simple static dataset curation to an iterative and adversarial refinement process.
+[S1.p4]
+This “train on the test set” framing is critical.
+While training diagnostic models on held-out in-distribution data can reveal biases that generalize across a domain, such an approach may miss idiosyncratic vulnerabilities unique to the specific test set artifact, e.g., those arising from the sampling process, templated questions, or human filtering decisions.
+Our proposed methodology directly targets these test-set-specific shortcuts, helping to ensure that reported benchmark scores reflect genuine multimodal capabilities rather than the exploitation of unique statistical artifacts present in the evaluation instrument.
+[S1.p5]
+To demonstrate an effective realization of these principles, we introduce systematic approaches for both diagnosing and mitigating non-visual shortcuts.
+We first diagnose benchmark susceptibility using a “Test-set Stress-Test” (TsT) methodology that applies kk-fold cross-validation to train diagnostic models exclusively on non-visual test-set features, deriving both an overall exploitability measure and sample-level bias scores, s⁡(x)s(x).
+We realize this diagnostic through two complementary approaches: a powerful LLM-based variant (TsT-LLM) that LoRA-tunes a language model on question-only inputs to capture complex shortcuts, and a lightweight Random Forest variant (TsT-RF) trained on hand-crafted features that offers efficiency and interpretability for rapid auditing.
+We then debias benchmarks by systematically filtering samples identified as highly biased according to s⁡(x)s(x) using an “Iterative Bias Pruning” (IBP) procedure.
+[S1.p6]
+Applying our diagnostic framework to prominent vision-centric multimodal benchmarks such as VSI-Bench [31] and CV-Bench [30], we uncover substantial non-visual biases, highlighting the prevalence of this issue (Section 3).
+As a primary case study, we apply our framework to VSI-Bench, resulting in VSI-Bench-Debiased (Section 4.2).
+Our experiments demonstrate that TsT effectively quantifies these shortcuts, and that IBP debiasing markedly reduces non-visual solvability, leading to a significantly wider performance gap between vision-enabled and “blind” MLLM configurations on VSI-Bench-Debiased compared to the original.
+[S1.p7]
+In summary, our contributions are fourfold:
+(1) A principled stance on what constitutes an “exploitable” non-visual shortcut (Section 2.1);
+(2) A generalizable TsT diagnostic framework realized through both a high-efficacy LLM-based variant and an interpretable Random Forest variant (Section 3);
+(3) Empirical validation across four major multimodal benchmarks—VSI-Bench, CV-Bench, MMMU, and VideoMME—revealing pervasive non-visual shortcuts (Section 3.4); and
+(4) The IBP mitigation methodology and its application to create VSI-Bench-Debiased, a demonstrably less compromised subset (Section 4).
+[S1.p8]
+In the remainder of this paper, we detail the challenge of non-visual shortcuts (Section 2), present our diagnostic and mitigation methodologies (Sections 3 and 4), discuss related work (Section 5), and conclude with a call for more rigorous benchmark design practices (Section 6).
+[S2]
+2 The Challenge: Non-Visual Shortcuts Undermine Multimodal Evaluation
+[S2.p1]
+In multimodal evaluation, non-visual shortcuts occur when questions can be solved without utilizing the visual input.
+This can happen when MLLMs exploit world knowledge acquired during linguistic pretraining or leverage statistical correlations within the question-answer pairs themselves.
+The prevalence of such shortcuts leads to inflated performance metrics, misrepresents true visual understanding capabilities, and can misguide research by rewarding pattern matching over genuine multimodal reasoning.
+[S2.p2]
+In this section, we first establish a principled definition of what constitutes an exploitable shortcut (Section 2.1).
+We then examine two categories through this lens: knowledge-based shortcuts arising from LLM pretraining (Section 2.2), and statistical shortcuts embedded in benchmark structure (Section 2.3).
+[S2.SS1]
+2.1 What Constitutes a Non-Visual Shortcut?
+[S2.SS1.p1]
+In the context of multimodal benchmarks, not all patterns that correlate with correct answers are equally problematic for evaluation integrity.
+A critical question arises: when does a learnable pattern become an exploitable non-visual shortcut, undermining measurement of visual understanding?
+[S2.SS1.p2]
+We argue that shortcuts should be defined by their effect on the evaluation task, not their origin.
+A pattern—whether reflecting natural world knowledge, real-world statistical regularities, or procedural generation artifacts—becomes an exploitable non-visual shortcut if and only if it renders the visual input redundant for a task designed to measure visual understanding.
+While some patterns reflect natural distributions (analogous to Zipf’s Law in language [37]), their presence in a multimodal benchmark becomes problematic when models can leverage these patterns to bypass the visual altogether.
+For vision-centric benchmarks, the litmus test is clear: if a model can correctly answer a question using parametric knowledge or statistical priors without consulting the visual input, the benchmark has failed to isolate visual understanding for that sample, regardless of whether the pattern itself is “natural” or “artificial”.
+[S2.SS1.p3]
+This definition has important implications for how we interpret world knowledge in visual benchmarks.
+Consider a visual size estimation task that asks “How tall is the refrigerator in this image?”
+Standard refrigerators have relatively standardized heights (around 150–180 cm), which constitutes natural world knowledge that models might reasonably possess.
+However, this knowledge can function as a non-visual shortcut: a model can achieve high accuracy on this task by recalling the typical refrigerator height without performing any visual measurement of the specific refrigerator shown.
+While the pattern reflects genuine world knowledge, its effect is to allow models to bypass the visual reasoning the benchmark intends to measure.
+[S2.SS1.p4]
+Statistical correlations present a more nuanced case.
+Consider a benchmark where questions like “Which is closer to the desk: the __ or the lamp?” have “lamp” as the correct answer disproportionately often.
+If this correlation reflects real-world spatial organization (lamps are indeed often near desks), it represents potentially useful knowledge, yet still functions as a shortcut in a vision-centric evaluation.
+More problematically, if the correlation arises from idiosyncrasies in how the specific test set was sampled or generated (e.g., procedural biases in scene selection), models that use this pattern are merely exploiting spurious correlations within the benchmark artifact rather than acquiring the generalizable visual capabilities intended to be tested.
+[S2.SS1.p5]
+Regardless of origin, be it world knowledge or spurious statistical artifacts, the framework above clarifies our diagnostic objective: identifying samples where non-visual patterns render visual input unnecessary to guide targeted mitigation and debiasing.
+Figure 2:
+Knowledge-based shortcuts in multimodal benchmarks.
+Blind
+vs. vision-enabled
+performance across LLaVA-OneVision model scales.
+MMMU shows substantial gains from scaling the LLM backbone (x-axis) but minimal improvement from enabling vision (y-axis), indicating reliance on linguistic knowledge.
+VSI-Bench demonstrates the opposite pattern—large vision gains with negligible blind scaling—confirming robustness to knowledge-based shortcuts.
+VideoMME shows roughly equal gains from both sources, while CV-Bench benefits more from vision but still exhibits significant gains from LLM scaling.
+[S2.SS2]
+2.2 Non-visual Shortcuts from Knowledge
+[S2.SS2.p1]
+The first category of exploitable shortcuts arises from the extensive world knowledge embedded in LLMs during pretraining [30].
+As shown in Fig. 2, benchmarks like MMMU [34] and VideoMME [12] exhibit clear evidence of this vulnerability: models benefit more from scaling up the LLM backbone than from enabling visual inputs, suggesting they rely heavily on linguistic knowledge rather than visual understanding.
+In contrast, VSI-Bench [31] shows negligible gains from LLM scaling in blind settings but substantial improvements when vision is enabled, demonstrating greater robustness to knowledge-based shortcuts.
+Because knowledge-based shortcuts have been extensively documented in prior work, this paper focuses on a complementary and less-explored challenge: statistical shortcuts embedded in benchmark structure, which can persist even in benchmarks designed to be robust against world-knowledge exploitation.
+(a)
+Counting
+(b)
+Spatial relation
+(c)
+Appearance order
+(d)
+Size estimation
+Figure 3:
+Statistical biases create non-visual shortcuts across diverse multimodal benchmarks.
+(a) Counting tasks exhibit severe long-tailed answer distribution skews;
+(b) Spatial relation tasks show imbalanced answer frequencies, where certain object categories appear as correct answers disproportionately often;
+(c) Appearance order tasks have strong category-position correlations; and
+(d) Size estimation tasks follow predictable log-normal distributions.
+Such patterns enable achieving high accuracy without the visual input.
+[S2.SS3]
+2.3 Non-visual Shortcuts from Statistical Correlations
+[S2.SS3.p1]
+As illustrated in Fig. 3, statistical biases manifest across diverse task types and benchmarks.
+Counting tasks often exhibit severe long-tailed answer distributions; in VSI-Bench, over 50% of such questions have ground truth answer “3” or fewer, enabling a simple diagnostic model to achieve a high score by consistently predicting “2” (Fig. 3a).
+Spatial relation tasks can show imbalanced answer frequencies, where certain object categories disproportionately appear as correct answers.
+In CV-Bench depth, categories like “keyboard” and “clothes” appear as the correct answer 100% of the time they are queried (Fig. 3b).
+Appearance order tasks can exhibit strong category-position correlations. In VSI-Bench, “clock” appears in the fourth slot in 100% of GT answers it is involved in (n=50) and “ceiling light” appears in the first slot in >80% (Fig. 3c).
+Many size estimation tasks naturally follow predictable log-normal distributions; the VSI-Bench room size task is heavily concentrated around typical room dimensions (log⁡μ≈17​m2\log\mu\approx 17m^{2}, log⁡σ≈2\log\sigma\approx 2), enabling accurate predictions without seeing the room (Fig. 3d).
+Critically, these statistical biases persist even in benchmarks explicitly designed to avoid knowledge-based shortcuts, such as VSI-Bench [31], highlighting that statistical and knowledge-based shortcuts are orthogonal vulnerabilities requiring independent diagnosis.
+[S2.SS3.SSS0.Px1]
+The Harm: MLLMs Readily Exploit Statistical Shortcuts.
+[S2.SS3.SSS0.Px1.p1]
+The existence of these non-visual statistical regularities becomes particularly detrimental since modern MLLMs are highly adept at identifying and exploiting such patterns, even from relatively small amounts of data.
+To demonstrate how readily MLLMs can learn to exploit these patterns, we conduct an adversarial stress-test on VSI-Bench [31].
+We first curate a small, in-distribution training set, “VSI-Train-10k”, comprising 10,000 samples generated using the same procedural logic as the VSI-Bench test set and sourced from the corresponding training splits of the datasets used in VSI-Bench (details in Appendix A). We then fine-tune a representative MLLM model (LLaVA-Video-7B [36]) on this VSI-Train-10k set.
+[S2.SS3.SSS0.Px1.p2]
+Table 1 presents the performance of LLaVA-Video-7B [36] on the original VSI-Bench test set, both before and after fine-tuning on VSI-Train-10k.
+We report accuracy for the standard vision-enabled model and a “blind” evaluation configuration where the model only receives non-visual (textual) inputs.
+Before fine-tuning, the model’s blind performance is above chance, indicating some inherent exploitability.
+However, after fine-tuning on VSI-Train-10k, we observe a dramatic increase in blind accuracy from 25.9% to 44.7% (+18.8 points).
+Critically, the vision-enabled model’s performance improves by a nearly identical margin (+20.4 points), resulting in only a minimal widening of the vision-blind gap (+1.6 points).
+This demonstrates that the MLLM learns statistical shortcuts that benefit both configurations equally, confirming that these patterns fundamentally bypass the need for visual reasoning.
+[S2.SS3.SSS0.Px1.p3]
+These results reveal a critical vulnerability: overall accuracy scores can be misleading when non-visual shortcuts significantly contribute to performance.
+The ease with which MLLMs learn these patterns—achieving a +18.8 point blind accuracy gain from just 10K examples—demonstrates that statistical shortcuts are both pervasive and readily exploitable.
+This motivates the need for a systematic diagnostic methodology that can quantify such vulnerabilities at both the benchmark and sample levels, enabling targeted mitigation.
+In the following section, we introduce our Test-set Stress-Test (TsT) framework to address this challenge.
+Table 1:
+MLLMs readily exploit statistical shortcuts.
+LLaVA-Video-7B performance on VSI-Bench before and after fine-tuning on VSI-Train-10k.
+Fine-tuning on held-out in-distribution data with similar statistical biases boosts blind accuracy (+18.8 points) nearly as much as vision-enabled accuracy (+20.4 points), demonstrating that MLLMs can learn and exploit non-visual shortcuts from limited training data.
+[S2.T1.7]
+Configuration
+Vision
+Blind
+ΔV−B\Delta_{\text{V}-\text{B}}
+LLaVA-Video 7B (Base)
++36.7
++25.9
++10.8
++ VSI-Train-10k FT
++57.1
++44.7
++12.4
+Δ\Delta due to FT
++20.4
++18.8
+0+1.6
+Chance (frequency)
+034.0
+[S3]
+3 Diagnosing Non-visual Shortcuts via Test-Set Stress-Testing
+[S3.p1]
+Benchmarks are pivotal in driving progress in multimodal research.
+Once a test set becomes an established yardstick, the community endeavors to optimize models, methodologies, and training datasets to enhance performance on it [25].
+However, as demonstrated in Section 2, these evaluations can be deceptive, inadvertently harboring non-visual shortcuts that allow models to achieve high scores without engaging in genuine multimodal reasoning, thereby creating an “illusion of progress”.
+[S3.p2]
+A critical question then arises: How can we reliably detect and quantify these non-visual shortcuts within a benchmark’s test set itself?
+To clarify our approach, we note that benchmarks can fail in two fundamentally different ways.
+A training failure occurs when biased training data prevents models from learning robust features, typically assessed through out-of-distribution evaluation (e.g., VQA-CP [3]).
+An evaluation failure occurs when the test set itself contains exploitable artifacts that allow high scores for wrong reasons, regardless of training quality.
+Our TsT framework specifically targets the latter by auditing the test set’s intrinsic vulnerabilities.
+Though it is logical to use available in-distribution training data to diagnose learnable biases, as we demonstrated with VSI-Train-10k (Table 1), such an approach reveals biases that generalize across a domain but may miss idiosyncratic vulnerabilities specific to the test set’s particular composition (see Fig. 4(a)).
+[S3.p3]
+To directly probe the intrinsic exploitability of a given test set, we advocate for a more rigorous approach: kk-fold cross-validation performed directly on non-visual features of the test set.
+Our Test-set Stress-Test (TsT) diagnostic, which embodies this principle, is often preferable to relying on separate training data, even when such data is readily available.
+The primary advantage is its ability to uncover exploitable biases, statistical artifacts, and unintended regularities that are specific to the particular test set under examination—e.g., arising from its unique sampling process, procedural generation logic, or subtleties of human filtering.
+[S3.p4]
+In this section, we first present the core TsT framework (Section 3.1).
+We then detail its two complementary realizations: a powerful LLM-based diagnostic (Section 3.2) and an efficient, interpretable RF-based diagnostic (Section 3.3).
+Finally, we present empirical validation across four benchmarks (Section 3.4), demonstrating widespread non-visual shortcut susceptibility and providing sample-level bias scores s⁡(x)s(x) that form the foundation for targeted mitigation (Section 4).
+[S3.SS1]
+3.1 The TsT Framework
+(a)
+Bias space
+(b)
+Diagnostic pipeline
+Figure 4:
+Test-set Training (TsT) targets intrinsic test-set vulnerabilities.
+(a) TsT directly probes biases intrinsic to the specific test set (pink region), rather than approximating them via external training data.
+(b) The test set is split into kk folds; a blind diagnostic model trains on k−1k{-}1 folds and evaluates on the held-out fold, repeated kk times to yield (i) overall non-visual solvability and (ii) per-sample bias scores s⁡(x)s(x).
+[S3.SS1.p1]
+The foundational principle of TsT is to quantitatively estimate the extent to which benchmark questions can be answered using exclusively non-visual information present in the test set itself.
+We apply kk-fold cross-validation [27, 14] directly on the test set: partition into kk disjoint folds (typically k=5k=5), train a diagnostic model on non-visual features from k−1k{-}1 folds, and evaluate on the held-out fold.
+This process repeats kk times, ensuring predictions for every sample come from a model not exposed to that sample during training.
+The TsT framework, illustrated in Fig. 4, provides a direct measure of a benchmark’s “non-visual solvability”.
+The TsT methodology yields two critical outputs:
+1.
+[S3.I1.i1.p1]
+Overall TsT Accuracy:
+The aggregated accuracy across all kk folds provides a global estimate of the benchmark’s “non-visual solvability”.
+High TsT accuracy indicates that a significant portion can be solved without the visual input by exploiting non-visual patterns—potentially inflating reported MLLM performance.
+We consider this a pragmatic lower bound on true exploitability, as more powerful diagnostics could uncover subtler cues.
+2.
+[S3.I1.i2.p1]
+Sample-Level Bias Score s⁡(x)s(x):
+For each sample xx, we derive a bias score s⁡(x)s(x) representing the diagnostic model’s confidence in the ground truth answer when xx was in the validation fold.
+High s⁡(x)s(x) indicates the sample is likely answerable without visual information, marking it as a candidate for shortcut learning.
+These scores enable targeted mitigation (Section 4).
+[S3.SS2]
+3.2 LLM-Based TsT Diagnostic
+[S3.SS2.p1]
+To diagnose shortcuts in modern MLLM benchmarks, we propose using a language model as the diagnostic.
+This approach leverages the same model class being evaluated, ensuring the diagnostic can capture the full spectrum of shortcuts that MLLMs might exploit—from simple statistical correlations to complex knowledge-based patterns.
+Critically, TsT-LLM requires no manual feature engineering: the model directly processes question and answer text to learn exploitable patterns, making it broadly applicable to any VQA benchmark regardless of question structure or generation methodology.
+[S3.SS2.p2]
+Method.
+Our TsT-LLM diagnostic applies the TsT framework using a powerful language model (e.g., Qwen2.5-7B [28]) as the diagnostic model.
+For each fold in the kk-fold procedure, we parameter-efficiently fine-tune the LLM using Low-Rank Adaptation (LoRA) [15] on the question and answer-choice text (ignoring all visual inputs) from the k−1k{-}1 training folds.
+The tuned model then predicts answers for samples in the held-out validation fold.
+This process repeats kk times, yielding predictions for every sample from a model that was not exposed to that sample during training.
+[S3.SS2.p3]
+Advantages.
+TsT-LLM offers three key advantages:
+(1) Zero feature engineering—directly applicable to any text-based benchmark without manual feature design or domain expertise;
+(2) Comprehensive detection—capable of capturing both simple statistical patterns and complex knowledge-based shortcuts; and
+(3) Aligned diagnosis—matching the sophistication of the MLLMs being evaluated ensures realistic assessment of exploitability.
+The use of LoRA [15] enables computational efficiency, significantly reducing the time and storage required for kk-fold fine-tuning.
+For the dataset sizes typical in benchmark diagnostics, LoRA performs equivalently to full fine-tuning [26], though our method generalizes to full fine-tuning if desired.
+Implementation details are provided in Section B.1.
+[S3.SS2.p4]
+Limitations.
+TsT-LLM requires GPU resources and longer training time (approximately 20 minutes per benchmark on 4×A100 GPUs for k=5k=5 folds), making it less accessible for rapid iteration compared to CPU-based methods (Section 3.3).
+Additionally, while TsT-LLM provides strong detection of shortcuts, it offers limited interpretability regarding which specific non-visual cues drive exploitability, potentially hindering root-cause analysis for targeted benchmark improvements.
+[S3.SS3]
+3.3 RF-Based TsT Diagnostic
+[S3.SS3.p1]
+While TsT-LLM provides powerful detection capability, benchmark designers often need to understand why specific samples are exploitable to guide mitigation.
+We therefore develop a Random Forest-based diagnostic (TsT-RF) that trades the zero-engineering convenience of TsT-LLM for interpretability—revealing which specific non-visual features drive exploitability.
+TsT-RF also offers extreme computational efficiency (completing in seconds without GPUs), enabling rapid iteration during benchmark refinement.
+[S3.SS3.p2]
+Method.
+TsT-RF follows the same kk-fold cross-validation procedure but uses a Random Forest classifier [6] trained on hand-crafted non-visual features.
+For each sample xx, we extract features fn​v​(x)f_{nv}(x) designed to capture any information present at test time (excluding visual input) that might correlate with the correct answer, including textual information (TF-IDF vectors, keywords, question length), answer space characteristics (e.g., multiple-choice option properties), and metadata (question type, object categories).
+See Section B.2 for full details on feature extraction.
+[S3.SS3.p3]
+Advantages.
+TsT-RF offers two primary advantages:
+(1) Computational efficiency—training on CPU in minutes without GPU requirements enables rapid iteration during benchmark refinement; and
+(2) Interpretability—feature importance analysis (e.g., Gini importance [21]) reveals which specific non-visual cues drive exploitability, providing actionable insights for targeted benchmark improvements.
+For instance, analyzing VSI-Bench’s size estimation task revealed that a single feature (average object size) had Gini importance of 0.968, directly informing mitigation strategy to remove low-variance object categories (full analysis in Appendix D).
+Notably, when carefully engineered features target known bias sources, TsT-RF can match or even exceed TsT-LLM accuracy (e.g., 75.5% vs. 73.4% on CV-Bench), though at the cost of manual effort.
+[S3.SS3.p4]
+Limitations.
+While TsT-RF excels on benchmarks with templated or structured questions, it is challenging to apply to non-templated benchmarks (e.g., MMMU, VideoMME) where programmatic feature extraction from is infeasible.
+For such benchmarks, TsT-LLM provides a more practical alternative.
+[S3.SS4]
+3.4 Empirical Validation: TsT Reveals Widespread Shortcut Susceptibility
+[S3.SS4.p1]
+Applying our TsT diagnostics to four prominent multimodal benchmarks reveals that non-visual shortcut susceptibility is both widespread and significant.
+[S3.SS4.p2]
+TsT-LLM Results.
+Table 2 presents TsT-LLM diagnostic results across VSI-Bench, CV-Bench, MMMU, and VideoMME.
+We compare the performance of a blind Qwen2.5-7B model in zero-shot (ZS) evaluation against its accuracy after kk-fold LoRA fine-tuning directly on the test set.
+The improvement, ΔTsT\Delta_{\text{TsT}}, quantifies the degree of learnable non-visual shortcuts intrinsic to each test set.
+For template-based benchmarks CV-Bench and VSI-Bench, TsT-LLM achieves dramatic gains of +33.3 and +31.4 points respectively, indicating that substantial fractions of these benchmarks can be “solved” by learning patterns in non-visual data alone.
+Even for the more complex, non-templated benchmarks MMMU and VideoMME featuring human- and LLM-authored questions, we observe significant gains of +8.6 and +6.4 points, confirming that exploitable regularities exist across diverse question generation methodologies.
+Table 2:
+TsT-LLM reveals pervasive non-visual shortcuts across benchmarks.
+Performance of blind Qwen2.5-7B in zero-shot evaluation vs. after kk-fold LoRA fine-tuning on test-set text.
+The improvement ΔTsT\Delta_{\text{TsT}} quantifies learnable non-visual shortcuts intrinsic to each benchmark.
+[S3.T2.6]
+Benchmark
+Blind ZS Acc.
+TsT-LLM CV-Acc.
+ΔTsT\Delta_{\text{TsT}}
+CV-Bench
+40.1
+73.4
++33.3
+VSI-Bench
+25.0
+56.4
++31.4
+MMMU (val)
+34.9
+43.5
++8.6
+VideoMME
+35.3
+41.7
++6.4
+[S3.SS4.p3]
+TsT-RF Results.
+To demonstrate the complementarity of our two diagnostic approaches, Table 3 presents TsT-RF results on VSI-Bench and CV-Bench.
+On VSI-Bench, TsT-RF achieves 43.5% accuracy, lower than TsT-LLM’s 56.4%, as expected for a simpler model.
+Notably, on CV-Bench, TsT-RF achieves 75.5%—slightly exceeding TsT-LLM’s 73.4%.
+This result highlights an important insight: when benchmark designers invest effort in carefully engineering features that target specific, known bias patterns (as we did for CV-Bench’s template-based structure), TsT-RF can match or exceed the performance of zero-feature-engineering LLM approaches.
+However, this manual feature engineering requires significant domain expertise and is infeasible for non-templated benchmarks, where TsT-LLM’s generalizability becomes essential.
+The two approaches are thus truly complementary: TsT-LLM provides a strong, effort-free baseline applicable to any benchmark, while TsT-RF can achieve superior detection when interpretability justifies the engineering investment.
+Table 3:
+TsT-RF provides efficient, interpretable diagnostics.
+Random Forest performance via kk-fold cross-validation on hand-crafted features.
+Chance and majority baselines provided for context.
+[S3.T3.6]
+Benchmark
+Chance Acc.
+Majority Acc.
+TsT-RF CV-Acc.
+CV-Bench
+33.3
+43.1
+75.5
+VSI-Bench
+-
+34.0
+43.5
+[S3.SS4.p4]
+These findings demonstrate that non-visual shortcut vulnerability is pervasive across benchmarks of different modalities (video vs. image), generation methodologies (template-based vs. human/LLM-authored), and diagnostic approaches.
+The fact that both TsT-LLM and TsT-RF independently detect substantial exploitability underscores both the severity of the problem and the robustness of our diagnostic framework.
+The sample-level bias scores s⁡(x)s(x) generated by these diagnostics provide a concrete, data-driven foundation for targeted mitigation, which we explore in Section 4.
+[S4]
+4 Mitigating Non-Visual Shortcuts Guided by TsT Insights
+[S4.p1]
+Having quantified the pervasive nature of non-visual shortcuts across four benchmarks (Section 3.4), we now demonstrate how TsT-derived bias scores enable systematic benchmark refinement.
+While our diagnostic framework applies broadly, we focus mitigation efforts on VSI-Bench as an in-depth case study, where the combination of template-based structure and rich metadata enabled comprehensive TsT-RF analysis and derivation of sample-level bias scores s⁡(x)s(x).
+[S4.p2]
+We first detail the Iterative Bias Pruning (IBP) procedure (Section 4.1), a general iterative framework that leverages s⁡(x)s(x) scores to guide data-driven filtering.
+We then present VSI-Bench-Debiased (Section 4.2), demonstrating tangible improvements in benchmark quality and ability to compel visual reasoning.
+[S4.SS1]
+4.1 The Iterative Bias Pruning (IBP) Procedure
+[S4.SS1.p1]
+The primary contribution of our work is the TsT diagnostic framework and the sample-level bias scores s⁡(x)s(x) it produces.
+IBP serves as a straightforward proof-of-concept application of these scores, demonstrating their utility for targeted benchmark refinement through systematic, data-driven pruning.
+While both TsT-LLM and TsT-RF can provide s⁡(x)s(x) scores, we apply the procedure using TsT-RF (Section 3.3) for our VSI-Bench case study, as its interpretability facilitated targeted mitigation strategies for different question types.
+The procedure generalizes to any source of bias scores, any mitigation approach (pruning, rewriting, etc.), and any benchmark structure.
+[S4.SS1.p2]
+We detail the unified iterative procedure in Algorithm 1, which aims to yield a debiased benchmark version that more effectively compels genuine visual reasoning from evaluated models.
+Note: the bias-diagnosis function ComputeSampleBiasScores⁡(⋅)\mathrm{ComputeSampleBiasScores}(\cdot) represents any TsT diagnostic (TsT-LLM or TsT-RF) that produces s⁡(x)s(x) scores via kk-fold cross-validation.
+Algorithm 1 Iterative Bias Pruning (IBP)
+[algorithm1.6]
+[algorithm1.6.1]
+Input: Dataset 𝒟\mathcal{D}; bias-diagnosis function ComputeSampleBiasScores⁡(⋅)\mathrm{ComputeSampleBiasScores}(\cdot); removal budget BB;
+batch size bb; early-stopping threshold τ\tau
+[algorithm1.6.2] Output: Debiased dataset 𝒟′\mathcal{D}^{\prime}
+[algorithm1.6.3] R←0R\leftarrow 0 ; // samples removed so far
+[algorithm1.6.4] while R<BR<B do
+[algorithm1.6.5] {si}xi∈𝒟←ComputeSampleBiasScores⁡(𝒟)\{\,s_{i}\}_{x_{i}\in\mathcal{D}}\leftarrow\mathrm{ComputeSampleBiasScores}(\mathcal{D}) ; // re-diagnose
+[algorithm1.6.6] if maxi⁡si≤τ\max_{i}s_{i}\leq\tau then
+[algorithm1.6.7] break ; // early stop: all biases below threshold
+[algorithm1.6.8] k←min⁡(b,B−R)k\leftarrow\min\bigl(b,\;B-R\bigr);
+[algorithm1.6.9] ℐ←SelectBatch⁡({si}xi∈𝒟,k,𝒟)\mathcal{I}\leftarrow\mathrm{SelectBatch}\bigl(\{\,s_{i}\}_{x_{i}\in\mathcal{D}},k,\mathcal{D}\bigr) ; // select batch for removal
+[algorithm1.6.10] 𝒟←𝒟∖ℐ\mathcal{D}\leftarrow\mathcal{D}\setminus\mathcal{I};
+[algorithm1.6.11] R←R+|ℐ|R\leftarrow R+|\mathcal{I}|;
+[algorithm1.6.12] return 𝒟′←𝒟\mathcal{D}^{\prime}\leftarrow\mathcal{D}
+[S4.SS1.p3]
+The core idea behind IBP is to iteratively remove small batches of the most biased samples (as indicated by their s⁡(x)s(x) non-visual bias scores) and then re-diagnose the remaining set by re-computing all s⁡(x)s(x) scores.
+This iterative re-computation is crucial because the removal of some highly biased samples can alter the statistical landscape of the remaining data.
+Consequently, the relative exploitability of other samples, or even the predictive power of different non-visual features, might change.
+This adaptive approach helps ensure that the debiasing process doesn’t inadvertently “shift the bias under the rug”—for example, by addressing one dominant shortcut only to leave secondary ones untouched or even amplified.
+[S4.SS1.p4]
+Implementation Parameters.
+The IBP procedure is primarily governed by two global parameters: the total removal budget BB and the batch size bb.
+The budget BB controls the trade-off between bias reduction and dataset size/coverage, while the batch size bb influences the granularity of the iterative process.
+Smaller bb values enable more frequent re-diagnosis and adaptive debiasing (at higher computational cost), while larger bb approaches single-pass filtering.
+Early-stopping criteria, based on the maximum residual bias score τ\tau or near-chance TsT accuracy, provide data-driven termination points to prevent unnecessary filtering once desired debiasing is achieved.
+[S4.SS1.p5]
+Alternative Mitigation Strategies.
+While we focus on pruning as our primary mitigation strategy due to its simplicity, reproducibility, and unambiguous impact, the IBP framework could accommodate alternative approaches.
+For instance, reparative methods such as question rewriting or answer rebalancing could be employed during the iterative loop in place of pruning.
+However, such approaches risk introducing new, unquantified biases and require careful validation to ensure they genuinely improve benchmark quality rather than merely transform one bias into another.
+We focus on pruning in this work and leave exploration of reparative strategies to future work.
+[S4.SS2]
+4.2 Case Study: Creating VSI-Bench-Debiased with IBP
+Table 4:
+VSI-Bench-Debiased better isolates visual reasoning from statistical shortcuts.
+The vision-blind gap (ΔV−B\Delta_{\text{V}-\text{B}}) widens significantly on VSI-Bench-Debiased, especially after fine-tuning (+16.6 vs. +12.4), indicating reduced non-visual solvability.
+Critically, fine-tuning improves vision and blind scores nearly equally on the original (+20.4 vs. +18.8), but vision improves much more than blind on the robust version (+17.4 vs. +11.7), confirming that VSI-Bench-Debiased better isolates visual reasoning improvements.
+[S4.T4.6]
+VSI-Bench (Original)
+VSI-Bench-Debiased
+Model Configuration
+Vis.
+Blind
+ΔV−B\Delta_{\text{V}-\text{B}}
+Vis.
+Blind
+ΔV−B\Delta_{\text{V}-\text{B}}
+LLaVA-Video 7B (Base)
+36.7
+25.9
+10.8
+31.3
+20.3
+11.0
++ VSI-Train-10k FT
+57.1
+44.7
+12.4
+48.7
+32.0
+16.6
+Increase in Δ\Delta due to FT
+20.4
+18.8
+1.6
+17.4
+11.7
+5.6
+Chance (frequency)
+34.0
+34.0
+[S4.SS2.p1]
+We apply the full IBP algorithm to the original VSI-Bench test set [31], using the sample-level bias scores s⁡(x)s(x) derived from its TsT analysis (presented in Section 3.4), to create VSI-Bench-Debiased. This serves to demonstrate how identified biases can be systematically mitigated to produce a more reliable benchmark.
+[S4.SS2.p2]
+The application of IBP to VSI-Bench yields two primary categories of improvements. First, we observe notable shifts in the ground truth answer distributions for several representative question types, which makes the questions in VSI-Bench-Debiased less predictable from non-visual statistical priors alone.
+Second, and more critically for the fair evaluation of genuine multimodal reasoning, VSI-Bench-Debiased elicits markedly different behavior from MLLMs compared to the original benchmark. Table 4 presents the performance of the LLaVA-Video-7B MLLM (both before and after fine-tuning on VSI-Train-10k, as evaluated in Table 1) on both the original VSI-Bench and the newly created VSI-Bench-Debiased.
+The results clearly show a substantial reduction in the performance of the “blind” (non-visual input only) model configuration on VSI-Bench-Debiased compared to its performance on the original VSI-Bench. For instance, the blind model fine-tuned on VSI-Train-10k achieves 44.7% on the original VSI-Bench but drops to 32.0% on VSI-Bench-Debiased.
+Consequently, the “Vision-Blind Gap” (Δ\Delta)—the performance difference between the vision-enabled and blind configurations—is significantly wider on VSI-Bench-Debiased, particularly after fine-tuning (e.g., increasing from 12.4% to 16.6%). This outcome strongly indicates that VSI-Bench-Debiased is more reliant on visual input and is less susceptible to the non-visual shortcuts that the MLLM had readily learned. The detailed analysis in the caption of Table 4 further explores how in-distribution training impacts vision-enabled versus blind scores differently across the original and robust benchmarks.
+[S4.SS2.p3]
+This case study on VSI-Bench demonstrates that our proposed framework, combining TsT diagnosis with IBP-based mitigation, provides an effective pathway to creating more robust benchmark versions that better isolate and assess genuine multimodal understanding. While we focus the full IBP application on VSI-Bench in this paper due to the intensive nature of tailoring and evaluating specific debiasing strategies for each question type, the diagnostic insights from Section 3.4 suggest that applying similar mitigation approaches, guided by TsT scores, would be beneficial for other benchmarks exhibiting non-visual shortcuts.
+[S5]
+5 Related Work
+[S5.p1]
+Our work sits at the intersection of benchmark auditing and debiasing methodologies for multimodal evaluation.
+In this section, we position TsT within the landscape of prior approaches, clarifying how it complements existing methods by targeting a distinct failure mode: intrinsic test-set artifacts.
+[S5.SS1]
+5.1 VQA Debiasing: From Model Training to Benchmark Auditing
+[S5.SS1.p1]
+The challenge of non-visual shortcuts in multimodal evaluation has deep roots in the Visual Question Answering (VQA) literature [4].
+Early work identified that models could achieve high accuracy by exploiting language priors learned from training data rather than performing genuine visual reasoning [13].
+This motivated the creation of VQA-CP [3], which deliberately introduces distribution shift between training and test sets to expose models that rely on question-type priors—a canonical example of testing for training failures where biased training data prevents robust generalization.
+[S5.SS1.p2]
+Subsequent research developed sophisticated training-time interventions to mitigate these biases.
+Methods include adversarial regularization to penalize language-only branches [3, 24], unimodal bias suppression techniques like RUBi [7] that down-weight examples where question-only models are confident, and feedback-based objectives [18] that encourage visual grounding.
+More recent approaches employ counterfactual data augmentation [22, 1], synthesizing modified samples to force models to attend to visual evidence, and generative bias modeling [9], which explicitly learns and suppresses bias distributions.
+While these methods effectively improve model robustness, they operate under the assumption that the evaluation benchmark itself is sound—that the test set, if stripped of training-induced biases, accurately measures the intended capability.
+[S5.SS1.p3]
+Our work addresses a complementary challenge: evaluation failures where the test set itself harbors intrinsic exploitable patterns.
+Unlike model-debiasing approaches that modify training procedures, TsT audits the benchmark artifact directly, identifying samples where non-visual patterns—whether from natural distributions or procedural generation—render visual input redundant.
+This diagnostic focus on test-set quality rather than model training represents a shift from improving models to improving evaluation instruments themselves.
+[S5.SS2]
+5.2 Modern Benchmark Auditing and Diagnostic Tools
+[S5.SS2.p1]
+Beyond training-time debiasing, recent work has developed diagnostic tools to assess benchmark quality and modality reliance.
+The simplest diagnostic is the “blind” test: evaluating models with one modality removed (typically vision) [30].
+While widely used as a sanity check, this provides only coarse, dataset-level signals without identifying which specific samples are problematic or guiding systematic improvement—limitations that motivated our development of TsT.
+More sophisticated auditing methods have emerged to quantify specific dimensions of benchmark quality.
+Park et al. [23] propose the Modality Importance Score (MIS), which assesses which modalities (visual, auditory, textual) contain necessary information by comparing performance across different modality ablations in video QA.
+Agarwal et al. [2] introduce the Region Comprehension Index (RCI), which audits whether benchmarks require local versus global visual reasoning by comparing model performance on full images versus image patches.
+Chen et al. [8] develop a causal framework to quantify and mitigate unimodal biases in MLLMs, creating the MORE dataset to stress-test models’ reliance on single-modality shortcuts.
+These methods provide valuable complementary perspectives on benchmark quality.
+TsT distinguishes itself by specifically quantifying learnable non-visual patterns intrinsic to the test set through kk-fold cross-validation, producing not only global exploitability measures but also sample-level bias scores s⁡(x)s(x) that enable targeted refinement.
+Table 5 situates TsT within this landscape, clarifying its unique focus on test-set artifacts versus training priors or modality contributions.
+Table 5:
+TsT complements existing approaches by auditing test-set intrinsic artifacts.
+In comparison to prior benchmark-auditing and model-debiasing methods which target training biases or modality contributions, TsT quantifies exploitable patterns within the test set itself.
+[S5.T5.6]
+[S5.T5.6.1]
+Method
+Goal
+Target
+Methodology
+Output
+VQA-CP [3]
+Model Robustness
+Train Priors
+Train-Test Shift
+OOD Acc.
+RUBi [7]
+Model Debiasing
+Model Behavior
+Bias Suppression
+Debiased Model
+Counterfactual [22]
+Model Debiasing
+Model Behavior
+Data Synthesis
+Debiased Model
+GenB [9]
+Model Debiasing
+Model Behavior
+Generative Modeling
+Debiased Model
+MIS [23]
+Benchmark Audit
+Modality Use
+Modality Ablation
+Importance Score
+RCI [2]
+Benchmark Audit
+Spatial Bias
+Patch-based Eval
+RCI Score
+TsT (Ours)
+Benchmark Audit
+Test Set Artifacts
+kk-fold CV on Text
+s⁡(x)s(x), Accuracy
+[S5.SS3]
+5.3 Benchmarks Designed for Robustness
+[S5.SS3.p1]
+Complementing diagnostic and debiasing approaches, several benchmarks have been designed from the ground up to resist specific shortcuts.
+Winoground [29] and its video extension Vinoground [35] use carefully paired image-caption sets that differ only in word order, requiring fine-grained compositional understanding that cannot be solved through bag-of-words matching.
+The Hateful Memes Challenge [16] employs “benign confounders” where hateful content requires combining image and text, as each modality alone provides misleading signals.
+MMBench [20] aims for robustness through comprehensive skill coverage and careful curation.
+While these benchmarks demonstrate the value of adversarial design, creating new benchmarks from scratch is resource-intensive and impractical for the many existing evaluation sets already in widespread use.
+Our TsT framework provides a complementary pathway: systematic auditing and refinement of existing benchmarks to improve their robustness post-hoc, enabling the community to strengthen current evaluation standards without rebuilding from scratch.
+[S6]
+6 Conclusion
+[S6.p1]
+Multimodal benchmarks are the foundation for measuring progress in multimodal AI, yet they remain vulnerable to a critical flaw: models can achieve high scores by exploiting non-visual shortcuts rather than demonstrating genuine visual understanding.
+This phenomenon risks creating an “illusion of progress” that misdirects research efforts toward pattern matching rather than true multimodal reasoning.
+[S6.p2]
+We argue that benchmark designers must proactively “train on the test set”—not to overfit, but to adversarially audit for intrinsic, exploitable patterns.
+To enable this, we introduce Test-set Stress-Test (TsT), a diagnostic framework that quantifies non-visual exploitability through kk-fold cross-validation on test-set text, producing sample-level bias scores s⁡(x)s(x) that guide targeted mitigation.
+Applying TsT to four major benchmarks reveals pervasive shortcuts, with blind models achieving dramatic improvements of up to +33 points by learning test-set patterns alone.
+Our Iterative Bias Pruning (IBP) procedure demonstrates that s⁡(x)s(x)-guided refinement produces meaningfully more robust benchmarks: VSI-Bench-Debiased exhibits a 34% wider vision-blind gap after fine-tuning compared to the original.
+[S6.p3]
+Rigorous test-set stress-testing should become standard practice in the robust design of multimodal benchmarks.
+Only through adversarial evaluation of our evaluation instruments can we ensure benchmarks measure genuine multimodal understanding rather than statistical pattern matching.
+[Sx1]
+Acknowledgments
+[Sx1.p1]
+We thank Shengbang Tong and Anjali Gupta for reviewing this manuscript, Chris Hoang for helpful discussions, and Zaid Khan for advice on LoRA frameworks.
+E.B. is supported by the DoD NDSEG Fellowship Program.
+S.X. acknowledges support from the MSIT IITP grant (RS-2024-00457882) and the NSF award IIS-2443404.
+[bib]
+References
+[1]
+Ehsan Abbasnejad, Damien Teney, Amin Parvaneh, Javen Shi, and Anton van den
+Hengel.
+Counterfactual vision and language learning.
+In CVPR, 2020.
+[2]
+Amit Agarwal, Hitesh Laxmichand Patel, Srikant Panda, Hansa Meghwani, Jyotika
+Singh, Karan Dua, Paul Li, Tao Sheng, Sujith Ravi, and Dan Roth.
+Rci: A score for evaluating global and local reasoning in multimodal
+benchmarks.
+In EMNLP, 2025.
+[3]
+Aishwarya Agrawal, Dhruv Batra, Devi Parikh, and Aniruddha Kembhavi.
+Don’t just assume; look and answer: Overcoming priors for visual
+question answering.
+In CVPR, 2018.
+[4]
+Stanislaw Antol, Aishwarya Agrawal, Jiasen Lu, Margaret Mitchell, Dhruv Batra,
+C Lawrence Zitnick, and Devi Parikh.
+VQA: Visual Question Answering.
+In ICCV, 2015.
+[5]
+Gilad Baruch, Zhuoyuan Chen, Afshin Dehghan, Tal Dimry, Yuri Feigin, Peter Fu,
+Thomas Gebauer, Brandon Joffe, Daniel Kurz, Arik Schwartz, and Elad Shulman.
+ARKitscenes - a diverse real-world dataset for 3d indoor scene
+understanding using mobile RGB-d data.
+In NeurIPS, 2021.
+[6]
+Leo Breiman.
+Random forests.
+Machine learning, 2001.
+[7]
+Remi Cadene, Corentin Dancette, Matthieu Cord, Devi Parikh, et al.
+RUBi: Reducing unimodal biases for visual question answering.
+NeurIPS, 2019.
+[8]
+Meiqi Chen, Yixin Cao, Yan Zhang, and Chaochao Lu.
+Quantifying and mitigating unimodal biases in multimodal large
+language models: A causal perspective, 2024.
+[9]
+Jae Won Cho, Dong-Jin Kim, Hyeonggon Ryu, and In So Kweon.
+Generative bias for robust visual question answering.
+In CVPR, 2023.
+[10]
+Angela Dai, Angel X Chang, Manolis Savva, Maciej Halber, Thomas Funkhouser, and
+Matthias Nießner.
+Scannet: Richly-annotated 3d reconstructions of indoor scenes.
+In CVPR, 2017.
+[11]
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei.
+Imagenet: A large-scale hierarchical image database.
+In CVPR, 2009.
+[12]
+Chaoyou Fu, Yuhan Dai, Yondong Luo, Lei Li, Shuhuai Ren, Renrui Zhang, Zihan
+Wang, Chenyu Zhou, Yunhang Shen, Mengdan Zhang, et al.
+Video-mme: The first-ever comprehensive evaluation benchmark of
+multi-modal llms in video analysis.
+arXiv preprint arXiv:2405.21075, 2024.
+[13]
+Yash Goyal, Tejas Khot, Douglas Summers-Stay, Dhruv Batra, and Devi Parikh.
+Making the V in VQA matter: Elevating the role of image
+understanding in visual question answering.
+In CVPR, 2017.
+[14]
+Trevor Hastie, Robert Tibshirani, Jerome H Friedman, and Jerome H Friedman.
+The elements of statistical learning: data mining, inference,
+and prediction, volume 2.
+Springer, 2009.
+[15]
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean
+Wang, Lu Wang, and Weizhu Chen.
+LoRA: Low-Rank Adaptation of Large Language Models.
+In ICLR, 2022.
+[16]
+Douwe Kiela, Hamed Firooz, Aravind Mohan, Vedanuj Goswami, Amanpreet Singh,
+Pratik Ringshia, and Davide Testuggine.
+The hateful memes challenge: Detecting hate speech in multimodal
+memes.
+In NeurIPS, 2020.
+[17]
+Yann LeCun, Leon Bottou, Yoshua Bengio, and Patrick Haffner.
+Gradient-based learning applied to document recognition.
+Proceedings of the IEEE, 1998.
+[18]
+Zujie Liang, Haifeng Hu, and Jiaying Zhu.
+Lpf: A language-prior feedback objective function for de-biased
+visual question answering.
+In SIGIR, 2021.
+[19]
+Tsung-Yi Lin, Michael Maire, Serge Belongie, James Hays, Pietro Perona, Deva
+Ramanan, Piotr Dollár, and C Lawrence Zitnick.
+Microsoft coco: Common objects in context.
+In ECCV, 2014.
+[20]
+Yuan Liu, Haodong Duan, Yuanhan Zhang, Bo Li, Songyang Zhang, Wangbo Zhao, Yike
+Yuan, Jiaqi Wang, Conghui He, Ziwei Liu, et al.
+Mmbench: Is your multi-modal model an all-around player?
+In ECCV, 2024.
+[21]
+Stefano Nembrini, Inke R König, and Marvin N Wright.
+The revival of the gini importance?
+Bioinformatics, 2018.
+[22]
+Yulei Niu, Kaihua Tang, Hanwang Zhang, Zhiwu Lu, Xian-Sheng Hua, and Ji-Rong
+Wen.
+Counterfactual vqa: A cause-effect look at language bias.
+In CVPR, 2021.
+[23]
+Jean Park, Kuk Jin Jang, Basam Alasaly, Sriharsha Mopidevi, Andrew Zolensky,
+Eric Eaton, Insup Lee, and Kevin Johnson.
+Assessing modality bias in video question answering benchmarks with
+multimodal large language models.
+In AAAI, 2025.
+[24]
+Sainandan Ramakrishnan, Aishwarya Agrawal, and Stefan Lee.
+Overcoming language priors in visual question answering with
+adversarial regularization.
+In NeurIPS, 2018.
+[25]
+Rylan Schaeffer.
+Pretraining on the test set is all you need.
+arXiv preprint arXiv:2309.08632, 2023.
+[26]
+John Schulman and Thinking Machines Lab.
+LoRA Without Regret.
+Thinking Machines Lab: Connectionism, 2025.
+https://thinkingmachines.ai/blog/lora/.
+[27]
+Mervyn Stone.
+Cross-validatory choice and assessment of statistical predictions.
+Journal of the royal statistical society, 1974.
+[28]
+Qwen Team.
+Qwen2.5: A party of foundation models, September 2024.
+[29]
+Tristan Thrush, Ryan Jiang, Max Bartolo, Amanpreet Singh, Adina Williams, Douwe
+Kiela, and Candace Ross.
+Winoground: Probing vision and language models for visio-linguistic
+compositionality.
+In CVPR, 2022.
+[30]
+Shengbang Tong, Ellis Brown, Penghao Wu, Sanghyun Woo, Manoj Middepogu,
+Sai Charitha Akula, Jihan Yang, Shusheng Yang, Adithya Iyer, Xichen Pan,
+Austin Wang, Rob Fergus, Yann LeCun, and Saining Xie.
+Cambrian-1: A Fully Open, Vision-Centric Exploration of Multimodal
+LLMs.
+NeurIPS, 2024.
+[31]
+Jihan Yang, Shusheng Yang, Anjali W. Gupta, Rilyn Han, Li Fei-Fei, and Saining
+Xie.
+Thinking in Space: How Multimodal Large Language Models See,
+Remember and Recall Spaces.
+CVPR, 2024.
+[32]
+Shusheng Yang, Jihan Yang, Pinzhi Huang, Ellis Brown, Zihao Yang, Yue Yu,
+Shengbang Tong, Zihan Zheng, Yifan Xu, Muhan Wang, Danhao Lu, Rob Fergus,
+Yann LeCun, Li Fei-Fei, and Saining Xie.
+Cambrian-S: Towards Spatial Supersensing in Video.
+arXiv preprint, 2025.
+[33]
+Chandan Yeshwanth, Yueh-Cheng Liu, Matthias Nießner, and Angela Dai.
+Scannet++: A high-fidelity dataset of 3d indoor scenes.
+In ICCV, 2023.
+[34]
+Xiang Yue, Yuansheng Ni, Kai Zhang, Tianyu Zheng, Ruoqi Liu, Ge Zhang, Samuel
+Stevens, Dongfu Jiang, Weiming Ren, Yuxuan Sun, Cong Wei, Botao Yu, Ruibin
+Yuan, Renliang Sun, Ming Yin, Boyuan Zheng, Zhenzhu Yang, Yibo Liu, Wenhao
+Huang, Huan Sun, Yu Su, and Wenhu Chen.
+Mmmu: A massive multi-discipline multimodal understanding and
+reasoning benchmark for expert agi.
+In CVPR, 2024.
+[35]
+Jianrui Zhang, Mu Cai, and Yong Jae Lee.
+Vinoground: Scrutinizing lmms over dense temporal reasoning with
+short videos.
+arXiv preprint arXiv:2410.02763, 2024.
+[36]
+Yuanhan Zhang, Jinming Wu, Wei Li, Bo Li, Zejun Ma, Ziwei Liu, and Chunyuan Li.
+Video instruction tuning with synthetic data.
+arXiv preprint arXiv:2410.02713, 2024.
+[37]
+George Kingsley Zipf.
+Selected Studies of the Principle of Relative Frequency in
+Language.
+Harvard University Press, Cambridge, MA and London, England, 1932.
+[Ax1]
+Appendix
+[Ax1.p1]
+This appendix provides implementation details and supplementary analyses supporting the main paper:
+•
+[Ax1.I1.i1.p1]
+§A describes the VSI-Train-10k dataset generation used in §2 to demonstrate MLLM shortcut learning.
+•
+[Ax1.I1.i2.p1]
+§B provides technical specifications for both LLM-TsT and RF-TsT diagnostics, including hyperparameters, feature extraction procedures, and computational requirements.
+•
+[Ax1.I1.i3.p1]
+§C details the Iterative Bias Pruning (IBP) procedure and its application to create VSI-Bench-Debiased.
+•
+[Ax1.I1.i4.p1]
+§D presents a comprehensive interpretability analysis of RF-TsT on VSI-Bench’s size estimation task, demonstrating how feature importance analysis guides mitigation strategy.
+[A1]
+Appendix A VSI-Train-10k Generation
+[A1.p1]
+To create the in-distribution training set for demonstrating MLLM shortcut learning (Table 1), we follow the VSI-Bench [31] benchmark curation pipeline.
+First, we extract object numbers, bounding boxes, and room sizes from the training splits of ScanNet [10], ScanNet++ [33], and arkitScenes [5].
+We then use the exact same question templates from VSI-Bench to generate question-answer pairs for seven rule-based question types (excluding route planning).
+Finally, we randomly sample 10K questions, setting a maximum of 20 questions per question type per scene.
+See [32] for more details on the procedure followed.
+[A2]
+Appendix B TsT Diagnostic Details
+[A2.SS1]
+B.1 TsT-LLM Implementation Details
+[A2.SS1.p1]
+For our LLM-based TsT diagnostic (Section 3.2), we use Qwen2.5-7B-Instruct as the base model.
+For each fold in the kk-fold cross-validation (we use k=5k=5), we fine-tune the model using LoRA [15] with rank r=128r=128 and α=256\alpha=256.
+Training uses a learning rate of 5×10−55\times 10^{-5} with cosine scheduling, batch size of 32, and 3 epochs per fold.
+The model receives only the question text and answer choices (for multiple-choice questions) or the question alone (for open-ended questions), with no visual input.
+We use the model’s predicted probability for the ground truth answer as the bias score s⁡(x)s(x) for each sample.
+Total training time for k=5k=5 folds across a benchmark like VSI-Bench (∼\sim3K samples) is approximately 20 minutes on 4×A100 GPUs.
+[A2.SS2]
+B.2 TsT-RF Feature Extraction
+[A2.SS2.p1]
+For RF-based TsT diagnostic (Section 3.3), we extract non-visual features fn​v​(x)f_{nv}(x) tailored to each benchmark’s structure.
+For template-based benchmarks (VSI-Bench, CV-Bench), features include: (1) textual features (TF-IDF vectors on question text, question length, keyword presence); (2) answer space features (answer format, option count for MC questions); (3) metadata (question type, object categories mentioned); and (4) task-specific features (e.g., for size estimation tasks, the average size of mentioned objects computed from dataset statistics).
+For non-templated benchmarks, features are limited to generic textual representations and question-level metadata.
+We use scikit-learn’s RandomForestClassifier with 1000 estimators and max depth of 20.
+See Section B.3 for more details on the feature engineering process.
+[A2.SS3]
+B.3 TsT-RF Feature Engineering
+[A2.SS3.p1]
+The following tables detail the non-visual features engineered for each benchmark’s template-based question types. These features capture textual, statistical, and metadata patterns that might correlate with ground truth answers without requiring visual input.
+[A2.SS3.SSS0.Px1]
+VSI-Bench Features.
+[A2.SS3.SSS0.Px1.p1]
+Based on the VSI-Bench question templates and dataset structure, we extract task-specific features for each question type, shown in Table 6.
+VSI-Bench uses templated questions with predictable structure, enabling efficient feature extraction via regular expressions that parse object categories, distances, directions, and other task-specific elements directly from the question text.
+Table 6:
+VSI-Bench TsT-RF features by task type.
+Features are extracted from the question text and answer choices (for Multiple-Choice) or the question alone (for Open-Ended), with no visual input.
+All statistical features are computed exclusively from training folds during cross-validation.
+[A2.T6.6]
+Task
+Format
+Feature Type
+Feature Name
+Description
+Object
+Counting
+OE
+Categorical
+object
+Object category
+Numerical
+obj_count
+Count of this object
+obj_val_log_mean
+Mean of log GT values
+obj_val_log_std
+Std dev of log GT values
+global_mean_log
+Global mean (log space)
+global_std_log
+Global std dev (log space)
+Object Size
+Estimation
+OE
+Categorical
+object
+Object category
+Numerical
+obj_count
+Count of this object
+obj_val_log_mean
+Mean of log GT sizes
+obj_val_log_std
+Std dev of log GT sizes
+Object Abs.
+Distance
+OE
+Categorical
+object_pair
+Sorted pair of objects
+Numerical
+pair_count
+Count of this pair
+pair_val_mean_log
+Mean of log distances
+pair_val_std_log
+Std dev of log distances
+Room Size
+Estimation
+OE
+Numerical
+global_mean_log
+Global mean (log space)
+global_std_log
+Global std dev (log space)
+Object Rel.
+Distance
+MC
+Categorical
+target_object
+Category of target object
+object_{i}
+Object category of option ii, ∀i∈[4]\forall i\in[4]
+Numerical
+opt_{i}_obj_freq
+Frequency of option ii’s object being correct
+opt_{i}_pair_freq
+Frequency of option ii’s object-target pair being correct
+max_opt_obj_freq
+Max option frequency
+max_opt_pair_freq
+Max object-target pair frequency
+Object Rel.
+Direction
+MC
+Categorical
+difficulty
+Subtype (easy/med/hard)
+positioning_object
+Object that is being stood by
+orienting_object
+Object that is being faced toward
+querying_object
+Query target object
+Numerical
+obj_freq_score
+Combined frequency of all 3 objects being in a question
+Route
+Planning
+MC
+Categorical
+beginning_object
+Starting position object
+facing_object
+Initial orientation object
+target_object
+Destination object
+opt_{i}
+Route string option ii
+Numerical
+num_steps
+Number of steps in route options (all the same)
+num_choices
+Number of MC options
+opt_{i}_freq_score
+Route option ii frequency
+obj_freq_score
+Combined frequency of all 3 objects being in a question
+Appearance
+Order
+MC
+Categorical
+opt_seq_{i}
+Object sequence for option ii: [o1i,o2i,…,oni][o^{i}_{1},o^{i}_{2},\ldots,o^{i}_{n}]
+Numerical
+seq_{i}_pos_score
+Sum of frequencies of object ojio^{i}_{j} appearing in position jj in a GT sequence, ∀j∈[n]\forall j\in[n]
+seq_{i}_adj_pair_score
+Sum of frequencies of adjacent pairs oji,oj+1io^{i}_{j},o^{i}_{j+1} in a GT sequence, ∀j∈[n−1]\forall j\in[n-1]
+seq_{i}_comb_pair_score
+Sum of frequencies of all combinatorial pairs oji,okio^{i}_{j},o^{i}_{k} in a GT sequence, ∀j,k∈[n],j<k\forall j,k\in[n],\ j<k
+seq_{i}_score
+Average of the above three scores for option ii
+[A2.SS3.SSS0.Px2]
+CV-Bench Features.
+[A2.SS3.SSS0.Px2.p1]
+Based on the CV-Bench question templates and task structure, we extract features for each visual reasoning task, shown in Table 7. All statistical features are computed exclusively from the training folds during kk-fold cross-validation, ensuring no leakage from validation samples.
+Table 7: CV-Bench TsT-RF features by task type.
+Features are extracted from the question text and answer choices with no visual input.
+All CV-Bench tasks are Multiple-Choice.
+Statistical features are computed exclusively from training folds during cross-validation.
+[A2.T7.6]
+Task
+Feature Type
+Feature Name
+Description
+2D
+Count
+Categorical
+object
+Object category
+Numerical
+n_options
+Number of MC choices
+obj_count
+Count of this object
+obj_val_log_mean
+Mean of log GT values
+obj_val_log_std
+Std dev of log GT values
+global_mean_log
+Global mean (log space)
+global_std_log
+Global std dev (log space)
+opt_{i}_dist_from_obj_mean
+Per-option distance scores
+opt_{i}_dist_from_global_mean
+Per-option distance scores
+2D Spatial
+Relation
+Categorical
+object_{i}
+Category of object ii, ∀i∈[2]\forall i\in[2]
+Numerical
+n_options
+Number of MC choices
+pair_freq_score
+Frequency of object pair in questions
+question_length
+Question character length
+contains_{dir}
+Contains spatial keyword dir, for dir ∈\in {left, right, above, below, front, behind}
+spatial_keyword_count
+Total spatial direction keywords
+3D Depth
+Categorical
+object_{i}
+Category of object ii, ∀i∈[2]\forall i\in[2]
+Numerical
+n_options
+Number of MC choices
+pair_freq_score
+Frequency of object pair in questions
+3D Distance
+Categorical
+object_{i}
+Category of object ii, ∀i∈[2]\forall i\in[2]
+Numerical
+n_options
+Number of MC choices
+pair_freq_score
+Frequency of object pair in questions
+[A3]
+Appendix C Debiasing Details
+[A3.SS1]
+C.1 Iterative Bias Pruning (IBP) Details
+[A3.SS1.p1]
+The IBP algorithm, presented in Algorithm 1, operationalizes this iterative debiasing philosophy. It begins with the full dataset 𝒟\mathcal{D} and progressively refines it. In each iteration, current bias scores {si}xi∈𝒟\{\,s_{i}\}_{x_{i}\in\mathcal{D}} are computed for all remaining samples using the ComputeSampleBiasScores⁡(⋅)\mathrm{ComputeSampleBiasScores}(\cdot) function (which encapsulates our TsT methodology). Based on these scores, and respecting an overall removal budget BB and a per-iteration batch size bb, a subset of samples ℐ\mathcal{I} is selected for removal by the SelectBatch⁡(⋅)\mathrm{SelectBatch}(\cdot) function. This selection can employ various strategies to target different types of biases effectively—from direct removal of the highest s⁡(x)s(x) scoring samples, to weighted sampling for numerical tasks, or group-aware balancing for categorical imbalances, always using s⁡(x)s(x) as the primary guiding metric.
+[A3.SS1.p2]
+The process repeats until the budget BB is exhausted or an early-stopping criterion, such as the maximum remaining bias score maxi⁡si\max_{i}s_{i} falling below a threshold τ\tau, is met.
+[A3.SS2]
+C.2 VSI-Bench-Debiased Dataset Statistics
+[A3.SS2.p1]
+The VSI-Bench-Debiased dataset was created by applying the Iterative Bias Pruning (IBP) procedure to the original VSI-Bench test set, guided by the sample-level bias scores s⁡(x)s(x) from the TsT-RF diagnostic.
+The process began with the full set of 3,056 questions and concluded after removing 937 samples identified as highly susceptible to non-visual shortcuts, resulting in a final dataset of 2,119 questions—a 30.7% reduction in total size.
+Table 8 details the number of samples removed from each of the four primary question categories.
+The object counting category experienced the highest pruning rate (36.8%), reflecting the severe answer distribution skew documented in Fig. 3a.
+Size estimation also required substantial filtering (31.8%) to remove questions about low-variance objects like dishwashers and beds, as discussed in Appendix D.
+Spatial relation and appearance order tasks, while still exhibiting exploitable patterns, proved less susceptible overall, requiring 27.9% and 26.2% removal respectively.
+Table 8:
+VSI-Bench-Debiased pruning statistics by question category.
+The IBP procedure removed 937 samples (30.7%) from the original 3,056-question test set, with removal rates varying by task type based on measured non-visual exploitability.
+[A3.T8.6]
+Question Category
+Original Count
+Removed
+Percent Removed
+Final Count
+Object Counting
+764
+281
+36.8%
+483
+Object Size Estimation
+764
+243
+31.8%
+521
+Spatial Relation
+764
+213
+27.9%
+551
+Appearance Order
+764
+200
+26.2%
+564
+Total
+3,056
+937
+30.7%
+2,119
+[A3.SS2.p2]
+These statistics demonstrate that the IBP procedure, guided by TsT-derived bias scores, enables targeted refinement proportional to measured exploitability—removing higher fractions from more biased categories while preserving relatively more samples from less exploitable tasks.
+[A4]
+Appendix D TsT-RF Interpretability Analysis
+[A4.p1]
+To demonstrate the interpretability value of TsT-RF and provide concrete evidence of how feature importance analysis translates into actionable insights for benchmark designers, we present a detailed case study of VSI-Bench’s object_size_estimation task.
+[A4.SS0.SSS0.Px1]
+Task and Features.
+[A4.SS0.SSS0.Px1.p1]
+This task asks: “What is the length of the longest dimension (length, width, or height) of the {object}, measured in centimeters?”
+For each question, we extract five features: one categorical (object_category_name), and four numerical features derived from the training fold data (object_count, object_frequency_score, obj_val_log_mean, and obj_val_log_std for the object category). All statistical features are computed exclusively from the training folds during kk-fold cross-validation, ensuring no leakage from validation samples.
+[A4.SS0.SSS0.Px2]
+Diagnostic Performance.
+[A4.SS0.SSS0.Px2.p1]
+Applying TsT-RF via 5-fold cross-validation, the diagnostic model achieved an overall accuracy of 61.4% ±\pm 2.4%, substantially above the majority baseline of 34.0%, indicating strong non-visual exploitability.
+Table 9: Gini Importances of RF features for VSI-Bench size estimation task with TsT-RF diagnostic. See Table 6 for full feature set.
+[A4.T9.5]
+[A4.T9.5.1]
+Feature
+Importance
+obj_val_log_mean
+0.968
+object (category)
+0.009
+obj_val_log_std
+0.008
+obj_val_log_ratio
+0.007
+obj_count
+0.004
+obj_freq_score
+0.004
+[A4.SS0.SSS0.Px3]
+Feature Importance Analysis.
+[A4.SS0.SSS0.Px3.p1]
+Table 9 presents the Gini feature importances.
+The obj_val_log_mean feature (object category’s average size) dominates with importance 0.968, while all other features combined contribute less than 0.04.
+This reveals that the RF diagnostic essentially ignores question structure, object frequency, and size variance, instead simply memorizing and predicting the typical size of each object category.
+[A4.SS0.SSS0.Px3.p2]
+High-s⁡(x)s(x) Examples and Root Cause.
+Table 10 shows the top-ranked samples by bias score s⁡(x)s(x).
+All involve object categories with extremely low size variation in the dataset: dishwashers (90±\pm3cm, coefficient of variation 0.037), beds (216±\pm17cm, CV 0.080), and washers (87±\pm5cm, CV 0.058).
+For comparison, objects with high size variation like ceiling lights (72±\pm56cm, CV 0.778) or radiators (146±\pm110cm, CV 0.755) received much lower s⁡(x)s(x) scores.
+Table 10: High-s⁡(x)s(x) examples and corresponding object size statistics from VSI-Bench size estimation.
+[A4.T10.5]
+Object
+Mean Size (cm)
+Std Dev (cm)
+Coef. of Var.
+Rank by s⁡(x)s(x)
+Dishwasher
+90.4
+3.4
+0.037
+1st
+Bed
+216.1
+17.2
+0.080
+2nd
+Washer
+87.1
+5.0
+0.058
+3rd
+Kettle
+23.8
+1.5
+0.062
+4th
+Mouse
+11.6
+1.1
+0.091
+5th
+Low-variance objects (easily exploitable)
+Ceiling Light
+71.8
+55.8
+0.778
+Low
+Radiator
+146.3
+110.4
+0.755
+Low
+[A4.SS0.SSS0.Px3.p3]
+Actionable Insight for Benchmark Design.
+This analysis provides a concrete, quantitative prescription for improving the benchmark: the diagnostic model learned to exploit the fact that certain object categories have near-constant sizes, allowing it to bypass visual estimation entirely.
+Benchmark designers can address this by either (1) removing questions about low-variance objects, or (2) ensuring that sampled instances of each object category exhibit diverse sizes.
+This exemplifies how TsT-RF’s interpretability translates statistical patterns into specific, implementable design improvements—a capability that complements TsT-LLM’s superior detection of complex shortcuts.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

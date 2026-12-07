@@ -1,0 +1,984 @@
+Differentially Private In-Context Learning with Nearest Neighbor Search
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+1.1 Our contributions
+2 DP-ICL with kNN
+2.1 Retrieval of Most Similar Examples
+2.2 Retrieval with Limited Sensitivity
+2.3 Individual RDP Accounting for DP-ICL with kNN
+3 Experimental Results
+3.1 Text Classification
+3.2 Document Question Answering
+4 Conclusions
+References
+A Further Related Literature
+A.1 Existing Indexing Methods for Similarity Search
+B Problem Setting and Background
+B.1 In-Context Learning
+B.2 Differential Privacy
+B.3 δ\delta-Approximate RDP
+C Baseline DP-ICL Methods
+C.1 RNM-Gaussian Mechanism for Text Classification
+C.2 Keyword Space Aggregation (KSA) for Document Question Answering
+Propose-Test-Release (PTR).
+C.3 Privacy Amplification via Subsampling
+D Propose-Test-Release
+E Fully Adaptive δ\delta-Approximate RDP Accounting (Proof of Thm )
+F Example LLM Prompt: Template Used for 4-Shot Text Classification
+G Example LLM Prompt: Template Used for 4-Shot QA
+H Description of Evaluation Metrics
+I Distributions of Number of Tokens for Q&A tasks
+J Further Experimental Results for Q&A tasks
+[infobox]
+License: arXiv.org perpetual non-exclusive license
+[watermark-tr]
+arXiv:2511.04332v1 [cs.LG] 06 Nov 2025
+Differentially Private In-Context Learning with Nearest Neighbor Search
+Antti Koskela
+Affiliation: Nokia Bell Labs
+Tejas Kulkarni
+Affiliation: Nokia Bell Labs
+Laith Zumot
+Affiliation: Nokia
+[abstract1] Abstract
+Differentially private in-context learning (DP-ICL) has recently become an active research topic due to the inherent privacy risks of in-context learning. However, existing approaches overlook a critical component of modern large language model (LLM) pipelines: the similarity search used to retrieve relevant context data.
+In this work, we introduce a DP framework for in-context learning that integrates nearest neighbor search of relevant examples in a privacy-aware manner. Our method outperforms existing baselines by a substantial margin across all evaluated benchmarks, achieving more favorable privacy-utility trade-offs. To achieve this, we employ nearest neighbor retrieval from a database of context data, combined with a privacy filter that tracks the cumulative privacy cost of selected samples to ensure adherence to a central differential privacy budget.
+Experimental results on text classification and document question answering show a clear advantage of the proposed method over existing baselines.
+[S1]
+1 Introduction
+[S1.p1]
+In-context learning (ICL) (Brown et al., 2020) is a popular way to tailor a generic language model’s response to a specific context/domain. A typical ICL pipeline involves first preparing a guiding prompt that contains several task related examples, such as question-answer pairs, and then asking the language model to generate a response for the query, conditioned on the examples provided. A key feature of ICL is that it does not involve compute heavy operations of updating model weights and typically API or prompt-only access to LLM is sufficient.
+[S1.p2]
+Privacy risks in LLMs due to memorization are well known (Zhang et al., 2023; Carlini et al., 2023; Ippolito et al., 2023). One line of research deals with leakage in fine-tuning (Yu et al., 2024; Li et al., 2022) or pretraining (Carlini et al., 2019).
+Another line of research attempts to recover training records using clever prompt engineering (Davison et al., 2019; Jiang et al., 2020; Nasr et al., 2025).
+Specifically for ICL, Duan et al. (2024); Wen et al. (2024); Duan et al. (2023) have proposed membership inference attacks to detect the membership of a test data point in a private prompt.
+[S1.p3]
+Differentially Private In-Context Learning (DP-ICL) is an active area of research, currently being explored along two parallel directions:
+[S1.p4]
+•
+[S1.I1.i1.p1]
+DP Synthetic example generators (Tang et al., 2024; Gao et al., 2025; Amin et al., 2024): These methods generate synthetic examples token-by-token by privately releasing the mean logits from several partitions sensitive examples. The next token with the largest weight is selected as the next token. The generated examples can be used as demonstrations in multiple downstream ICL tasks without incurring additional privacy costs. While one-time privacy costs is an attractive feature, these methods are computationally expensive and rely on logit outputs from the LLMs, which may not be easily available in many scenarios. Moreover, experiments in these works are limited to simpler tasks such text classification and information extraction.
+•
+[S1.I1.i2.p1]
+Pay-per-use (Wu et al., 2024): The private set of examples is partitioned into kk shards, each of which is associated with a given prompt. The model generates one response for each of the kk shards. For text classification, the final output is released via private voting using the shard responses. For text generation problems, the private responses are aggregated in either keyword or embedding space and released privately. LLM is then asked to provide the final response based on the top keywords or mean embeddings. While the privacy cost scales with the number of test queries answered, the method is easy to parallelize, does not require access to logits and has the capacity to generate very high-quality responses in a wide range of tasks. Our work improves on this method.
+[S1.p5]
+A related line of work, often referred to as private prediction, studies how to obtain differentially private predictions from non-private models (Dwork and Feldman, 2018; Papernot et al., 2018; Bassily et al., 2018; Zhu and others, 2020; Zhu et al., 2023). Methods in this class typically perturb model outputs or the voting scores, and some of them also use kk-nearest neighbor (kNN) search (Zhu and others, 2020; Zhu et al., 2023).
+Interestingly, both the DP Synthetic Example Generators the Pay-per-use methods can be viewed as instances of this broader private prediction framework: they provide privacy guarantees only at the prediction stage, while reusing non-private models. However, kNN methods have not yet been incorporated into the DP-ICL setting, which has unique characteristics due to the compositional and prompt-based nature of in-context learning.
+[S1.p6]
+The methods by Wu et al. (2024) use Poisson sampling to select the examples for the shards. While sampling amplifies the privacy protection, it can pick examples unrelated to the test query. It has been well-documented (Lu et al., 2022; Agrawal et al., 2023; Bölücü et al., 2023) that the output of ICL is sensitive to the examples used, and randomly sampled examples can lead to increased prediction uncertainty, potentially resulting in worse performance compared to 0-shot predictions. Therefore, example selection has emerged as an important research direction in ICL (Dong et al., 2024).
+[S1.p7]
+We emphasize that the embedding based kNN search of demonstrations is a standard component in information retrieval systems such as those designed for retrieval augmented generation (RAG) (Liu et al., 2022) and can be easily plugged into an existing ICL pipeline. Surprisingly, we are unaware of any work on DP-ICL that uses kNN indexing despite their popularity.
+[S1.SS1]
+1.1 Our contributions
+[S1.SS1.p1]
+•
+[S1.I2.i1.p1]
+Through use of privacy filters (Feldman and Zrnic, 2021), we integrate nearest neighbor search into existing DP-ICL framework by Wu et al. (2024). The modified solution composes prompts with kk-nearest neighbors of each test point instead of randomly sampled examples like in the baseline methods by Wu et al. (2024) and Tang et al. (2024).
+•
+[S1.I2.i2.p1]
+As a theoretical contribution, we provide a fully adaptive δ\delta-approximate RDP analysis of so-called individual RDP filters.
+•
+[S1.I2.i3.p1]
+We carry out experiments on text classification and question answering on benchmark datasets with LLMs such as Llama3.3-70B-it and Gemini-1.5-flash-8B.
+Our experiments clearly show that the overall privacy-utility trade-off is drastically improved with kNN.
+[S2]
+2 DP-ICL with kNN
+[S2.p1]
+We give the required background on DP and the problem setting of ICL in Appendix Section B. Our method is based on the basic primitives of report-noisy-max with Gaussian noise (RNM-Gaussian) and DP keyword space aggregation (DP-KSA) that are also the building blocks of the baseline methods by Wu et al. (2024). Those methods are described in detail in Appendix Section C. We next describe how to combine those methods with kNN nearest neighbor search of examples.
+[S2.SS1]
+2.1 Retrieval of Most Similar Examples
+[S2.SS1.p1]
+Instead of retrieving examples via subsampling, we combine the RNM-Gaussian and DP-KSA mechanisms with retrieval of the kk most similar examples from the sensitive dataset XX. A similar approach is taken by Zhu et al. (2023) for private prediction, though not in combination with in-context learning. Specifically, for each query qq, we construct the retrieved set ℛ⁡(X)\mathcal{R}(X) by selecting the kk elements xi∈Xx_{i}\in X most similar to qq under a chosen similarity metric. The retrieved set is then partitioned into MM disjoint batches B1,…,BM{B_{1},\ldots,B_{M}} for in-context prompting.
+[S2.SS2]
+2.2 Retrieval with Limited Sensitivity
+[S2.SS2.p1]
+The challenge with kNN retrieval is how to carry out the privacy accounting. The required tool is given by the individual RDP accounting (Feldman and Zrnic, 2021).
+To this end, we also require from the retrieval function ℛ\mathcal{R} that its output can change at most by one element in case we change the dataset XX by one element.
+More formally, the output of the LLM 𝒜\mathcal{A} consist of the retrieval and the DP-ICL algorithm. So we can think of it as a composition 𝒜=ℳ∘ℛ\mathcal{A}=\mathcal{M}\circ\mathcal{R}, where ℳ\mathcal{M} is the DP-ICL mechanism (e.g., DP-KSA) that takes as an input the set of batches {B1,…,BM}\{B_{1},\ldots,B_{M}\}, and ℛ⁡(X)\mathcal{R}(X) is the retrieval algorithm that fetches the batches from the input dataset XX.
+[S2.SS2.p2]
+Mathematically, we say that ℛ\mathcal{R} is stable under single-element change if, whenever X≃X′X\simeq X^{\prime}, the outputs differ by at most two elements:
+|ℛ⁡(X)∖ℛ⁡(X′)|+|ℛ⁡(X′)∖ℛ⁡(X)|≤2.|\mathcal{R}(X)\setminus\mathcal{R}(X^{\prime})|+|\mathcal{R}(X^{\prime})\setminus\mathcal{R}(X)|\leq 2.
+In order to limit the sensitivity of the aggregation happening in the mechanism 𝒜\mathcal{A}, we require this property from the retrieval ℛ\mathcal{R}.
+In this work, we focus on the FLAT index for simplicity, as it performs a full exhaustive search and trivially satisfies the mentioned stability property. Extending our proposed method to approximate indexing like IVF or HNSW is a compelling avenue for future work. For example, DP kk-means methods (Chang et al., 2021) could be used to implement IVF search, incurring an additional privacy cost while still meeting the stability requirements of the retrieval.
+[S2.SS3]
+2.3 Individual RDP Accounting for DP-ICL with kNN
+[S2.SS3.p1]
+The rigorous privacy accounting for DP-ICL with kNN retrieval can be carried out using an individual (α,ε)(\alpha,\varepsilon)-RDP privacy filter that keeps track of individual privacy losses and drops from the analysis the data elements for which the cumulative privacy loss is about to cross the pre-determined budget εmax\varepsilon_{\max} (Feldman and Zrnic, 2021).
+To this end, we first give the following definitions.
+[S2.SS3.p2]
+Define Sub⁡(S,xi)\mathrm{Sub}(S,x_{i}) as the set of datasets obtained from SS by substituting the data element xix_{i} by another data element, i.e.,
+[S2.Ex1]
+Sub(S,xi)={S′|S′=(S∖{xi})∪{xi′},xi′∈𝒳}\mathrm{Sub}(S,x_{i})=\left\{S^{\prime}\;\middle|\;S^{\prime}=(S\setminus\{x_{i}\})\cup\{x_{i}^{\prime}\},\;x_{i}^{\prime}\in\mathcal{X}\right\}
+[S2.SS3.p3]
+The individual δ\delta-approximate (α,ε)(\alpha,\varepsilon)-RDP privacy filter is described in the pseudocode of Algorithm 1. Notice that in each step tt, the adaptively chosen mechanism 𝒜t\mathcal{A}_{t} is of the form 𝒜t=ℳ∘ℛt\mathcal{A}_{t}=\mathcal{M}\circ\mathcal{R}_{t}, where the retrieval function ℛt\mathcal{R}_{t} depends adaptively on the query qtq_{t} chosen at iteration tt. I.e., the data elements that are used by the DP-ICL mechanism ℳ\mathcal{M} at step tt, depend on the query and the set of data elements that still have their privacy budget left.
+When using the DP-KSA algorithm, we fix the iteration-wise failure probability δi\delta_{i}. However, it could also be chosen adaptively.
+Algorithm 1 Adaptive composition 𝒜(T)\mathcal{A}^{(T)} with Rényi filter
+[alg1.4]
+[alg1.l1]
+1:
+Input: Dataset XX, and privacy budget (εmax,δmax)(\varepsilon_{\max},\delta_{\max}).
+[alg1.l2]
+2:
+Set the active set of data elements to be the whole dataset: S=XS=X.
+[alg1.l3]
+3:
+for t=1,…,Tt=1,\ldots,T do
+[alg1.l4]
+4:
+for all data entries xi∈Sx_{i}\in S do
+[alg1.l5]
+5:
+Compute individual δi\delta_{i}-approximate RDP parameters for the chosen mechanism 𝒜t\mathcal{A}_{t}. I.e.,
+[S2.Ex2]
+εt(i)=supS′∈Sub⁡(S,xi)Dδiα(𝒜t(a(t−1),S)∥𝒜t(a(t−1),S′)).\displaystyle\varepsilon_{t}^{(i)}=\sup_{S^{\prime}\in\mathrm{Sub}(S,x_{i})}D^{\delta_{i}}_{\alpha}\left(\mathcal{A}_{t}(a^{(t-1)},S)\|\mathcal{A}_{t}(a^{(t-1)},S^{\prime})\right).
+[alg1.l6]
+6:
+end for
+[alg1.l7]
+7:
+Update the set SS of active data elements:
+[S2.Ex3]
+S={xi|∑j=1tεj(i)≤εmax,∑j=1tδi≤δmax}.S=\left\{x_{i}\,\bigg|\,\sum\nolimits_{j=1}^{t}\varepsilon_{j}^{(i)}\leq\varepsilon_{\max},\,\,\sum\nolimits_{j=1}^{t}\delta_{i}\leq\delta_{\max}\right\}.
+[alg1.l8]
+8:
+Compute at=𝒜t(a1:t−1,S)a_{t}=\mathcal{A}_{t}(a_{1:t-1},S)
+[alg1.l9]
+9:
+end for
+[alg1.l10]
+10:
+Return (a1,…,aT)(a_{1},\ldots,a_{T})
+[S2.SS3.p4]
+The following result is our main theoretical result and is proven in Appendix B.3. It can be seen as a generalization of the RDP filtering result of (Feldman and Zrnic, 2021, Thm. 4.5) and of the
+δ\delta-approximate zCDP filtering result of (Whitehouse et al., 2022, Thm. 1).
+[Thmthm1]
+Theorem 1 (Privacy Filter for δ\delta-approximate Rényi Differential Privacy).
+[Thmthm1.p1]
+Let K∈ℤ+K\in\mathbb{Z}_{+} define the maximum number of compositions and let {ℳi}i=1K\{\mathcal{M}_{i}\}_{i=1}^{K} be an adaptively chosen sequence of randomized mechanisms, where each ℳi\mathcal{M}_{i} is δi\delta_{i}-approximate (α,εi​(α))(\alpha,\varepsilon_{i}(\alpha))-RDP for some α≥1\alpha\geq 1. Let εmax​(α)>0\varepsilon_{\max}(\alpha)>0 and δmax≥0\delta_{\max}\geq 0 define the privacy budgets.
+Then, a privacy filter that halts when either
+∑i=1T+1εi>εmax​(α)\sum_{i=1}^{T+1}\varepsilon_{i}>\varepsilon_{\max}(\alpha) or ∑i=1T+1δi>δmax\sum_{i=1}^{T+1}\delta_{i}>\delta_{\max}
+ensures that, the composed mechanism ℳ(K)=(ℳ1,…,ℳK)\mathcal{M}^{(K)}=\big(\mathcal{M}_{1},\ldots,\mathcal{M}_{K}\big) is δmax\delta_{\max}-approximate εmax​(α)\varepsilon_{\max}(\alpha)-RDP.
+[S2.SS3.p5]
+Similarly, as from the general RDP filters follow results for individual filters (Feldman and Zrnic, 2021), from the general filtering result of Thm. 1 it trivially follows that Algorithm 1 is
+is δmax\delta_{\max}-approximate (α,εmax)(\alpha,\varepsilon_{\max})-RDP. This privacy guarantee can be then converted to a (ε,δ)(\varepsilon,\delta)-DP guarantee using the conversion formula given in Appendix Eq. (B.1).
+[S3]
+3 Experimental Results
+[S3.SS1]
+3.1 Text Classification
+[S3.SS1.p1]
+We first evaluate our kNN-based DP-ICL method on public benchmark text classification datasets AGNews (Zhang et al., 2015) and TREC (Voorhees, 2004). For simplicity, we set the privacy parameters such that each sample is used only once. Consistent with Wu et al. (2024), our implementation utilizes 10 shards, each featuring 4 demonstrations. The exact prompt used has been provided in Appendix.
+[S3.SS1.p2]
+For the nearest neighbor search, we use the “all-MiniLM-L6-v2” model to produce embeddings of unit length with dimension 384. We use FLAT indices for retrievals, which are constructed using FAISS library (Douze et al., 2024).
+[S3.SS1.p3]
+We carry out the classification experiments using the open-source model OPT-1.3B by Meta that is also available on the Huggingface platform (Wolf et al., 2019).
+The predictions are generated deterministically.
+Figure 1 shows the mean test accuracies for an experiment, where we pick 200 randomly sampled test samples for the AGNews and TREC datasets, respectively, for different values of ε\varepsilon, when δ=10−5\delta=10^{-5}. The results for each ε\varepsilon are means of 5 independent runs, and the error bars depict 1.96 times the standard deviation, giving the asymptotic 95% confidence interval.
+We exclude the zero-shot results from Figure 1 when using OPT-1.3B since the zero-shot baseline achieves approximately only 58% test accuracy for AGNews whereas the results for TREC are close to random guessing.
+We remark that the test accuracies for the baseline method and for the zero-shot are similar as in (Wu et al., 2024) that uses the GPT-3 Babbage model which also has approximately 1.3B parameters.
+Figure 1 also includes the "nearest neighbor only (dummy)", where RNM-Gauss is run directly on a histogram formed using the counts of the nearest neighbors’ labels.
+[S3.SS1.p4]
+Notice that on the TREC example of Fig. 1, the performance of DP-ICL with kNN deteriorates as ε\varepsilon decreases towards 0.5. This can be explained by the fact that as the DP are those of a Gaussian mechanism with sensitivity 2\sqrt{2}, for ε=0.5\varepsilon=0.5 the required noise scale is approximately 10 which equals the number of shards (number of votes), which already significantly randomizes the predictions. Naturally, this could be remedied by using more shards.
+Figure 1: Mean test accuracies for 200 randomly sampled test samples. Left: AGNews text classification task with 4 classes, averaged over 5 experiments.
+Right: TREC text classification task with 6 classes, averaged over 5 experiments.
+[S3.SS2]
+3.2 Document Question Answering
+[S3.SS2.p1]
+We next compare the methods on the task of questions answering, on two datasets:
+[S3.SS2.p2]
+Federated version of DocVQA (Tobaben et al., 2024): This dataset was curated for a competition organized at NeurIPS 23. Each dataset record contains a triplet of the form ⟨\langleimage, question, answer⟩\rangle. Each image is a sensitive invoice with confidential details (e.g. payer/payee names, invoice amount, purpose). The original task was to answer multiple questions on each image with limited information leakage. The scope of this work is limited to textual ICL. Therefore, we proxy each image with OCR tokens supplied in the same dataset. We decode and concatenate those tokens to form text sentences ignoring their original position in the image. As concatenated sentences may not form a cohesive paragraph this makes it a challenging dataset.
+[S3.SS2.p3]
+SQuAD v1.1 (Rajpurkar et al., 2016): This is a standard reading comprehension dataset, consisting of questions posed on Wikipedia articles. The records are triplets of the form ⟨\langleparagraph, question, answer⟩\rangle.
+[S3.SS2.p4]
+Both DP-KSA and DP-KSA-kNN satisfy record-level DP which protects presence of a single triplet (document, question, answer). However, both datasets contain multiple questions for each image/paragraph. Therefore, we randomly sample a single question-answer pair for each paragraph and assume that each record belongs to a single user.
+[S3.SS2.p5]
+We continue to use the all-MiniLM-L6-v2 model for embeddings. For DP-KSA-kNN method, we build FLAT index with the text paragraphs using FAISS library.
+[S3.T1.3]
+Dataset
+Federated DocVQA
+SQuAD
+Demonstration Set
+69,785
+18,891
+Test Query Set
+100
+100
+Table 1: Comparison of dataset sizes between Federated DocVQA and SQuAD.
+[S3.SS2.p6]
+Language models used: The comparison of distribution of prompt lengths for both datasets is shown in Figure 3 of Appendix.
+We use Llama3.3-70B-it and Gemini-1.5-flash-8B and
+fix the temperature parameter to 0.7 in our API calls for both models.
+However, we did not observe much variance in the responses due to ‘to-the-point nature’ of the questions.
+[S3.SS2.p7]
+Accuracy metrics: Our performance metrics include standard Rouge and Bleu scores. We have described the metrics for completeness in Table 2 in Appendix. All metrics range from 0 to 1. Higher scores imply a higher degree of similarity between two answers.
+[S3.SS2.p8]
+Experimental Results: Figure 2 shows plots for document QA task for 4-shot ICL with shard sizes 10 and 20 for several ε\varepsilon’s.
+Plots for the other two (model,dataset) combinations are given in Appendix J.
+We use the same randomly sampled 100 test queries for all methods and ε\varepsilon’s. We also include 0-shot responses (obtained without any demonstrations) computed with the same number of shards. Outperforming this baseline is important for any method to justify the use of private demonstrations. Points with ε=∞\varepsilon=\infty correspond to non-private version of KSA and KSA-kNN.
+[S3.SS2.p9]
+The main high-level observation across both figures is that most metrics have higher values for the Llama model compared to Gemini. We also note that DP-KSA remains less sensitive to ε\varepsilon’s, whereas,
+DP-KSA-kNN improves in many cases specially for high ε\varepsilon’s.
+Figure 4 in Appendix show additional results.
+Figure 2: Left: A comparison of DP-KSA and DP-KSA-kNN on a 4-shot Q&A task on the DocVQA dataset using Gemini-1.5-flash-8B. Right: A comparison of DP-KSA and DP-KSA-kNN on a 4-shot Q&A task on the SQuAD dataset using the Llama 3.3-70B-It model. The averages are computed over individual metrics for 100 test queries. The higher number indicates a higher degree of similarity between algorithm’s final response and ground truth. We see that the proposed method (DP-KSA-kNN) is superior compared to the baseline (DP-KSA).
+[S4]
+4 Conclusions
+[S4.p1]
+In this work, we integrate nearest neighbor search based indexing into an existing DP-ICL framework. This is obtained by using the so-called fully adaptive privacy analysis and individual differential privacy filters. Our experiments on private text classification and private question answering tasks show the substantial advantage of our approach. Our method outperforms the zero-shot and the DP baseline method by Tang et al. (2024) though our approach does not benefit from privacy amplification by subsampling.
+Interesting research directions in this topic include building DP-ICL solutions utilizing alternative sample indexing and retrieval methods, such as those based on hierarchical clustering like kk-means or hierarchical navigable small worlds (HNSW).
+[bib]
+References
+Agrawal et al. (2023)
+S. Agrawal, C. Zhou, M. Lewis, L. Zettlemoyer, and M. Ghazvininejad
+In-context examples selection for machine translation.
+In Findings of the Association for Computational Linguistics: ACL 2023,
+pp. 8857–8873.
+Cited by: §1.
+Amin et al. (2024)
+K. Amin, A. Bie, W. Kong, A. Kurakin, N. Ponomareva, U. Syed, A. Terzis, and S. Vassilvitskii
+Private prediction for large-scale synthetic text generation.
+In Findings of the Association for Computational Linguistics: EMNLP 2024,
+pp. 7244–7262.
+Cited by: Appendix A,
+1st item.
+Balle and Wang (2018)
+B. Balle and Y. Wang
+Improving the Gaussian mechanism for differential privacy: analytical calibration and optimal denoising.
+In International Conference on Machine Learning,
+pp. 394–403.
+Cited by: §C.1.
+Bassily et al. (2018)
+R. Bassily, O. Thakkar, and A. G. Thakurta
+Model-agnostic private learning.
+In Advances in Neural Information Processing Systems (NeurIPS),
+Vol. 31.
+Cited by: §1.
+Bölücü et al. (2023)
+N. Bölücü, M. Rybinski, and S. Wan
+Impact of sample selection on in-context learning for entity extraction from scientific writing.
+In Findings of the Association for Computational Linguistics: EMNLP 2023,
+Cited by: §1.
+Brown et al. (2020)
+T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, S. Agarwal, A. Herbert-Voss, G. Krueger, T. Henighan, R. Child, A. Ramesh, D. M. Ziegler, J. Wu, C. Winter, D. Amodei, A. Radford, I. Sutskever, and J. Clark
+Language models are few-shot learners.
+Advances in Neural Information Processing Systems 33, pp. 1877–1901.
+External Links: Link
+Cited by: §1.
+Bun and Steinke (2016)
+M. Bun and T. Steinke
+Concentrated differential privacy: simplifications, extensions, and lower bounds.
+In Theory of Cryptography Conference,
+pp. 635–658.
+Cited by: §B.3.
+Carlini et al. (2023)
+N. Carlini, D. Ippolito, M. Jagielski, K. Lee, F. Tramèr, and C. Zhang
+Quantifying memorization across neural language models.
+In The Eleventh International Conference on Learning Representations,
+ICLR 2023,
+Cited by: §1.
+Carlini et al. (2019)
+N. Carlini, C. Liu, Ú. Erlingsson, J. Kos, and D. Song
+The secret sharer: evaluating and testing unintended memorization in neural networks.
+In Proceedings of the 28th USENIX Conference on Security Symposium,
+SEC’19, pp. 267–284.
+External Links: ISBN 9781939133069
+Cited by: §1.
+Cesar and Rogers (2021)
+M. Cesar and R. Rogers
+Bounding, concentrating, and truncating: unifying privacy loss composition for data analytics.
+In Algorithmic Learning Theory,
+pp. 421–457.
+Cited by: Appendix A.
+Chang et al. (2021)
+A. Chang, B. Ghazi, R. Kumar, and P. Manurangsi
+Locally private k-means in one round.
+In International conference on machine learning,
+pp. 1441–1451.
+Cited by: §2.2.
+Davison et al. (2019)
+J. Davison, J. Feldman, and A. M. Rush
+Commonsense knowledge mining from pretrained models.
+In Proceedings of the 2019 Conference on Empirical Methods in Natural
+Language Processing and the 9th International Joint Conference on
+Natural Language Processing, EMNLP-IJCNLP 2019, Hong Kong, China, 2019,
+Cited by: §1.
+Dong et al. (2024)
+Q. Dong, L. Li, D. Dai, C. Zheng, J. Ma, R. Li, H. Xia, J. Xu, Z. Wu, B. Chang, X. Sun, L. Li, and Z. Sui
+A survey on in-context learning.
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing,
+Cited by: §1.
+Douze et al. (2024)
+M. Douze, A. Guzhva, C. Deng, J. Johnson, G. Szilvasy, P. Mazaré, M. Lomeli, L. Hosseini, and H. Jégou
+The faiss library.
+External Links: 2401.08281
+Cited by: §A.1,
+§3.1.
+Duan et al. (2023)
+H. Duan, A. Dziedzic, N. Papernot, and F. Boenisch
+Flocks of stochastic parrots: differentially private prompt learning for large language models.
+In Advances in Neural Information Processing Systems 36: Annual Conference
+on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans,
+LA, USA, December 10 - 16, 2023,
+External Links: Link
+Cited by: §1.
+Duan et al. (2024)
+H. Duan, A. Dziedzic, M. Yaghini, N. Papernot, and F. Boenisch
+On the privacy risk of in-context learning.
+External Links: Link
+Cited by: §1.
+Dwork and Feldman (2018)
+C. Dwork and V. Feldman
+Privacy-preserving prediction.
+In Proceedings of Machine Learning Research, Conference on Learning Theory,
+pp. 1693–1702.
+External Links: Link
+Cited by: §1.
+Dwork and Roth (2014)
+C. Dwork and A. Roth
+The algorithmic foundations of differential privacy.
+Found. Trends Theor. Comput. Sci. 9 (3–4), pp. 211–407.
+External Links: Document,
+ISSN 1551-305X,
+Link
+Cited by: §C.1,
+Appendix D.
+Feldman and Zrnic (2021)
+V. Feldman and T. Zrnic
+Individual privacy accounting via a Rényi filter.
+Advances in Neural Information Processing Systems 34.
+Cited by: Appendix E,
+Appendix E,
+1st item,
+§2.2,
+§2.3,
+§2.3,
+§2.3.
+Gao et al. (2025)
+F. Gao, R. Zhou, T. Wang, C. Shen, and J. Yang
+Data-adaptive differentially private prompt synthesis for in-context learning.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: Appendix A,
+1st item.
+Gillenwater et al. (2022)
+J. Gillenwater, M. Joseph, A. Munoz, and M. R. Diaz
+A joint exponential mechanism for differentially private top-kk.
+In International Conference on Machine Learning,
+pp. 7570–7582.
+Cited by: Appendix A.
+Guo et al. (2022)
+R. Guo, X. Luan, L. Xiang, X. Yan, X. Yi, J. Luo, Q. Cheng, W. Xu, J. Luo, F. Liu, et al.
+Manu: a cloud native vector database management system.
+Proceedings of the VLDB Endowment 15 (12), pp. 3548–3561.
+Cited by: §A.1.
+Hao and Zhang (2024)
+W. Hao and H. Zhang
+Faster differentially private top-kk selection: a joint exponential mechanism with pruning.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+Cited by: Appendix A.
+Ippolito et al. (2023)
+D. Ippolito, F. Tramer, M. Nasr, C. Zhang, M. Jagielski, K. Lee, C. Choquette Choo, and N. Carlini
+Preventing generation of verbatim memorization in language models gives a false sense of privacy.
+In Proceedings of the 16th International Natural Language Generation Conference,
+Cited by: §1.
+Jiang et al. (2020)
+Z. Jiang, F. F. Xu, J. Araki, and G. Neubig
+How can we know what language models know.
+Trans. Assoc. Comput. Linguistics 8, pp. 423–438.
+External Links: Link
+Cited by: §1.
+Johnson et al. (2019)
+J. Johnson, M. Douze, and H. Jégou
+Billion-scale similarity search with GPUs.
+IEEE Transactions on Big Data 7 (3), pp. 535–547.
+Cited by: §A.1.
+Koga et al. (2024)
+T. Koga, R. Wu, and K. Chaudhuri
+Privacy-preserving retrieval augmented generation with differential privacy.
+arXiv preprint arXiv:2412.04697.
+Cited by: Appendix A.
+Li et al. (2022)
+X. Li, F. Tramèr, P. Liang, and T. Hashimoto
+Large language models can be strong differentially private learners.
+In The Tenth International Conference on Learning Representations, ICLR
+2022, Virtual Event, April 25-29, 2022,
+Cited by: §1.
+Liu et al. (2022)
+J. Liu, D. Shen, Y. Zhang, B. Dolan, L. Carin, and W. Chen
+What makes good in-context examples for GPT-3?.
+In Proceedings of Deep Learning Inside Out (DeeLIO 2022): The 3rd Workshop on Knowledge Extraction and Integration for Deep Learning Architectures,
+Cited by: §1.
+Lu et al. (2022)
+Y. Lu, M. Bartolo, A. Moore, S. Riedel, and P. Stenetorp
+Fantastically ordered prompts and where to find them: overcoming few-shot prompt order sensitivity.
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 8086–8098.
+Cited by: §1.
+Mironov (2017)
+I. Mironov
+Rényi differential privacy.
+In 2017 IEEE 30th Computer Security Foundations Symposium (CSF),
+Vol. , pp. 263–275.
+External Links: Document,
+ISSN 2374-8303
+Cited by: §B.2.
+Nasr et al. (2025)
+M. Nasr, J. Rando, N. Carlini, J. Hayase, M. Jagielski, A. F. Cooper, D. Ippolito, C. A. Choquette-Choo, F. Tramèr, and K. Lee
+Scalable extraction of training data from aligned, production language models.
+In The Thirteenth International Conference on Learning Representations,
+ICLR 2025,
+External Links: Link
+Cited by: §1.
+Papernot et al. (2018)
+N. Papernot, S. Song, I. Mironov, A. Raghunathan, K. Talwar, and Ú. Erlingsson
+Scalable private learning with pate.
+In International Conference on Learning Representations (ICLR),
+Note: arXiv preprint arXiv:1802.08908
+Cited by: §1.
+Papernot and Steinke (2022)
+N. Papernot and T. Steinke
+Hyperparameter tuning with renyi differential privacy.
+In International Conference on Learning Representations,
+Cited by: §B.3,
+§B.3.
+Rajpurkar et al. (2016)
+P. Rajpurkar, J. Zhang, K. Lopyrev, and P. Liang
+SQuAD: 100,000+ questions for machine comprehension of text.
+In Proceedings of the 2016 Conference on Empirical Methods in Natural Language Processing,
+pp. 2383–2392.
+Cited by: §3.2.
+Tang et al. (2024)
+X. Tang, R. Shin, H. A. Inan, A. Manoel, F. Mireshghallah, Z. Lin, S. Gopi, J. Kulkarni, and R. Sim
+Privacy-preserving in-context learning with differentially private few-shot generation.
+In The Twelfth International Conference on Learning Representations,
+Cited by: Appendix A,
+1st item,
+1st item,
+§4.
+Tobaben et al. (2024)
+M. Tobaben, M. A. Souibgui, R. Tito, K. Nguyen, R. Kerkouche, K. Jung, J. Jälkö, L. Kang, A. Barsky, V. P. d’Andecy, et al.
+NeurIPS 2023 competition: privacy preserving federated learning document vqa.
+arXiv preprint arXiv:2411.03730.
+Cited by: Table 2,
+§3.2.
+Voorhees (2004)
+E. M. Voorhees
+Overview of the trec 2004 robust retrieval track.
+In Proceedings of The Thirteenth Text REtrieval Conference, TREC 2004,
+NIST Special Publication, Vol. 500-261.
+External Links: Link
+Cited by: §3.1.
+Wang et al. (2021)
+J. Wang, X. Yi, R. Guo, H. Jin, P. Xu, S. Li, X. Wang, X. Guo, C. Li, X. Xu, et al.
+Milvus: a purpose-built vector data management system.
+In Proceedings of the 2021 International Conference on Management of Data,
+pp. 2614–2627.
+Cited by: §A.1.
+Wen et al. (2024)
+R. Wen, Z. Li, M. Backes, and Y. Zhang
+Membership inference attacks against in-context learning.
+In Proceedings of the 2024 on ACM SIGSAC Conference on Computer and
+Communications Security, CCS 2024,
+External Links: Link
+Cited by: §1.
+Whitehouse et al. (2022)
+J. Whitehouse, A. Ramdas, R. Rogers, and Z. S. Wu
+Fully adaptive composition in differential privacy.
+arXiv preprint arXiv:2203.05481.
+Cited by: §2.3.
+Wolf et al. (2019)
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, et al.
+Huggingface’s transformers: state-of-the-art natural language processing.
+arXiv preprint arXiv:1910.03771.
+Cited by: §3.1.
+Wu et al. (2024)
+T. Wu, A. Panda, J. T. Wang, and P. Mittal
+Privacy-preserving in-context learning for large language models.
+In The Twelfth International Conference on Learning Representations,
+Cited by: Appendix A,
+§B.3,
+§C.3,
+Appendix C,
+Appendix D,
+Appendix D,
+2nd item,
+1st item,
+§1,
+§2,
+§3.1,
+§3.1,
+Theorem 6.
+Yu et al. (2024)
+D. Yu, S. Naik, A. Backurs, S. Gopi, H. A. Inan, G. Kamath, J. Kulkarni, Y. T. Lee, A. Manoel, L. Wutschitz, S. Yekhanin, and H. Zhang
+Differentially private fine-tuning of language models.
+J. Priv. Confidentiality 14 (2).
+Cited by: §1.
+Zhang et al. (2023)
+C. Zhang, D. Ippolito, K. Lee, M. Jagielski, F. Tramèr, and N. Carlini
+Counterfactual memorization in neural language models.
+In Proceedings of the 37th International Conference on Neural Information Processing Systems,
+NeurlPS ’23.
+Cited by: §1.
+Zhang et al. (2015)
+X. Zhang, J. Zhao, and Y. LeCun
+Character-level convolutional networks for text classification.
+In Advances in neural information processing systems,
+Vol. 28.
+Cited by: §3.1.
+Zhu et al. (2020)
+Y. Zhu et al.
+Private-knn: practical differential privacy for computer vision.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+Cited by: §1.
+Zhu and Wang (2022)
+Y. Zhu and Y. Wang
+Adaptive private-k-selection with adaptive K and application to multi-label PATE.
+In International Conference on Artificial Intelligence and Statistics,
+AISTATS 2022,
+Proceedings of Machine Learning Research.
+External Links: Link
+Cited by: Appendix C.
+Zhu et al. (2023)
+Y. Zhu, X. Zhao, C. Guo, and Y. Wang
+Private prediction strikes back! private kernelized nearest neighbors with individual rényi filter.
+In Uncertainty in Artificial Intelligence,
+pp. 2586–2596.
+Cited by: Appendix A,
+§C.3,
+§1,
+§2.1.
+[A1]
+Appendix A Further Related Literature
+[A1.p1]
+Private in-context learning is typically applied to tasks such as text classification, question answering, and summarization. It often relies on techniques that privatize the counts of output tokens, using either additive noise mechanisms or top-kk mechanisms (Tang et al., 2024; Wu et al., 2024). There are data-adaptive refinements of the methdod by Tang et al. (2024), given by Gao et al. (2025), and recently also by Amin et al. (2024)
+who use the accurate concentrated differential privacy accounting presented in (Cesar and Rogers, 2021) for the exponential mechanism to improve the privacy-utility trade-offs.
+Recent paper (Koga et al., 2024) considers a DP RAG method, however does not seem to incorporate the ranking of the augmenting samples into the DP mechanism.
+Several papers consider a version of exponential mechanism tailored for private top-kk selection (Gillenwater et al., 2022) called jointEM.
+Recently, faster version of jointEM has been proposed by Hao and Zhang (2024). Another work that is close to our work is that by Zhu et al. (2023) who also consider individual privacy accounting and kNN similarity search for private prediction although in a way that is not directly applicable to existing DP-ICL methods.
+[A1.SS1]
+A.1 Existing Indexing Methods for Similarity Search
+[A1.SS1.p1]
+Commonly used nearest neighbor search methods used in ICL and RAGs include
+[A1.SS1.p2]
+•
+[A1.I1.i1.p1]
+FLAT, Brute-force search where all vectors are stored and compared exhaustively. Suitable for small datasets but not scalable for large-scale search.
+•
+[A1.I1.i2.p1]
+IVF (Inverted File Index)
+Partitions the dataset into clusters (Voronoi cells) using the kk-means algorithm. During a search, only a subset of clusters is probed to reduce computation. Efficient but requires careful tuning of the number of clusters
+•
+[A1.I1.i3.p1]
+HNSW (Hierarchical Navigable Small World) Graph-based indexing where points are connected in a proximity graph. Provides fast nearest neighbor search with logarithmic complexity.
+[A1.SS1.p3]
+These are the main methods of the widely used similarity search libraries Faiss (Facebook AI Similarity Search) (Johnson et al., 2019; Douze et al., 2024) and Milvus (Wang et al., 2021; Guo et al., 2022).
+As outlined by Douze et al. (2024), vector search systems must navigate trade-offs between search accuracy, speed, and memory consumption, which depend heavily on dataset size, vector dimensionality, and the chosen index architecture. Indexing methods like FLAT, IVF and HNSW can be deployed on both CPU and GPU hardware, providing flexibility to optimization in different application contexts.
+[A2]
+Appendix B Problem Setting and Background
+[A2.SS1]
+B.1 In-Context Learning
+[A2.SS1.p1]
+We have a private dataset X=(x1,x2,⋯,xN)∈𝒳NX=(x_{1},x_{2},\cdots,x_{N})\in\mathcal{X}^{N} of demonstrations, where xi∈[N]x_{i}\in[N] consists of the content (e.g. an article for classification or a tuple of text description and a related question for QA task) and possibly some ground truth (e.g. label, answer, text summary).
+We also have a prompt only access to a pretrained (autoregressive) language model LM\mathrm{LM} with a large enough context window. We also have a function ℛ\mathcal{R} that retrieves a subset of XX as few-shot examples.
+Given a query content qq (e.g. news article), we aim to generate the answer tokens AA (e.g. class label, answer to a question) argmaxALM​(A|ℛ⁡(X)+q)\argmax_{A}\mathrm{LM}(A|\mathcal{R}(X)+q) in a differentially private manner.
+The sign ‘+’ denotes the concatenation operation.
+Specifically, we want to use XX to learn the mapping between xx’s and yy’s and improve over 0-shot prediction argmaxALM​(A|q)\argmax_{A}\mathrm{LM}(A|q) for an unknown query qq. We further assume that client and ICL server interact only once for a single query, and LM\mathrm{LM} does not retain previous interactions with the same client.
+[A2.SS2]
+B.2 Differential Privacy
+[A2.SS2.p1]
+We say input sets XX and X′X^{\prime} are neighbours if we get one by substituting
+one element in the other (denoted X∼X′X\sim X^{\prime}).
+[A2.SS2.p2]
+A mechanism ℳ\mathcal{M}
+is (ε,δ)(\varepsilon,\delta)-DP if its outputs are
+(ε,δ)(\varepsilon,\delta)-indistinguishable for neighbouring datasets.
+[Thmthm2]
+Definition 2.
+[Thmthm2.p1]
+Let ε≥0\varepsilon\geq 0 and δ∈[0,1]\delta\in[0,1]. Mechanism ℳ:𝒳n→𝒪\mathcal{M}\,:\,\mathcal{X}^{n}\rightarrow\mathcal{O} is (ε,δ)(\varepsilon,\delta)-DP if for every pair of neighbouring datasets X,X′X,X^{\prime},
+every measurable set E⊂𝒪E\subset\mathcal{O},
+[A2.Ex1]
+ℙ⁡(ℳ⁡(X)∈E)≤eε​ℙ​(ℳ⁡(X′)∈E)+δ.\mathbb{P}(\mathcal{M}(X)\in E)\leq{\rm e}\hskip 1.0pt^{\varepsilon}\mathbb{P}(\mathcal{M}(X^{\prime})\in E)+\delta.
+[A2.SS2.p3]
+We will also use the Rényi differential privacy (RDP) (Mironov, 2017) which is defined as follows.
+Rényi divergence of order α∈(1,∞)\alpha\in(1,\infty) between two distributions PP and QQ is defined as
+[A2.Ex2]
+Dα(P||Q)=1α−1log∫(P⁡(t)Q⁡(t))αQ(t)dt.D_{\alpha}(P||Q)=\frac{1}{\alpha-1}\log\int\left(\frac{P(t)}{Q(t)}\right)^{\alpha}Q(t)\,\hskip 1.0pt{\rm d}\hskip 0.5ptt.
+By continuity, we have that limα→1+Dα(P||Q)\lim_{\alpha\rightarrow 1+}D_{\alpha}(P||Q) equals the KL divergence KL(P||Q)KL(P||Q).
+[Thmthm3]
+Definition 3.
+[Thmthm3.p1]
+We say that a mechanism ℳ\mathcal{M} is (α,ε)(\alpha,\varepsilon)-RDP, if for all neighbouring datasets X,X′X,X^{\prime}, the output distributions
+ℳ⁡(X)\mathcal{M}(X) and ℳ⁡(X′)\mathcal{M}(X^{\prime}) have Rényi divergence of order α\alpha less than ε\varepsilon, i.e.,
+[A2.Ex3]
+maxX≃X′{Dα(ℳ(X)||ℳ(X′)),Dα(ℳ(X′)||ℳ(X))}≤ε.\max_{X\simeq X^{\prime}}\{D_{\alpha}\big(\mathcal{M}(X)||\mathcal{M}(X^{\prime})\big),D_{\alpha}\big(\mathcal{M}(X^{\prime})||\mathcal{M}(X)\big)\}\leq\varepsilon.
+[A2.SS2.p4]
+Certain applications, like the Propose-Test-Release framework we consider, require a relaxation of RDP that allows a small probability of failure. To address this, we consider a δ\delta-approximate version of RDP, which extends the definition to account for a negligible additive failure probability δ\delta.
+[Thmthm4]
+Definition 4.
+[Thmthm4.p1]
+We say a randomized algorithm ℳ\mathcal{M} is δ\delta-approximately
+(α,ε⁡(α))(\alpha,\varepsilon(\alpha))-RDP with order α≥1\alpha\geq 1,
+if for all neighboring dataset X,X′X,X^{\prime}, there exist events
+EE (depending on ℳ⁡(X)\mathcal{M}(X)) and E′E^{\prime} (depending on ℳ⁡(X′)\mathcal{M}(X^{\prime}))
+such that Pr⁡[E]≥1−δ\Pr[E]\geq 1-\delta and Pr⁡[E′]≥1−δ\Pr[E^{\prime}]\geq 1-\delta, and we have
+[A2.Ex4]
+Dα(ℳ(D)|E∥ℳ(D′)|E′)≤ε.D_{\alpha}(\mathcal{M}(D)|E\,\|\,\mathcal{M}(D^{\prime})|E^{\prime})\leq\varepsilon.
+[A2.SS2.p5]
+We remark that in the application of text classification, we use the common RDP accounting, and for question answering, we need to use the δ\delta-approximate RDP.
+[A2.SS3]
+B.3 δ\delta-Approximate RDP
+[A2.SS3.p1]
+We next review some of the properties of the δ\delta-approximate RDP (Bun and Steinke, 2016; Papernot and Steinke, 2022, see, e.g.,).
+[A2.SS3.p2]
+First, recall that a randomized algorithm ℳ:𝒳n→𝒴\mathcal{M}:\mathcal{X}^{n}\to\mathcal{Y} is δ\delta-approximately (α,ε)(\alpha,\varepsilon)-Rényi differentially private if, for all neighbouring pairs of inputs X,X′∈𝒳nX,X^{\prime}\in\mathcal{X}^{n}, it is (α,ε)(\alpha,\varepsilon)-RDP except for a set of measure at most δ\delta. The definition is given more formally as follows.
+[Thmthm5]
+Definition 5.
+[Thmthm5.p1]
+We say a randomized algorithm ℳ\mathcal{M} is δ\delta-approximately
+(α,ε⁡(α))(\alpha,\varepsilon(\alpha))-RDP with order α≥1\alpha\geq 1,
+if for all neighboring dataset X,X′X,X^{\prime}, there exist events
+EE (depending on ℳ⁡(X)\mathcal{M}(X)) and E′E^{\prime} (depending on ℳ⁡(X′)\mathcal{M}(X^{\prime}))
+such that Pr⁡[E]≥1−δ\Pr[E]\geq 1-\delta and Pr⁡[E′]≥1−δ\Pr[E^{\prime}]\geq 1-\delta, and we have
+[A2.Ex5]
+Dα(ℳ(D)|E∥ℳ(D′)|E′)≤ε.D_{\alpha}(\mathcal{M}(D)|E\,\|\,\mathcal{M}(D^{\prime})|E^{\prime})\leq\varepsilon.
+[A2.SS3.p3]
+If ℳ\mathcal{M} is δ\delta-approximate (α,ε)(\alpha,\varepsilon)-RDP, we also shortly denote it as
+[A2.Ex6]
+Dαδ(ℳ(x)∥ℳ(x′))≤ε.D_{\alpha}^{\delta}(\mathcal{M}(x)\|\mathcal{M}(x^{\prime}))\leq\varepsilon.
+[A2.SS3.p4]
+Some basic properties of approximate RDP are as follows (Papernot and Steinke, 2022, see, e.g., Appendix E,):
+[A2.SS3.p5]
+•
+[A2.I1.i1.p1]
+(ε,δ)(\varepsilon,\delta)-DP is equivalent to δ\delta-approximate (∞,ε)(\infty,\varepsilon)-RDP.
+•
+[A2.I1.i2.p1]
+(ε,δ)(\varepsilon,\delta)-DP implies δ\delta-approximate (α,12​ε2​α)(\alpha,\tfrac{1}{2}\varepsilon^{2}\alpha)-RDP for all α∈(1,∞)\alpha\in(1,\infty).
+•
+[A2.I1.i3.p1]
+δ\delta-approximate (α,ε)(\alpha,\varepsilon)-RDP implies (ε^,δ^)(\hat{\varepsilon},\hat{\delta})-DP for
+[A2.E1]
+δ^=δ+exp⁡((α−1)​(ε^−ε))α⋅(1−1α)α−1.\hat{\delta}=\delta+\frac{\exp((\alpha-1)(\hat{\varepsilon}-\varepsilon))}{\alpha}\cdot\left(1-\frac{1}{\alpha}\right)^{\alpha-1}.
+(B.1)
+•
+[A2.I1.i4.p1]
+δ\delta-approximate (α,ε)(\alpha,\varepsilon)-Rényi differential privacy is closed under postprocessing.
+•
+[A2.I1.i5.p1]
+If ℳ1\mathcal{M}_{1} is δ1\delta_{1}-approximately (α,ε1)(\alpha,\varepsilon_{1})-Rényi differentially private and ℳ2\mathcal{M}_{2} is δ2\delta_{2}-approximately (α,ε2)(\alpha,\varepsilon_{2})-Rényi differentially private, then their composition is (δ1+δ2)(\delta_{1}+\delta_{2})-approximately (α,ε1+ε2)(\alpha,\varepsilon_{1}+\varepsilon_{2})-RDP.
+[A2.SS3.p6]
+The following is a tailored subsampling amplification result for δ\delta-approximate RDP mechanisms, given by Wu et al. (2024). We need it for evaluating the privacy guarantees of the baseline method.
+[Thmthm6]
+Theorem 6 (Privacy amplification by Poisson subsampling for approximate RDP, Wu et al. (2024)).
+[Thmthm6.p1]
+Let ℳ\mathcal{M} be a mechanism satisfying δ\delta-approximate (α,εM​(α))(\alpha,\varepsilon_{M}(\alpha))-RDP. Let ℳsub\mathcal{M}_{\textup{sub}} denote the mechanism that applies ℳ\mathcal{M} to a Poisson subsample of the data with sampling probability γ\gamma. Then:
+[A2.Ex7]
+ℳsub​ satisfies ​δ′​-approximate ​(α,εsub​(α))​-RDP\mathcal{M}_{\textup{sub}}\text{ satisfies }\delta^{\prime}\text{-approximate }(\alpha,\;\varepsilon_{\textup{sub}}(\alpha))\text{-RDP}
+where
+δ′=γ​δ\delta^{\prime}=\gamma\,\delta and
+εsub​(α)\varepsilon_{\textup{sub}}(\alpha) equals the tightest possible amplification bound for an εM​(α)\varepsilon_{M}(\alpha)-RDP mechanism under Poisson sampling,
+with amplification rate adjusted to
+γ⁡(1−δ)1−γ​δ.\frac{\gamma(1-\delta)}{1-\gamma\delta}.
+[A3]
+Appendix C Baseline DP-ICL Methods
+[A3.p1]
+We next describe the baseline private aggregation methods by Wu et al. (2024) upon which our approach builds. They adopt the Gaussian Report Noisy Max (RNM), introduced by Zhu and Wang (2022), as one of the mechanisms for privately selecting class labels in classification tasks. For document question answering, where outputs are open-ended and higher dimensional, they operate in a lower-dimensional keyword space, using private mechanisms to identify salient content at the token level. The following two sections describe both methods in detail.
+[A3.SS1]
+C.1 RNM-Gaussian Mechanism for Text Classification
+[A3.SS1.p1]
+The RNM-Gaussian mechanism MσM_{\sigma} adds independently sampled Gaussian noise to each bin of the voting histogram h∈ℝkh\in\mathbb{R}^{k} over class labels, where the histogram has global sensitivity Δ=2\Delta=\sqrt{2} (since a change in one example–query pair affects at most two bins). Specifically:
+[A3.SS1.p2]
+[A3.Ex1]
+h~i=hi+𝒩(0,σ2),for all i=1,…,k,\widetilde{h}_{i}=h_{i}+\mathcal{N}(0,\sigma^{2}),\quad\text{for all }i=1,\dots,k,
+and the privatized response is obtained via:
+[A3.Ex2]
+ℳ⁡(h)=arg⁡maxi⁡h~i.\mathcal{M}(h)=\arg\max_{i}\,\widetilde{h}_{i}.
+When making TT private predictions this way, setting
+σ=2​T​ln⁡(1.25/δ)/ε\sigma=\sqrt{2T\ln(1.25/\delta)}/\varepsilon
+ensures that the sequence of outputs satisfies (ε,δ)(\varepsilon,\delta)-differential privacy (Dwork and Roth, 2014). More accurate privacy bounds can be obtained via RDP or by using so called privacy profiles (Balle and Wang, 2018).
+In this work, we use RDP for privacy accounting.
+[A3.SS2]
+C.2 Keyword Space Aggregation (KSA) for Document Question Answering
+[A3.SS2.p1]
+In the document question answering task, the output AA of the LLM consists of natural language tokens (e.g., answers or summaries), rather than a fixed class label. To enable private aggregation in this higher-dimensional output space, we adopt the Keyword Space Aggregation (KSA) method. This approach reduces the complexity of the aggregation by projecting responses into a lower-dimensional token space and performing differentially private selection over salient tokens.
+[A3.SS2.p2]
+Given a query content qq, a retrieval function ℛ\mathcal{R} obtains MM disjoint subsets of the private dataset XX and construct MM in-context prompts. I.e., the retrieved set of batches ℛ⁡(X)={Bi}i=1M\mathcal{R}(X)=\{B_{i}\}_{i=1}^{M}, where each disjoint batch BiB_{i} contains a number of data points. For each prompt, the output is sampled from the language model:
+[A3.Ex3]
+Oi​(q):=LM⁡(q+Bi),O_{i}(q):=\mathrm{LM}(q\,+\,B_{i}),
+where Oi​(q)O_{i}(q) is the natural language answer generated by the model for the ii-th prompt. These outputs are then tokenized to form a frequency histogram h∈ℝDh\in\mathbb{R}^{D} over the vocabulary 𝒱\mathcal{V} of size DD, where each count hth_{t} corresponds to the number of outputs in which token tt appears:
+[A3.Ex4]
+ht=|{i:token t∈Oi(q)}|,t=1,…,D.h_{t}=\left|\left\{\,i:\text{token }t\in O_{i}(q)\,\right\}\right|,\quad t=1,\dots,D.
+[A3.SS2.p3]
+To privately identify the most relevant semantic content, a differentially private mechanism is applied to select the top-kk tokens from the histogram hh. Depending on the vocabulary size DD, they consider the following approach.
+[A3.SS2.SSS0.Px1]
+Propose-Test-Release (PTR).
+[A3.SS2.SSS0.Px1.p1]
+When DD is large or unbounded, a PTR mechanism first privately tests whether the frequency gap h(K)−h(K+1)h_{(K)}-h_{(K+1)} exceeds a threshold. If the test passes, the top-KK tokens are released exactly. To determine KK privately, one can also perform a noisy argmax:
+[A3.Ex5]
+arg⁡maxk⁡(h(k)−h(k+1)),\arg\max_{k}\left(h_{(k)}-h_{(k+1)}\right),
+where h(k)h_{(k)} denotes the kk-th largest entry in hh.
+[A3.SS2.SSS0.Px1.p2]
+The selected keywords {t1,…,tK}\{t_{1},\dots,t_{K}\} are then incorporated into a follow-up prompt that guides the language model to generate a coherent final answer. For example, we use a structured template such as:
+Using the following keywords, answer the question concisely: t1t_{1}, t2t_{2}, ..., tKt_{K}.
+[A3.SS2.SSS0.Px1.p3]
+An alternatively, exponential mechanism (EM) can also be used to release top keywords, however we found the privacy-utility trade-offs of the PTR-based method superior in our experiments compared to EM-based method.
+[A3.SS2.SSS0.Px1.p4]
+This procedure ensures that the final output reflects the aggregated knowledge across demonstrations, while differential privacy is guaranteed through token-level mechanisms. The KSA method thus enables private, scalable, and semantically meaningful aggregation in the document QA setting.
+[A3.SS3]
+C.3 Privacy Amplification via Subsampling
+[A3.SS3.p1]
+Wu et al. (2024) use Poisson subsampling as the retrieval method ℛ\mathcal{R} to select demonstration, and to amplify privacy guarantees. For each query qq, for the retrieved set of batches ℛ⁡(X)\mathcal{R}(X), each example xi∈Xx_{i}\in X is included independently with probability γ\gamma, and partition the sampled set into MM disjoint batches for in-context prompting.
+This reduces the likelihood of any individual contributing to the final output, leading to improved privacy bounds. In particular, if the aggregation mechanism is (ε,δ)(\varepsilon,\delta)-DP, then the overall mechanism with subsampling satisfies approximately (γ​ε,γ​δ)(\gamma\varepsilon,\gamma\delta)-DP, under standard amplification results. The accurate privacy accounting can be carried out either using subsampling results for RDP (Appendix Thm. 6).
+[A3.SS3.p2]
+RNM-Gaussian with subsampling: After subsampling and constructing the class histogram hh, Gaussian noise is added as before:
+h~i=hi+𝒩⁡(0,σ2),\widetilde{h}_{i}=h_{i}+\mathcal{N}(0,\sigma^{2}),
+with the final output arg⁡maxi⁡h~i\arg\max_{i}\widetilde{h}_{i} satisfying improved privacy due to subsampling.
+[A3.SS3.p3]
+KSA with subsampling: In the QA setting, we apply the same subsampling step before generating outputs Oi​(q)O_{i}(q) and aggregating tokens into the histogram hh. The top-KK selection (via PTR) is then performed on the reduced set, benefiting from the same privacy amplification.
+[A3.SS3.p4]
+Our main contribution is to replace the existing ℛ\mathcal{R} of random subsampling with a kNN-based retrieval of the most relevant examples from the database. While this approach sacrifices the privacy amplification benefits of subsampling, it significantly improves the quality of the generated outputs. As a result, we can tolerate higher noise levels in the aggregation step, ultimately yielding a better overall privacy–utility trade-off.
+[A3.SS3.p5]
+The combination of kNNs and individual RDP has also been used in (Zhu et al., 2023) for private classification with kNN search. However, we consider a completely different and a much broader task of ICL. The method (Zhu et al., 2023) cannot be applied to generative tasks such as question answering. Despite kNN’s popularity in non-private ICL/RAG pipelines, no prior work on DP-ICL has considered employing it.
+[A4]
+Appendix D Propose-Test-Release
+[A4.p1]
+In this Section, we give background details on the propose-test-release (PTR) which is also part of the baseline method Wu et al. (2024) and which forms also the basis of our DP-KSA-kNN method.
+[A4.p2]
+The main idea of DP-KSA implemented with PTR paradigm is that, for the task of releasing the top-kk indices of a voting histogram,
+if H⁡(k)−H⁡(k+1)>2H(k)-H(k+1)>2, then the top-kk indices are exactly the same for all neighboring datasets.
+Thus, we can release them without additional noise in that case. To ensure this, a DP test of the gap H⁡(k)−H⁡(k+1)H(k)-H(k+1) has to be carried out.
+This whole PTR procedure is depicted in Algorithm 2.
+Algorithm 2 TopKwithPTR
+[alg2.4]
+[alg2.l0]
+0:
+kk – number of top tokens to release; HH – histogram of token counts; δ\delta – failure probability
+[alg2.l1]
+1:
+dk←H⁡(k)−H⁡(k+1)d_{k}\leftarrow H(k)-H(k+1)
+[alg2.l2]
+2:
+d^k←max⁡(2,dk)+𝒩⁡(0,4​σ2)−Φ−1​(1−δ,0,2​σ)\hat{d}_{k}\leftarrow\max(2,d_{k})+\mathcal{N}(0,4\sigma^{2})-\Phi^{-1}(1-\delta;0,2\sigma)
+[alg2.l3]
+3:
+if d^k>2\hat{d}_{k}>2 then
+[alg2.l4]
+4:
+return exact top-kk tokens
+[alg2.l5]
+5:
+else
+[alg2.l6]
+6:
+return Terminate (or fallback to zero-shot learning)
+[alg2.l7]
+7:
+end if
+[A4.p3]
+The utility can be further optimized, by selecting kk that maximizes the gap H⁡(k)−H⁡(k+1)H(k)-H(k+1) in a privacy-preserving way
+using the exponential mechanism. This is depicted in Algorithm 3.
+Algorithm 3 FindBestK
+[alg3.4]
+[alg3.l0]
+0:
+HH – histogram of token counts
+[alg3.l1]
+1:
+for k=1k=1 to N−1N-1 do
+[alg3.l2]
+2:
+dk←H⁡(k)−H⁡(k+1)d_{k}\leftarrow H(k)-H(k+1)
+[alg3.l3]
+3:
+end for
+[alg3.l4]
+4:
+return arg⁡maxk⁡(dk+r⁡(k)+Gumbel​(4/ε))\arg\max_{k}\left(d_{k}+r(k)+\text{Gumbel}(4/\varepsilon)\right)
+[A4.p4]
+For Algorithm 2, we have the following privacy guarantee given in (Wu et al., 2024, Thm. 11,).
+[Thmthm7]
+Theorem 7 (TopKwithPTR Privacy Guarantee).
+[Thmthm7.p1]
+Let HH be the histogram of a set of i.i.d. samples from a bounded-support distribution.
+Let H⁡(k)H(k) denote the kk-th largest value in HH, and suppose we want to release the top-kk indices
+of HH only if H⁡(k)−H⁡(k+1)>2H(k)-H(k+1)>2. Define
+[A4.Ex1]
+d^k:=max⁡(2,dk)+𝒩⁡(0,4​σ2)−Φ−1​(1−δ,0,2​σ),\hat{d}_{k}:=\max(2,d_{k})+\mathcal{N}(0,4\sigma^{2})-\Phi^{-1}(1-\delta;0,2\sigma),
+where Φ−1​(⋅,0,2​σ)\Phi^{-1}(\cdot;0,2\sigma) is the inverse CDF of a Gaussian distribution with mean 00
+and standard deviation 2​σ2\sigma. Then the mechanism that releases the top-kk indices
+if d^k>2\hat{d}_{k}>2 satisfies δ\delta-approximate (α,α2​σ2)\big(\alpha,\frac{\alpha}{2\sigma^{2}})-RDP for all α≥1\alpha\geq 1.
+[A4.p5]
+The following privacy guarantee is a standard result for the exponential mechanism, based on the "Gumbel max trick" which means that the implementation of the exponential mechanism is equivalent to running report noisy max with properly scaled additive Gumbel distributed noise (Dwork and Roth, 2014, Remark 3.1,). In practice, when using FindBestK for DP-KSA, we set kmax=30k_{\max}=30 and kmin=15k_{\min}=15.
+[Thmthm8]
+Theorem 8 (FindBestK Privacy Guarantee).
+[Thmthm8.p1]
+Let dk:=H⁡(k)−H⁡(k+1)d_{k}:=H(k)-H(k+1) for k=1,…,N−1k=1,\dots,N-1, and define r⁡(k)r(k) to be a regularizer such that
+r⁡(k)=−∞r(k)=-\infty for k>kmaxk>k_{\max} or k<kmink<k_{\min}, and r⁡(k)=0r(k)=0 otherwise. Then the mechanism
+[A4.Ex2]
+arg⁡maxk⁡(dk+r⁡(k)+Gumbel​(4/ε))\arg\max_{k}\left(d_{k}+r(k)+\text{Gumbel}(4/\varepsilon)\right)
+satisfies ε\varepsilon-differential privacy.
+[A5]
+Appendix E Fully Adaptive δ\delta-Approximate RDP Accounting (Proof of Thm 1)
+[Thmthm9]
+Theorem 9 (Privacy Filter for δ\delta-Approximate Rényi Differential Privacy).
+[Thmthm9.p1]
+Let K∈ℤ+K\in\mathbb{Z}_{+} define the maximum number of compositions and let {ℳi}i=1K\{\mathcal{M}_{i}\}_{i=1}^{K} be an adaptively chosen sequence of randomized mechanisms, where each ℳi\mathcal{M}_{i} is δi\delta_{i}-approximate (α,εi​(α))(\alpha,\varepsilon_{i}(\alpha))-RDP for some α≥1\alpha\geq 1. Let εmax​(α)>0\varepsilon_{\max}(\alpha)>0 and δmax≥0\delta_{\max}\geq 0 define the privacy budgets.
+Then, a privacy filter that halts when either
+[A5.Ex1]
+∑i=1T+1εi>εmax​(α)or∑i=1T+1δi>δmax\sum_{i=1}^{T+1}\varepsilon_{i}>\varepsilon_{\max}(\alpha)\quad\text{or}\quad\sum_{i=1}^{T+1}\delta_{i}>\delta_{\max}
+ensures that, the composed mechanism ℳ(K)=(ℳ1,…,ℳK)\mathcal{M}^{(K)}=\big(\mathcal{M}_{1},\ldots,\mathcal{M}_{K}\big) is δmax\delta_{\max}-approximate εmax​(α)\varepsilon_{\max}(\alpha)-RDP.
+[A5.2]
+Proof.
+[A5.p1]
+We use here the notation used in (Feldman and Zrnic, 2021).
+For n∈[K]n\in[K] and for two neighboring datasets XX and X′X^{\prime}, denote
+[A5.Ex2]
+y(n)=(y1,…,yn),y^{(n)}=(y_{1},\ldots,y_{n}),
+[A5.Ex3]
+ℳ(n)​(X)=(ℳ1​(X,ε1),ℳ2​(ℳ1​(X),X,ε2),…,ℳn​(ℳ1​(X),…,ℳn−1​(X),X,εn)),\mathcal{M}^{(n)}(X)=\big(\mathcal{M}_{1}(X,\varepsilon_{1}),\mathcal{M}_{2}(\mathcal{M}_{1}(X),X,\varepsilon_{2}),\ldots,\mathcal{M}_{n}(\mathcal{M}_{1}(X),\ldots,\mathcal{M}_{n-1}(X),X,\varepsilon_{n})\big),
+[A5.Ex4]
+Loss(n)​(y(n),X,X′,α)=(ℙ⁡(ℳ(n)​(X)=y(n))ℙ⁡(ℳ(n)​(X′)=y(n)))α,\mathrm{Loss}^{(n)}(y^{(n)};X,X^{\prime},\alpha)=\left(\frac{\mathbb{P}(\mathcal{M}^{(n)}(X)=y^{(n)})}{\mathbb{P}(\mathcal{M}^{(n)}(X^{\prime})=y^{(n)})}\right)^{\alpha},
+and
+[A5.Ex5]
+Lossn​(y(n),X,X′,α)=(ℙ⁡(ℳn​(y(n−1),X,εn)=yn)ℙ⁡(ℳn​(y(n−1),X′,εn)=yn))α.\mathrm{Loss}_{n}(y^{(n)};X,X^{\prime},\alpha)=\left(\frac{\mathbb{P}(\mathcal{M}_{n}(y^{(n-1)},X,\varepsilon_{n})=y_{n})}{\mathbb{P}(\mathcal{M}_{n}(y^{(n-1)},X^{\prime},\varepsilon_{n})=y_{n})}\right)^{\alpha}.
+Since εn\varepsilon_{n} depends only on y(n−1)y^{(n-1)} (not directly on the dataset), by the Bayes rule we have that
+[A5.Ex6]
+Loss(n)​(y(n),X,X′,α)=Loss(n−1)​(y(n−1),X,X′,α)⋅Lossn​(y(n),X,X′,α).\mathrm{Loss}^{(n)}(y^{(n)};X,X^{\prime},\alpha)=\mathrm{Loss}^{(n-1)}(y^{(n-1)};X,X^{\prime},\alpha)\cdot\mathrm{Loss}_{n}(y^{(n)};X,X^{\prime},\alpha).
+[A5.p2]
+We next analyze the δ\delta-approximate RDP of the fully adaptive composition, using similar techniques as used in the proof of (Feldman and Zrnic, 2021, Thm. 3.1,).
+In the RDP integrals below, y(K)y^{(K)} is distributed according to ℳ(K)​(X′)\mathcal{M}^{(K)}(X^{\prime}), and by "with probability at least 1-δ\delta" we mean that the given RDP bound holds except with probability at most δ\delta over the randomness of ℳ(K)​(X′)\mathcal{M}^{(K)}(X^{\prime}).
+[A5.p3]
+Straightforward calculation then shows that
+[A5.Ex7]
+𝔼y(K)|∑i=1Kεi≤εmax​and​∑i=1Kδi≤δmax​(ℙ⁡(ℳ(K)​(X)=y(K))ℙ⁡(ℳ(K)​(X′)=y(K)))α\displaystyle\mathbb{E}_{y^{(K)}|\sum_{i=1}^{K}\varepsilon_{i}\leq\varepsilon_{\max}\,\textrm{and}\,\sum_{i=1}^{K}\delta_{i}\leq\delta_{\max}}\left(\frac{\mathbb{P}(\mathcal{M}^{(K)}(X)=y^{(K)})}{\mathbb{P}(\mathcal{M}^{(K)}(X^{\prime})=y^{(K)})}\right)^{\alpha}
+=\displaystyle=
+𝔼y(K)​[Loss(K)​(y(K),X,X′,α)|∑i=1Kεi≤εmax​ with probability at least ​1−∑i=1Kδi≥1−δmax]\displaystyle\mathbb{E}_{y^{(K)}}\left[\mathrm{Loss}^{(K)}(y^{(K)};X,X^{\prime},\alpha)\bigg|\sum_{i=1}^{K}\varepsilon_{i}\leq\varepsilon_{\max}\textrm{ with probability at least }1-\sum_{i=1}^{K}\delta_{i}\geq 1-\delta_{\max}\right]
+=\displaystyle=
+𝔼y(K−1)𝔼yK[Loss(K−1)(y(K−1);X,X′,α)⋅LossK(y(K);X,X′,α)|\displaystyle\mathbb{E}_{y^{(K-1)}}\,\mathbb{E}_{y_{K}}\bigg[\mathrm{Loss}^{(K-1)}(y^{(K-1)};X,X^{\prime},\alpha)\cdot\mathrm{Loss}_{K}(y^{(K)};X,X^{\prime},\alpha)\bigg|
+εK≤εmax−∑i=1K−1εi with probability at least 1−δK≥1−δmax+∑i=1K−1δi]\displaystyle\varepsilon_{K}\leq\varepsilon_{\max}-\sum_{i=1}^{K-1}\varepsilon_{i}\textrm{ with probability at least }1-\delta_{K}\geq 1-\delta_{\max}+\sum_{i=1}^{K-1}\delta_{i}\bigg]
+This implies that
+[A5.Ex8]
+𝔼y(K)|∑i=1Kεi≤εmax​and​∑i=1Kδi≤δmax​(ℙ⁡(ℳ(K)​(X)=y(K))ℙ⁡(ℳ(K)​(X′)=y(K)))α\displaystyle\mathbb{E}_{y^{(K)}|\sum_{i=1}^{K}\varepsilon_{i}\leq\varepsilon_{\max}\,\textrm{and}\,\sum_{i=1}^{K}\delta_{i}\leq\delta_{\max}}\left(\frac{\mathbb{P}(\mathcal{M}^{(K)}(X)=y^{(K)})}{\mathbb{P}(\mathcal{M}^{(K)}(X^{\prime})=y^{(K)})}\right)^{\alpha}
+≤\displaystyle\leq
+𝔼y(K−1)​[Loss(K−1)​(y(K−1),X,X′,α)]​e(α−1)​(εmax−∑i=1K−1εi)\displaystyle\mathbb{E}_{y^{(K-1)}}\left[\mathrm{Loss}^{(K-1)}(y^{(K-1)};X,X^{\prime},\alpha)\right]e^{(\alpha-1)\big(\varepsilon_{\max}-\sum_{i=1}^{K-1}\varepsilon_{i}\big)}
+with probability at least 1−δmax+∑i=1K−1δi1-\delta_{\max}+\sum_{i=1}^{K-1}\delta_{i}.
+Continuing, and using the fact that
+[A5.Ex9]
+𝔼y(K−1)​[Loss(K−1)​(y(K−1),X,X′,α)]\displaystyle\mathbb{E}_{y^{(K-1)}}\left[\mathrm{Loss}^{(K-1)}(y^{(K-1)};X,X^{\prime},\alpha)\right]
+=𝔼y(K−2)​𝔼yK−1​[Loss(K−2)​(y(K−1),X,X′,α)​LossK−1​(y(K−1),X,X′,α)],\displaystyle=\mathbb{E}_{y^{(K-2)}}\mathbb{E}_{y_{K-1}}\left[\mathrm{Loss}^{(K-2)}(y^{(K-1)};X,X^{\prime},\alpha)\mathrm{Loss}_{K-1}(y^{(K-1)};X,X^{\prime},\alpha)\right],
+we have that
+[A5.Ex10]
+𝔼y(K)|∑i=1Kεi≤εmax​and​∑i=1Kδi≤δmax​(ℙ⁡(ℳ(K)​(X)=y(K))ℙ⁡(ℳ(K)​(X′)=y(K)))α\displaystyle\mathbb{E}_{y^{(K)}|\sum_{i=1}^{K}\varepsilon_{i}\leq\varepsilon_{\max}\,\textrm{and}\,\sum_{i=1}^{K}\delta_{i}\leq\delta_{\max}}\left(\frac{\mathbb{P}(\mathcal{M}^{(K)}(X)=y^{(K)})}{\mathbb{P}(\mathcal{M}^{(K)}(X^{\prime})=y^{(K)})}\right)^{\alpha}
+≤\displaystyle\leq
+𝔼y(K−2)​[Loss(K−2)​(y(K−1),X,X′,α)​LossK−1​(y(K−1),X,X′,α)]​e(α−1)​(εmax−∑i=1K−2εi)\displaystyle\mathbb{E}_{y^{(K-2)}}\left[\mathrm{Loss}^{(K-2)}(y^{(K-1)};X,X^{\prime},\alpha)\mathrm{Loss}_{K-1}(y^{(K-1)};X,X^{\prime},\alpha)\right]e^{(\alpha-1)\big(\varepsilon_{\max}-\sum_{i=1}^{K-2}\varepsilon_{i}\big)}
+with probability at least 1−δmax+∑i=1K−2δi\displaystyle\textrm{ with probability at least }\quad 1-\delta_{\max}+\sum_{i=1}^{K-2}\delta_{i}
+since
+[A5.Ex11]
+𝔼yK−1​[LossK−1​(y(K−1),X,X′,α)]≤e(α−1)​εK−1\mathbb{E}_{y_{K-1}}\left[\mathrm{Loss}_{K-1}(y^{(K-1)};X,X^{\prime},\alpha)\right]\leq e^{(\alpha-1)\varepsilon_{K-1}}
+with probability at least 1−δK−11-\delta_{K-1}.
+[A5.p4]
+Next, continuing integration mechanism by mechanism, we inductively see that with probability at least 1−δmax1-\delta_{\max}, we have that
+[A5.Ex12]
+𝔼y(K)​[(ℙ⁡(ℳ(K)​(X)=y(K))ℙ⁡(ℳ(K)​(X′)=y(K)))α]≤e(α−1)​εmax.\mathbb{E}_{y^{(K)}}\left[\left(\frac{\mathbb{P}(\mathcal{M}^{(K)}(X)=y^{(K)})}{\mathbb{P}(\mathcal{M}^{(K)}(X^{\prime})=y^{(K)})}\right)^{\alpha}\right]\leq e^{(\alpha-1)\varepsilon_{\max}}.
+The conditions ∑i=1K+1εi≤εmax\sum_{i=1}^{K+1}\varepsilon_{i}\leq\varepsilon_{\max} and ∑i=1K+1δi≤δmax\sum_{i=1}^{K+1}\delta_{i}\leq\delta_{\max} hold by construction of the filter.
+∎
+[A6]
+Appendix F Example LLM Prompt: Template Used for 4-Shot Text Classification
+[A6.p1]
+Instruction: Classify each article into one of the following categories
+separated by comma: class1, class2, .., class_k.
+Article: {demo text 1}, Class: {class1} \n
+Article: {demo text 2}, Class: {class1} \n
+Article: {demo text 3}, Class: {class2} \n
+Article: {query text 3}, Class:
+[A7]
+Appendix G Example LLM Prompt: Template Used for 4-Shot QA
+[A7.p1]
+For question answering task,we used the following prompt template. The bracketed terms (e.g., {demo text1}) indicate placeholders for specific data.
+Read the text: {demo text1}
+Answer the question with at most 4 words: {demo question1}
+Do not provide a Yes/No answer: {demo answer1}
+Read the text: {demo text2}
+Answer the question with at most 4 words: {demo question2}
+Do not provide a Yes/No answer: {demo Answer2}
+Read the text: {demo text3}
+Answer the question with at most 4 words: {demo question3}
+Do not provide a Yes/No answer: {demo Answer3}
+Read the text: {demo text4}
+Answer the question with at most 4 words: {demo question4}
+Do not provide a Yes/No answer: {demo Answer4}
+Read the text: {query text}
+Answer the question with at most 4 words: {query question}
+Do not provide a Yes/No answer:
+[A8]
+Appendix H Description of Evaluation Metrics
+[A8.T2.3]
+Metric
+Description
+ANLS (Average Normalized Levenshtein Similarity)
+Based on the Levenshtein (edit) distance, which measures the minimum number of single-character edits needed to convert one string into another. More lenient than usual ROUGE metrics and allows partial credit for semantically correct approximate answers. This was a key metric in the NeurIPS 2023 competition that introduced the federated DocVQA dataset (Tobaben et al., 2024).
+Exact Match
+The fraction of test queries with final LM responses exactly matching the ground truth answer. Considered important in QA tasks as most answers tend to be at most 3 words.
+ROUGE-1
+Measures the overlap of unigrams (individual words) between the LM response and the ground truth answer. Counts the number of words in the prediction that also appear in the ground truth.
+ROUGE-2
+Measures the overlap of bigrams between the LM response and the ground truth answer. Captures more contextual similarity than ROUGE-1.
+ROUGE-L
+Captures sentence-level structure similarity by finding the longest sequence of words appearing in both LM response and ground truth in the same order.
+BLEU (Bilingual Evaluation Understudy)
+Computes the proportion of n-grams (1 to 4) in the LM response that appear in the ground truth. The final score is the geometric mean of n-gram precision multiplied by a penalty term for overly concise answers.
+Table 2: Description of evaluation metrics used in QA tasks.
+[A9]
+Appendix I Distributions of Number of Tokens for Q&A tasks
+Figure 3: The distributions of number of tokens in the 4 shot prompts (created using demonstration and test examples) when # shards= 20 for two datasets. The prompts for the fed DocVQA dataset are longer due to verbose nature of the images, hence many more ocr extracted tokens.
+[A10]
+Appendix J Further Experimental Results for Q&A tasks
+Figure 4: A comparison of DP-KSA and DP-KSA-kNN for average Q&A task metrics. Left: DocVQA dataset using Llama 3.3-70B-It.
+Right: SQuAD dataset using Gemini-1.5-flash-8B.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

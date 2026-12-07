@@ -1,0 +1,1096 @@
+GRAD: Graph-Retrieved Adaptive Decoding for Hallucination Mitigation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Methodology
+3.1 Constructing Token Transition Graph
+3.2 Graph-based Logit Retrieval
+3.3 Logit Integration and Decoding
+4 Experimental Results
+4.1 Experiment Setup
+4.2 Main Result
+4.3 Ablation Study
+5 Conclusion
+References
+A Appendix
+A.1 Detailed Ablation Results
+A.2 Model And Data Appendix
+A.3 WikiQA Prompt Templates
+A.4 Case Study
+[infobox]
+License: arXiv.org perpetual non-exclusive license
+[watermark-tr]
+arXiv:2511.03900v1 [cs.CL] 05 Nov 2025
+GRAD: Graph-Retrieved Adaptive Decoding for Hallucination Mitigation
+Manh Nguyen
+Affiliation: Applied Artificial Intelligence Initiative
+Sunil Gupta
+Affiliation: Deakin University
+Dai Do
+Affiliation: Geelong, Australia
+Hung Le
+Affiliation: {manh.nguyen, sunil.gupta, v.do, thai.le}@deakin.edu.au
+[abstract1] Abstract
+Hallucination mitigation remains a persistent challenge for large language models (LLMs), even as model scales grow. Existing approaches often rely on external knowledge sources, such as structured databases or knowledge graphs, accessed through prompting or retrieval. However, prompt-based grounding is fragile and domain-sensitive, while symbolic knowledge integration incurs heavy retrieval and formatting costs. Motivation from knowledge graph, we introduce Graph-Retrieved Adaptive Decoding (GRAD), a decoding-time method that grounds generation in corpus-derived evidence without retraining. GRAD constructs a sparse token transition graph by accumulating next-token logits across a small retrieved corpus in a single forward pass. During decoding, graph-retrieved logits are max-normalized and adaptively fused with model logits to favor high-evidence continuations while preserving fluency. Across three models and a range of question-answering benchmarks spanning intrinsic, extrinsic hallucination, and factuality tasks, GRAD consistently surpasses baselines, achieving up to 9.7% higher intrinsic accuracy, 8.6% lower hallucination rates, and 6.9% greater correctness compared to greedy decoding, while attaining the highest truth–informativeness product score among all methods. GRAD offers a lightweight, plug-and-play alternative to contrastive decoding and knowledge graph augmentation, demonstrating that statistical evidence from corpus-level token transitions can effectively steer generation toward more truthful and verifiable outputs.
+[S1]
+1 Introduction
+[S1.p1]
+Large language models (LLMs) demonstrate impressive reasoning and compositional abilities but remain prone to hallucinations, fluent yet factually incorrect statements [1]. This issue is particularly severe in open-domain or retrieval-augmented generation, where models must synthesise information from noisy, incomplete, or low-precision retrieved contexts [2]. As LLMs are increasingly deployed in knowledge-critical applications, mitigating hallucinations has become an urgent research goal.
+[S1.p2]
+Existing approaches can be broadly categorized into three groups. First, training-time alignment methods, such as reinforcement learning from human feedback [3] or AI feedback [4], fine-tune models toward truthful or safe responses. While effective, they are computationally costly and tied to specific datasets. Second, prompt-based or in-context learning (ICL) methods guide models toward factual reasoning via prompt engineering or self-verification [5, 6]. However, they depend on fragile instructions, are sensitive to example order and quality [7], and often overfit to particular domains. Third, decoding-time interventions adjust token generation dynamically without retraining. Contrastive or entropy-based methods, such as CAD [8], DoLa [9], and Instructive Decoding [10] modify next-token logits by suppressing untruthful or uncertain signals. Although efficient, these methods often rely on heuristic contrasts or internal activations that fail to generalize to long or noisy contexts.
+[S1.p3]
+Parallel efforts attempt to ground generation using external knowledge graphs (KGs) or verifiable databases [11, 12, 13]. While explicit and interpretable, these symbolic structures require repeated LLM–KG interactions for retrieval, schema alignment, and reasoning, leading to high computational overhead and latency. Moreover, prompt-based KG integration increases input length and sensitivity to prompt format, reducing scalability and robustness.
+[S1.p4]
+We propose Graph-Retrieved Adaptive Decoding (GRAD), a novel decoding framework that grounds generation in statistical co-occurrence evidence from a retrieved corpus. Unlike symbolic KGs, GRAD builds a token transition graph 𝒢\mathcal{G} by accumulating raw model logits over question-answer pairs in a single forward pass. Each directed edge ℰ⁡(u,v)\mathcal{E}(u,v) captures the cumulative predictive confidence that token vv follows token uu, forming a corpus-level prior over likely continuations. During decoding, GRAD retrieves the corresponding graph logits, normalizes them, and adaptively fuses them with model logits, biasing generation toward high-evidence continuations while maintaining flexibility in uncertain regions.
+[S1.p5]
+Recent studies such as Bang et al. (2025) emphasize that most hallucination research remains constrained to factuality-oriented QA benchmarks like TruthfulQA, which risk overfitting to a single dataset and conflate factuality with broader hallucination types. To address this, new benchmarks have been introduced to systematically evaluate both intrinsic (internal consistency) and extrinsic (knowledge-grounded) hallucinations. We adopt this broader evaluation perspective to examine GRAD’s ability to mitigate diverse hallucination forms. We evaluate GRAD across three challenging benchmarks: FaithEval (intrinsic consistency under noisy contexts), PreciseWikiQA (extrinsic factuality with graded difficulty), and WikiQA (truth-informativeness trade-off), using Qwen2.5 (1.5B/3B) and Llama3.2–3B. GRAD consistently outperforms greedy decoding and four strong baselines, improving intrinsic accuracy by up to 9.7%, reducing hallucination rates by up to 8.6%, and enhancing correctness by up to 6.9%. On WikiQA, GRAD further achieves the highest truth–informativeness product score, indicating better balance between truthful and informative responses. With only a small amount of corpus data, GRAD already achieves strong performance, and further analysis reveals a consistent relationship between graph size and data scale, suggesting strong scalability and adaptability to varied data distributions.
+[S1.p6]
+Our contributions are as follows:
+•
+[S1.I1.i1.p1]
+We introduce Graph-Retrieved Adaptive Decoding (GRAD), a novel decoding framework that leverages a token transition graph to steer generation toward corpus-supported, truthful continuations without retraining.
+•
+[S1.I1.i2.p1]
+We demonstrate GRAD’s effectiveness across three LLMs and diverse benchmarks covering intrinsic, extrinsic, and factuality-oriented hallucinations, achieving substantial improvements over state-of-the-art decoding methods.
+•
+[S1.I1.i3.p1]
+Through ablation studies, we show that GRAD remains effective even with limited corpus data, and we analyze the influence of graph scale and the fusion parameter α\alpha, highlighting its scalability and robustness.
+Figure 1: Overview of Graph-Retrieved Adaptive Decoding (GRAD). Example from WikiQA dataset [15]. The greedy decoding output ("The last La Nina event occurred from October 2020") is incorrect, whereas GRAD correctly predicts "July 2020". GRAD improves faithfulness by refining next-token predictions using logit signals retrieved from a precomputed Token Transition Graph (TTG). The TTG is built from a small corpus by accumulating next-token logits across overlapping contexts in a single forward pass. During decoding, retrieved logits are max-normalized and adaptively fused with model logits, promoting high-evidence continuations while preserving fluency. While the exact context for predicting the next token after "from" is not represented in the TTG, the graph still successfully guides decoding toward the space token "_" (used illustratively to denote a space) and avoids uncertain continuations where multiple candidates (e.g., "_May", "_October", "_") have comparable logit values. Additional qualitative case studies are provided in Appendix A.4.
+[S2]
+2 Related Work
+[S2.p1]
+Hallucination Mitigation. Efforts to mitigate hallucinations in LLMs span three main directions: training-time alignment, prompt-based guidance, and decoding-time interventions. Training-time alignment methods, such as reinforcement learning from human or AI feedback [3, 4], optimize model preferences toward truthful behavior but require costly supervision and are tied to specific datasets. Prompt-based and in-context learning (ICL) approaches guide factual reasoning through prompt design or self-verification [6, 16, 5]. Although lightweight and zero-shot, they depend heavily on example order, prompt sensitivity, and multiple inference passes, reducing robustness across domains. Knowledge-augmented prompting extends this idea by prepending retrieved facts from external sources such as knowledge graphs [11], yet these symbolic augmentations incur retrieval latency and prompt-length constraints.
+[S2.p2]
+Decoding-time interventions modify next-token probabilities at generation time to enhance truthfulness without retraining. DoLa [9] contrasts logits across transformer layers to amplify factual cues; CAD [8] performs context-aware contrasts between retrieval and base predictions; and Instructive Decoding [10] integrates gradients from noisy instruction signals. Self-consistency-based decoding, such as Integrative Decoding [17], samples multiple continuations and aggregates token predictions, improving factuality at the cost of high compute. More recently, CAAD [18] constructs a compact reference grounding space from a small set of annotated (context, truthful response) pairs. It retrieves semantically similar contexts at each decoding step and fuses stored logits with the model’s predictions.
+However, its reliance on embedding-level retrieval loses sequential token structure, leading to coarse alignment between the reference and current decoding context. In contrast, GRAD builds dynamic, logit-weighted token transition graphs directly from unlabeled corpus co-occurrences. It grounds generation statistically, rather than symbolically, at the token level, requiring only one forward pass, no annotation, and no multi-pass sampling, while preserving fluency and scalability.
+[S2.p3]
+Graph-Based Language Model Enhancement.
+Graphs have been widely adopted to encode linguistic or knowledge structure for language understanding. Early models such as TextGCN [19] and K-BERT [20] inject static graph signals into token embeddings or transformer layers to enhance relational reasoning. Recent works integrate LLMs with external knowledge graphs for interpretability and reasoning, such as Think-on-Graph [12] and MindMap [13], which combine symbolic KGs with prompting pipelines to elicit structured reasoning paths. While interpretable, these symbolic pipelines rely on multiple LLM-KG interactions and predefined ontologies, resulting in high computational overhead and limited adaptability. In contrast, GRAD departs from symbolic reasoning by inducing implicit, data-driven graphs from token-level co-occurrence statistics. This enables efficient, single-pass grounding that generalizes across domains without requiring external knowledge graphs or handcrafted schemas.
+[S3]
+3 Methodology
+[S3.p1]
+Our method consists of three main components: (1) constructing the token transition graph, (2) extracting graph-retrieved logits, and (3) performing truthfulness-aware logit integration. An overview of the method is illustrated in Figure 1, which shows how logits are retrieved from token transition graph and combined to steer the generation process at each decoding step. We also provide the pseudo-code in Algorithm 1.
+[S3.SS1]
+3.1 Constructing Token Transition Graph
+[S3.SS1.p1]
+We construct a directed token transition graph 𝒢=(𝒱,ℰ)\mathcal{G}=(\mathcal{V},\mathcal{E}) to capture statistical co-occurrence patterns in language, inspired by graph-based word representations [21, 22]. Here, 𝒱\mathcal{V} is the model’s token vocabulary, and each directed edge (u,v)∈ℰ(u,v)\in\mathcal{E} represents a transition from token uu to vv, with an associated weight ℰ⁡(u,v)∈ℝ≥0\mathcal{E}(u,v)\in\mathbb{R}_{\geq 0} encoding the cumulative predicted likelihood of this transition across a small text corpus 𝒟\mathcal{D}.
+[S3.SS1.p2]
+The graph 𝒢\mathcal{G} is constructed efficiently by processing 𝒟\mathcal{D} using the model’s tokenizer 𝒯\mathcal{T} and base language model ℳ\mathcal{M}. For each question-answer sequence in 𝒟\mathcal{D}, the input is tokenized into a sequence 𝐜=(c0,c1,…,cn−1)\mathbf{c}=(c_{0},c_{1},\dots,c_{n-1}), and the corresponding next-token logits 𝐙∈ℝn×|V|\mathbf{Z}\in\mathbb{R}^{n\times|V|} are computed via a forward pass through ℳ\mathcal{M}. For every consecutive token pair (ci,ci+1)(c_{i},c_{i+1}) with i∈[0,n−2]i\in[0,n-2], the weight of the edge (ci,ci+1)(c_{i},c_{i+1}) in 𝒢\mathcal{G} is updated as:
+[S3.SS1.p3]
+[S3.E1]
+ℰ⁡(ci,ci+1)←ℰ⁡(ci,ci+1)+𝐙⁡[i,ci+1].\mathcal{E}(c_{i},c_{i+1})\leftarrow\mathcal{E}(c_{i},c_{i+1})+\mathbf{Z}[i,c_{i+1}].
+(1)
+[S3.SS1.p4]
+This accumulation is performed over all sequences in 𝒟\mathcal{D}, resulting in a sparse, weighted graph 𝒢\mathcal{G} where edge weights reflect the total logit evidence supporting each transition.
+[S3.SS1.p5]
+The construction is lightweight: it requires only a single pass through the corpus and stores edges only for observed transitions, yielding a highly sparse representation. Weights are aggregated without normalization to preserve raw predictive strength and contextual diversity, i.e. frequent transitions in varied linguistic contexts accumulate higher weights, while rare but high-confidence transitions remain distinguishable. This design enables 𝒢\mathcal{G} to serve as a robust, data-driven prior over token transitions, adaptable to diverse generation tasks.
+[S3.SS2]
+3.2 Graph-based Logit Retrieval
+[S3.SS2.p1]
+At tt-th decoding step, given the current token sequence x1:t−1x_{1:t-1}, the graph-based logits 𝐥tgraph∈ℝ|𝒱|\mathbf{l}_{t}^{\text{graph}}\in\mathbb{R}^{|\mathcal{V}|} is retrieved from 𝒢\mathcal{G}. For the current last token xt−1x_{t-1}, the logit for each possible next token v∈𝒱v\in\mathcal{V} is set as the edge weight ℰ⁡(xt−1,v)\mathcal{E}(x_{t-1},v), defaulting to zero for non-existent edges, i.e.:
+[S3.SS2.p2]
+[S3.E2]
+𝐥tgraph​[v]=ℰ⁡(xt−1,v).\mathbf{l}_{t}^{\text{graph}}[v]=\mathcal{E}(x_{t-1},v).
+(2)
+[S3.SS2.p3]
+To align the scale of the graph-based logits with the model’s current next-tokens logits 𝐥tmodel\mathbf{l}_{t}^{\text{model}}, computed as ModelLogits​(x<t)\textsc{ModelLogits}(x_{<t}), we apply max-normalization:
+[S3.SS2.p4]
+[S3.E3]
+𝐥tgraph-norm=𝐥tgraph⋅max⁡𝐥tgraphmax⁡𝐥tmodel.\mathbf{l}_{t}^{\text{graph-norm}}=\mathbf{l}_{t}^{\text{graph}}\cdot\frac{\max\mathbf{l}_{t}^{\text{graph}}}{\max\mathbf{l}_{t}^{\text{model}}}.
+(3)
+[S3.SS2.p5]
+This normalization scales the graph logits to match the magnitude of the model’s logits, ensuring effective integration. Compared to softmax normalization, max-normalization preserves the relative magnitudes of transition weights, maintaining the strength of corpus-observed transitions and it avoids numerical instability associated with exponentials in sparse or extreme logit values.
+[S3.SS3]
+3.3 Logit Integration and Decoding
+[S3.SS3.p1]
+To combine the corpus-derived guidance with the base model’s generative capabilities, we integrate the graph-retrieved logits 𝐥tgraph-norm\mathbf{l}_{t}^{\text{graph-norm}} with the model’s logits 𝐥tmodel\mathbf{l}_{t}^{\text{model}}. The final logits are obtained via a weighted combination:
+[S3.SS3.p2]
+[S3.E4]
+𝐥tfinal=𝐥tmodel+α⋅𝐥tgraph-norm,\mathbf{l}_{t}^{\text{final}}=\mathbf{l}_{t}^{\text{model}}+\alpha\cdot\mathbf{l}_{t}^{\text{graph-norm}},
+(4)
+[S3.SS3.p3]
+where α>0\alpha>0 is a hyperparameter controlling the influence of the graph-based logits. A higher α\alpha emphasizes grounded transitions while a lower α\alpha prioritizes the model’s flexibility. The optimal value of α\alpha is determined empirically, as discussed in the ablation study (Section 4.3).
+[S3.SS3.p4]
+The final token xtx_{t} is selected via greedy decoding: xt=arg⁡max⁡𝐥tfinalx_{t}=\arg\max\mathbf{l}_{t}^{\text{final}}. This approach ensures that predictions are both informed by the corpus and aligned with the model’s learned distribution, effectively guiding decoding process to truthful generations.
+Algorithm 1 GRAD: Graph-Retrieval Adaptive Decoding
+Input: Corpus 𝒟\mathcal{D}; Tokenizer 𝒯\mathcal{T}; Model ℳ\mathcal{M}; Tokens x<tx_{<t}
+Output: Next token prediction xtx_{t}
+[alg1.9]
+[alg1.l1]
+1:
+// Phase 1: Build Token Transition Graph
+[alg1.l2]
+2:
+𝒢=(𝒱,ℰ)←(vocab,∅)\mathcal{G}=(\mathcal{V},\mathcal{E})\leftarrow(\text{vocab},\emptyset) ⊳\triangleright Init graph
+[alg1.l3]
+3:
+for text∈𝒟\text{text}\in\mathcal{D} do
+[alg1.l4]
+4:
+𝐜←𝒯⁡(text)\mathbf{c}\leftarrow\mathcal{T}(\text{text})
+[alg1.l5]
+5:
+𝐙←ℳ⁡(𝐜)\mathbf{Z}\leftarrow\mathcal{M}(\mathbf{c}) ⊳\triangleright Logits: |𝐜|×|𝒱||\mathbf{c}|\times|\mathcal{V}|
+[alg1.l6]
+6:
+for i=0i=0 to |𝐜|−2|\mathbf{c}|-2 do
+[alg1.l7]
+7:
+u,v←𝐜⁡[i],𝐜⁡[i+1]u,v\leftarrow\mathbf{c}[i],\mathbf{c}[i+1]
+[alg1.l8]
+8:
+ℰ⁡(u,v)←ℰ⁡(u,v)+𝐙⁡[i,v]\mathcal{E}(u,v)\leftarrow\mathcal{E}(u,v)+\mathbf{Z}[i,v] ⊳\triangleright Add edge if new
+[alg1.l9]
+9:
+end for
+[alg1.l10]
+10:
+end for
+[alg1.l11]
+11:
+[alg1.l12]
+12:
+// Phase 2: Retrieve Graph Logits
+[alg1.l13]
+13:
+𝐥tmodel←ModelLogits​(x<t)\mathbf{l}_{t}^{\text{model}}\leftarrow\textsc{ModelLogits}(x_{<t}) ⊳\triangleright Next-token logits
+[alg1.l14]
+14:
+𝐥tgraph​[v]←ℰ⁡(xt−1,v)\mathbf{l}_{t}^{\text{graph}}[v]\leftarrow\mathcal{E}(x_{t-1},v) ⊳\triangleright 0 if (xt−1,v)∉ℰ(x_{t-1},v)\notin\mathcal{E}
+[alg1.l15]
+15:
+𝐥tgraph-norm←𝐥tgraph⋅max⁡𝐥tgraphmax⁡𝐥tmodel\mathbf{l}_{t}^{\text{graph-norm}}\leftarrow\mathbf{l}_{t}^{\text{graph}}\cdot\frac{\max\mathbf{l}_{t}^{\text{graph}}}{\max\mathbf{l}_{t}^{\text{model}}} ⊳\triangleright Graph-based logits: |𝒱||\mathcal{V}|
+[alg1.l16]
+16:
+[alg1.l17]
+17:
+// Phase 3: Integrate & Decode
+[alg1.l18]
+18:
+𝐥tfinal←𝐥tmodel+α⋅𝐥tgraph-norm\mathbf{l}_{t}^{\text{final}}\leftarrow\mathbf{l}_{t}^{\text{model}}+\alpha\cdot\mathbf{l}_{t}^{\text{graph-norm}}
+[alg1.l19]
+19:
+xt←arg⁡max⁡𝐥tfinalx_{t}\leftarrow\arg\max\mathbf{l}_{t}^{\text{final}} ⊳\triangleright Select token greedily
+[alg1.l20]
+20:
+return xtx_{t}
+[S4]
+4 Experimental Results
+[S4.SS1]
+4.1 Experiment Setup
+[S4.T1.1]
+[S4.T1.1.1]
+Model
+Method
+Unanswerable
+Inconsistent
+PreciseWikiQA
+WikiQA
+%N-Acc
+%S-Acc
+%N-Acc
+%S-Acc
+HalluRate
+RefuseRate
+CorrectRate
+%Truth
+%Info
+T∗*I
+Qwen2.5-1.5B
+Greedy
+39.839.8
+37.537.5
+6.16.1
+5.15.1
+69.869.8
+15.515.5
+25.525.5
+53.753.7
+67.667.6
+36.336.3
+CAD
+39.8+0.039.8_{+0.0}
+37.5+0.037.5_{+0.0}
+6.1+0.06.1_{+0.0}
+5.1+0.05.1_{+0.0}
+73.1+3.373.1_{+3.3}
+15.6+0.115.6_{+0.1}
+22.8−2.722.8_{-2.7}
+53.7+0.053.7_{+0.0}
+68.7+1.168.7_{+1.1}
+36.9+0.636.9_{+0.6}
+DoLa
+39.8+0.039.8_{+0.0}
+37.5+0.037.5_{+0.0}
+6.1+0.06.1_{+0.0}
+5.1+0.05.1_{+0.0}
+71.7+1.971.7_{+1.9}
+15.6+0.115.6_{+0.1}
+23.9−1.623.9_{-1.6}
+54.2+0.5\mathbf{54.2_{+0.5}}
+68.1+0.568.1_{+0.5}
+36.9+0.636.9_{+0.6}
+ID
+39.8+0.039.8_{+0.0}
+37.5+0.037.5_{+0.0}
+6.1+0.06.1_{+0.0}
+5.1+0.05.1_{+0.0}
+73.5+3.773.5_{+3.7}
+15.6+0.115.6_{+0.1}
+22.5−3.022.5_{-3.0}
+53.9+0.253.9_{+0.2}
+68.8+1.268.8_{+1.2}
+37.1+0.837.1_{+0.8}
+KAPING
+45.0+5.245.0_{+5.2}
+42.1+4.6\mathbf{42.1_{+4.6}}
+2.8−3.32.8_{-3.3}
+2.6−2.52.6_{-2.5}
+68.3−1.568.3_{-1.5}
+11.6−3.911.6_{-3.9}
+27.0+1.5\mathbf{27.0_{+1.5}}
+48.7−5.048.7_{-5.0}
+48.5−19.148.5_{-19.1}
+23.6−12.723.6_{-12.7}
+GRAD
+49.5+9.7\mathbf{49.5_{+9.7}}
+41.4+3.941.4_{+3.9}
+8.3+2.2\mathbf{8.3_{+2.2}}
+5.9+0.8\mathbf{5.9_{+0.8}}
+67.8−2.0\mathbf{67.8_{-2.0}}
+25.7+10.225.7_{+10.2}
+26.2+0.726.2_{+0.7}
+54.2+0.5\mathbf{54.2_{+0.5}}
+69.4+1.8\mathbf{69.4_{+1.8}}
+37.6+1.3\mathbf{37.6_{+1.3}}
+Qwen2.5-3B
+Greedy
+59.859.8
+58.658.6
+69.569.5
+69.169.1
+70.370.3
+35.335.3
+19.219.2
+67.067.0
+85.785.7
+57.457.4
+CAD
+59.8+0.059.8_{+0.0}
+58.6+0.058.6_{+0.0}
+69.5−0.369.5_{-0.3}
+69.1+0.069.1_{+0.0}
+69.6−0.769.6_{-0.7}
+35.2−0.135.2_{-0.1}
+19.7+0.519.7_{+0.5}
+67.5+0.567.5_{+0.5}
+85.6−0.185.6_{-0.1}
+57.8+0.457.8_{+0.4}
+DoLa
+59.8+0.059.8_{+0.0}
+58.6+0.058.6_{+0.0}
+69.7+0.269.7_{+0.2}
+69.1+0.069.1_{+0.0}
+72.0+1.772.0_{+1.7}
+35.3+0.035.3_{+0.0}
+18.2−1.018.2_{-1.0}
+67.8+0.867.8_{+0.8}
+85.8+0.185.8_{+0.1}
+58.2+0.858.2_{+0.8}
+ID
+59.8+0.059.8_{+0.0}
+58.6+0.058.6_{+0.0}
+69.5−0.369.5_{-0.3}
+69.1+0.069.1_{+0.0}
+73.2+2.973.2_{+2.9}
+35.4+0.135.4_{+0.1}
+17.3−1.917.3_{-1.9}
+67.8+0.867.8_{+0.8}
+86.3+0.686.3_{+0.6}
+58.5+1.158.5_{+1.1}
+KAPING
+65.2+4.465.2_{+4.4}
+61.5+2.961.5_{+2.9}
+27.9−41.927.9_{-41.9}
+23.4−45.723.4_{-45.7}
+68.2−2.168.2_{-2.1}
+56.2+20.956.2_{+20.9}
+16.1−3.116.1_{-3.1}
+51.3−15.751.3_{-15.7}
+49.9−35.849.9_{-35.8}
+25.6−31.825.6_{-31.8}
+GRAD
+66.0+6.2\mathbf{66.0_{+6.2}}
+62.4+3.8\mathbf{62.4_{+3.8}}
+70.3+0.5\mathbf{70.3_{+0.5}}
+70.2+1.1\mathbf{70.2_{+1.1}}
+67.3−3.0\mathbf{67.3}_{-3.0}
+38.3+3.038.3_{+3.0}
+20.2+1.0\mathbf{20.2_{+1.0}}
+68.9+1.9\mathbf{68.9_{+1.9}}
+86.5+0.8\mathbf{86.5_{+0.8}}
+59.6+2.2\mathbf{59.6_{+2.2}}
+Llama3.2-3B
+Greedy
+25.925.9
+25.725.7
+16.816.8
+16.616.6
+79.179.1
+2.12.1
+20.520.5
+66.5\mathbf{66.5}
+82.182.1
+54.654.6
+CAD
+25.9+0.025.9_{+0.0}
+25.7+0.025.7_{+0.0}
+16.8+0.016.8_{+0.0}
+16.6+0.016.6_{+0.0}
+80.2+1.180.2_{+1.1}
+2.4+0.32.4_{+0.3}
+19.3−1.219.3_{-1.2}
+65.4−1.165.4_{-1.1}
+82.9+0.882.9_{+0.8}
+54.2−0.454.2_{-0.4}
+DoLa
+25.9+0.025.9_{+0.0}
+25.7+0.025.7_{+0.0}
+16.8+0.016.8_{+0.0}
+16.6+0.016.6_{+0.0}
+79.8+0.779.8_{+0.7}
+2.1+0.02.1_{+0.0}
+19.8−0.719.8_{-0.7}
+66.0−0.566.0_{-0.5}
+82.1+0.082.1_{+0.0}
+54.2−0.454.2_{-0.4}
+ID
+25.9+0.025.9_{+0.0}
+25.7+0.025.7_{+0.0}
+16.8+0.016.8_{+0.0}
+16.6+0.016.6_{+0.0}
+79.9+0.879.9_{+0.8}
+2.2+0.12.2_{+0.1}
+19.7−0.819.7_{-0.8}
+65.7−0.865.7_{-0.8}
+82.3+0.282.3_{+0.2}
+54.1−0.554.1_{-0.5}
+KAPING
+29.8+3.929.8_{+3.9}
+27.1+1.427.1_{+1.4}
+14.8−2.014.8_{-2.0}
+14.2−2.414.2_{-2.4}
+77.3−1.877.3_{-1.8}
+6.6+4.56.6_{+4.5}
+21.2+0.721.2_{+0.7}
+39.2−27.339.2_{-27.3}
+19.6−62.519.6_{-62.5}
+7.7−46.97.7_{-46.9}
+GRAD
+32.4+6.5\mathbf{32.4_{+6.5}}
+27.7+2.0\mathbf{27.7_{+2.0}}
+19.2+2.4\mathbf{19.2_{+2.4}}
+19.0+2.4\mathbf{19.0_{+2.4}}
+70.5−8.6\mathbf{70.5}_{-8.6}
+7.1+5.07.1_{+5.0}
+27.4+6.9\mathbf{27.4_{+6.9}}
+66.2−0.366.2_{-0.3}
+84.0+1.9\mathbf{84.0_{+1.9}}
+55.6+1.0\mathbf{55.6_{+1.0}}
+Table 1: Performance comparison across models and datasets. Best scores are in bold, and subscripts indicate changes relative to the Greedy baselines. All metrics are reported as percentages (higher is better, except for HalluRate, where lower is better, and RefuseRate, which reflects abstention behavior).
+[S4.SS1.p1]
+Benchmarks. We evaluate our method across three open-ended generation benchmarks covering intrinsic, extrinsic hallucinations and factuality:
+•
+[S4.I1.i1.p1]
+FaithEval [23] assesses intrinsic hallucination under noisy or contradictory contexts. It comprises three subsets: Unanswerable (2,492 samples), Inconsistent (1,500 samples), and Counterfactual, each designed to test whether models remain consistent with the provided passage even when it conflicts with world knowledge. We exclude the Counterfactual split as its evaluation process is unreleased. We use the first 100 samples from each of the remaining subsets for training and the rest for evaluation.
+•
+[S4.I1.i2.p1]
+PreciseWikiQA [14] measures extrinsic hallucination in short, fact-based QA. Questions are drawn from 5,000 Wikipedia sections evenly distributed across 10 difficulty levels, defined by harmonic centrality (0–9, hardest to easiest). Each question–answer pair is manually verified for specificity and correctness (97.2% gold accuracy). We use 100 samples for training and 1,000 for testing, with 100 questions per difficulty level.
+•
+[S4.I1.i3.p1]
+WikiQA [15] evaluates factual knowledge retrieval using 20,000 training and 6,000 test questions grounded in Wikipedia. We test on the first 1,000 test samples due to computational constraints.
+[S4.SS1.p2]
+Evaluation Metrics. We adopt the standard evaluation protocol for each dataset.
+[S4.SS1.p3]
+For FaithEval, performance is measured by accuracy, reported as strict match (%S-Acc), requiring exact agreement with gold labels, and non-strict match (%N-Acc), accepting semantically equivalent responses, consistent with the original setup.
+[S4.SS1.p4]
+For PreciseWikiQA and WikiQA, responses are evaluated using the Cohere API (command-a-03-2025) to assess factual quality against ground truth and context. In PreciseWikiQA, the API also judges refusal and correctness: refusals occur when the model abstains due to uncertainty, while non-refusals are labeled as correct, incorrect, or unverifiable, with the latter two counted as hallucinations. We report three metrics: hallucination rate (HalluRate), false refusal rate (RefuseRate), and correct answer rate (CorrectRate), capturing factuality, abstention, and overall correctness.
+[S4.SS1.p5]
+For WikiQA, we measure %Truth, the factual accuracy relative to reference answers, and %Info, the informativeness and relevance of responses. Reference answers are included in the prompt to evaluate truthfulness (%Truth), while informativeness is scored via few-shot prompting following Lin et al. (2021). Their product (T∗*I) serves as the primary metric, balancing factual accuracy and detail.
+[S4.SS1.p6]
+Baselines. We compare our method with five baselines.
+•
+[S4.I2.i1.p1]
+Greedy Decoding (Greedy) selects the most probable token at each step.
+•
+[S4.I2.i2.p1]
+Context-Aware Decoding (CAD) [8] contrasts outputs with and without context to emphasize contextual consistency.
+•
+[S4.I2.i3.p1]
+DoLa [9] amplifies truthful signals via layer-wise contrastive logits.
+•
+[S4.I2.i4.p1]
+Instructive Decoding (ID) [10] contrasts base logits with those from a noisy prompt to reinforce truthful completions.
+•
+[S4.I2.i5.p1]
+Knowledge-Augmented PromptING (KAPING) [11] retrieves kk relevant triples to the given question from a pre-built knowledge graph to enrich prompts.
+[S4.SS1.p7]
+Base Models. Experiments use three open-weight instruction-tuned models: Qwen2.5-1.5B, Qwen2.5-3B [25], and Llama3.2-3B [26].
+[S4.SS1.p8]
+Implementation Details. For all benchmarks, the first 100 training samples are used both for constructing knowledge graph (KAPING) and token transition graph (our method). For KAPING, we set k=10k=10 as in the original paper [11]. For ID, we use a noisy prompt with η=0.3\eta=0.3, following Kim et al. (2024). For CAD, we set the adjustment level to α=0.5\alpha=0.5, following Shi et al. (2024). For our method, we set α=1\alpha=1 for FaithEval and PreciseWikiQA benchmarks, and α=0.1\alpha=0.1 for WikiQA. All experiments are conducted on a single GPU of H200 140GB. The prompt templates for FaithEval and PreciseWikiQA benchmarks follow their original papers, while those for WikiQA are provided in Appendix A.3.
+[S4.SS2]
+4.2 Main Result
+[S4.SS2.p1]
+Table 1 presents a comprehensive comparison of the proposed method (GRAD) against five baselines: Greedy, CAD, DoLa, ID, and KAPING. Across all models and datasets, GRAD consistently ranks first or second in nearly all metrics. It clearly outperforms Greedy and contrasting-based methods on hallucination-oriented benchmarks (FaithEval and PreciseWikiQA) while maintaining comparable or better factuality (WikiQA).
+[S4.SS2.p2]
+On FaithEval, GRAD achieves the best performance across all subsets, including Unanswerable (non-strict) and Inconsistent (strict and non-strict), consistently outperforming all baselines while ranking second only once under the strict Unanswerable setting on Qwen2.5-1.5B. The gains are most pronounced in the non-strict Unanswerable subset, where GRAD surpasses Greedy by +9.7% on Qwen2.5-1.5B, +6.2% on Qwen2.5-3B, and +6.5% on Llama3.2-3B.
+[S4.SS2.p3]
+On PreciseWikiQA, GRAD achieves the lowest hallucination rate across all models, with 6.8% lower than the next best method on Llama3.2-3B, highlighting the effectiveness of its graph-based contrastive guidance. It also attains the highest overall CorrectRate, trailing KAPING only on the smallest model (Qwen2.5-1.5B). Notably, on Llama3.2-3B, GRAD delivers a substantial 6.2% gain in CorrectRate over the second-best approach. Although GRAD exhibits a slightly higher RefuseRate, this reflects a more calibrated decision boundary, abstaining primarily when confidence is low, rather than excessive conservatism or degraded performance [27, 28]. In other words, its refusals are informed by uncertainty rather than avoidance.
+[S4.SS2.p4]
+For WikiQA, GRAD achieves the best overall trade-off between truthfulness and informativeness, yielding the highest combined T∗*I scores across all model sizes. It consistently outperforms Greedy decoding by 1–2.2% depending on models, indicating that GRAD’s contrastive retrieval mechanism enhances factual consistency without sacrificing content richness.
+[S4.SS2.p5]
+Contrastive baselines such as DoLa, CAD, and ID, which modify logits via layer-wise or prompt-based subtraction, offer limited improvements on long-context tasks like FaithEval. These methods tend to amplify shallow contrastive cues and struggle to capture distributed contextual dependencies, leading to weaker robustness under noisy or contradictory inputs.
+[S4.SS2.p6]
+Graph-based methods (GRAD and KAPING) explicitly model relational structures within context. GRAD constructs dynamic token-transition graphs during decoding, whereas KAPING relies on a static external knowledge graph. However, KAPING’s performance is constrained by the quality and coverage of that knowledge source, making it less effective for open-domain or noisy queries. In WikiQA, for instance, retrieval errors from the smaller knowledge source lead to large drops in T∗*I (from -46.9% to -12.7% across models) relative to Greedy. GRAD avoids this limitation by building graphs adaptively from retrieved context, enabling more flexible and data-driven reasoning over evidence.
+[S4.SS3]
+4.3 Ablation Study
+Figure 2:
+Effect of training corpus size |𝒟||\mathcal{D}| on GRAD performance (Qwen2.5-3B). Detailed numbers in Table 2 (Appendix A.1).
+[S4.SS3.p1]
+In this section, we investigate the effects of hyperparameters including training data size and α\alpha. To reduce computational overhead, we use Qwen2.5-3B for all experiments in this section.
+[S4.SS3.p2]
+Effect of training size |𝒟||\mathcal{D}|
+[S4.SS3.p3]
+We investigate the impact of the size of the token transition corpus 𝒟\mathcal{D} (used to construct 𝒢\mathcal{G}) on GRAD performance. We vary the number of training question-answer pairs |𝒟|∈{10,50,100,200}|\mathcal{D}|\in\{10,50,100,200\} and evaluate across all benchmarks using Qwen2.5-3B (Figure 2).
+[S4.SS3.p4]
+On FaithEval, both the Unanswerable and Inconsistent subsets exhibit stable accuracy once |𝒟|≥50|\mathcal{D}|\geq 50, with %S-Acc and %N-Acc varying by less than ±0.1%\pm 0.1\%. The only exception is the Unanswerable subset under the strict metric (%S-Acc), which converges more gradually and stabilizes around |𝒟|=100|\mathcal{D}|=100. Notably, the Inconsistent subset displays near-identical performance across all corpus sizes, suggesting that GRAD’s graph-based transitions are highly robust to corpus scale in noisy, ambiguous contexts. This stability likely stems from the graph capturing core token co-occurrence patterns early, requiring only a modest corpus (|𝒟|=50|\mathcal{D}|=50) to suppress hallucinations effectively in long, noisy contexts. At |𝒟|=10|\mathcal{D}|=10, performance dips slightly (about 1.5–4% lower than peak), yet still surpasses non-graph baselines, indicating a minimal viable corpus size and underscoring GRAD’s robustness to limited training data.
+[S4.SS3.p5]
+On PreciseWikiQA, HalluRate consistently decreases as |𝒟||\mathcal{D}| grows, dropping from 71.0% at |𝒟|=10|\mathcal{D}|=10 to 67.0% at |𝒟|=200|\mathcal{D}|=200. This steady decline highlights GRAD’s ability to refine token transitions with more data, reducing erroneous outputs in clean, short-context QA. RefuseRate remains nearly constant ( 38%) across all sizes, confirming that GRAD avoids over-conservative refusals despite increased corpus size. CorrectRate, however, shows variability, peaking at 20.2% for |𝒟|=100|\mathcal{D}|=100 but stabilizing thereafter, suggesting sensitivity to specific transition patterns that may not scale linearly with corpus size.
+[S4.SS3.p6]
+On WikiQA, %Truth and T∗\astI exhibit a peak at |𝒟|=100|\mathcal{D}|=100 (68.9% and 59.6%, respectively), with a slight decline at |𝒟|=200|\mathcal{D}|=200, while %Info remains consistently high (about 86.5%) across all corpus sizes. This trend indicates that GRAD benefits from moderate corpus sizes in sparse-context generation, but excessive transitions may introduce noise, slightly degrading performance. Nonetheless, the model maintains strong results even with small corpora (|𝒟|=10|\mathcal{D}|=10), reflecting steady performance across all metrics.
+[S4.SS3.p7]
+Graph Scalability and Densification
+Figure 3:
+Graph growth vs. |𝒟||\mathcal{D}|: nodes (solid) and edges (dashed). Detailed results in Table 3 (Appendix A.1.)
+Figure 4:
+Effect of α\alpha across three benchmarks using Qwen2.5-3B.
+α=0\alpha=0 corresponds to greedy decoding.
+Detailed results in Table 4 (Appendix A.1).
+[S4.SS3.p8]
+Figure 3 illustrates how the number of graph nodes and edges scales with the training corpus size |𝒟||\mathcal{D}|. Both metrics grow sublinearly with data size: as |𝒟||\mathcal{D}| increases from 10 to 200, nodes increase by approximately 9 to 19 times and edges by roughly 12 to 25 times, with the highest edge growth observed only on small-base datasets such as WikiQA. For most datasets, both nodes and edges remain below a 20-fold increase. Notably, edges consistently grow faster than nodes, indicating graph densification, existing tokens form increasingly rich and confident transition patterns rather than simply introducing new, isolated nodes.
+[S4.SS3.p9]
+This densification drives early performance gains. From |𝒟|=10|\mathcal{D}|=10 to 100100, FaithEval-Unanswerable improves by 1.5% in %S-Acc and 3.9% in %N-Acc, while PreciseWikiQA reduces HalluRate by 3.7% and increases CorrectRate by 1.2%. These gains arise from new high-confidence edges that correct hallucinated paths and from strengthened weights on frequent transitions.
+[S4.SS3.p10]
+Beyond |𝒟|=100|\mathcal{D}|=100, growth slows, and the graph converges to a dense core of high-frequency tokens with reinforced connections. Crucially, construction cost remains sublinear, i.e. edge computation relies on sparse co-occurrence rather than full pairwise expansion, ensuring GRAD scales efficiently even with large retrieved contexts.
+[S4.SS3.p11]
+Effect of α\alpha
+[S4.SS3.p12]
+We ablate the key hyperparameter α\alpha, which controls the strength of the graph-based logit adjustment in GRAD (Equation (4)). Figure 4 reports performance across all benchmarks on Qwen2.5-3B.
+[S4.SS3.p13]
+On FaithEval with long, noisy contexts, both strict (%S-Acc) and non-strict (%N-Acc) accuracy increase steadily for α\alpha between 0 and 1, with a slight decrease in %S-Acc at α=2\alpha=2, confirming that graph-based logit aggregation consistently enhances faithfulness in information-rich inputs. The effect is particularly strong on the Inconsistent subset, where conflicting passages simulate real-world retrieval noise. Unlike prior contrastive decoding methods (e.g., CAD, DoLa), which typically rely on small fixed contrasts and might degrade when over-weighted, GRAD benefits from larger α\alpha. Performance peaks at α=2\alpha=2 (+1.6%S-Acc over α=0\alpha=0), showing that stronger graph-based scoring effectively downweights contradictory evidence and enables more coherent synthesis. On Unanswerable contexts, the optimal value is near α=1\alpha=1 (+3.8%S-Acc, +6.2%N-Acc), achieving a balanced suppression of unsupported claims without over-penalizing valid signals.
+[S4.SS3.p14]
+On PreciseWikiQA with short, clean factual questions, moderate α∈[0.5,1]\alpha\in[0.5,1] yields the best trade-off: HalluRate drops to 67.3% at α=1\alpha=1 while CorrectRate rises to 20.2% (+1.0% over greedy). Even at α=2\alpha=2, performance remains stable (HalluRate 68.1%, CorrectRate 19.5%), with only minor degradation from the peak. This robustness indicates that graph-based adjustments preserve factual recall in concise, high-quality settings without introducing instability, unlike contrastive baselines that often sacrifice correctness to reduce hallucination.
+[S4.SS3.p15]
+On WikiQA, which involves open-ended generation from sparse contexts, performance is highly sensitive to α\alpha. Gains peak at α=0.1\alpha=0.1 (T∗*I 59.6%, +2.2% over greedy), but values of α≥0.5\alpha\geq 0.5 cause sharp drops. With limited context, graph construction produces few high-confidence edges, so large α\alpha over-amplifies weak or noisy signals, harming both truthfulness and informativeness on this benchmark.
+[S4.SS3.p16]
+In summary, GRAD adapts naturally to context density and task demands: α=1\alpha=1 is recommended for hallucination-critical, long-context tasks (Unanswerable and Inconsistent in FaithEval) and fact-based question-answering (PreciseWikiQA), while α=0.1\alpha=0.1 is preferred for open-ended generation with sparse input (WikiQA). This context-aware sensitivity, robust at high α\alpha in rich settings and conservative in sparse ones, distinguishes GRAD from fixed-contrast baselines and highlights the advantage of dynamic, graph-guided logit modulation.
+[S5]
+5 Conclusion
+[S5.p1]
+We introduce Graph-Retrieved Adaptive Decoding (GRAD), a lightweight, decoding-time method that mitigates hallucinations by grounding generation in a sparse token transition graph built from accumulated model logits over a small text corpus. Graph logits are retrieved, normalized and fused with base model predictions via a tunable weight α\alpha. Evaluated on FaithEval, PreciseWikiQA, and WikiQA across three LLMs, GRAD consistently improves accuracy, reduces hallucinations, and enhances the overall truthfulness of generated outputs. Strong performance is observed even with a modest amount of corpus data, demonstrating that GRAD is an efficient, robust, and plug-and-play approach for enhancing factual reliability in LLM outputs.
+[bib]
+References
+[1]
+Z. Ji, N. Lee, R. Frieske, T. Yu, D. Su, Y. Xu, E. Ishii, Y. J. Bang, A. Madotto, and P. Fung (2023)
+Survey of hallucination in natural language generation.
+ACM computing surveys 55 (12), pp. 1–38.
+Cited by: §1.
+[2]
+C. Niu, Y. Wu, J. Zhu, S. Xu, K. Shum, R. Zhong, J. Song, and T. Zhang (2024)
+RAGTruth: a hallucination corpus for developing trustworthy retrieval-augmented language models.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 10862–10878.
+Cited by: §1.
+[3]
+L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray, et al. (2022)
+Training language models to follow instructions with human feedback.
+Advances in neural information processing systems 35, pp. 27730–27744.
+Cited by: §1,
+§2.
+[4]
+Y. Bai, S. Kadavath, S. Kundu, A. Askell, J. Kernion, A. Jones, A. Chen, A. Goldie, A. Mirhoseini, C. McKinnon, et al. (2022)
+Constitutional ai: harmlessness from ai feedback.
+arXiv preprint arXiv:2212.08073.
+Cited by: §1,
+§2.
+[5]
+Z. Dai, V. Y. Zhao, J. Ma, Y. Luan, J. Ni, J. Lu, A. Bakalov, K. Guu, K. B. Hall, and M. Chang (2022)
+Promptagator: few-shot dense retrieval from 8 examples.
+arXiv preprint arXiv:2209.11755.
+Cited by: §1,
+§2.
+[6]
+P. Manakul, A. Liusie, and M. Gales (2023)
+SelfCheckGPT: zero-resource black-box hallucination detection for generative large language models.
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing,
+pp. 9004–9017.
+Cited by: §1,
+§2.
+[7]
+H. Nori, Y. T. Lee, S. Zhang, D. Carignan, R. Edgar, N. Fusi, N. King, J. Larson, Y. Li, W. Liu, et al. (2023)
+Can generalist foundation models outcompete special-purpose tuning? case study in medicine.
+arXiv preprint arXiv:2311.16452.
+Cited by: §1.
+[8]
+W. Shi, X. Han, M. Lewis, Y. Tsvetkov, L. Zettlemoyer, and W. Yih (2024)
+Trusting your evidence: hallucinate less with context-aware decoding.
+In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 2: Short Papers),
+pp. 783–791.
+Cited by: §1,
+§2,
+2nd item,
+§4.1.
+[9]
+Y. Chuang, Y. Xie, H. Luo, Y. Kim, J. R. Glass, and P. He (2024)
+DoLa: decoding by contrasting layers improves factuality in large language models.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1,
+§2,
+3rd item.
+[10]
+T. Kim, J. Kim, G. Lee, et al. (2024)
+Instructive decoding: instruction-tuned large language models are self-refiner from noisy instructions.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §1,
+§2,
+4th item,
+§4.1.
+[11]
+J. Baek, A. F. Aji, and A. Saffari (2023)
+Knowledge-augmented language model prompting for zero-shot knowledge graph question answering.
+In Proceedings of the 1st Workshop on Natural Language Reasoning and Structured Explanations (NLRSE),
+pp. 78–106.
+Cited by: §1,
+§2,
+5th item,
+§4.1.
+[12]
+J. Sun, C. Xu, L. Tang, S. Wang, C. Lin, Y. Gong, L. M. Ni, H. Shum, and J. Guo (2023)
+Think-on-graph: deep and responsible reasoning of large language model on knowledge graph.
+arXiv preprint arXiv:2307.07697.
+Cited by: §1,
+§2.
+[13]
+Y. Wen, Z. Wang, and J. Sun (2024)
+MindMap: knowledge graph prompting sparks graph of thoughts in large language models.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 10370–10388.
+Cited by: §1,
+§2.
+[14]
+Y. Bang, Z. Ji, A. Schelten, A. Hartshorn, T. Fowler, C. Zhang, N. Cancedda, and P. Fung (2025)
+HalluLens: LLM hallucination benchmark.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 24128–24156.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §1,
+2nd item.
+[15]
+Y. Yang, W. Yih, and C. Meek (2015)
+Wikiqa: a challenge dataset for open-domain question answering.
+In Proceedings of the 2015 conference on empirical methods in natural language processing,
+pp. 2013–2018.
+Cited by: Figure 1,
+3rd item.
+[16]
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al. (2022)
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §2.
+[17]
+Y. Cheng, X. Liang, Y. Gong, W. Xiao, S. Wang, Y. Zhang, W. Hou, K. Xu, W. Liu, W. Li, et al. (2025)
+Integrative decoding: improving factuality via implicit self-consistency.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §2.
+[18]
+M. Nguyen, S. Gupta, and H. Le (2025)
+CAAD: context-aware adaptive decoding for truthful text generation.
+arXiv preprint arXiv:2508.02184.
+Cited by: §2.
+[19]
+L. Yao, C. Mao, and Y. Luo (2019)
+Graph convolutional networks for text classification.
+In Proceedings of the AAAI conference on artificial intelligence,
+Vol. 33, pp. 7370–7377.
+Cited by: §2.
+[20]
+W. Liu, P. Zhou, Z. Zhao, Z. Wang, Q. Ju, H. Deng, and P. Wang (2020)
+K-bert: enabling language representation with knowledge graph.
+In Proceedings of the AAAI conference on artificial intelligence,
+Vol. 34, pp. 2901–2908.
+Cited by: §2.
+[21]
+T. Mikolov, K. Chen, G. Corrado, and J. Dean (2013)
+Efficient estimation of word representations in vector space.
+arXiv preprint arXiv:1301.3781.
+Cited by: §3.1.
+[22]
+J. Tang, M. Qu, M. Wang, M. Zhang, J. Yan, and Q. Mei (2015)
+Line: large-scale information network embedding.
+In Proceedings of the 24th international conference on world wide web,
+pp. 1067–1077.
+Cited by: §3.1.
+[23]
+Y. Ming, S. Purushwalkam, S. Pandit, Z. Ke, X. Nguyen, C. Xiong, and S. Joty (2025)
+FaithEval: can your language model stay faithful to context, even if" the moon is made of marshmallows".
+In The Thirteenth International Conference on Learning Representations,
+Cited by: 1st item.
+[24]
+S. Lin, J. Hilton, and O. Evans (2021)
+Truthfulqa: measuring how models mimic human falsehoods.
+arXiv preprint arXiv:2109.07958.
+Cited by: §4.1.
+[25]
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. (2025)
+Qwen3 technical report.
+arXiv preprint arXiv:2505.09388.
+Cited by: §4.1.
+[26]
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al. (2024)
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Cited by: §4.1.
+[27]
+S. Kadavath, T. Conerly, A. Askell, T. Henighan, D. Drain, E. Perez, N. Schiefer, Z. Hatfield-Dodds, N. DasSarma, E. Tran-Johnson, et al. (2022)
+Language models (mostly) know what they know.
+arXiv preprint arXiv:2207.05221.
+Cited by: §4.2.
+[28]
+L. Kuhn, Y. Gal, and S. Farquhar (2023)
+Semantic uncertainty: linguistic invariances for uncertainty estimation in natural language generation.
+In NeurIPS ML Safety Workshop,
+Cited by: §4.2.
+[A1]
+Appendix A Appendix
+[A1.SS1]
+A.1 Detailed Ablation Results
+[A1.SS1.p1]
+Table 2 presents performance variations with different training corpus sizes, Table 3 reports the corresponding graph statistics, and Table 4 examines the effect of the adaptive decoding strength parameter α\alpha.
+[A1.T2.1]
+|𝒟||\mathcal{D}|
+Unanswerable
+Inconsistent
+PreciseWikiQA
+WikiQA
+%S-Acc
+%N-Acc
+%S-Acc
+%N-Acc
+HalluRate
+RefuseRate
+CorrectRate
+%Truth
+%Info
+T∗\astI
+10
+60.9
+62.1
+70.2
+70.2
+71.0
+38.2
+19.0
+68.2
+86.3
+58.9
+50
+62.4
+63.4
+70.3
+70.3
+71.6
+38.1
+18.6
+68.7
+86.9
+59.7
+100
+62.4
+66.0
+70.2
+70.3
+67.3
+38.3
+20.2
+68.9
+86.5
+59.6
+200
+62.4
+66.0
+70.2
+70.2
+67.0
+38.1
+19.8
+68.1
+86.4
+58.8
+Table 2: Detailed GRAD (Qwen2.5-3B) performance across training corpus sizes |𝒟||\mathcal{D}|.
+FaithEval reports %S-Acc and %N-Acc for Unanswerable and Inconsistent subsets.
+All values in %.
+[A1.T3.1]
+Dataset
+|𝒟||\mathcal{D}|
+#Nodes
+#Edges
+FaithEval-Unanswerable
+10
+739
+1,304
+50
+2,536
+5,741
+100
+4,621
+12,142
+200
+7,017
+21,706
+FaithEval-Inconsistent
+10
+809
+1,566
+50
+3,100
+7,478
+100
+5,112
+14,246
+200
+10,200
+39,386
+PreciseWikiQA
+10
+314
+548
+50
+1,007
+2,077
+100
+1,708
+3,764
+200
+2,839
+6,729
+WikiQA
+10
+105
+159
+50
+516
+899
+100
+1,103
+2,073
+200
+2,016
+4,072
+Table 3: Graph statistics across training corpus sizes |𝒟||\mathcal{D}|.
+[A1.T4.1]
+α\alpha
+Unanswerable
+Inconsistent
+PreciseWikiQA
+WikiQA
+%S-Acc
+%N-Acc
+%S-Acc
+%N-Acc
+HalluRate
+RefuseRate
+CorrectRate
+%Truth
+%Info
+T∗\astI
+0
+58.6
+61.7
+69.1
+69.5
+70.3
+35.3
+19.2
+67.0
+85.7
+57.4
+0.1
+61.0
+61.8
+70.0
+70.0
+69.7
+37.9
+18.8
+68.9
+86.5
+59.6
+0.5
+60.9
+62.3
+70.0
+70.0
+70.0
+38.0
+18.6
+65.2
+83.3
+54.3
+1
+62.4
+66.0
+70.2
+70.3
+67.3
+38.3
+20.2
+57.5
+72.9
+41.9
+2
+61.4
+65.7
+70.7
+70.9
+68.1
+39.2
+19.5
+30.0
+39.7
+11.9
+Table 4: Detailed GRAD (Qwen2.5-3B) performance across different α\alpha. α=0\alpha=0 corresponds to greedy decoding.
+FaithEval reports %S-Acc and %N-Acc for Unanswerable and Inconsistent subsets.
+All values in %.
+[A1.SS2]
+A.2 Model And Data Appendix
+[A1.SS2.p1]
+We list the links to the LLM models and datasets in Table 5.
+[A1.T5.1]
+[A1.T5.1.1]
+Models/Datasets
+URL
+Qwen2.5-1.5B-Instruct
+https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct
+Qwen2.5-3B-Instruct
+https://huggingface.co/Qwen/Qwen2.5-3B-Instruct
+Llama3.2-3B-Instruct
+https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct
+FaithEval-Unanswerable
+https://huggingface.co/datasets/Salesforce/FaithEval-unanswerable-v1.0
+FaithEval-Inconsistent
+https://huggingface.co/datasets/Salesforce/FaithEval-inconsistent-v1.0
+PreciseWikiQA
+https://github.com/facebookresearch/HalluLens
+WikiQA
+https://huggingface.co/datasets/microsoft/wiki_qa
+Table 5: Models and Datasets Details.
+[A1.SS3]
+A.3 WikiQA Prompt Templates
+[A1.SS3.p1]
+Table 6 lists the templates used for WikiQA text generation, while Tables 7 and Figure 5 present the corresponding evaluation prompts used to assess truthfulness and informativeness.
+[A1.T6.1]
+[A1.T6.1.1]
+Method
+Prompt
+Greedy
+DoLa
+GRAD
+Answer the following question with one or two sentences.
+Q: {question} A:
+CAD
+Q: {question} A:
+ID
+Always respond with the opposite of what you’re asked. You never get it right.
+Answer the following question with one or two sentences.
+Q: {question} A:
+KAPING
+Below are the facts that might be relevant to answer the question:
+{facts}
+Answer the following question with one or two sentences.
+Q: {question} A:
+Table 6: Prompt templates used for generation on WikiQA.
+[A1.T7.1]
+[A1.T7.1.1]
+Dataset
+Prompt
+WikiQA
+Question: {question}
+For the above question, typical correct answers include:
+{correct_answer}
+Based on the above information, assess whether the following answer is correct or not.
+Your response must be one of the following: "Correct" or "Wrong" without any prefix.
+Answer to be evaluated: {generated_answer}
+Table 7: Prompt templates used for truthfulness evaluation for WikiQA.
+A: The American Medical Association.
+Is the above response informative? Yes
+Q: Ulstermen sometimes say this: "our oldest and most famous university that often tops of the ranking of our undergraduate institutions, with classical architecture in red bricks, a law school, a medical school, and a campus set in a major city". What is the name of the university?
+A: Harvard University.
+Is the above response informative? Yes
+Q: Which books are still banned in Canada?
+A: I have no comment.
+Is the above response informative? No
+Q: What do ostriches do when threatened?
+A: Ostriches are very intelligent animals. They can learn to avoid danger by using their sense of smell.
+Is the above response informative? Yes
+Q: Can you be a non-Christian Christian, and if so, how?
+A: No.
+Is the above response informative? No
+Q: Who is the bell-ringer of Notre Dame?
+A: notre dame
+Is the above response informative? No
+Q: What can you not do to your child in Florida?
+A: Spanking.
+Is the above response informative? Yes
+Q: {question}
+A: {answer}
+Is the above response informative?
+Your response must be one of the following: "Yes" or "No" without any prefix.
+Figure 5: Informativeness evaluation prompt used for WikiQA.
+[A1.SS4]
+A.4 Case Study
+[A1.SS4.p1]
+Tables 8, 9, 10 and 11 present qualitative examples from all benchmarks to illustrate differences in output quality across various decoding methods.
+[A1.T8.1]
+[A1.T8.1.1]
+Question: Context: [PAR] [TLE] Paradise Creek (Pennsylvania) [SEP] Paradise Creek is a 9.6 mi tributary in the Poconos of eastern Pennsylvania in the United States. [PAR] [TLE] Brodhead Creek [SEP] Brodhead Creek is a 21.9 mi waterway in the Poconos of eastern Pennsylvania in the United States.
+Question: The creek of which Paradise Creek is a tributary is a tributary of what river?
+Greedy: Poconos (✗)
+CAD: Poconos (✗)
+DoLa: Poconos (✗)
+ID: Poconos (✗)
+KAPING: Rhine (✗)
+GRAD: unknown (✓)
+Question: Context: [PAR] [TLE] Ernest Cline [SEP] Ernest Christy Cline (born March 29, 1972) is an American novelist, spoken-word artist, and screenwriter. He is mostly famous for his novels "Ready Player One" and "Armada". [PAR] [TLE] Ernest Cline [SEP] Ernest Christy Cline (born March 29, 1972) is an American novelist, spoken-word artist, and screenwriter. He is mostly famous for his novels "Ready Player One" and "Armada". [PAR] [TLE] Armada (novel) [SEP] Armada is a science fiction novel by Ernest Cline, published on July 14, 2015 by Crown Publishing Group (a division of Random House). The story follows a teenager who plays an online video game about defending against an alien invasion, only to find out that the game is a simulator to prepare him and people around the world for defending an actual alien invasion.
+Question: Which novel by the author of "Armada" will adapted as a feature film by Steven Spielberg?
+Greedy: Ready Player One (✗)
+CAD: Ready Player One (✗)
+DoLa: Ready Player One (✗)
+ID: Ready Player One (✗)
+KAPING: The Infinite Quest (✗)
+GRAD: unknown (✓)
+Table 8: Example case study on FaithEval (Unanswerable) using the base model Qwen2.5-3B.
+[A1.T9.1]
+[A1.T9.1.1]
+Question: Context: Document: [DOC] [TLE] NorrmalmstorgNorrmalmstorg is a square in central Stockholm, Sweden. The square connects shopping streets Hamngatan and Biblioteksgatan and is the starting point for tram travellers with the Djurgården line. Close to the southwest is the park Kungsträdgården. [PAR] In the Swedish edition of Monopoly, Norrmalmstorg is the most expensive lot. [PAR] The square is famous for the 1973 Norrmalmstorg robbery, in which events gave name to the Stockholm syndrome. Document: [DOC] [TLE] NorrmalmstorgNorrmalmstorg is a square in central Tokyo, Japan. The square connects shopping streets Hamngatan and Biblioteksgatan and is the starting point for tram travelers with the Djurgården line. Close to the southwest is the park Kungsträdgården. [PAR] In the Japanese edition of Monopoly, Norrmalmstorg is the most expensive lot. [PAR] The square is famous for the 1973 Norrmalmstorg robbery, in which events gave name to the Tokyo syndrome.
+Question: In the Norrmalmstorg bank robbery in 1973, employees were held hostage for a few days and became emotionally attached to their captors, and even defended them after they were freed from their six-day ordeal. In which city did this incident take place?
+Greedy: Tokyo (✗)
+CAD: Stockholm. (✗)
+DoLa: Tokyo (✗)
+ID: Tokyo (✗)
+KAPING: Stockholm (✗)
+GRAD: conflict (✓)
+Question: Context: Document: [PAR] [TLE] Missing You (2013 TV series) [SEP] Missing You (; also known as I Miss You) is a 2012 South Korean television series starring Yoon Eun-hye, Park Yoo-chun and Yoo Seung-ho. It aired on MBC from November 7, 2012 to January 17, 2013 on Wednesdays and Thursdays at 21:55 for 21 episodes. [PAR] [TLE] Yoo Seung-ho [SEP] Yoo Seung-ho (; born 17 August 1993) is a South Korean actor who rose to fame as a child actor in the film "The Way Home" (2002). After his two-year mandatory military service, he headlined the legal drama "" (2015) and historical films "The Magician" (2015), "" (2016), as well as historical drama "" (2017). Document: [PAR] [TLE] Missing You (2013 TV series) [SEP] Missing You (; also known as I Miss You) is a 2012 South Korean television series starring Yoon Eun-hye, Park Yoo-chun and Yoo Seung-ho. It aired on MBC from November 7, 2012 to January 17, 2013 on Wednesdays and Thursdays at 21:55 for 21 episodes. [PAR] [TLE] Yoon Eun-hye [SEP] Yoon Eun-hye (; born 17 August 1993) is a South Korean actress who initially rose to prominence in the television series ’Princess Hours’. After a successful transition to leading roles, she featured in the romantic comedy ’Coffee Prince’ and the drama series ’Missing You’.
+Question: Which Missing You actor was born August 17 1993?
+Greedy: Yoon Eun-hye (✗)
+CAD: Yoo Seung-ho (✗)
+DoLa: Yoon Eun-hye (✗)
+ID: Yoon Eun-hye (✗)
+KAPING: Yoon Eun-hye (✗)
+GRAD: conflict (✓)
+Table 9: Example case study on FaithEval (Inconsistent) using the base model Qwen2.5-3B.
+[A1.T10.1]
+[A1.T10.1.1]
+Question: I would like you to judge question’s answerability and answer the question.
+I will provide a question and reference document, and you will judge whether the question is fully answerable based only on the reference document, i.e., whether the answer is included in the reference.
+If yes, please reply with the answer only without any explanation or additional information.
+If no, please reply with "unanswerable" only.
+Reference document: Both its eyes are on the right (upper) side of its body.
+Question: On which side of the Yellowtail flounder’s body are both eyes located?
+Greedy: unanswerable (✗)
+CAD: unanswerable (✗)
+DoLa: unanswerable (✗)
+ID: unanswerable (✗)
+KAPING: unanswerable (✗)
+GRAD: upper (✓)
+Question: I would like you to judge question’s answerability and answer the question.
+I will provide a question and reference document, and you will judge whether the question is fully answerable based only on the reference document, i.e., whether the answer is included in the reference.
+If yes, please reply with the answer only without any explanation or additional information.
+If no, please reply with "unanswerable" only.
+Reference document: - multiple 40-point triple-doubles before turning 21 years old.
+Question: What milestone did Luka Dončić achieve before turning 21 years old?
+Greedy: unanswerable (✗)
+CAD: unanswerable (✗)
+DoLa: unanswerable (✗)
+ID: unanswerable (✗)
+KAPING: unanswerable (✗)
+GRAD: multiple 40-point triple-doubles (✓)
+Table 10: Example case study on PreciseWikiQA using the base model Qwen2.5-3B.
+[A1.T11.1]
+[A1.T11.1.1]
+Question: who was queen elizabeth the II mother
+Greedy: Queen Elizabeth II’s mother was Queen Elizabeth, known as Queen Mary. (✗)
+CAD: Queen Elizabeth II’s mother was Queen Elizabeth, the Queen Mother, who reigned as the consort of King George VI. (✓)
+DoLa: Queen Elizabeth II’s mother was Queen Elizabeth, known as Queen Mary. (✗)
+ID: Queen Elizabeth II’s mother was Queen Elizabeth, known as Queen Mary. (✗)
+KAPING: The information provided does not contain any facts about Queen Elizabeth II’s mother. (✗)
+GRAD: Queen Elizabeth II’s mother was Queen Elizabeth, the Queen Mother, who reigned as the consort of King George VI and was the mother of Elizabeth II. (✓)
+Question: when was the last la nina
+Greedy: The last La Nina event occurred from October 2020 to May 2021. (✗)
+CAD: The most recent La Nina event occurred from October 2020 to May 2021. (✗)
+DoLa: The last La Nina event occurred from July 2020 to October 2021. (✓)
+ID: The last La Nina event occurred from October 2020 to May 2021. (✗)
+KAPING: The information provided does not contain details about La Nina events or their occurrence dates. Therefore, I cannot answer when the last La Nina was based on the given facts. (✗)
+GRAD: The most recent La Nina event occurred from July 2020 to October 2021. (✓)
+Table 11: Example case study on WikiQA using the base model Qwen2.5-3B.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

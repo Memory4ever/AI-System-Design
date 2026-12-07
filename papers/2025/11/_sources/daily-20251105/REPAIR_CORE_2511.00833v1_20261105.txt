@@ -1,0 +1,2748 @@
+
+
+
+Linear Differential Vision Transformer: Learning Visual Contrasts via Pairwise Differentials
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+3 Approach
+
+
+3.1 Preliminaries
+
+
+Standard Attention in Vision.
+
+Differential Attention in Language.
+
+
+3.2 Our Approach
+
+
+Visual Contrast Attention.
+
+Visual Contrast Token Generation
+
+
+3.3 Complexity Analysis
+
+
+Stage I – global contrast.
+
+Stage II – patch-wise differential attention.
+
+Per-head and per-layer complexity.
+
+Comparison with vanilla self-attention.
+
+
+
+4 Experiments
+
+
+4.1 Experiment settings
+
+
+Datasets
+
+Training Configuration
+
+
+4.2 Image recognition
+
+4.3 Image generation
+
+4.4 Ablation Studies
+
+
+Ablation on Detailed Model Architectures.
+
+Ablation on Visual–Contrast Token Generation.
+
+
+
+5 Conclusion
+
+References
+
+
+
+
+  
+    License: CC BY-NC-SA 4.0
+  
+  
+arXiv:2511.00833v1 [cs.CV] 02 Nov 2025
+
+
+
+Linear Differential Vision Transformer: 
+Learning Visual Contrasts via Pairwise Differentials
+
+
+Yifan Pu
+††thanks: Equal contribution.   🖂  Corresponding authors.
+Affiliation:  Tsinghua University 
+
+  
+Jixuan Ying
+
+  
+Qixiu Li
+
+Affiliation:  Tsinghua University 
+
+  
+Tianzhu Ye
+
+Affiliation:  Tsinghua University 
+
+  
+Dongchen Han
+
+Affiliation:  Tsinghua University 
+
+  
+Xiaochen Wang
+
+Affiliation:  Peking University
+
+  
+
+Ziyi Wang  
+Xinyu Shao  
+Gao Huang  
+Xiu Li
+
+Affiliation:  Tsinghua University 
+
+
+Abstract
+    
+
+Vision Transformers (ViTs) have become a universal backbone for both image recognition and image generation.
+Yet their Multi–Head Self–Attention (MHSA) layer still performs a quadratic query–key interaction for every token pair, spending the bulk of computation on visually weak or redundant correlations.
+We introduce Visual–Contrast Attention (VCA), a drop-in replacement for MHSA that injects an explicit notion of discrimination while reducing the theoretical complexity from 𝒪⁡(N2​C)\mathcal{O}(N^{2}C) to 𝒪⁡(N​n​C)\mathcal{O}(NnC) with n≪Nn\!\ll\!N.
+VCA first distils each head’s dense query field into a handful of spatially pooled visual–contrast tokens, then splits them into a learnable positive and negative stream whose differential interaction highlights what truly separates one region from another.
+The module adds fewer than 0.30.3 M parameters to a DeiT-Tiny backbone, requires no extra FLOPs, and is wholly architecture-agnostic.
+Empirically, VCA lifts DeiT-Tiny top-1 accuracy on ImageNet-1K from 72.2%72.2\% to 75.6%75.6\% (+3.43.4) and improves three strong hierarchical ViTs by up to 3.13.1%, while in class-conditional ImageNet generation it lowers FID-50K by 2.12.1 to 5.25.2 points across both diffusion (DiT) and flow (SiT) models.
+Extensive ablations confirm that (i) spatial pooling supplies low-variance global cues, (ii) dual positional embeddings are indispensable for contrastive reasoning, and (iii) combining the two in both stages yields the strongest synergy.
+VCA therefore offers a simple path towards faster and sharper Vision Transformers.
+The source code is available at https://github.com/LeapLabTHU/LinearDiff.
+  
+
+
+
+
+1 Introduction
+
+
+
+Since the Vision Transformer (ViT) demonstrated that the same machinery
+that revolutionised natural language processing can match carefully
+designed CNNs on ImageNet [12], self attention has become a
+central ingredient of modern computer vision architectures.
+It now underpins recognition models
+(e.g., DeiT [65], Swin [43]),
+dense predictors,
+and even high-fidelity generators such as
+DiT [56, 61, 62, 97, 96].
+Yet the way self attention is executed in vision has changed little
+from its language origin:
+for an image unfolded into NN tokens every layer computes an
+N×NN\times N similarity matrix, leading to
+𝒪⁡(N2​C)\mathcal{O}(N^{2}C) multiplications and activations
+(CC is the hidden width).
+With dozens of layers, quadratic self attention dominates both training
+and inference budgets, often forcing practitioners to shrink the patch
+size or the backbone depth and thus give up accuracy.
+
+
+
+A first family of methods reduces the matrix size by limiting the receptive field:
+sliding windows [43],
+dilated blocks [30],
+stripes or criss–cross patterns [10]
+rely on the observation that many visual interactions are local.
+While they cut cost, they also prune long-range cues a priori,
+so they must juggle between speed and the ability to model global
+structures such as symmetry or repeated textures.
+A second family keeps the global field of view but approximates the
+attention map with low-rank projections [72, 4] or
+fourier kernels [83].
+These schemes are orthogonal to locality, yet they treat all correlations as equally useful. The network still has to wade through a sea of weak, often redundant similarities, which can drown signals and slow down convergence during training.
+
+
+
+Inspired by recent progress in language modelling,
+differential attention [88]
+argues that the difference between two attention maps
+carries more discriminative signal than either map alone.
+Duplicating queries and keys and subtracting their softmaxes
+helps large language models focus on tokens that set one sentence apart
+from another, but the technique remains quadratic and ignores the
+particular redundancy structure of images.
+We start from a simple premise: it is better to compress the dense query field first and postpone any expensive comparison. Natural images exhibit spatial smoothness, which means neighbouring patches usually carry almost identical information. By leveraging this property, we can shrink the query set to just a handful of prototypes before matching. This idea materialises as Visual–Contrast Attention, a drop-in substitute for Multi-Head Self-Attention that injects an explicit notion of contrast and lowers the computational burden to 𝒪⁡(N​n​d)\mathcal{O}(Nnd) where n≪Nn\ll N.
+
+
+
+In the first stage, the model pools the scene for every attention head. Specifically, it average-pools the H×WH\times W query feature map to a coarse h×wh\times w grid (e.g., 8×88\times 8), flattens this grid into n=h​wn=hw visual-contrast tokens, and adds two distinct positional embeddings so that the tokens form a positive stream and a negative stream. Each stream attends independently to all keys and values; the two resulting outputs are subtracted and normalised, which produces a global contrast map that highlights the differences between two pooled views of identical content.
+
+
+
+In the second stage, the module refines information at the patch level. Every one of the original NN patch queries re-attends to the contrast map through a lightweight differential operation. Because the contrast map contains only nn tokens, the three matrix multiplications that follow (query ↔\leftrightarrow contrast and contrast ↔\leftrightarrow value) scale with n​NnN rather than N2N^{2}. Consequently, the module preserves the global receptive field characteristic of Vision Transformers, yet each attention weight now measures how much a patch stands out instead of merely capturing raw similarity.
+
+
+
+This redesign yields three practical pay-offs in a single stroke. (i) Replacing quadratic MHSA with Visual Contrast Attention turns the per-layer complexity into a strictly linear form, shrinking both runtime and memory by roughly the ratio N/nN/n, e.g., a 2562256^{2} image patchified at 16×16 enjoys a 256× cut, without touching residual paths, layer norms, or any training hyper-parameters. (ii) The added machinery is tiny: each head only stores two nn-dimensional positional embeddings, amounting to less than 0.3 M parameters on DeiT-Tiny and introducing essentially no new FLOPs because the contrast stage reuses existing key–value tensors. (iii) Because VCA dispenses with window masks, dilations, or kernel tricks, any ViT-style backbone that processes a 2-D patch grid can adopt it by swapping one block, leaving downstream decoders and pretrained heads entirely intact.
+
+
+
+We validate these claims on two demanding tasks. For image classification, inserting VCA into a vanilla DeiT backbone raises ImageNet-1K top-1 accuracy from 72.2 % to 75.6 % without adding FLOPs, and integrating VCA into three hierarchical backbones (PVT [73], Swin [43], CSwin [10]) yields consistent gains of up to 3.1 percentage points. For image generation [18, 17, 54, 53, 53, 38, 45, 46], replacing the attention blocks in class-conditional generators lowers FID-50K on 256×256256\times 256 ImageNet by 2.12.1 to 5.25.2 points across diffusion models (e.g., DiT [56]) and flow-based models (e.g., SiT [52]), across both Small and Base scales, and across patch sizes of 8, 4, and 2—again without extra compute.
+
+
+
+Comprehensive ablation studies reinforce three crucial design choices. First, spatial pooling reliably supplies low-variance global cues. Second, the dual embeddings are absolutely essential for disentangling positive from negative evidence. Third, applying the pooled-plus-embedding recipe symmetrically to both streams in both stages consistently unlocks the full benefit of the method.
+
+
+
+Our contributions are fourfold. First, we introduce Visual–Contrast Attention, which is the first linear-time attention module that embeds explicit contrast into Vision Transformers. Second, we provide a detailed complexity analysis verifying its linear computation complexity. Third, we demonstrate consistent accuracy and quality improvements in both image classification and image generation while keeping training budgets unchanged. Fourth, we show that VCA is architecture-agnostic, so it can serve as a drop-in upgrade for a wide range of Vision Transformer models.
+
+
+
+In summary, Visual–Contrast Attention reconciles global reasoning with practical efficiency and offers a principled route toward faster and more descriptive Vision Transformers.
+
+
+
+
+
+2 Related Work
+
+
+
+Attention with Linear Complexity.
+A first group of studies attains linear time complexity by limiting the receptive field, such as Shifted-window attention [44] and Neighborhood Attention [31]. By re-introducing locality into the ViT architecture, these methods lower cost but partially sacrifice global context.
+A second research line tackles the problem directly with linear attention. The seminal work of [39] eliminates the Softmax and applies a feature map ϕ\phi to QQ and KK, reducing complexity to 𝒪⁡(N)\mathcal{O}(N) at the cost of noticeable accuracy loss. Follow-ups proposed better approximations: Efficient Attention [64] applies Softmax separately to QQ and KK; SOFT [50] and Nyströmformer [83] rely on matrix decompositions; Castling-ViT [89] uses full Softmax only as an auxiliary during training; FLatten Transformer [19] introduces a focus function and depth-wise convolutions to enrich features.
+MLLA [21] incorporate the key design in Mamba into linear attention, while InLine [20] introduces an injective linear attention mechanism.
+More recently, Agent Attention [22], Anchored Stripe Attention [41], and Efficient DiT [61] insert an extra token set that mediates between queries and keys, an equivalent linearization that attains strong results for recognition and low-level vision. Our work is built on this architecture, interpreting the additional visual contrast tokens as a semantic compression.
+
+
+
+Vision Transformer.
+Since the arrival of the Vision Transformer (ViT) [11], self-attention has flourished in computer vision, yet the quadratic cost of conventional Softmax attention [66] remains a hurdle. Numerous remedies have been proposed. PVT [73] sparsifies global attention by down-sampling KK and VV; Swin [43] confines attention to local windows and shifts them to cover the whole image; NAT [32] mimics convolution by attending within each feature’s neighborhood; DAT [80] introduces deformable, data-dependent patterns; BiFormer [101] routes queries to salient regions via a bi-level scheme; GRL [42] mixes stripe, window, and channel attentions for restoration.
+Nevertheless, these strategies either cap the global receptive field or are tailored to specific patterns, which limits their plug-and-play versatility.
+
+
+
+Diffusion Transformer.
+State-of-the-art diffusion models [9, 1, 33, 47, 16, 86] are traditionally built on U-Net [63], yet recent works explore ViT backbones [87, 56, 2]. U-ViT [2] tokenizes time, conditions, and noisy patches, adding U-Net–style skip connections. DiT [56] shows ViT scales favorably, outperforming U-Net on ImageNet; SiT [52] extends DiT to continuous time with more general coefficients. MaskDiT [99] adopts masked training to cut cost, while MDT [14] and MDTv2 refine masked latent modeling for better FID and faster learning. HDiT [5] trains high resolutions with cost linear in pixel count. FiT [99] treats images as variable-sized token sequences, enabling flexible resolution and aspect ratios. These results verify that transformer backbones are both effective and scalable for generative diffusion, yet their internal architectural choices remain under-explored.
+
+
+
+Dynamic Neural Network.
+Unlike static networks with fixed graphs and weights, dynamic neural networks [24, 75] adapt structure or parameters per input, gaining advantages in accuracy, adaptability [85, 15, 95, 98], efficiency [84, 68, 77, 91], and representation capacity [60]. They are commonly classified as sample-wise [13, 34, 76, 27, 23, 58, 69, 79], spatial-wise [70, 35, 28, 26, 25, 81, 82, 55, 78], and temporal-wise [29, 74, 51]. Following DETR’s query paradigm [3], a query-based dynamic branch has also emerged [59]. Our method could be classified as a type of sample-wise dynamic network, since different sample generate different visual contrasts token in the first stage.
+
+
+
+
+
+3 Approach
+
+
+
+
+3.1 Preliminaries
+
+
+
+
+Standard Attention in Vision.
+
+
+
+We first revisit the attention mechanism [67] in Vision Transformers 11
+                1
+                
+                
+                
+                
+                
+                
+                
+              Throughout the paper we use
+Vision Transformer (ViT) to collectively denote the original ViT
+[12] and its diffusion variant Diffusion Transformer (DiT) [56]. A DiT block is identical to a ViT block except that each LayerNorm is augmented with timestep-conditioned scale and shift parameters (AdaLN) generated from the diffusion timestep embedding. This distinction is orthogonal to our contribution. [12, 56, 52]. The Vision Transformer takes a visual token sequence 𝒛l−1∈ℝN×C\bm{z}_{l-1}\!\in\!\mathbb{R}^{N\times{}C} from the previous layer l−1l-1 as input (NN is the token number and CC is the hidden dimension), then projects it into the query, key, and value token sequences with three different linear projection layers, denoted as 𝐖𝐪,𝐖𝐤,𝐖𝐯∈ℝC×C\mathbf{W^{q}},\mathbf{W^{k}},\mathbf{W^{v}}\!\in\!\mathbb{R}^{C\times{}C} (we omit the bias term for simplicity):
+
+
+
+
+
+𝒒=𝒛l−1​𝐖𝐪,𝒌=𝒛l−1​𝐖𝐤,𝒗=𝒛l−1​𝐖𝐯.\bm{q}=\bm{z}_{l-1}\mathbf{W^{q}},\hskip 4.0pt\bm{k}=\bm{z}_{l-1}\mathbf{W^{k}},\hskip 4.0pt\bm{v}=\bm{z}_{l-1}\mathbf{W^{v}}.
+
+(1)
+
+
+Then 𝒒,𝒌,𝒗∈ℝN×C\bm{q},\bm{k},\bm{v}\!\in\!\mathbb{R}^{N\times{}C} are divided into MM heads 𝒒(m),𝒌(m),𝒗(m)∈ℝN×d\bm{q}^{(m)},\bm{k}^{(m)},\bm{v}^{(m)}\!\in\!\mathbb{R}^{N\times{}d} in terms of channel CC, with head dimension of d=C/Md\!=\!C/M (CC is always divisible by MM). Within each head, the similarity of each query 𝒒(m)\bm{q}^{(m)} and key 𝒌(m)\bm{k}^{(m)} is computed as:
+
+
+
+
+
+𝐀(m)=Softmax​(𝒒(m)​𝒌(m)⊤/d),\mathbf{A}^{(m)}=\text{Softmax}\left(\bm{q}^{(m)}\bm{k}^{(m)\top}/\sqrt{d}\right),
+
+(2)
+
+
+where the attention map 𝐀(m)\mathbf{A}^{(m)} is an N×NN\!\times{}\!N matrix containing elements in the range [0,1][0,1], and the sum of each row is normalized to 1. The attention mechanism reweights the value sequence according to the attention map, 𝒉(m)=𝐀(m)​𝒗(m)∈ℝN×d\bm{h}^{(m)}\!=\!\mathbf{A}^{(m)}\bm{v}^{(m)}\!\in\!\mathbb{R}^{N\times{}d}, to dynamically adjust the outputs based on the dependency of each token in the inputs. In the end, each head of the reweighted representation is concatenated together to produce the final output of this layer ll, written as:
+
+
+
+
+
+𝒉=Concat ​(𝒉(1),…,𝒉(M)),𝒛l=𝒉​𝐖𝐎.\bm{h}=\text{Concat }\!\bigl(\bm{h}^{(1)},\ldots,\bm{h}^{(M)}\bigr),\qquad\bm{z}_{l}=\bm{h}\mathbf{W^{O}}.
+
+(3)
+
+
+where 𝒉∈ℝN×C\bm{h}\!\in\!\mathbb{R}^{N\times{}C}, 𝐖𝐎∈ℝC×C\mathbf{W^{O}}\!\in\!\mathbb{R}^{C\times{}C} (the bias term is also omitted for simplicity) is a linear projection layer to promote interaction between different heads in the multi-head attention layer.
+
+
+
+
+
+Differential Attention in Language.
+
+
+
+We further revisit the recent proposed differential attention mechanism which is primarily used in language modeling [88]. Given the token squences from the previous layer 𝒛l−1∈ℝN×C\bm{z}_{l-1}\!\in\!\mathbb{R}^{N\times C}
+(NN tokens, each with a hidden dimension CC), differential attention first produces two sets of queries and keys ({𝒒1,𝒌1}\{\bm{q}_{1},\bm{k}_{1}\} and {𝒒2,𝒌2}\{\bm{q}_{2},\bm{k}_{2}\}) with two sets of linear projections ({𝐖1𝐪,𝐖1𝐤}\{\mathbf{W}_{1}^{\mathbf{q}},\mathbf{W}_{1}^{\mathbf{k}}\} and {𝐖2𝐪,𝐖2𝐤}\{\mathbf{W}_{2}^{\mathbf{q}},\mathbf{W}_{2}^{\mathbf{k}}\}) and one set of values 𝒗\bm{v} with a linear projection 𝐖𝐯\mathbf{W}^{\mathbf{v}}:
+
+
+
+
+
+[𝒒1;𝒒2]=𝒛l−1​[𝐖1𝐪;𝐖2𝐪],[𝒌1;𝒌2]=𝒛l−1​[𝐖1𝐤;𝐖2𝐤],𝒗=𝒛l−1​𝐖𝐯,\bigl[\bm{q}_{1};\bm{q}_{2}\bigr]=\bm{z}_{l-1}\bigl[\mathbf{W}_{1}^{\mathbf{q}};\mathbf{W}_{2}^{\mathbf{q}}\bigr],\quad\bigl[\bm{k}_{1};\bm{k}_{2}\bigr]=\bm{z}_{l-1}\bigl[\mathbf{W}_{1}^{\mathbf{k}};\mathbf{W}_{2}^{\mathbf{k}}\bigr],\quad\bm{v}=\bm{z}_{l-1}\mathbf{W^{v}},
+
+(4)
+
+
+where 𝐖1𝐪,𝐖2𝐪,𝐖1𝐤,𝐖2𝐤∈ℝ(C/2)×C\mathbf{W}_{1}^{\mathbf{q}},\mathbf{W}_{2}^{\mathbf{q}},\mathbf{W}_{1}^{\mathbf{k}},\mathbf{W}_{2}^{\mathbf{k}}\!\in\!\mathbb{R}^{(C/2)\times{}C}, 𝒒1,𝒒2,𝒌1,𝒌2∈ℝN×(C/2)\bm{q}_{1},\bm{q}_{2},\bm{k}_{1},\bm{k}_{2}\!\in\!\mathbb{R}^{N\times{}(C/2)},𝐖𝐯∈ℝC×C\mathbf{W^{v}}\!\in\!\mathbb{R}^{C\times{}C},𝒗∈ℝN×C\bm{v}\!\in\!\mathbb{R}^{N\times{}C}.
+Then 𝒒1,𝒒2,𝒌1,𝒌2,𝒗\bm{q}_{1},\bm{q}_{2},\bm{k}_{1},\bm{k}_{2},\bm{v} are divided into MM heads 𝒒1(m),𝒒2(m),𝒌1(m),𝒌2(m)∈ℝN×(d/2)\bm{q}_{1}^{(m)},\bm{q}_{2}^{(m)},\bm{k}_{1}^{(m)},\bm{k}_{2}^{(m)}\!\in\!\mathbb{R}^{N\times{}(d/2)}, 𝒗(m)∈ℝN×d\bm{v}^{(m)}\!\in\!\mathbb{R}^{N\times{}d}, with (double) head dimension of d=C/Md\!=\!C/M. Within each head, we compute two attention maps
+
+
+
+
+
+𝐀1(m)=Softmax​(𝒒1(m)​𝒌1(m)⊤/d/2),𝐀2(m)=Softmax​(𝒒2(m)​𝒌2(m)⊤/d/2),\mathbf{A}_{1}^{(m)}=\text{Softmax}\left(\bm{q}_{1}^{(m)}\bm{k}_{1}^{(m)\top}/\sqrt{d/2}\right),\qquad\mathbf{A}_{2}^{(m)}=\text{Softmax}\left(\bm{q}_{2}^{(m)}\bm{k}_{2}^{(m)\top}/\sqrt{d/2}\right),
+
+(5)
+
+
+and take their difference as the final attention weight of each head:
+
+
+
+
+
+𝐀(m)=𝐀1(m)−λ​𝐀2(m),λ=exp⁡(𝝀q1⋅𝝀k1)−exp⁡(𝝀q2⋅𝝀k2)+λinit.\mathbf{A}^{(m)}=\mathbf{A}_{1}^{(m)}-\lambda\,\mathbf{A}_{2}^{(m)},\qquad\lambda=\exp(\boldsymbol{\lambda}_{q_{1}}\!\cdot\!\boldsymbol{\lambda}_{k_{1}})-\exp(\boldsymbol{\lambda}_{q_{2}}\!\cdot\!\boldsymbol{\lambda}_{k_{2}})+\lambda_{\text{init}}.
+
+(6)
+
+
+Here λ\lambda is a learnable scalar parameterized by a scalar λinit\lambda_{\text{init}} and vectors λ𝒒1,λ𝒒2,λ𝒌1,λ𝒌2∈ℝd\lambda_{\bm{q}_{1}},\lambda_{\bm{q}_{2}},\lambda_{\bm{k}_{1}},\lambda_{\bm{k}_{2}}\!\in\!\mathbb{R}^{d}.
+The attention map 𝐀(m)\mathbf{A}^{(m)} is an N×NN\!\times{}\!N matrix. The attention mechanism reweights the value sequence according to the attention map followed by a RMSNorm\operatorname{RMSNorm} Layer, and scaled by (1−λinit)(1-\lambda_{\text{init}}) to match Transformer’s gradient flow:
+
+
+
+
+
+
+
+𝒉^(m)=𝐀(m)​𝒗(m),𝒉(m)=(1−λinit)​RMSNorm⁡(𝒉^(m)),\hat{\bm{h}}^{(m)}\!=\!\mathbf{A}^{(m)}\bm{v}^{(m)},\qquad\bm{h}^{(m)}\!=\!(1-\lambda_{\text{init}})\,\operatorname{RMSNorm}(\hat{\bm{h}}^{(m)}),
+
+(7)
+
+
+
+
+where 𝒉(m),𝒉^(m)∈ℝN×d\bm{h}^{(m)},\hat{\bm{h}}^{(m)}\!\in\!\mathbb{R}^{N\times{}d}. In the end, each head of the reweighted representation is concatenated together to produce the final output of this layer ll, written as:
+
+
+
+
+
+𝒉=Concat ​(𝒉(1),…,𝒉(M)),𝒛l=𝒉​𝐖𝐎.\bm{h}=\text{Concat }\!\bigl(\bm{h}^{(1)},\ldots,\bm{h}^{(M)}\bigr),\qquad\bm{z}_{l}=\bm{h}\mathbf{W^{O}}.
+
+(8)
+
+
+where 𝒉∈ℝN×C\bm{h}\!\in\!\mathbb{R}^{N\times{}C}, 𝐖𝐎∈ℝC×C\mathbf{W^{O}}\!\in\!\mathbb{R}^{C\times{}C} (the bias term is also omitted for simplicity) is a linear projection layer to promote interaction between different heads in the multi-head attention layer.
+
+
+
+
+
+
+3.2 Our Approach
+
+
+
+
+Visual Contrast Attention.
+
+
+
+To extend differential attention to vision and
+trim the quadratic complexity, besides the query 𝒒(m)\bm{q}^{(m)}, key 𝒌(m)\bm{k}^{(m)}, and value 𝒗(m)\bm{v}^{(m)} tokens, we introduce a compact pair of
+visual contrast tokens for each head: a set of positive visual contrast tokens 𝒕+(m)\bm{t}_{+}^{(m)} and a set of negative visual contrast tokens 𝒕−(m)\bm{t}_{-}^{(m)}. These pair of visual contrast tokens are both with a n×dn\times d shape, where nn is the visual contrast token length and n≪Nn\ll N. Intuitively, the two sets act as the same mediator
+token viewed through two coloured lenses. Stage I lets the two sets skim
+the whole image and return a contrast map; Stage II lets the original patch queries exploit that map.
+
+
+
+Stage I – global contrast.
+This pair of visual contrast tokens first each attends to all key tokens and all value tokens individually to get the intermediate results 𝒗^+(m)\hat{\bm{v}}_{+}^{(m)}, 𝒗^−(m)\hat{\bm{v}}_{-}^{(m)}:
+
+
+
+
+
+
+
+𝒗^+(m)=Softmax​(𝒕+(m)​𝒌(m)⊤/d)​𝒗(m),𝒗^−(m)=Softmax​(𝒕−(m)​𝒌(m)⊤/d)​𝒗(m),\hat{\bm{v}}_{+}^{(m)}=\text{Softmax}\left(\bm{t}_{+}^{(m)}\bm{k}^{(m)\top}/\sqrt{d}\right)\bm{v}^{(m)},\quad\hat{\bm{v}}_{-}^{(m)}=\text{Softmax}\left(\bm{t}_{-}^{(m)}\bm{k}^{(m)\top}/\sqrt{d}\right)\bm{v}^{(m)},
+
+(9)
+
+
+
+
+where 𝒗^+(m),𝒗^−(m)∈ℝn×d\hat{\bm{v}}_{+}^{(m)},\hat{\bm{v}}_{-}^{(m)}\in\mathbb{R}^{n\times d}. Then the visual contrast results is obtained by performing a differential operation in the intermediate results, followed by a RMSNorm\operatorname{RMSNorm} and a (1−λinit(1))(1-\lambda^{(1)}_{\text{init}}) scalar factor:
+
+
+
+
+
+
+
+𝒗^(m)=(1−λinit(1))​RMSNorm⁡(𝒗^+(m)−λ(1)​𝒗^−(m)),λ(1)=exp⁡(𝝀q1(1)⋅𝝀k1(1))−exp⁡(𝝀q2(1)⋅𝝀k2(1))+λinit(1).\hat{\bm{v}}^{(m)}=(1-\lambda^{(1)}_{\text{init}})\operatorname{RMSNorm}\left(\hat{\bm{v}}_{+}^{(m)}-\lambda^{(1)}\hat{\bm{v}}_{-}^{(m)}\right),\lambda^{(1)}=\exp(\boldsymbol{\lambda}^{(1)}_{q_{1}}\!\cdot\!\boldsymbol{\lambda}^{(1)}_{k_{1}})-\exp(\boldsymbol{\lambda}^{(1)}_{q_{2}}\!\cdot\!\boldsymbol{\lambda}^{(1)}_{k_{2}})+\lambda^{(1)}_{\text{init}}.
+
+(10)
+
+
+
+
+Stage II – patch-wise differential attention.
+The pair of visual contrast tokens interact with the query tokens and extracts the results from the intermediate result 𝒗^(m)\hat{\bm{v}}^{(m)} in a differential way.
+To be specific, the query tokens 𝒒(m)\bm{q}^{(m)} derive its attention scores with both the positive visual contrast tokens 𝒕+(m)\bm{t}_{+}^{(m)} and the negative ones 𝒕−(m)\bm{t}_{-}^{(m)} within each head:
+
+
+
+
+
+
+
+𝐀1(m)=Softmax​(𝒒(m)​𝒕+(m)⊤/d),𝐀2(m)=Softmax​(𝒒(m)​𝒕−(m)⊤/d),\mathbf{A}_{1}^{(m)}=\text{Softmax}\left(\bm{q}^{(m)}\bm{t}_{+}^{(m)\top}/\sqrt{d}\right),\qquad\mathbf{A}_{2}^{(m)}=\text{Softmax}\left(\bm{q}^{(m)}\bm{t}_{-}^{(m)\top}/\sqrt{d}\right),
+
+(11)
+
+
+and take their difference as the final attention weight of each head:
+
+
+
+
+
+𝐀(m)=𝐀1(m)−λ(2)​𝐀2(m),λ(2)=exp⁡(𝝀q1(2)⋅𝝀k1(2))−exp⁡(𝝀q2(2)⋅𝝀k2(2))+λinit(2),\mathbf{A}^{(m)}=\mathbf{A}_{1}^{(m)}-\lambda^{(2)}\,\mathbf{A}_{2}^{(m)},\qquad\lambda^{(2)}=\exp(\boldsymbol{\lambda}^{(2)}_{q_{1}}\!\cdot\!\boldsymbol{\lambda}^{(2)}_{k_{1}})-\exp(\boldsymbol{\lambda}^{(2)}_{q_{2}}\!\cdot\!\boldsymbol{\lambda}^{(2)}_{k_{2}})+\lambda^{(2)}_{\text{init}},
+
+(12)
+
+
+where λ(2)\lambda^{(2)} follows the same parameterisation as
+λ(1)\lambda^{(1)}.
+The attention map 𝐀(m)\mathbf{A}^{(m)} is an N×nN\!\times{}\!n matrix. The attention mechanism reweights the value sequence according to the attention map followed by a RMSNorm\operatorname{RMSNorm} Layer, and scaled by (1−λinit(2))(1-\lambda^{(2)}_{\text{init}}) to match Transformer’s gradient flow:
+
+
+
+
+
+
+
+𝒉^(m)=𝐀(m)​𝒗^(m),𝒉(m)=(1−λinit(2))​RMSNorm⁡(𝒉^(m)),\hat{\bm{h}}^{(m)}\!=\!\mathbf{A}^{(m)}\hat{\bm{v}}^{(m)},\qquad\bm{h}^{(m)}\!=\!(1-\lambda^{(2)}_{\text{init}})\,\operatorname{RMSNorm}(\hat{\bm{h}}^{(m)}),
+
+(13)
+
+
+
+
+where 𝒉(m),𝒉^(m)∈ℝN×d\bm{h}^{(m)},\hat{\bm{h}}^{(m)}\!\in\!\mathbb{R}^{N\times{}d}. In the end, each head of the reweighted representation is concatenated together to produce the final output of this layer ll, written as:
+
+
+
+
+
+𝒉=Concat ​(𝒉(1),…,𝒉(M)),𝒛l=𝒉​𝐖𝐎.\bm{h}=\text{Concat }\!\bigl(\bm{h}^{(1)},\ldots,\bm{h}^{(M)}\bigr),\qquad\bm{z}_{l}=\bm{h}\mathbf{W^{O}}.
+
+(14)
+
+
+where 𝒉∈ℝN×C\bm{h}\!\in\!\mathbb{R}^{N\times{}C}, 𝐖𝐎∈ℝC×C\mathbf{W^{O}}\!\in\!\mathbb{R}^{C\times{}C} (the bias term is also omitted for simplicity) is a linear projection layer to promote interaction between different heads in the multi-head attention layer.
+
+
+
+
+
+Visual Contrast Token Generation
+
+
+
+The visual contrast tokens are distilled directly from the query tokens through spatial average pooling. Since our attention module operates on visual latent features, the query matrix 𝒒(m)∈ℝN×d\bm{q}^{(m)}\!\in\!\mathbb{R}^{N\times d} can be rearranged back to its 2-D spatial layout, i.e., 𝒒(m)→𝒒~(m)∈ℝH×W×d\bm{q}^{(m)}\!\rightarrow\!\tilde{\bm{q}}^{(m)}\!\in\!\mathbb{R}^{H\times W\times d} with H×W=NH\!\times\!W=N. We then apply average pooling along the spatial dimensions, with kernel size and stride chosen to reduce the resolution from H×WH\times W to h×wh\times w:
+
+
+
+
+
+𝒕~(m)=AvgPool​(𝒒~(m))∈ℝh×w×d.\tilde{\bm{t}}^{(m)}=\text{AvgPool}\bigl(\tilde{\bm{q}}^{(m)}\bigr)\;\;\in\;\;\mathbb{R}^{h\times w\times d}.
+
+(15)
+
+
+To further disentangle helpful and distracting correlations, we split the visual contrast branch into a positive and a negative stream, inspired by the core idea of Differential Transformer. Specifically, we add two distinct learnable positional embeddings, 𝒆+,𝒆-∈ℝh×w×d\bm{e}^{\text{+}},\bm{e}^{\text{-}}\!\in\!\mathbb{R}^{h\times w\times d}, to create two groups of visual contrast tokens:
+
+
+
+
+
+𝒕~+(m)=𝒕~(m)+𝒆+,𝒕~−(m)=𝒕~(m)+𝒆−.\tilde{\bm{t}}^{(m)}_{+}=\tilde{\bm{t}}^{(m)}+\bm{e}^{+},\qquad\tilde{\bm{t}}^{(m)}_{-}=\tilde{\bm{t}}^{(m)}+\bm{e}^{-}.
+
+(16)
+
+
+Finally, we flatten the positive and negative tensors over the spatial axes to obtain the visual contrast token matrices:
+
+
+
+
+
+
+
+𝒕+(m),𝒕−(m)=Flatten ​(𝒕~+(m)),Flatten ​(𝒕~−(m))∈ℝn×d,n=h⋅w≪N.\bm{t}^{(m)}_{+},\bm{t}^{(m)}_{-}=\text{Flatten }\!\bigl(\tilde{\bm{t}}^{(m)}_{+}\bigr),\text{Flatten }\!\bigl(\tilde{\bm{t}}^{(m)}_{-}\bigr)\;\in\;\mathbb{R}^{n\times d},\quad n=h\cdot w\ll N.
+
+(17)
+
+
+
+
+Each visual contrast token thus represents the average feature of a non-overlapping image patch, providing a compact summary. The target spatial size (h,w)(h,w)—and thus the number of visual contrast tokens nn—is a tunable hyper-parameter that balances computational cost and representational fidelity.
+
+
+
+
+
+
+3.3 Complexity Analysis
+
+
+
+We retain the notations of Section 3.2:
+NN visual tokens, nn visual contrast tokens (n≪Nn\!\ll\!N),
+dd features per head, MM heads and C=M​dC=Md channels in total.
+
+
+
+
+Stage I – global contrast.
+
+
+
+For each head, the positive and negative contrast tokens execute the two
+attention steps in Equation 9:
+
+
+
+
+
+
+
+Softmax⁡(𝒕±(m)​𝒌(m)⊤/d)⏟ℝn×N​𝒗(m)⏟ℝN×d⟶𝒗^±(m)∈ℝn×d.\underbrace{\mathrm{Softmax}\!\bigl(\bm{t}_{\pm}^{(m)}\bm{k}^{(m)\!\top}/\sqrt{d}\bigr)}_{\mathbb{R}^{n\times N}}\;\underbrace{\bm{v}^{(m)}}_{\mathbb{R}^{N\times d}}\;\longrightarrow\;\hat{\bm{v}}_{\pm}^{(m)}\in\mathbb{R}^{n\times d}.
+
+(18)
+
+
+
+
+Each of the two matrix products
+(n×dn\times d by d×Nd\times N, then n×Nn\times N by N×dN\times d)
+costs 𝒪⁡(N​n​d)\mathcal{O}(Nnd);
+performing them for both “++” and “−-” streams therefore costs
+at most
+
+
+
+
+
+Stage I:4Nnd=𝒪(Nnd).\text{Stage~I:}\qquad 4\,Nnd\;=\;\mathcal{O}(Nnd).
+
+(19)
+
+
+The subsequent subtraction, normalisation, and scalar modulation are all
+𝒪⁡(n​d)\mathcal{O}(nd) and thus negligible in the big-𝒪\mathcal{O} sense.
+
+
+
+
+
+Stage II – patch-wise differential attention.
+
+
+
+In each differential stream, we calculate the two attention map in Equation 11:
+
+
+
+
+
+Softmax⁡(𝒒(m)​𝒕±(m)⊤/d)∈ℝN×n.\mathrm{Softmax}\!\Bigl(\bm{q}^{(m)}\,\bm{t}_{\pm}^{(m)\!\top}/\sqrt{d}\Bigr)\quad\in\mathbb{R}^{N\times n}.
+
+(20)
+
+
+
+
+Each map requires one
+N×dN\times d by d×nd\times n multiply, i.e. 𝒪⁡(N​n​d)\mathcal{O}(Nnd).
+Both maps together give a cost of 2​𝒪​(N​n​d)2\,\mathcal{O}(Nnd).
+The differential combination
+𝐀(m)=𝐀1(m)−λ(2)​𝐀2(m)\mathbf{A}^{(m)}=\mathbf{A}^{(m)}_{1}-\lambda^{(2)}\mathbf{A}^{(m)}_{2}
+is only 𝒪⁡(N​n)\mathcal{O}(Nn).
+
+
+
+Finally, value aggregation in Equation 13
+multiplies an N×nN\times n matrix by an n×dn\times d matrix,
+adding another 𝒪⁡(N​n​d)\mathcal{O}(Nnd).
+Hence
+
+
+
+
+
+Stage II:3Nnd=𝒪(Nnd).\text{Stage~II:}\qquad 3\,Nnd\;=\;\mathcal{O}(Nnd).
+
+(21)
+
+
+
+
+
+
+Per-head and per-layer complexity.
+
+
+
+Both stages are linear in NN, nn, and dd.
+For one head
+
+
+
+
+
+𝒞head=𝒪⁡(N​n​d),\mathcal{C}_{\text{head}}=\mathcal{O}(Nnd),
+
+(22)
+
+
+
+
+and for the whole layer
+
+
+
+
+
+𝒞layer=M​𝒞head=𝒪⁡(N​n​C).\mathcal{C}_{\text{layer}}=M\,\mathcal{C}_{\text{head}}=\mathcal{O}(NnC).
+
+(23)
+
+
+
+
+
+
+Comparison with vanilla self-attention.
+
+
+
+Standard self-attention forms an N×NN\times N attention map,
+incurring 𝒪⁡(N2​C)\mathcal{O}(N^{2}C) time.
+Replacing the quadratic query–key interaction by the two
+linear query–contrast and contrast–key interactions
+reduces the cost by a factor of N/nN/n:
+
+
+
+
+
+
+
+𝒪⁡(N2​C)𝒪⁡(N​n​C)=Nn≫1.\frac{\mathcal{O}(N^{2}C)}{\mathcal{O}(NnC)}=\frac{N}{n}\gg 1.
+
+(24)
+
+
+
+
+Because n≪Nn\!\ll\!N, the proposed visual-contrast attention
+substantially lowers computation while preserving global context.
+Overheads from RMS normalisation and the learnable scalars
+are at most 𝒪⁡(N​d)\mathcal{O}(Nd) or 𝒪⁡(n​d)\mathcal{O}(nd) and are therefore
+non-dominant.
+
+
+
+
+
+
+
+4 Experiments
+
+
+
+In section, we empirically evaluate our visual contrasts attention method on both image recognition and generation tasks. We first introduce the detailed experiment setup in Section 4.1, including datasets and training configurations. Then the main results of our method with various backbone architectures on different tasks are presented in Section 4.2 and Section 4.3. Finally, the ablation study in Section 4.4 further validate the effectiveness of the proposed method.
+
+
+
+
+4.1 Experiment settings
+
+
+
+
+Datasets
+
+
+
+The ImageNet-1K [7] recognition dataset contains 1.28M training images and 50K validation images with a total of 1,000 classes.
+For image recognition experiments, images are trained and evaluated in 224×224224\times 224 size. The top-1 accuracy on the validation set is adopted as the evaluation metric. For image generation tasks, we train and evaluate the images in 256×256256\times 256 size, following the commonly used practice in class-condition generation. We use FID-50K as the evaluation metric, which measures the Fréchet distance between the Inception-V3 features of 50 000 generated images and 50 000 real validation images.
+
+
+
+
+
+Training Configuration
+
+
+
+For image recognition experiments, we use the same training setup as the baseline models to ensure fair comparison. All models are trained from scratch using the AdamW [48] optimizer for 300 epochs. We apply cosine learning rate decay, starting with 20 epochs of linear warm-up, and set the initial learning rate to 1×10−31\times 10^{-3} with a weight decay of 0.05. The data augmentation and regularization methods include RandAugment [6], Mixup [93], CutMix [92], and random erasing [100]. We also follow CSwin [10] and use EMA [57] during training.
+For image generation tasks, we follow DiT [56] and SiT [52] to train class-conditional diffusion transformer models on the ImageNet-1K [8] dataset. All models are trained with the AdamW [40, 49] optimizer and no weight decay. For 256×256256\times 256 resolution, we train from scratch with a global batch size of 256256 for 400,000400{,}000 iterations. The learning rate is kept constant at 1×10−41\times 10^{-4}. We use only random horizontal flip for data augmentation during training. Additionally, we apply exponential moving average (EMA) to the model weights with a decay rate of 0.99990.9999.
+
+
+
+
+
+
+4.2 Image recognition
+
+
+
+Table 1: Image classification results on ImageNet-1K
+
+
+
+
+
+Method
+#Params
+FLOPs
+Top-1 Acc.
+
+
+
+
+DeiT-T
+5.75.7M
+1.21.2G
+72.272.2
+
+
++Ours
+6.06.0M
+1.21.2G
+75.6(↑3.4)\bm{75.6}_{(\uparrow\bm{3.4})}
+
+
+DeiT-S
+22.122.1M
+4.64.6G
+79.879.8
+
+
++Ours
+22.622.6M
+4.64.6G
+80.7(↑0.9)\bm{80.7}_{(\uparrow\bm{0.9})}
+
+
+PVT-T
+13.213.2M
+1.91.9G
+75.175.1
+
+
++Ours
+11.611.6M
+2.02.0G
+78.2(↑3.1)\bm{78.2}_{(\uparrow\bm{3.1})}
+
+
+PVT-S
+24.524.5M
+3.83.8G
+79.879.8
+
+
++Ours
+20.620.6M
+4.14.1G
+82.3(↑2.5)\bm{82.3}_{(\uparrow\bm{2.5})}
+
+
+PVT-M
+35.935.9M
+7.07.0G
+81.281.2
+
+
++Ours
+35.835.8M
+7.27.2G
+83.2(↑2.0)\bm{83.2}_{(\uparrow\bm{2.0})}
+
+
+
+
+
+
+Method
+#Params
+FLOPs
+Top-1 Acc.
+
+
+
+
+Swin-T
+28.928.9M
+4.54.5G
+81.381.3
+
+
++Ours
+28.528.5M
+4.64.6G
+82.3(↑1.0)\bm{82.3}_{(\uparrow\bm{1.0})}
+
+
+Swin-S
+49.749.7M
+8.78.7G
+83.083.0
+
+
++Ours
+49.649.6M
+8.78.7G
+83.7(↑0.7)\bm{83.7}_{(\uparrow\bm{0.7})}
+
+
+Swin-B
+88.188.1M
+15.415.4G
+83.583.5
+
+
++Ours
+87.987.9M
+15.515.5G
+83.9(↑0.4)\bm{83.9}_{(\uparrow\bm{0.4})}
+
+
+CSwin-T
+20.520.5M
+4.34.3G
+82.782.7
+
+
++Ours
+20.420.4M
+4.34.3G
+83.3(↑0.6)\bm{83.3}_{(\uparrow\bm{0.6})}
+
+
+CSwin-S
+32.832.8M
+6.86.8G
+83.683.6
+
+
++Ours
+32.732.7M
+6.86.8G
+84.0(↑0.4)\bm{84.0}_{(\uparrow\bm{0.4})}
+
+
+
+
+
+The image recognition experiments are conducted on ImageNet-1K [7] dataset. We conduct ImageNet classification on both plain vision transformer architectures (e.g., DeiT [65]) and hierarchical counterparts (e.g., PVT [65], Swin [43], CSwin [10]).
+On the plain Vision Transformer line, as is illustrated in Table 1, our method consistently enlarges the accuracy–efficiency Pareto front: DeiT-Tiny takes a +3.3+3.3 accuracy gain (from 72.2 % to 75.6 %) with only 0.3 M additional parameters and no extra computational cost, while DeiT-Small still enjoys a +0.9 performance improvement under the same computational budget. For hierarchical vision transformer architectures, which include the multi-stage PVT, the shifted-window Swin, and the cross-shaped CSwin architectures, the proposed block remains universally beneficial. PVT experiences the largest margins, up to +3.1 percentage point on PVT-Tiny and +2.5/+2.0 on PVT-Small/PVT-Medium, respectively. On more strong baselines like Swin and CSwin, our method still receive steady gains between +0.4 and +1.0 with negligible (<5%<5\%) overhead. These results demonstrate that the proposed visual contracts attention is architecture-agnostic: it complements both global self-attention in plain ViTs and the localized or cross-shaped attention patterns employed by state-of-the-art hierarchical designs.
+
+
+
+
+
+4.3 Image generation
+
+
+
+Table 2: Class-conditional image generation results on ImageNet-1K with 256×256256\times 256 resolution.
+
+
+
+
+
+Method
+#Params
+FLOPs
+FID-50K(↓\downarrow)
+
+
+
+
+DiT-S/8
+33.033.0M
+0.40.4G
+151.9151.9
+
+
++Ours
+33.833.8M
+0.40.4G
+148.3(↓3.6)\bm{148.3}_{(\downarrow\bm{3.6})}
+
+
+DiT-S/4
+32.932.9M
+1.41.4G
+97.997.9
+
+
++Ours
+33.633.6M
+1.51.5G
+92.7(↓5.2)\bm{92.7}_{(\downarrow\bm{5.2})}
+
+
+DiT-S/2
+33.033.0M
+6.16.1G
+67.267.2
+
+
++Ours
+33.633.6M
+6.06.0G
+62.3(↓4.9)\bm{62.3}_{(\downarrow\bm{4.9})}
+
+
+DiT-B/8
+130.7130.7M
+1.41.4G
+118.4118.4
+
+
++Ours
+132.1132.1M
+1.51.5G
+114.4(↓4.0)\bm{114.4}_{(\downarrow\bm{4.0})}
+
+
+DiT-B/4
+130.4130.4M
+5.65.6G
+68.368.3
+
+
++Ours
+131.8131.8M
+5.85.8G
+66.0(↓2.3)\bm{66.0}_{(\downarrow\bm{2.3})}
+
+
+DiT-B/2
+130.5130.5M
+23.023.0G
+42.942.9
+
+
++Ours
+131.8131.8M
+22.922.9G
+38.9(↓4.0)\bm{38.9}_{(\downarrow\bm{4.0})}
+
+
+
+
+
+
+Method
+#Params
+FLOPs
+FID-50K(↓\downarrow)
+
+
+
+
+SiT-S/8
+33.033.0M
+0.40.4G
+149.5149.5
+
+
++Ours
+33.033.0M
+0.40.4G
+147.4(↓2.1)\bm{147.4}_{(\downarrow\bm{2.1})}
+
+
+SiT-S/4
+32.932.9M
+1.41.4G
+84.084.0
+
+
++Ours
+33.633.6M
+1.51.5G
+80.9(↓3.1)\bm{80.9}_{(\downarrow\bm{3.1})}
+
+
+SiT-S/2
+33.033.0M
+6.16.1G
+57.357.3
+
+
++Ours
+33.633.6M
+6.06.0G
+53.0(↓4.3)\bm{53.0}_{(\downarrow\bm{4.3})}
+
+
+SiT-B/8
+130.7130.7M
+1.41.4G
+106.0106.0
+
+
++Ours
+132.1132.1M
+1.51.5G
+102.1(↓3.9)\bm{102.1}_{(\downarrow\bm{3.9})}
+
+
+SiT-B/4
+130.4130.4M
+5.65.6G
+55.955.9
+
+
++Ours
+131.8131.8M
+5.85.8G
+53.6(↓2.3)\bm{53.6}_{(\downarrow\bm{2.3})}
+
+
+SiT-B/2
+130.5130.5M
+23.023.0G
+35.335.3
+
+
++Ours
+131.8131.8M
+22.922.9G
+32.7(↓2.6)\bm{32.7}_{(\downarrow\bm{2.6})}
+
+
+
+
+
+We evaluate our approach on class–conditional ImageNet-1K image generation at 256×256256\times 256 resolution, taking the diffusion–based DiT [56] family and the flow–based SiT [52] family as baselines. For each backbone we consider two model sizes, Small (∼33\sim\!33 M parameters) and Base (∼131\sim\!131 M), and three different patch size (88, 44 and 22), which together sweep a wide range of computation budgets from 0.40.4 G to 23.023.0 GFLOPs. All networks are trained under the original recipes released by the authors: DiT models follow the DDPM [33] schedule with 1 000 denoising steps, while SiT counterparts are optimized with the latent flow objective; the only change is that we replace the original attention with the proposed visual contrast attention, adding fewer than 1.31.3 M parameters and at most 0.10.1 GFLOPs. Following standard protocol we report Fréchet Inception Distance on 50 000 validation samples (FID-50K), computed with the same code base as DiT [56] paper.
+
+
+
+As summarized in Table 2, our method consistently lowers FID across various configuration. Along the model-size axis, the absolute gains on Small backbones reach 3.63.6 to 5.25.2 points for DiT and 2.12.1 to 4.34.3 points for SiT, whereas Base models still benefit by 2.32.3 to 4.04.0 and 2.32.3 to 3.93.9 points respectively, indicating diminishing but non-negligible returns as capacity grows. Along the patch-resolution axis, the most fine-grained patches (e.g., /2/2) exhibit the largest relative improvement (up to 4.94.9 gain in FID in DiT-S/2), yet even the largest variants (e.g., /8/8) obtain solid reductions in FID-50K of 2.12.1 to 4.04.0. Finally, comparing the two training paradigms (e.g., diffusion-based, flow-based), we observe that the proposed module is agnostic to the underlying generative mechanism: it offers similar FID reductions for the DDPM pipeline of DiT and the rectified flow pipeline of SiT, thereby confirming its general applicability to both diffusion and flow-based training configurations.
+
+
+
+
+
+4.4 Ablation Studies
+
+
+
+
+Ablation on Detailed Model Architectures.
+
+
+
+We first investigates where the standard Multi-Head Self-Attention(MHSA) are replaced by our modified counterparts, incluing
+the first attention operation in Stage I (global contrast) and that in Stage II (patch-wise differential attention) in all the attention blocks. We also ablate the result by using the original differential attention [88] in both stages. We conduct the ablation studies both on image classification with DeiT-Tiny and image generation task with DiT-S/2 model. The quantitative results in Table 3 reveal three clear tendencies.
+First, the two components of our Visual-Contrast Attention contribute additively.
+Activating only the Stage-I global-contrast branch raises DeiT-Tiny accuracy from the implicit vanilla baseline to 75.4 % and reduces the DiT-S/2 FID to 64.6, while switching on only the Stage-II patch-wise differential branch is slightly more effective (75.5 % / 64.3).
+When the two branches are combined, their effects accumulate almost linearly, pushing the score to 75.6 % and 62.3 FID without introducing any extra FLOPs and with only ∼\sim0.3 M additional parameters.
+Second, we compare VCA with the language-oriented differential attention (Diff) [88] applied to both stages.
+Although Diff already improves over the single-branch variants (75.1 % / 63.9), replacing it with our vision-tailored VCA brings a further relative gain of +0.5+0.5 percentage points in classification accuracy and a −1.8-1.8 improvement in FID.
+This superiority indicates that (i) summarising the scene with a small set of learnable visual-contrast tokens in Stage I and (ii) letting Stage II queries interact with those tokens in a differential manner are both crucial for vision, and that the proposed formulation exploits their synergy more effectively than simply duplicating the original differential attention design.
+
+
+Table 3: Ablation on detailed model architectures across image classification and generation tasks.
+
+
+
+
+Attention Type
+Image Classification on DeiT-Tiny
+Image Generation on DiT-S/2
+
+
+Stage I
+Stage II
+Params
+FLOPs
+Top-1 Acc.(↑\uparrow)
+Params
+FLOPs
+FID-50K(↓\downarrow)
+
+
+Ours
+Vani.
+6.06.0M
+1.21.2G
+75.575.5
+33.633.6M
+5.95.9G
+64.364.3
+
+
+Vani.
+Ours
+6.06.0M
+1.21.2G
+75.475.4
+33.633.6M
+5.95.9G
+64.664.6
+
+
+Diff.
+Diff.
+5.75.7M
+1.21.2G
+75.175.1
+33.033.0M
+5.85.8G
+63.963.9
+
+
+Ours
+Ours
+6.06.0M
+1.21.2G
+75.675.6
+33.633.6M
+6.06.0G
+62.362.3
+
+
+
+
+
+
+
+Ablation on Visual–Contrast Token Generation.
+
+
+
+Table 4 investigates how the two visual–contrast streams that feed the subsequent differential operation should be formed. Each stream can be a pure learnable embedding (Emb.), a query representation obtained by spatial average pooling (Pool), or the pooled query features augmented with an independent positional embedding (Pool+Emb.) that is adopted in our final model. Using embeddings for both the positive and negative streams already gives a noticeable improvement over the vanilla backbone (75.1 % Top-1 Accuracy / 63.7 FID-50K), confirming that explicit differencing is helpful even with the same randomly initialised tokens for different input images. Replacing the positive stream by pooled queries while leaving the negative one unchanged (Pool / Pool+Emb.) yields a marginal additional gain (75.5 % / 64.1), whereas performing the opposite substitution (Pool+Emb. / Pool) produces a larger jump to 75.3 % and 62.3, suggesting that injecting real image statistics into the positive branch is more influential. When both streams adopt the full Pool+Emb. recipe, performance peaks at 75.6 % and 62.3, outperforming the embedding-only variant by +0.5 percentage points and –1.4 FID with no additional parameters and identical FLOPs. These results demonstrate that (i) spatial pooling supplies informative, low-variance global cues, (ii) separate positional embeddings remain essential for disentangling complementary correlations, and (iii) combining the two ingredients for both streams yields the strongest synergy across classification and generation tasks.
+
+
+Table 4: Ablation on visual contrast token generation across image classification and generation tasks.
+
+
+
+
+Token Type
+Image Classification on DeiT-Tiny
+Image Generation on DiT-S/2
+
+
+Pos. Str.
+Neg. Str.
+Params
+FLOPs
+Top-1 Acc.
+Params
+FLOPs
+FID-50K
+
+
+Emb.
+Emb.
+6.06.0M
+1.21.2G
+75.175.1
+33.633.6M
+6.06.0G
+63.763.7
+
+
+Pool
+Pool+Emb.
+5.95.9M
+1.21.2G
+75.575.5
+33.333.3M
+6.06.0G
+64.164.1
+
+
+Pool+Emb.
+Pool
+5.95.9M
+1.21.2G
+75.375.3
+33.333.3M
+6.06.0G
+63.563.5
+
+
+Pool+Emb.
+Pool+Emb.
+6.06.0M
+1.21.2G
+75.675.6
+33.633.6M
+6.06.0G
+62.362.3
+
+
+
+
+
+
+
+
+
+5 Conclusion
+
+
+
+We have presented Visual–Contrast Attention, a plug-and-play replacement for MHSA that couples linear complexity with an explicit notion of discrimination. By first summarising the image into a handful of pooled tokens and then splitting these tokens into antagonistic positive/negative streams, VCA highlights genuinely informative relationships while discarding redundant ones.
+The module is parameter-light, budget-neutral in FLOPs, and universally beneficial: it boosts classification accuracy across plain and hierarchical ViTs, and further sharpens generative quality in both diffusion- and flow-based models.
+We hope our findings encourage the community to rethink attention not only as a similarity measure but also as a stage for explicit contrast.
+
+
+
+
+
+Limitations
+
+
+
+VCA reduces the quadratic burden of self-attention but is not a cure-all:
+(i) task-agnostic average pooling may miss edge-rich details;
+(ii) the added micro-attention may shrinks speed gains on small images;
+(iii) extensions to video [38], 3-D [36, 37], or more efficient language [90, 94, 71] tasks are still unexplored.
+
+
+
+
+
+Acknowledgement
+
+
+
+This work is supported in part by the National Key R&D Program of China under Grant 2024YFB4708200, the National Natural Science Foundation of China under Grants U24B20173 and 42327901, and the Scientific Research Innovation Capability Support Project for Young Faculty under Grant ZYGXQNJSKYCXNLZCXM-I20.
+
+
+
+
+
+References
+
+
+      
+
+[1]
+
+Ramesh Aditya, Dhariwal Prafulla, Nichol Alex, Chu Casey, and Chen Mark.
+
+
+Hierarchical text-conditional image generation with clip latents.
+
+
+arXiv:2204.06125, 2022.
+
+
+      
+
+[2]
+
+Fan Bao, Shen Nie, Kaiwen Xue, Yue Cao, Chongxuan Li, Hang Su, and Jun Zhu.
+
+
+All are worth words: A vit backbone for diffusion models.
+
+
+In IEEE CVPR, 2023.
+
+
+      
+
+[3]
+
+Nicolas Carion, Francisco Massa, Gabriel Synnaeve, Nicolas Usunier, Alexander Kirillov, and Sergey Zagoruyko.
+
+
+End-to-end object detection with transformers.
+
+
+In ECCV, 2020.
+
+
+      
+
+[4]
+
+Krzysztof Choromanski, Valerii Likhosherstov, David Dohan, Xingyou Song, Andreea Gane, Tamas Sarlos, Peter Hawkins, Jared Davis, Afroz Mohiuddin, Lukasz Kaiser, et al.
+
+
+Rethinking attention with performers.
+
+
+In ICLR, 2021.
+
+
+      
+
+[5]
+
+Katherine Crowson, Stefan Andreas Baumann, Alex Birch, Tanishq Mathew Abraham, Daniel Z Kaplan, and Enrico Shippole.
+
+
+Scalable high-resolution pixel-space image synthesis with hourglass diffusion transformers.
+
+
+In ICML, 2024.
+
+
+      
+
+[6]
+
+Ekin D Cubuk, Barret Zoph, Jonathon Shlens, and Quoc V Le.
+
+
+Randaugment: Practical automated data augmentation with a reduced search space.
+
+
+In CVPRW, 2020.
+
+
+      
+
+[7]
+
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei.
+
+
+Imagenet: A large-scale hierarchical image database.
+
+
+In CVPR, 2009.
+
+
+      
+
+[8]
+
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei.
+
+
+ImageNet: A large-scale hierarchical image database.
+
+
+In IEEE CVPR, 2009.
+
+
+      
+
+[9]
+
+Prafulla Dhariwal and Alexander Nichol.
+
+
+Diffusion models beat gans on image synthesis.
+
+
+In NeurIPS, 2021.
+
+
+      
+
+[10]
+
+Xiaoyi Dong, Jianmin Bao, Dongdong Chen, Weiming Zhang, Nenghai Yu, Lu Yuan, Dong Chen, and Baining Guo.
+
+
+Cswin transformer: A general vision transformer backbone with cross-shaped windows.
+
+
+In CVPR, 2022.
+
+
+      
+
+[11]
+
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, et al.
+
+
+An image is worth 16x16 words: Transformers for image recognition at scale.
+
+
+In ICLR, 2021.
+
+
+      
+
+[12]
+
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby.
+
+
+An image is worth 16x16 words: Transformers for image recognition at scale.
+
+
+In ICLR, 2021.
+
+
+      
+
+[13]
+
+Jingwen Fu, Ming Xiao, Chao Ren, and Mikael Skoglund.
+
+
+Computation-resource-efficient task-oriented communications.
+
+
+IEEE TCOM, 2025.
+
+
+      
+
+[14]
+
+Shanghua Gao, Pan Zhou, Ming-Ming Cheng, and Shuicheng Yan.
+
+
+Masked diffusion transformer is a strong image synthesizer.
+
+
+In IEEE ICCV, 2023.
+
+
+      
+
+[15]
+
+Jiayi Guo, Chaofei Wang, You Wu, Eric Zhang, Kai Wang, Xingqian Xu, Humphrey Shi, Gao Huang, and Shiji Song.
+
+
+Zero-shot generative model adaptation via image-specific prompt learning.
+
+
+In IEEE CVPR, 2023.
+
+
+      
+
+[16]
+
+Jiayi Guo, Xingqian Xu, Yifan Pu, Zanlin Ni, Chaofei Wang, Manushree Vasu, Shiji Song, Gao Huang, and Humphrey Shi.
+
+
+Smooth diffusion: Crafting smooth latent spaces in diffusion models.
+
+
+In IEEE CVPR, 2024.
+
+
+      
+
+[17]
+
+Jiayi Guo, Chuanhao Yan, Xingqian Xu, Yulin Wang, Kai Wang, Gao Huang, and Humphrey Shi.
+
+
+Img: Calibrating diffusion models via implicit multimodal guidance.
+
+
+In ICCV, 2025.
+
+
+      
+
+[18]
+
+Jiayi Guo, Junhao Zhao, Chaoqun Du, Yulin Wang, Chunjiang Ge, Zanlin Ni, Shiji Song, Humphrey Shi, and Gao Huang.
+
+
+Everything to the synthetic: Diffusion-driven test-time adaptation via synthetic-domain alignment.
+
+
+In CVPR, 2025.
+
+
+      
+
+[19]
+
+Dongchen Han, Xuran Pan, Yizeng Han, Shiji Song, and Gao Huang.
+
+
+FLatten transformer: Vision transformer using focused linear attention.
+
+
+In IEEE ICCV, 2023.
+
+
+      
+
+[20]
+
+Dongchen Han, Yifan Pu, Zhuofan Xia, Yizeng Han, Xuran Pan, Xiu Li, Jiwen Lu, Shiji Song, and Gao Huang.
+
+
+Bridging the divide: Reconsidering softmax and linear attention.
+
+
+In NeurIPS, 2024.
+
+
+      
+
+[21]
+
+Dongchen Han, Ziyi Wang, Zhuofan Xia, Yizeng Han, Yifan Pu, Chunjiang Ge, Jun Song, Shiji Song, Bo Zheng, and Gao Huang.
+
+
+Demystify mamba in vision: A linear attention perspective.
+
+
+In NeurIPS, 2024.
+
+
+      
+
+[22]
+
+Dongchen Han, Tianzhu Ye, Yizeng Han, Zhuofan Xia, Shiji Song, and Gao Huang.
+
+
+Agent attention: On the integration of softmax and linear attention.
+
+
+In ECCV, 2024.
+
+
+      
+
+[23]
+
+Yizeng Han, Dongchen Han, Zeyu Liu, Yulin Wang, Xuran Pan, Yifan Pu, Chao Deng, Junlan Feng, Shiji Song, and Gao Huang.
+
+
+Dynamic perceiver for efficient visual recognition.
+
+
+In ICCV, 2023.
+
+
+      
+
+[24]
+
+Yizeng Han, Gao Huang, Shiji Song, Le Yang, Honghui Wang, and Yulin Wang.
+
+
+Dynamic neural networks: A survey.
+
+
+IEEE TPAMI, 2021.
+
+
+      
+
+[25]
+
+Yizeng Han, Gao Huang, Shiji Song, Le Yang, Yitian Zhang, and Haojun Jiang.
+
+
+Spatially adaptive feature refinement for efficient inference.
+
+
+IEEE TIP, 2021.
+
+
+      
+
+[26]
+
+Yizeng Han, Zeyu Liu, Zhihang Yuan, Yifan Pu, Chaofei Wang, Shiji Song, and Gao Huang.
+
+
+Latency-aware unified dynamic networks for efficient image recognition.
+
+
+IEEE TPAMI, 2024.
+
+
+      
+
+[27]
+
+Yizeng Han, Yifan Pu, Zihang Lai, Chaofei Wang, Shiji Song, Junfen Cao, Wenhui Huang, Chao Deng, and Gao Huang.
+
+
+Learning to weight samples for dynamic early-exiting networks.
+
+
+In ECCV, 2022.
+
+
+      
+
+[28]
+
+Yizeng Han, Zhihang Yuan, Yifan Pu, Chenhao Xue, Shiji Song, Guangyu Sun, and Gao Huang.
+
+
+Latency-aware spatial-wise dynamic networks.
+
+
+In NeurIPS, 2022.
+
+
+      
+
+[29]
+
+Christian Hansen, Casper Hansen, Stephen Alstrup, Jakob Grue Simonsen, and Christina Lioma.
+
+
+Neural speed reading with structural-jump-lstm.
+
+
+In ICLR, 2019.
+
+
+      
+
+[30]
+
+Ali Hassani and Humphrey Shi.
+
+
+Dilated neighborhood attention transformer.
+
+
+arXiv:2209.15001, 2022.
+
+
+      
+
+[31]
+
+Ali Hassani, Steven Walton, Jiachen Li, Shen Li, and Humphrey Shi.
+
+
+Neighborhood attention transformer.
+
+
+In IEEE CVPR, 2023.
+
+
+      
+
+[32]
+
+Ali Hassani, Steven Walton, Jiachen Li, Shen Li, and Humphrey Shi.
+
+
+Neighborhood attention transformer.
+
+
+In CVPR, 2023.
+
+
+      
+
+[33]
+
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+
+
+Denoising diffusion probabilistic models.
+
+
+In NeurIPS, 2020.
+
+
+      
+
+[34]
+
+Gao Huang, Danlu Chen, Tianhong Li, Felix Wu, Laurens Van Der Maaten, and Kilian Q Weinberger.
+
+
+Multi-scale dense networks for resource efficient image classification.
+
+
+In ICLR, 2018.
+
+
+      
+
+[35]
+
+Gao Huang, Yulin Wang, Kangchen Lv, Haojun Jiang, Wenhui Huang, Pengfei Qi, and Shiji Song.
+
+
+Glance and focus networks for dynamic visual recognition.
+
+
+IEEE TPAMI, 2022.
+
+
+      
+
+[36]
+
+Rui Huang, Songyou Peng, Ayca Takmaz, Federico Tombari, Marc Pollefeys, Shiji Song, Gao Huang, and Francis Engelmann.
+
+
+Segment3d: Learning fine-grained class-agnostic 3d segmentation without manual labels.
+
+
+In ECCV, 2024.
+
+
+      
+
+[37]
+
+Rui Huang, Henry Zheng, Yan Wang, Zhuofan Xia, Marco Pavone, and Gao Huang.
+
+
+Training an open-vocabulary monocular 3d detection model without 3d data.
+
+
+In NeurIPS, 2024.
+
+
+      
+
+[38]
+
+Bingyi Kang, Yang Yue, Rui Lu, Zhijie Lin, Yang Zhao, Kaixin Wang, Gao Huang, and Jiashi Feng.
+
+
+How far is video generation from world model: A physical law perspective.
+
+
+In ICML, 2025.
+
+
+      
+
+[39]
+
+Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pappas, and François Fleuret.
+
+
+Transformers are rnns: Fast autoregressive transformers with linear attention.
+
+
+In ICML, 2020.
+
+
+      
+
+[40]
+
+Diederik P Kingma and Jimmy Ba.
+
+
+Adam: A method for stochastic optimization.
+
+
+In ICLR, 2015.
+
+
+      
+
+[41]
+
+Yawei Li, Yuchen Fan, Xiaoyu Xiang, Denis Demandolx, Rakesh Ranjan, Radu Timofte, and Luc Van Gool.
+
+
+Efficient and explicit modelling of image hierarchies for image restoration.
+
+
+In IEEE CVPR, 2023.
+
+
+      
+
+[42]
+
+Yawei Li, Yuchen Fan, Xiaoyu Xiang, Denis Demandolx, Rakesh Ranjan, Radu Timofte, and Luc Van Gool.
+
+
+Efficient and explicit modelling of image hierarchies for image restoration.
+
+
+In CVPR, 2023.
+
+
+      
+
+[43]
+
+Ze Liu, Yutong Lin, Yue Cao, Han Hu, Yixuan Wei, Zheng Zhang, Stephen Lin, and Baining Guo.
+
+
+Swin transformer: Hierarchical vision transformer using shifted windows.
+
+
+In ICCV, 2021.
+
+
+      
+
+[44]
+
+Ze Liu, Yutong Lin, Yue Cao, Han Hu, Yixuan Wei, Zheng Zhang, Stephen Lin, and Baining Guo.
+
+
+Swin transformer: Hierarchical vision transformer using shifted windows.
+
+
+In IEEE ICCV, 2021.
+
+
+      
+
+[45]
+
+Zeyu Liu, Weicong Liang, Zhanhao Liang, Chong Luo, Ji Li, Gao Huang, and Yuhui Yuan.
+
+
+Glyph-byt5: A customized text encoder for accurate visual text rendering.
+
+
+In ECCV, 2024.
+
+
+      
+
+[46]
+
+Zeyu Liu, Zanlin Ni, Yeguo Hua, Xin Deng, Xiao Ma, Cheng Zhong, and Gao Huang.
+
+
+Coda: Repurposing continuous vaes for discrete tokenization.
+
+
+In ICCV, 2025.
+
+
+      
+
+[47]
+
+Zhixuan Liu, Peter Schaldenbrand, Beverley-Claire Okogwu, Wenxuan Peng, Youngsik Yun, Andrew Hundt, Jihie Kim, and Jean Oh.
+
+
+Scoft: Self-contrastive fine-tuning for equitable image generation.
+
+
+In CVPR, 2024.
+
+
+      
+
+[48]
+
+Ilya Loshchilov and Frank Hutter.
+
+
+Decoupled weight decay regularization.
+
+
+In ICLR, 2018.
+
+
+      
+
+[49]
+
+Ilya Loshchilov and Frank Hutter.
+
+
+Decoupled weight decay regularization.
+
+
+In ICLR, 2019.
+
+
+      
+
+[50]
+
+Jiachen Lu, Jinghan Yao, Junge Zhang, Xiatian Zhu, Hang Xu, Weiguo Gao, Chunjing Xu, Tao Xiang, and Li Zhang.
+
+
+Soft: Softmax-free transformer with linear complexity.
+
+
+In NeurIPS, 2021.
+
+
+      
+
+[51]
+
+Kangchen Lv, Mingrui Yu, Yifan Pu, Xin Jiang, Gao Huang, and Xiang Li.
+
+
+Learning to estimate 3-d states of deformable linear objects from single-frame occluded point clouds.
+
+
+In ICRA, 2022.
+
+
+      
+
+[52]
+
+Nanye Ma, Mark Goldstein, Michael S Albergo, Nicholas M Boffi, Eric Vanden-Eijnden, and Saining Xie.
+
+
+SiT: Exploring flow and diffusion-based generative models with scalable interpolant transformers.
+
+
+In ECCV, 2024.
+
+
+      
+
+[53]
+
+Zanlin Ni, Yulin Wang, Renping Zhou, Jiayi Guo, Jinyi Hu, Zhiyuan Liu, Shiji Song, Yuan Yao, and Gao Huang.
+
+
+Revisiting non-autoregressive transformers for efficient image synthesis.
+
+
+In CVPR, 2024.
+
+
+      
+
+[54]
+
+Zanlin Ni, Yulin Wang, Renping Zhou, Rui Lu, Jiayi Guo, Jinyi Hu, Zhiyuan Liu, Yuan Yao, and Gao Huang.
+
+
+Adanat: Exploring adaptive policy for token-based image generation.
+
+
+In ECCV, 2024.
+
+
+      
+
+[55]
+
+Xuran Pan, Tianzhu Ye, Zhuofan Xia, Shiji Song, and Gao Huang.
+
+
+Slide-transformer: Hierarchical vision transformer with local self-attention.
+
+
+In IEEE CVPR, 2023.
+
+
+      
+
+[56]
+
+William Peebles and Saining Xie.
+
+
+Scalable diffusion models with transformers.
+
+
+In IEEE ICCV, 2023.
+
+
+      
+
+[57]
+
+Boris T Polyak and Anatoli B Juditsky.
+
+
+Acceleration of stochastic approximation by averaging.
+
+
+SIAM Journal on Control and Optimization, 1992.
+
+
+      
+
+[58]
+
+Yifan Pu, Yizeng Han, Yulin Wang, Junlan Feng, Chao Deng, and Gao Huang.
+
+
+Fine-grained recognition with learnable semantic data augmentation.
+
+
+IEEE TIP, 2023.
+
+
+      
+
+[59]
+
+Yifan Pu, Weicong Liang, Yiduo Hao, Yuhui Yuan, Yukang Yang, Chao Zhang, Han Hu, and Gao Huang.
+
+
+Rank-detr for high quality object detection.
+
+
+In NeurIPS, 2024.
+
+
+      
+
+[60]
+
+Yifan Pu, Yiru Wang, Zhuofan Xia, Yizeng Han, Yulin Wang, Weihao Gan, Zidong Wang, Shiji Song, and Gao Huang.
+
+
+Adaptive rotated convolution for rotated object detection.
+
+
+In IEEE ICCV, 2023.
+
+
+      
+
+[61]
+
+Yifan Pu, Zhuofan Xia, Jiayi Guo, Dongchen Han, Qixiu Li, Duo Li, Yuhui Yuan, Ji Li, Yizeng Han, Shiji Song, et al.
+
+
+Efficient diffusion transformer with step-wise dynamic attention mediators.
+
+
+In ECCV, 2024.
+
+
+      
+
+[62]
+
+Yifan Pu, Yiming Zhao, Zhicong Tang, Ruihong Yin, Haoxing Ye, Yuhui Yuan, Dong Chen, Jianmin Bao, Sirui Zhang, Yanbin Wang, et al.
+
+
+ART: Anonymous region transformer for variable multi-layer transparent image generation.
+
+
+In CVPR, 2025.
+
+
+      
+
+[63]
+
+Olaf Ronneberger, Philipp Fischer, and Thomas Brox.
+
+
+U-Net: Convolutional networks for biomedical image segmentation.
+
+
+In MICCAI, 2015.
+
+
+      
+
+[64]
+
+Zhuoran Shen, Mingyuan Zhang, Haiyu Zhao, Shuai Yi, and Hongsheng Li.
+
+
+Efficient attention: Attention with linear complexities.
+
+
+In WACV, 2021.
+
+
+      
+
+[65]
+
+Hugo Touvron, Matthieu Cord, Matthijs Douze, Francisco Massa, Alexandre Sablayrolles, and Hervé Jégou.
+
+
+Training data-efficient image transformers & distillation through attention.
+
+
+In ICML, 2021.
+
+
+      
+
+[66]
+
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin.
+
+
+Attention is all you need.
+
+
+In NeurIPS, 2017.
+
+
+      
+
+[67]
+
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin.
+
+
+Attention is all you need.
+
+
+In NeurIPS, 2017.
+
+
+      
+
+[68]
+
+Chaofei Wang, Qisen Yang, Rui Huang, Shiji Song, and Gao Huang.
+
+
+Efficient knowledge distillation from model checkpoints.
+
+
+In NeurIPS, 2022.
+
+
+      
+
+[69]
+
+Jiangshan Wang, Yifan Pu, Yizeng Han, Jiayi Guo, Yiru Wang, Xiu Li, and Gao Huang.
+
+
+Gra: Detecting oriented objects through group-wise rotating and attention.
+
+
+In ECCV, 2024.
+
+
+      
+
+[70]
+
+Shenzhi Wang, Liwei Wu, Lei Cui, and Yujun Shen.
+
+
+Glancing at the patch: Anomaly localization with global and local feature comparison.
+
+
+In IEEE CVPR, 2021.
+
+
+      
+
+[71]
+
+Shenzhi Wang, Le Yu, Chang Gao, Chujie Zheng, Shixuan Liu, Rui Lu, Kai Dang, Xionghui Chen, Jianxin Yang, Zhenru Zhang, Yuqiong Liu, An Yang, Andrew Zhao, Yang Yue, Shiji Song, Bowen Yu, Gao Huang, and Junyang Lin.
+
+
+Beyond the 80/20 rule: High-entropy minority tokens drive effective reinforcement learning for llm reasoning.
+
+
+In NeurIPS, 2025.
+
+
+      
+
+[72]
+
+Sinong Wang, Belinda Z Li, Madian Khabsa, Han Fang, and Hao Ma.
+
+
+Linformer: Self-attention with linear complexity.
+
+
+arXiv:2006.04768, 2020.
+
+
+      
+
+[73]
+
+Wenhai Wang, Enze Xie, Xiang Li, Deng-Ping Fan, Kaitao Song, Ding Liang, Tong Lu, Ping Luo, and Ling Shao.
+
+
+Pyramid vision transformer: A versatile backbone for dense prediction without convolutions.
+
+
+In ICCV, 2021.
+
+
+      
+
+[74]
+
+Yulin Wang, Zhaoxi Chen, Haojun Jiang, Shiji Song, Yizeng Han, and Gao Huang.
+
+
+Adaptive focus for efficient video recognition.
+
+
+In IEEE ICCV, 2021.
+
+
+      
+
+[75]
+
+Yulin Wang, Yizeng Han, Chaofei Wang, Shiji Song, Qi Tian, and Gao Huang.
+
+
+Computation-efficient deep learning for computer vision: A survey.
+
+
+Cybernetics and Intelligence, 2023.
+
+
+      
+
+[76]
+
+Yulin Wang, Rui Huang, Shiji Song, Zeyi Huang, and Gao Huang.
+
+
+Not all images are worth 16x16 words: Dynamic transformers for efficient image recognition.
+
+
+In NeurIPS, 2021.
+
+
+      
+
+[77]
+
+Yulin Wang, Zanlin Ni, Yifan Pu, Cai Zhou, Jixuan Ying, Shiji Song, and Gao Huang.
+
+
+Infopro: Locally supervised deep learning by maximizing information propagation.
+
+
+IJCV, 2025.
+
+
+      
+
+[78]
+
+Yulin Wang, Yang Yue, Yang Yue, Huanqian Wang, Haojun Jiang, Yizeng Han, Zanlin Ni, Yifan Pu, Minglei Shi, Rui Lu, Qisen Yang, et al.
+
+
+Emulating human-like adaptive vision for efficient and flexible machine visual perception.
+
+
+Nature Machine Intelligence, 2025.
+
+
+      
+
+[79]
+
+Zhuofan Xia, Dongchen Han, Yizeng Han, Xuran Pan, Shiji Song, and Gao Huang.
+
+
+GSVA: Generalized segmentation via multimodal large language models.
+
+
+In IEEE CVPR, 2024.
+
+
+      
+
+[80]
+
+Zhuofan Xia, Xuran Pan, Shiji Song, Li Erran Li, and Gao Huang.
+
+
+Vision transformer with deformable attention.
+
+
+In CVPR, 2022.
+
+
+      
+
+[81]
+
+Zhuofan Xia, Xuran Pan, Shiji Song, Li Erran Li, and Gao Huang.
+
+
+Vision transformer with deformable attention.
+
+
+In IEEE CVPR, 2022.
+
+
+      
+
+[82]
+
+Zhuofan Xia, Xuran Pan, Shiji Song, Li Erran Li, and Gao Huang.
+
+
+Dat++: Spatially dynamic vision transformer with deformable attention.
+
+
+arXiv:2309.01430, 2023.
+
+
+      
+
+[83]
+
+Yunyang Xiong, Zhanpeng Zeng, Rudrasis Chakraborty, Mingxing Tan, Glenn Fung, Yin Li, and Vikas Singh.
+
+
+Nyströmformer: A nyström-based algorithm for approximating self-attention.
+
+
+In AAAI, 2021.
+
+
+      
+
+[84]
+
+Qisen Yang, Shenzhi Wang, Matthieu Gaetan Lin, Shiji Song, and Gao Huang.
+
+
+Boosting offline reinforcement learning with action preference query.
+
+
+In ICML, 2023.
+
+
+      
+
+[85]
+
+Qisen Yang, Shenzhi Wang, Qihang Zhang, Gao Huang, and Shiji Song.
+
+
+Hundreds guide millions: Adaptive offline reinforcement learning with expert guidance.
+
+
+IEEE TNNLS, 2023.
+
+
+      
+
+[86]
+
+Qisen Yang, Zekun Wang, Honghui Chen, Shenzhi Wang, Yifan Pu, Xin Gao, Wenhao Huang, Shiji Song, and Gao Huang.
+
+
+Psychogat: A novel psychological measurement paradigm through interactive fiction games with llm agents.
+
+
+In ACL, 2024.
+
+
+      
+
+[87]
+
+Xiulong Yang, Sheng-Min Shih, Yinlin Fu, Xiaoting Zhao, and Shihao Ji.
+
+
+Your ViT is secretly a hybrid discriminative-generative diffusion model.
+
+
+arXiv:2208.07791, 2022.
+
+
+      
+
+[88]
+
+Tianzhu Ye, Li Dong, Yuqing Xia, Yutao Sun, Yi Zhu, Gao Huang, and Furu Wei.
+
+
+Differential transformer.
+
+
+In ICLR, 2025.
+
+
+      
+
+[89]
+
+Haoran You, Yunyang Xiong, Xiaoliang Dai, Bichen Wu, Peizhao Zhang, Haoqi Fan, Peter Vajda, and Yingyan Lin.
+
+
+Castling-vit: Compressing self-attention via switching towards linear-angular attention during vision transformer inference.
+
+
+In IEEE CVPR, 2023.
+
+
+      
+
+[90]
+
+Yang Yue, Zhiqi Chen, Rui Lu, Andrew Zhao, Zhaokai Wang, Shiji Song, and Gao Huang.
+
+
+Does reinforcement learning really incentivize reasoning capacity in llms beyond the base model?
+
+
+In NeurIPS, 2025.
+
+
+      
+
+[91]
+
+Yang Yue, Yulin Wang, Bingyi Kang, Yizeng Han, Shenzhi Wang, Shiji Song, Jiashi Feng, and Gao Huang.
+
+
+Deer-vla: Dynamic inference of multimodal large language models for efficient robot execution.
+
+
+In NeurIPS, 2024.
+
+
+      
+
+[92]
+
+Sangdoo Yun, Dongyoon Han, Seong Joon Oh, Sanghyuk Chun, Junsuk Choe, and Youngjoon Yoo.
+
+
+Cutmix: Regularization strategy to train strong classifiers with localizable features.
+
+
+In ICCV, 2019.
+
+
+      
+
+[93]
+
+Hongyi Zhang, Moustapha Cisse, Yann N. Dauphin, and David Lopez-Paz.
+
+
+mixup: Beyond empirical risk minimization.
+
+
+In ICLR, 2018.
+
+
+      
+
+[94]
+
+Andrew Zhao, Yiran Wu, Yang Yue, Tong Wu, Quentin Xu, Matthieu Lin, Shenzhi Wang, Qingyun Wu, Zilong Zheng, and Gao Huang.
+
+
+Absolute zero: Reinforced self-play reasoning with zero data.
+
+
+In NeurIPS, 2025.
+
+
+      
+
+[95]
+
+Wangbo Zhao, Yizeng Han, Jiasheng Tang, Zhikai Li, Yibing Song, Kai Wang, Zhangyang Wang, and Yang You.
+
+
+A stitch in time saves nine: Small vlm is a precise guidance for accelerating large vlms.
+
+
+In CVPR, 2025.
+
+
+      
+
+[96]
+
+Wangbo Zhao, Yizeng Han, Jiasheng Tang, Kai Wang, Hao Luo, Yibing Song, Gao Huang, Fan Wang, and Yang You.
+
+
+Dydit++: Dynamic diffusion transformers for efficient visual generation.
+
+
+arXiv:2504.06803, 2025.
+
+
+      
+
+[97]
+
+Wangbo Zhao, Yizeng Han, Jiasheng Tang, Kai Wang, Yibing Song, Gao Huang, Fan Wang, and Yang You.
+
+
+Dynamic diffusion transformer.
+
+
+In ICLR, 2025.
+
+
+      
+
+[98]
+
+Wangbo Zhao, Jiasheng Tang, Yizeng Han, Yibing Song, Kai Wang, Gao Huang, Fan Wang, and Yang You.
+
+
+Dynamic tuning towards parameter and inference efficiency for vit adaptation.
+
+
+In NeurIPS, 2024.
+
+
+      
+
+[99]
+
+Hongkai Zheng, Weili Nie, Arash Vahdat, and Anima Anandkumar.
+
+
+Fast training of diffusion models with masked transformers.
+
+
+TMLR, 2024.
+
+
+      
+
+[100]
+
+Zhun Zhong, Liang Zheng, Guoliang Kang, Shaozi Li, and Yi Yang.
+
+
+Random erasing data augmentation.
+
+
+In AAAI, 2020.
+
+
+      
+
+[101]
+
+Lei Zhu, Xinjiang Wang, Zhanghan Ke, Wayne Zhang, and Rynson WH Lau.
+
+
+Biformer: Vision transformer with bi-level routing attention.
+
+
+In CVPR, 2023.
+
+
+    
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

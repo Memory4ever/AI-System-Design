@@ -1,0 +1,271 @@
+0001 Principled Coarse-Grained Acceptance for Speculative Decoding in Speech Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Method
+
+0009 2.1 Acoustic Similarity Groups (ASG)
+
+0010 2.2 Principled Coarse-Graining (PCG)
+
+0011 3 Experiments
+
+0012 3.1 Experimental Details
+
+0013 3.2 Evaluation Settings
+
+0014 4 Results
+
+0015 5 Conclusion
+
+0016 References
+
+0017 License: CC BY 4.0 arXiv:2511.13732v1 [eess.AS] 05 Nov 2025
+
+0018 Principled Coarse-Grained Acceptance for Speculative Decoding in Speech
+
+0019 Moran Yanuka Paul Dixon Eyal Finkelshtein Daniel Rotman Raja Giryes Abstract
+
+0020 Speculative decoding accelerates autoregressive speech generation by letting a fast draft model propose tokens that a larger target model verifies. However, for speech LLMs that generate acoustic tokens, exact token matching is overly restrictive: many discrete tokens are acoustically or semantically interchangeable, reducing acceptance rates and limiting speedups. We introduce Principled Coarse-Graining (PCG), which verifies proposals at the level of Acoustic Similarity Groups (ASGs) derived from the target model’s embedding space. By splitting each token’s probability mass across the overlapping groups that contain it, we define an overlap-aware coarse-grained distribution and perform rejection sampling on the resulting group variable. This yields an exactness guarantee at the group level while allowing the accepted draft token to stand in for any member of the group in practice. On LibriTTS, PCG increases acceptance and throughput relative to standard speculative decoding and prior speech-specific relaxations while maintaining intelligibility and speaker similarity. These results suggest acoustically aware, group-level acceptance as a simple and general way to accelerate speech token generation while maintaining speech quality.
+
+0021 Index Terms: Speculative Decoding, Text-to-Speech ††address: 1 Apple, 2 Tel-Aviv University
+
+0022 1 Introduction
+
+0023 Speculative decoding (SD) is a two-model approach for accelerating autoregressive decoding in large language models [1, 2]. A small, fast draft model proposes token sequences that a larger, more accurate target model subsequently verifies or corrects. SD can deliver large wall-clock speedups while provably preserving the target model’s output distribution. This property is especially valuable for on-device TTS, where strict latency budgets and offline operation for privacy constrain compute.
+
+0024 Figure 1: Token-level probabilities used for the SD acceptance criterion: original vs PCG. Colors denote Acoustic Similarity Groups (ASGs); tokens may belong to multiple groups.
+
+0025 Applying SD to autoregressive models over speech tokens poses distinct challenges. Many speech tokens are acoustically or phonetically interchangeable, so different tokens can yield perceptually similar audio [3, 4, 5]. Because standard SD accepts only exact token matches, it fails to exploit this many-to-one mapping and rejects draft tokens that are perceptually valid. The resulting low acceptance rates can erase the speed gains from accepted tokens.
+
+0026 Prior adaptations of SD to speech synthesis address low acceptance by restricting sampling. Methods such as sequence-level Viterbi search [6] and tolerance-based validation [5] typically confine decoding to small top-k pools, which reduces output diversity [7]. SSD [3] instead increases acceptance by adding a constant probability bias, enabling long-tail sampling but ignoring acoustic similarity and risking erroneous acceptances. For visual AR models, LANTERN [8] relaxes acceptance by aggregating probability over latent neighbors and bounding distortion via total variation distance. In contrast, we introduce an explicit coarse-grained random variable and run acceptance/rejection on its induced distribution, guaranteeing exact sampling at the coarse level. While coarse-graining is well studied in statistical physics and explored in ML [9, 10, 11], we are not aware of SD methods that define a group variable with overlap-aware acceptance and perform rejection sampling on its valid induced distribution.
+
+0027 We propose Principled Coarse-Graining (PCG), a framework that replaces exact token matching with group-level verification. We construct Acoustic Similarity Groups (ASGs) in the target model’s token embedding space, capturing its internal organization of semantic and acoustic similarity. PCG performs speculative sampling on the coarse-grained distribution over ASGs and carries out rejection sampling at the group level. This yields a strong guarantee: the sequence of accepted groups is an exact sample from the target model’s coarse-grained distribution at each decoding step. Empirically, draft predictions are often correct at the group level, which substantially raises acceptance while maintaining diversity.
+
+0028 Figure 1 illustrates the intuition. The top row shows draft and target distributions over individual tokens; the bottom row shows the same distributions after coarse-graining into ASGs. Under strict matching a draft sample like token 2 is likely rejected, whereas under PCG its group 1,2,3,4 is accepted because the target assigns high mass to the group even if not to the specific token. Overlap (e.g., token 4 belonging to multiple groups) preserves smooth acoustic neighborhoods.
+
+0029 Our contributions are twofold: we introduce PCG, a group-level speculative decoding scheme that performs rejection sampling on a valid coarse-grained distribution over ASGs, guaranteeing exact coarse-level sampling at each step; and we provide a drop-in AR TTS implementation that raises acceptance and decoding speed while preserving target diversity, with ablations over group granularity and overlap.
+
+0030 2 Method
+
+0031 Our framework addresses the challenges of speech token decoding through two key innovations. First, we define ASGs that capture how multiple discrete tokens map to perceptually similar sounds, with tokens belonging to multiple overlapping groups. Second, we introduce PCG, which performs group-level acceptance while accounting for these overlaps—preserving acoustic neighborhoods without arbitrary boundaries. We denote the target model distribution by [TEX: q] qq and the draft model distribution by [TEX: p] pp.
+
+0032 2.1 Acoustic Similarity Groups (ASG)
+
+0033 To capture the many-to-one mapping between discrete speech tokens and perceived sounds, we group tokens with similar embeddings from the target model [TEX: q] qq. Learned embeddings across text, vision, and audio exhibit rich semantic structure and cross-modal alignment, motivating embedding similarity as a perceptual proxy [12, 13, 14]. For a token [TEX: t] tt, its ASG is
+
+0034 [TEX: \mathcal{G}(t):=\{t^{\prime}\in\mathcal{V}:\cos(\text{Emb}_{q}(t),\text{Emb}_{q}(t^{\prime}))>\theta\}.] 𝒢⁡(t):={t′∈𝒱:cos⁡(Embq​(t),Embq​(t′))>θ}.\mathcal{G}(t):=\{t^{\prime}\in\mathcal{V}:\cos(\text{Emb}_{q}(t),\text{Emb}_{q}(t^{\prime}))>\theta\}. (1)
+
+0035 where [TEX: \text{Emb}_{q}(\cdot)] Embq​(⋅)\text{Emb}_{q}(\cdot) is the target model’s token embedding and [TEX: \mathcal{V}] 𝒱\mathcal{V} is the vocabulary of the model. The threshold [TEX: \theta] θ\theta controls the granularity: lower values create larger, more permissive groups. We find [TEX: \theta\in[0.38,0.45]] θ∈[0.38,0.45]\theta\in[0.38,0.45] optimal in our experiments (Figure 2).
+
+0036 The collection of distinct ASGs forms our group set [TEX: \{\mathcal{G}_{k}\}_{k=1}^{M}] {𝒢k}k=1M\{\mathcal{G}_{k}\}_{k=1}^{M}, where each [TEX: \mathcal{G}_{k}] 𝒢k\mathcal{G}_{k} corresponds to a unique equivalence group and [TEX: M\leq|\mathcal{V}|] M≤|𝒱|M\leq|\mathcal{V}|.
+
+0037 2.2 Principled Coarse-Graining (PCG)
+
+0038 ASGs naturally overlap—tokens belong to multiple groups thus preserving acoustic neighborhoods without arbitrary boundaries. However, overlap prevents naive probability aggregation. PCG resolves this by splitting each token’s probability across its groups, yielding proper distributions [TEX: P_{c}] PcP_{c} and [TEX: Q_{c}] QcQ_{c} for group-level acceptance.
+
+0039 Overlap-aware coarse distributions. For a token [TEX: t] tt, let [TEX: S(t):=\{k:t\in\mathcal{G}_{k}\}] S⁡(t):={k:t∈𝒢k}S(t):=\{k:t\in\mathcal{G}_{k}\} and [TEX: N(t):=|S(t)|] N⁡(t):=|S⁡(t)|N(t):=|S(t)|. We choose nonnegative weights [TEX: w_{k,t}] wk,tw_{k,t} for [TEX: k\in S(t)] k∈S⁡(t)k\in S(t) such that
+
+0040 [TEX: \sum_{k\in S(t)}w_{k,t}=1,\qquad w_{k,t}=0\;\text{if}\;t\notin\mathcal{G}_{k}.] ∑k∈S⁡(t)wk,t=1,wk,t=0​if​t∉𝒢k.\sum_{k\in S(t)}w_{k,t}=1,\qquad w_{k,t}=0\;\text{if}\;t\notin\mathcal{G}_{k}. (2)
+
+0041 Our default is equal-split,
+
+0042 [TEX: w_{k,t}=\frac{\mathbbm{1}\{t\in\mathcal{G}_{k}\}}{N(t)}.] wk,t=𝟙{t∈𝒢k}N⁡(t).w_{k,t}=\frac{\mathbbm{1}\{t\in\mathcal{G}_{k}\}}{N(t)}. (3)
+
+0043 Given [TEX: w_{k,t}] wk,tw_{k,t}, define the coarse-grained group distributions
+
+0044 [TEX: P_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}p(t)\cdot w_{k,t},\qquad Q_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}q(t)\cdot w_{k,t}.] Pc​(𝒢k)=∑t∈𝒢kp⁡(t)⋅wk,t,Qc​(𝒢k)=∑t∈𝒢kq⁡(t)⋅wk,t.P_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}p(t)\cdot w_{k,t},\qquad Q_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}q(t)\cdot w_{k,t}. (4)
+
+0045 Because the weights in (2) sum to one per token, we have [TEX: \sum_{k}P_{c}(\mathcal{G}_{k})=\sum_{t}p(t)=1] ∑kPc​(𝒢k)=∑tp⁡(t)=1\sum_{k}P_{c}(\mathcal{G}_{k})=\sum_{t}p(t)=1 and [TEX: \sum_{k}Q_{c}(\mathcal{G}_{k})=1] ∑kQc​(𝒢k)=1\sum_{k}Q_{c}(\mathcal{G}_{k})=1, hence no global normalization constants are needed. Under equal-split,
+
+0046 [TEX: P_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}\frac{p(t)}{N(t)},\qquad Q_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}\frac{q(t)}{N(t)}.] Pc​(𝒢k)=∑t∈𝒢kp⁡(t)N⁡(t),Qc​(𝒢k)=∑t∈𝒢kq⁡(t)N⁡(t).P_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}\frac{p(t)}{N(t)},\qquad Q_{c}(\mathcal{G}_{k})=\sum_{t\in\mathcal{G}_{k}}\frac{q(t)}{N(t)}. (5)
+
+0047 Proposal coupling and acceptance. At speculative step [TEX: i] ii, draw a draft token [TEX: x_{i}\sim p_{i}(\cdot)] xi∼pi​(⋅)x_{i}\sim p_{i}(\cdot). Because groups overlap, we then draw a group label [TEX: K_{i}] KiK_{i} from the groups containing [TEX: x_{i}] xix_{i} using the same per-token weights:
+
+0048 [TEX: K_{i}\sim w_{k,x_{i}}\quad\text{over}\quad k\in S(x_{i}).] Ki∼wk,xioverk∈S⁡(xi).K_{i}\sim w_{k,x_{i}}\quad\text{over}\quad k\in S(x_{i}). (6)
+
+0049 This coupling ensures [TEX: \Pr(K_{i}=k)=\sum_{t}p_{i}(t)\cdot w_{k,t}=P_{c}^{(i)}(\mathcal{G}_{k})] Pr⁡(Ki=k)=∑tpi​(t)⋅wk,t=Pc(i)​(𝒢k)\Pr(K_{i}=k)=\sum_{t}p_{i}(t)\cdot w_{k,t}=P_{c}^{(i)}(\mathcal{G}_{k}), i.e., the proposal over groups equals the coarse-grained draft distribution at step [TEX: i] ii.
+
+0050 The group-level acceptance ratio is then the standard speculative ratio for the same random variable (the group label):
+
+0051 [TEX: r_{i}=\min\left(1,\frac{Q_{c}^{(i)}(\mathcal{G}_{K_{i}})}{P_{c}^{(i)}(\mathcal{G}_{K_{i}})}\right).] ri=min⁡(1,Qc(i)​(𝒢Ki)Pc(i)​(𝒢Ki)).r_{i}=\min\left(1,\frac{Q_{c}^{(i)}(\mathcal{G}_{K_{i}})}{P_{c}^{(i)}(\mathcal{G}_{K_{i}})}\right). (7)
+
+0052 If [TEX: u_{i}\sim\text{Uniform}(0,1)] ui∼Uniform​(0,1)u_{i}\sim\text{Uniform}(0,1) and [TEX: u_{i}<r_{i}] ui<riu_{i}<r_{i}, we accept the [TEX: group] g​r​o​u​pgroup at position [TEX: i] ii.
+
+0053 Residual sampling via thinning. In the reject branch, we must sample from the group-level residual
+
+0054 [TEX: R_{c}^{(i)}(k)\propto\bigl[\,Q_{c}^{(i)}(\mathcal{G}_{k})-P_{c}^{(i)}(\mathcal{G}_{k})\,\bigr]_{+},] Rc(i)​(k)∝[Qc(i)​(𝒢k)−Pc(i)​(𝒢k)]+,R_{c}^{(i)}(k)\propto\bigl[\,Q_{c}^{(i)}(\mathcal{G}_{k})-P_{c}^{(i)}(\mathcal{G}_{k})\,\bigr]_{+}, (8)
+
+0055 rather than from the token residual [TEX: \bigl[\,q_{i}-p_{i}\,\bigr]_{+}] [qi−pi]+\bigl[\,q_{i}-p_{i}\,\bigr]_{+}. We avoid enumerating all groups via thinning: sample [TEX: y\sim q_{i}(\cdot)] y∼qi​(⋅)y\sim q_{i}(\cdot); sample [TEX: K\sim w_{k,y}] K∼wk,yK\sim w_{k,y} over [TEX: k\in S(y)] k∈S⁡(y)k\in S(y) (so [TEX: K\sim Q_{c}^{(i)}] K∼Qc(i)K\sim Q_{c}^{(i)}); accept [TEX: K] KK with probability
+
+0056 [TEX: a(K)=\Bigl[\,1-\frac{P_{c}^{(i)}(\mathcal{G}_{K})}{Q_{c}^{(i)}(\mathcal{G}_{K})}\,\Bigr]_{+},] a⁡(K)=[ 1−Pc(i)​(𝒢K)Qc(i)​(𝒢K)]+,a(K)=\Bigl[\,1-\frac{P_{c}^{(i)}(\mathcal{G}_{K})}{Q_{c}^{(i)}(\mathcal{G}_{K})}\,\Bigr]_{+}, (9)
+
+0057 otherwise resample [TEX: (y,K)] (y,K)(y,K). Upon acceptance, emit a token within the accepted group according to the [TEX: q] qq-conditional
+
+0058 [TEX: \Pr(z=t\mid K)=\frac{q_{i}(t)\,w_{K,t}}{Q_{c}^{(i)}(\mathcal{G}_{K})},\qquad t\in\mathcal{G}_{K}.] Pr⁡(z=t∣K)=qi​(t)​wK,tQc(i)​(𝒢K),t∈𝒢K.\Pr(z=t\mid K)=\frac{q_{i}(t)\,w_{K,t}}{Q_{c}^{(i)}(\mathcal{G}_{K})},\qquad t\in\mathcal{G}_{K}. (10)
+
+0059 This realizes the exact residual [TEX: R_{c}^{(i)}] Rc(i)R_{c}^{(i)} at the group level while computing [TEX: P_{c}^{(i)}(\mathcal{G}_{K})] Pc(i)​(𝒢K)P_{c}^{(i)}(\mathcal{G}_{K}) and [TEX: Q_{c}^{(i)}(\mathcal{G}_{K})] Qc(i)​(𝒢K)Q_{c}^{(i)}(\mathcal{G}_{K}) only for sampled groups via Eq. (4). The expected number of thinning trials is [TEX: 1/\mathrm{TV}\bigl(P_{c}^{(i)},Q_{c}^{(i)}\bigr)] 1/TV⁡(Pc(i),Qc(i))1/\mathrm{TV}\bigl(P_{c}^{(i)},Q_{c}^{(i)}\bigr). In practice, we find that across all our experiments, the average number of trials does not exceed 3 trials.
+
+0060 Guarantee and practical choice within group.
+
+0061 Proposition.
+
+0062 Under the coupling (6) with weights satisfying (2), the speculative acceptance rule (7), together with a reject branch that samples a group [TEX: K^{\prime}] K′K^{\prime} from the residual distribution
+
+0063 [TEX: R_{c}^{(i)}(k)\ \propto\ \bigl[\,Q_{c}^{(i)}(\mathcal{G}_{k})\;-\;P_{c}^{(i)}(\mathcal{G}_{k})\,\bigr]_{+},] Rc(i)​(k)∝[Qc(i)​(𝒢k)−Pc(i)​(𝒢k)]+,R_{c}^{(i)}(k)\ \propto\ \bigl[\,Q_{c}^{(i)}(\mathcal{G}_{k})\;-\;P_{c}^{(i)}(\mathcal{G}_{k})\,\bigr]_{+},
+
+0064 ensures that the emitted group at each step is distributed exactly according to [TEX: Q_{c}^{(i)}] Qc(i)Q_{c}^{(i)}.
+
+0065 Proof.
+
+0066 By construction, [TEX: \Pr(K_{i}=k)=P_{c}^{(i)}(\mathcal{G}_{k})] Pr⁡(Ki=k)=Pc(i)​(𝒢k)\Pr(K_{i}=k)=P_{c}^{(i)}(\mathcal{G}_{k}). The acceptance rule (7) gives
+
+0067 [TEX: \Pr(\text{accept }K_{i}=k)=\min\bigl(P_{c}^{(i)}(\mathcal{G}_{k}),\,Q_{c}^{(i)}(\mathcal{G}_{k})\bigr).] Pr⁡(accept ​Ki=k)=min⁡(Pc(i)​(𝒢k),Qc(i)​(𝒢k)).\Pr(\text{accept }K_{i}=k)=\min\bigl(P_{c}^{(i)}(\mathcal{G}_{k}),\,Q_{c}^{(i)}(\mathcal{G}_{k})\bigr).
+
+0068 The reject branch emits group [TEX: k] kk with probability proportional to [TEX: [\,Q_{c}^{(i)}(\mathcal{G}_{k})-P_{c}^{(i)}(\mathcal{G}_{k})\,]_{+}] [Qc(i)​(𝒢k)−Pc(i)​(𝒢k)]+[\,Q_{c}^{(i)}(\mathcal{G}_{k})-P_{c}^{(i)}(\mathcal{G}_{k})\,]_{+}. Summing the accepted and rejected contributions yields
+
+0069 [TEX: \min\!\bigl(P_{c}^{(i)}(\mathcal{G}_{k}),\,Q_{c}^{(i)}(\mathcal{G}_{k})\bigr)+[\,Q_{c}^{(i)}(\mathcal{G}_{k})-P_{c}^{(i)}(\mathcal{G}_{k})\,]_{+}\\ =Q_{c}^{(i)}(\mathcal{G}_{k}).] min⁡(Pc(i)​(𝒢k),Qc(i)​(𝒢k))+[Qc(i)​(𝒢k)−Pc(i)​(𝒢k)]+=Qc(i)​(𝒢k).\min\!\bigl(P_{c}^{(i)}(\mathcal{G}_{k}),\,Q_{c}^{(i)}(\mathcal{G}_{k})\bigr)+[\,Q_{c}^{(i)}(\mathcal{G}_{k})-P_{c}^{(i)}(\mathcal{G}_{k})\,]_{+}\\ =Q_{c}^{(i)}(\mathcal{G}_{k}). (11)
+
+0070 Thus the emitted group distribution equals [TEX: Q_{c}^{(i)}] Qc(i)Q_{c}^{(i)} at each step. ∎
+
+0071 For efficiency, we retain the draft token [TEX: x_{i}] xix_{i} as the group representative upon acceptance, preserving KV-cache validity. Crucially, this preserves the exact group-level distribution [TEX: Q_{c}] QcQ_{c}, we accept the correct groups with the correct probabilities, only the intra-group selection follows [TEX: p] pp rather than [TEX: q] qq. This trades token-level exactness for computational efficiency, which is appropriate for speech where group-level (acoustic) fidelity is paramount. Our adapted speculative decoding algorithm with overlap-aware PCG is in Algorithm 1.
+
+0072 Algorithm 1 Speculative Decoding with PCG Input: Draft [TEX: p] pp, target [TEX: q] qq, draft length [TEX: L_{d}] LdL_{d}, groups [TEX: \mathcal{G}] 𝒢\mathcal{G}, weights [TEX: w_{k,x}] wk,xw_{k,x} Output: [TEX: T_{\mathrm{in}}] TinT_{\mathrm{in}} [TEX: T_{\mathrm{in}}\leftarrow[\,]] Tin←[]T_{\mathrm{in}}\leftarrow[\,] for [TEX: i=1] i=1i=1 to [TEX: L_{d}] LdL_{d} do Sample [TEX: x_{i}\sim p_{i}(\cdot)] xi∼pi​(⋅)x_{i}\sim p_{i}(\cdot) Sample [TEX: \mathcal{G}_{i}\sim w_{k,x_{i}}] 𝒢i∼wk,xi\mathcal{G}_{i}\sim w_{k,x_{i}} over [TEX: k\in S(x_{i})] k∈S⁡(xi)k\in S(x_{i}) Compute [TEX: P_{c},Q_{c}] Pc,QcP_{c},Q_{c} for [TEX: \mathcal{G}_{i}] 𝒢i\mathcal{G}_{i} from [TEX: p_{i},q_{i}] pi,qip_{i},q_{i} via Eq. (4) [TEX: r_{i}\leftarrow\min\bigl(1,\,Q_{c}/P_{c}\bigr)] ri←min⁡(1,Qc/Pc)r_{i}\leftarrow\min\bigl(1,\,Q_{c}/P_{c}\bigr) if [TEX: \mathrm{Uniform}(0,1)<r_{i}] Uniform⁡(0,1)<ri\mathrm{Uniform}(0,1)<r_{i} then append [TEX: x_{i}] xix_{i} to [TEX: T_{\mathrm{in}}] TinT_{\mathrm{in}} else [TEX: y\leftarrow\textsc{GroupResidualSampler}(p_{i},q_{i},w,\mathcal{G})] y←GroupResidualSampler​(pi,qi,w,𝒢)y\leftarrow\textsc{GroupResidualSampler}(p_{i},q_{i},w,\mathcal{G}) (samples from [TEX: R_{c}^{(i)}\propto[Q_{c}^{(i)}-P_{c}^{(i)}]_{+}] Rc(i)∝[Qc(i)−Pc(i)]+R_{c}^{(i)}\propto[Q_{c}^{(i)}-P_{c}^{(i)}]_{+}) append [TEX: y] yy to [TEX: T_{\mathrm{in}}] TinT_{\mathrm{in}} break if [TEX: |T_{\mathrm{in}}|=L_{d}] |Tin|=Ld|T_{\mathrm{in}}|=L_{d} then Sample [TEX: x_{L_{d}+1}\sim q_{L_{d}+1}(\cdot)] xLd+1∼qLd+1​(⋅)x_{L_{d}+1}\sim q_{L_{d}+1}(\cdot) and append to [TEX: T_{\mathrm{in}}] TinT_{\mathrm{in}} return [TEX: T_{\mathrm{in}}] TinT_{\mathrm{in}}
+
+0073 Complexity and memory. PCG adds only an [TEX: O(|G_{i}|)] O⁡(|Gi|)O(|G_{i}|) operations to compute [TEX: P_{c}^{(i)}] Pc(i)P_{c}^{(i)} and [TEX: Q_{c}^{(i)}] Qc(i)Q_{c}^{(i)} for the sampled group; the [TEX: O(n)] O⁡(n)O(n) softmax over the vocabulary still dominates. In our setup, [TEX: \max_{k}|Average(G_{k})|\approx 140] maxk⁡|A​v​e​r​a​g​e​(Gk)|≈140\max_{k}|Average(G_{k})|\approx 140 ( [TEX: |G_{i}|\ll n] |Gi|≪n|G_{i}|\ll n).
+
+0074 ASGs are precomputed once and cached. Let [TEX: n=|\mathcal{V}|] n=|𝒱|n=|\mathcal{V}|. Storing the group membership lists is [TEX: O(n\bar{k})] O⁡(n​k¯)O(n\bar{k}) integers (plus optional reverse indices). For [TEX: n=65{,}536] n=65,536n=65{,}536 and [TEX: \bar{k}\approx 140] k¯≈140\bar{k}\approx 140 which correspond to the largest group size we experimented with, this is [TEX: \sim 9.2] ∼9.2\sim 9.2M indices; with 32-bit indices, [TEX: \sim 37] ∼37\sim 37MB ( [TEX: \sim 19] ∼19\sim 19MB with 16-bit indices). This is modest relative to model weights and KV-cache memory. Further reductions are possible via compression, sparsification (top- [TEX: K] KK neighbors), or on-the-fly approximate search.
+
+0075 Figure 2: Accuracy–Speedup Trade-off Curve on LibriTTS. While the SSD baseline leads to a sharp drop in accuracy, PCG achieve a more favorable balance between speedup and accuracy. SD denotes standard speculative-decoding.
+
+0076 Method Speedup [TEX: \uparrow] ↑\uparrow WER [TEX: \downarrow] ↓\downarrow CER [TEX: \downarrow] ↓\downarrow Sim-O [TEX: \uparrow] ↑\uparrow NMOS [TEX: \uparrow] ↑\uparrow
+
+0077 Draft 5.2 [TEX: \times] ×\times 52.8 [TEX: \pm] ±\pm 1.6 41.4 [TEX: \pm] ±\pm 1.8 36.3 [TEX: \pm] ±\pm 1.1 -
+
+0078 Target + SD 0.98 [TEX: \times] ×\times 11.1 [TEX: \pm] ±\pm 0.6 5.5 [TEX: \pm] ±\pm 0.5 43.7 [TEX: \pm] ±\pm 0.3 4.38 [TEX: \pm] ±\pm 0.88
+
+0079 Target + SSD [3] 1.4 [TEX: \times] ×\times 18.5 [TEX: \pm] ±\pm 1.9 11.6 [TEX: \pm] ±\pm 1.7 42.5 [TEX: \pm] ±\pm 0.4 3.78 [TEX: \pm] ±\pm 1.21
+
+0080 Target + PCG 1.4 [TEX: \times] ×\times 13.8 [TEX: \pm] ±\pm 0.4 7.8 [TEX: \pm] ±\pm 0.3 43.7 [TEX: \pm] ±\pm 0.1 4.09 [TEX: \pm] ±\pm 1.13
+
+0081 Table 1: Evaluation results on LibriTTS (test-clean) for a fixed speedup factor. Metrics: Word Error Rate (WER), Character Error Rate (CER), Speaker similarity (Sim-O), Naturalness MOS (NMOS). NMOS scores on a 1–5 scale.
+
+0082 3 Experiments
+
+0083 3.1 Experimental Details
+
+0084 We use LLaSA-8B [15] as the target model, built on LLaMA-8B [16]. It employs the X-codec2 tokenizer with FSQ-style discretization [17] and a 65,536-entry codebook, and was chosen for its minimalist, strong architecture.
+
+0085 Following [3], the draft model is a 3-layer subset of the LLaSA target, initialized from LLaSA-8B parameters and trained on Libri-heavy [18] (50,000 hours of read English). The draft was not heavily optimized (no knowledge distillation); all methods should improve with a stronger draft.
+
+0086 At inference, we use temperature 0.8, a speculation lookahead of 3 tokens, and precompute ASGs offline. Speedups are reported in tokens per second in wall-clock times. All experiments run on a single NVIDIA H100-80GB GPU.
+
+0087 3.2 Evaluation Settings
+
+0088 Following prior work [19, 3], we evaluate on 500 randomly sampled utterances from LibriTTS test-clean in a cross-sentence zero-shot speech-cloning setup. For automatic evaluation, we report Word Error Rate (WER) and Character Error Rate (CER) using a HuBERT-large ASR, and speaker-similarity scores computed with WavLM [20], averaged over 3 random seeds. Results report [TEX: \pm] ±\pm standard deviation.
+
+0089 For human perceptual assessment, we conduct a 5-point NMOS study (1 = unacceptable, 5 = excellent). Four participants each rate 85 randomly selected samples for each method. NMOS captures overall speech quality by jointly evaluating intelligibility and naturalness
+
+0090 We compare against two baselines: standard speculative decoding and SSD [3], which relaxes acceptance by adding a constant bias to [TEX: r_{i}] rir_{i} to trade accuracy for speed (analogous to our threshold [TEX: \theta] θ\theta). To our knowledge, SSD is the only prior speech-specific method that avoids top- [TEX: k] kk restrictions while attempting to approximate the target distribution; unlike our approach, it does not provide exact distributional guarantees, whereas our method preserves exact sampling at the ASG level. Finally, we include an ablation that replaces cosine similarity with Mel-spectrogram similarity to show that gains arise from similarity in the model’s token-embedding space, not merely from acoustic resemblance.
+
+0091 Avg. [TEX: |\mathcal{G}|] |𝒢||\mathcal{G}| Swap % [TEX: \Delta] Δ\DeltaWER [TEX: \Delta] Δ\DeltaSim-O Speedup†
+
+0092 1.0 0.0 +0.000 0.000 1.0 [TEX: \times] ×\times
+
+0093 4.5 75.0 +0.004 -0.014 1.18 [TEX: \times] ×\times
+
+0094 10.3 91.4 +0.007 -0.027 1.23 [TEX: \times] ×\times
+
+0095 Table 2: Ablation on intra-group token substitution. Columns report average group size ( [TEX: |\mathcal{G}|] |𝒢||\mathcal{G}|), percentage of tokens swapped, changes in WER and Sim-O relative to ground truth, and relative decoding speedup. Minimal degradation supports the ASG assumption. †speedup, refers to the speedup measured when coupled with SD.
+
+0096 4 Results
+
+0097 Figure 2 shows the speed–accuracy trade-off and Table 3 shows that grouping by cosine similarity in the target embedding space yields lower WER than Mel-spectrogram similarity at the same speedup with comparable speaker similarity. Table 1 summarizes the main results: Target+SD yields negligible speedup (0.98 [TEX: \times] ×\times) while achieving the lowest WER/CER; SSD with 0.3 bias term, raises throughput to 1.4× but worsens WER/CER to 18.5/11.6. PCG, at the same 1.4× speedup, reduces WER/CER to 13.8/7.8 and improves speaker similarity and NMOS versus SSD. These gains are statistically significant (t-test [TEX: p<0.05] p<0.05p<0.05; PCG vs SSD [TEX: p=0.039] p=0.039p=0.039).
+
+0098 To test the interchangeability assumption within a ASG, we run a stress-test. Starting from target-generated token sequences, and for similarity thresholds [TEX: \theta] θ\theta used to construct ASGs, we replace every token that belongs to a multi-member group ( [TEX: |G|>1] |G|>1|G|>1) with a uniformly sampled alternative from its ASG, ignoring the target’s token probabilities—so most positions are rewritten. We then measure degradation against original target utterances (Section 3.1).
+
+0099 Results (Table 2) support the hypothesis. With a relaxed threshold that would yield [TEX: \approx] ≈\approx1.23 [TEX: \times] ×\times speedup under SD+PCG, we swap 91.4% of tokens (only 8.6% unchanged), yet see only a small drop: WER +0.007 and speaker similarity -0.027 relative to the target baseline. This indicates that ASGs capture genuine acoustic similarity and justifies our group‑based acceptance criterion.
+
+0100 Finally, in Figure 3 we ablate the number of lookahead speculative tokens predicted by the draft model for SD with PCG. The plot shows that 3 tokens provide the best speedup.
+
+0101 Method WER [TEX: \uparrow] ↑\uparrow CER [TEX: \downarrow] ↓\downarrow Sim-O [TEX: \uparrow] ↑\uparrow
+
+0102 PCG (MEL) 13.9 7.9 43.7
+
+0103 PCG (Cosine) 12.6 6.6 43.7
+
+0104 Table 3: Comparison of PCG with cosine similarity and MEL-spectrogram similarity using WER and Sim-O metrics.
+
+0105 Figure 3: Ablation study on the effect of the number of speculated tokens on the speedup of SD with PCG.
+
+0106 5 Conclusion
+
+0107 We introduced PCG to address inefficient speculative decoding in speech token generation. PCG replaces strict token-matching with a group-level acceptance criterion based on Acoustic Similarity Groups. Our method is theoretically grounded, guaranteeing the sequence of accepted acoustic concepts is sampled correctly from a coarse-grained version of the target distribution at each step. An efficient implementation of PCG achieves speedups while better preserving generation quality, outperforming baseline adaptations of speculative decoding to speech. This work demonstrates the effectiveness of principled, semantically-aware sampling for accelerating speech token generation.
+
+0108 References
+
+0109 [1] Charlie Chen, Sebastian Borgeaud, Geoffrey Irving, Jean-Baptiste Lespiau, Laurent Sifre, and John Jumper, “Accelerating large language model decoding with speculative sampling,” 2023.
+
+0110 [2] Yaniv Leviathan, Matan Kalman, and Yossi Matias, “Fast inference from transformers via speculative decoding,” 2023.
+
+0111 [3] Zijian Lin and Yang Zhang and Yougen Yuan and Yuming Yan and Jinjiang Liu and Zhiyong Wu and Pengfei Hu and Qun Yu, “Accelerating Autoregressive Speech Synthesis Inference With Speech Speculative Decoding,” in Interspeech 2025, 2025, pp. 5533–5537.
+
+0112 [4] Wenrui Liu, Zhifang Guo, Jin Xu, Yuanjun Lv, Yunfei Chu, Zemin Liu, and Junyang Lin, “Analyzing and mitigating inconsistency in discrete speech tokens for neural codec language models,” in Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), Vienna, Austria, July 2025, pp. 31035–31046, Association for Computational Linguistics.
+
+0113 [5] Bohan Li, Hankun Wang, Situo Zhang, Yiwei Guo, and Kai Yu, “Fast and high-quality auto-regressive speech synthesis via speculative decoding,” in ICASSP 2025 - 2025 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP), 2025, pp. 1–5.
+
+0114 [6] Tan Dat Nguyen, Ji-Hoon Kim, Jeongsoo Choi, Shukjae Choi, Jinseok Park, Younglo Lee, and Joon Son Chung, “Accelerating codec-based speech synthesis with multi-token prediction and speculative decoding,” in ICASSP 2025-2025 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2025, pp. 1–5.
+
+0115 [7] Yuxuan Zhou, Margret Keuper, and Mario Fritz, “Balancing diversity and risk in LLM sampling: How to select your method and parameter for open-ended text generation,” in Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers). July 2025, pp. 26352–26365, Association for Computational Linguistics.
+
+0116 [8] Doohyuk Jang, Sihwan Park, June Yong Yang, Yeonsung Jung, Jihun Yun, Souvik Kundu, Sung-Yub Kim, and Eunho Yang, “Lantern: Accelerating visual autoregressive models with relaxed speculative decoding,” in International Conference on Learning Representations (ICLR), 2025.
+
+0117 [9] Paul J Schweitzer, “A survey of aggregation-disaggregation in large markov chains,” Numerical solution of Markov chains, pp. 63–88, 2021.
+
+0118 [10] Artur Stephan, “Coarse-graining and reconstruction for markov matrices,” Zeitschrift für Analysis und ihre Anwendungen, 2025.
+
+0119 [11] Keyu Tian, Yi Jiang, Zehuan Yuan, Bingyue Peng, and Liwei Wang, “Visual autoregressive modeling: Scalable image generation via next-scale prediction,” Advances in neural information processing systems, vol. 37, pp. 84839–84865, 2024.
+
+0120 [12] Guy Dar, Mor Geva, Ankit Gupta, and Jonathan Berant, “Analyzing transformers in embedding space,” in Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), Toronto, Canada, July 2023, pp. 16124–16170, Association for Computational Linguistics.
+
+0121 [13] Zalán Borsos, Raphaël Marinier, Damien Vincent, Eugene Kharitonov, Olivier Pietquin, Matt Sharifi, Dominik Roblek, Olivier Teboul, David Grangier, Marco Tagliasacchi, and Neil Zeghidour, “Audiolm: A language modeling approach to audio generation,” IEEE/ACM Trans. Audio, Speech and Lang. Proc., vol. 31, pp. 2523–2533, June 2023.
+
+0122 [14] Fawaz Sammani and Nikos Deligiannis, “Interpreting and analysing clip’s zero-shot image classification via mutual knowledge,” in Proceedings of the 38th International Conference on Neural Information Processing Systems, Red Hook, NY, USA, 2025, NIPS ’24, Curran Associates Inc.
+
+0123 [15] Zhen Ye and Xinfa Zhu et al., “Llasa: Scaling train-time and inference-time compute for llama-based speech synthesis,” 2025.
+
+0124 [16] Hugo Touvron and Thibaut Lavril et al., “Llama: Open and efficient foundation language models,” 2023.
+
+0125 [17] Fabian Mentzer, David Minnen, Eirikur Agustsson, and Michael Tschannen, “Finite scalar quantization: Vq-vae made simple,” arXiv preprint arXiv:2309.15505, 2023.
+
+0126 [18] Wei Kang, Xiaoyu Yang, Zengwei Yao, and Fangjun Kuang et al., “Libriheavy: a 50,000 hours asr corpus with punctuation casing and context,” 2024.
+
+0127 [19] Chenpeng Du, Yiwei Guo, Feiyu Shen, Zhijun Liu, Zheng Liang, Xie Chen, Shuai Wang, Hui Zhang, and Kai Yu, “Unicats: A unified context-aware text-to-speech framework with contextual vq-diffusion and vocoding,” in Proceedings of the AAAI Conference on Artificial Intelligence, 2024, vol. 38, pp. 17924–17932.
+
+0128 [20] Sanyuan Chen, Chengyi Wang, Zhengyang Chen, Yu Wu, Shujie Liu, Zhuo Chen, Jinyu Li, Naoyuki Kanda, Takuya Yoshioka, Xiong Xiao, et al., “Wavlm: Large-scale self-supervised pre-training for full stack speech processing,” IEEE Journal of Selected Topics in Signal Processing, vol. 16, no. 6, pp. 1505–1518, 2022.
+
+0129 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0130 Instructions for reporting errors
+
+0131 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0132 Click the "Report Issue" ( ) button, located in the page header.
+
+0133 Tip: You can select the relevant text first, to include it in your report.
+
+0134 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0135 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0136 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

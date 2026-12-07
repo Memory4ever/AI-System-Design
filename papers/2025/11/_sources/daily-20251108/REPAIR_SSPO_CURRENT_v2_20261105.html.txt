@@ -1,0 +1,818 @@
+SSPO: Subsentence-level Policy Optimization
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+2.1 GRPO reinforcement learning algorithm
+2.2 Importance ratio
+2.3 Clipping mechanism
+3 Preliminaries
+3.1 Group Relative Policy Optimization
+3.2 Group Sequence Policy Optimization
+4 Methodology
+4.1 Subsentence-level importance ratio
+4.2 Adaptive Entropy Clipping Mechanism
+5 Experimental Setup
+5.1 Model
+5.2 Training
+5.3 Baseline Settings
+5.4 Evaluation
+6 Result and Analysis
+6.1 Main Results
+6.2 Comparative experiments
+6.2.1 Ablation study
+6.2.2 Segmentation Strategy for SSPO
+6.2.3 Hyperparameters in entropy clipping mechanism
+6.3 Observational study
+6.3.1 Entropy decrease on different RL methods
+6.3.2 Fractions of clipped tokens
+6.3.3 Training rewards of different RL methods
+7 Conclusion
+References
+A Appendix
+A.1 The gradient of SSPO
+A.2 Figures of training entropy
+A.3 Figures of training reward and clipping fraction
+[infobox]
+License: arXiv.org perpetual non-exclusive license
+[watermark-tr]
+arXiv:2511.04256v2 [cs.CL] 10 Apr 2026
+SSPO: Subsentence-level Policy Optimization
+Kun Yang
+††thanks: Equal contribution.
+Affiliation: Ping An Technology
+Email: yangkun219@pingan.com.cn
+Zikang Chen11footnotemark:
+1
+Affiliation: Ping An Technology
+Email: chenzikang003@pingan.com.cn
+Yanmeng Wang
+Affiliation: Ping An Technology
+Zhigen Li
+Affiliation: Ping An Technology
+Affiliation: TJUNLP Lab, Tianjin University
+Ning Cheng
+Affiliation: Ping An Technology
+Shaojun Wang
+Affiliation: Ping An Technology
+Jing Xiao
+Affiliation: Ping An Technology
+[abstract1] Abstract
+As a key component of large language model (LLM) post-training, Reinforcement Learning from Verifiable Rewards (RLVR) has substantially improved reasoning performance. However, existing RLVR algorithms exhibit distinct stability issues: GRPO (Group Relative Policy Optimization) often suffers from unstable policy updates, while GSPO (Group Sequence Policy Optimization) can retain high-variance tokens. In GRPO, the importance ratio is computed at the token level, which overemphasizes individual tokens and makes learning sensitive to outliers, potentially causing training collapse. GSPO instead computes a response-level importance ratio, mitigating variance and reducing the accumulation of token-level noise present in GRPO. Nevertheless, our experiments show that GSPO frequently yields a near-zero clipping fraction: extreme token-level ratios can be diluted by other tokens in the same response, causing the entire response to be retained and resulting in unstable updates. We propose SSPO, which computes importance ratios at the subsentence level, striking a balance between GRPO and GSPO. SSPO alleviates training collapse and excessive variance while avoiding the failure mode in which the clipping mechanism indiscriminately retains entire responses. Moreover, we incorporate subsentence-level entropy into PPO-CLIP to adaptively adjust the clipping bounds: we encourage exploration for high-entropy tokens while tightening the clipping range for low-entropy tokens. Empirically, SSPO achieves an average score of 46.72 across five datasets on Qwen2.5-1.5B-Math model, outperforming GRPO (43.01) and GSPO (44.42), and attains state-of-the-art results on four datasets. On Qwen2.5-7B-Math model, SSPO also achieves the highest averaged scores over five baseline methods. These results demonstrate SSPO’s effectiveness in RLVR.
+[p1]
+Figure 1: The overview of our proposed SSPO
+[S1]
+1 Introduction
+[S1.p1]
+In recent years, Reinforcement Learning has greatly improved the reasoning capabilities of large language models (LLMs). Given verifiable rewards, language models can solve sophisticated problems, such as mathematics and programming, through large-scale RL. These RL methods allow LLMs to explore and apply a long chain-of-thought to tackle difficult problems. With increasing response length, the reasoning performance of LLMs has been markedly enhanced.
+GRPO (Shao et al., 2024), the main algorithm of RLVR, exhibits stability issues while training large language models, often resulting in high-variance training noise, leading to model collapse. In order to address these challenges, GSPO (Zhao et al., 2025), an excellent RL algorithm modified by GRPO, introduces a response-level importance ratio and becomes more efficient and stable compared to GRPO.
+[S1.p2]
+However, applying a response-level importance sampling ratio to RLVR training might cause other problems. Firstly, due to all the response tokens sharing a common importance sampling ratio, which has been calculated based on the average importance weight of each token in response, these tokens might all be clipped by the PPO-clip mechanism when a few tokens possess extremely high or low values of importance ratio. This will result in a high clipping rate and mass waste of the sampled data. Secondly, when there are a few abnormal values of the importance weight of tokens in a response, these anomalies might be preserved in the gradient after taking the average. These preserved tokens possibly affect the training stability and training efficiency.
+[S1.p3]
+In this paper, we present SSPO, a novel RL algorithm designed to address the core shortcomings caused by GSPO. First of all, we introduce a subsentence-level importance weight by splitting the whole response into a few sentences. Each token in a sentence has one importance sampling weight. In this way, it can prevent the entire response from being abandoned by PPO-clip, and reduce the clipping fractions. Also, we introduce entropy-adaptive clipping to dynamically adjust the clipping bounds depending on the sentence entropy, encouraging high-entropy tokens to explore further and limiting the clipping range of low-entropy tokens. In this way, entropy collapse has been effectively avoided and the training stability of RLVR has been significantly improved.
+Finally, we used levels 3-5 of MATH (Hendrycks et al., 2021) datasets as the training datasets and chose five common mathematical reasoning benchmarks to evaluate performance. We conducted our experiments on two models and used GRPO, GSPO, Dr.GRPO (Liu et al., 2025), GRPO with clip-high (Yu et al., 2025) and GRPO with CLIP-Cov (Cui et al., 2025) as baselines. The experimental results show that SSPO achieved the highest average score among these five datasets on the 1.5B and 7B models.
+[S2]
+2 Related Works
+[S2.SS1]
+2.1 GRPO reinforcement learning algorithm
+[S2.SS1.p1]
+In recent years, reinforcement learning algorithms have achieved great success in the field of training large models, especially the successful application of the GRPO algorithm on DeepSeek-R1 (Guo et al., 2025), which has led to a qualitative leap in inference-related tasks. Our work is based on the improvement of the GRPO algorithm, introducing a sentence-level importance ratio and sentence-level dynamic importance ratio clipping on the basis of the original GRPO algorithm. This addresses the issues of oscillation, unstable training, and entropy collapse that are prone to occur during the training process of the GRPO algorithm
+[S2.SS2]
+2.2 Importance ratio
+[S2.SS2.p1]
+Importance sampling plays a central role in policy-gradient RL, and is a core component of GRPO-style updates. In GRPO, the importance ratio is computed at the token level. While this fine-grained design directly optimizes each token, it also makes the update highly sensitive to outliers. As a result, the variance and token-level noise can be substantial, and these effects compound with increasing response length, which may eventually trigger unstable learning dynamics or even training collapse.
+[S2.SS2.p2]
+To address this issue, GSPO computes the importance ratio at the response level, which reduces variance and mitigates the accumulation of token-level noise. However, assigning a single ratio to an entire response introduces a different failure mode under PPO-style clipping: extreme token-level deviations can be “washed out” when aggregated, causing the clipping fraction to approach zero and effectively retaining whole responses even when parts of them are unreliable. This weakens the intended regularization effect of clipping and can lead to unstable policy updates.
+[S2.SS2.p3]
+We therefore propose SSPO, which computes importance ratios at the subsentence (truncated-sentence) level: tokens within the same subsentence share one importance ratio. This intermediate granularity strikes a balance between GRPO and GSPO—preserving GSPO’s stability benefits while avoiding the tendency to indiscriminately retain entire responses—thereby enabling more reliable and data-efficient learning.
+[S2.SS2.p4]
+Concurrent work proposed the LPO (Li et al., 2025) 10 days before our submission date. LPO proposed Sentence granularity Importance Sampling, which is similar to ours, and validated its effectiveness in a one-trillion-parameter model. However, LPO adopts token-level aggregation, where each token contributes equally to the overall loss. In contrast, we use response-level aggregation, where each response is weighted equally in the loss—consistent with GSPO. Additionally, LPO uses a standard fixed PPO-Clip (Schulman et al., 2017), while SSPO introduces a novel adaptive entropy clipping mechanism (Sec. 4.2), which is designed to dynamically adjust the magnitude of updates and mitigate entropy collapse.
+[S2.SS3]
+2.3 Clipping mechanism
+[S2.SS3.p1]
+The PPO-CLIP algorithm was proposed in PPO to restrict the confidence interval and improve the stability of reinforcement learning training by limiting the importance ratio. It has also been extended to GRPO. CISPO (Chen et al., 2025) observed that the gradient of the clipped token does not participate in backpropagation and cannot obtain gradient updates, so it proposed soft clipping gradient. DCPO (Yang et al., 2025) uses dynamic clipping to dynamically set different clipping ranges based on the probability of different tokens. Our algorithm introduces the clipping base entropy, taking the entropy of the token as an important factor in calculating the clipping range, which better stabilizes the changes in entropy in reinforcement learning and alleviates the problem of entropy collapse.
+[S3]
+3 Preliminaries
+[S3.p1]
+Notation In this paper, we use xx to denote a query and DD to denote the query set. Given a response yy to a query xx, |y||y| denotes the number of tokens in yy.
+[S3.SS1]
+3.1 Group Relative Policy Optimization
+[S3.SS1.p1]
+Shao et al. (2024) proposed GRPO. The value model was removed by calculating the relative advantage of each response within a set of responses to the same query. GRPO optimizes the following objective:
+[S3.SS1.p2]
+[S3.E1]
+𝒥GRPO(θ)=𝔼x∼D,{yi}∼πθold(⋅|x)[1G∑i=1G1|yi|∑t=1|yi|\displaystyle\mathscr{J}_{\text{GRPO}}(\theta)=\mathbb{E}_{\begin{subarray}{c}x\sim D,\\
+\{y_{i}\}\sim\pi_{\theta_{\text{old}}}(\cdot|x)\end{subarray}}\Bigg[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{t=1}^{|y_{i}|}
+(1)
+min(wi,t(θ)A^i,t,\displaystyle\min\bigg(w_{i,t}(\theta)\hat{A}_{i,t},
+clip(wi,t(θ),1−ϵ,1+ϵ)A^i,t)]\displaystyle\text{clip}\Big(w_{i,t}(\theta),1-\epsilon,1+\epsilon\Big)\hat{A}_{i,t}\bigg)\Bigg]
+Where GG is the number of responses generated for each query, θo​l​d\theta_{old} is the old policy, ϵ\epsilon is the clipping range of the importance ratios. The importance ratio wi,t​(θ){w_{i,t}}\left({\theta}\right) and the advantage A^i,t{\hat{A}}_{i,t} of token yi,ty_{i,t} are:
+[S3.SS1.p3]
+[S3.E2]
+wi,t​(θ)=πθ​(yi,t|x,yi,<t)πθo​l​d​(yi,t|x,yi,<t)w_{i,t}(\theta)=\frac{\pi_{\theta}(y_{i,t}|x,y_{i,<t})}{\pi_{\theta_{old}}(y_{i,t}|x,y_{i,<t})}
+(2)
+[S3.E3]
+A^i,t=A^i=r(x,yi)−mean({r(x,yi}i=1G)std({r(x,yi}i=1G)\hat{A}_{i,t}=\hat{A}_{i}=\frac{r(x,y_{i})-\text{mean}(\{r(x,y_{i}\}_{i=1}^{G})}{\text{std}(\{r(x,y_{i}\}_{i=1}^{G})}
+(3)
+[S3.SS2]
+3.2 Group Sequence Policy Optimization
+[S3.SS2.p1]
+Zheng et al. (2025) proposed GSPO. GSPO defines the importance ratio based on sequence likelihood and performs response-level clipping. GSPO optimizes the following objective:
+[S3.E4]
+𝒥G​S​P​O(θ)=Ex∼D,{yi}i=1G∼πθo​l​d(.|x)[1G∑i=1Gmin(si(θ)A^i,clip(si(θ),1−ϵ,1+ϵ)A^i)]\begin{split}&{{\mathscr{J}}_{GSPO}}\left({\theta}\right)={E_{\text{x$\sim$D,}{{\{y_{i}\}}_{i=1}^{G}}\text{$\sim$}{\pi_{{\theta_{old}}}}(.|x)}}\Bigg[\frac{1}{G}\sum_{i=1}^{G}\\
+\min&\left({s_{i}}\left({\theta}\right){{\hat{A}}_{i}},\,\operatorname{clip}\left({s_{i}}\left({\theta}\right),1-\epsilon,1+\epsilon\right){{\hat{A}}_{i}}\right)\Bigg]\end{split}
+(4)
+[S3.SS2.p2]
+The importance ratio si​(θ){s_{i}}\left({\theta}\right) and advantage A^i{\hat{A}}_{i} are:
+[S3.E5]
+A^i=r(x,yi)−mean({r(x,yi}i=1G)std({r(x,yi}i=1G)\hat{A}_{i}=\frac{r(x,y_{i})-\text{mean}(\{r(x,y_{i}\}_{i=1}^{G})}{\text{std}(\{r(x,y_{i}\}_{i=1}^{G})}
+(5)
+[S3.SS2.p3]
+[S3.E6]
+si​(θ)=(πθ​(yi|x)πθo​l​d​(yi|x))1|yi|=e​x​p​(1|yi|​∑t=1|yi|l​o​g​πθ​(yi,t|x,yi<t)πθo​l​d​(yi,t|x,yi<t))\begin{split}&s_{i}(\theta)=(\frac{\pi_{\theta}(y_{i}|x)}{\pi_{\theta_{old}}(y_{i}|x)})^{\frac{1}{|y_{i}|}}\\
+&=exp({\frac{1}{|y_{i}|}}\sum_{t=1}^{|y_{i}|}log\frac{\pi_{\theta}(y_{i,t}|x,y_{i}<t)}{\pi_{\theta_{old}}(y_{i,t}|x,y_{i}<t)})\end{split}
+(6)
+[S4]
+4 Methodology
+[S4.SS1]
+4.1 Subsentence-level importance ratio
+[S4.SS1.p1]
+The importance ratio of GRPO is token-level and is easily affected by outliers, leading to unstable training. GSPO designs the calculation of the importance ratio at the response level, and uses length normalization to reduce the policy gradient variance, reduce the impact of extreme tokens, and ensure the stability of training. However, the sequence-level importance ratio calculation method results in a large proportion of clipped tokens, which reduces sample utilization. In order to maintain the stable advantages of GSPO training and increase sample utilization, we propose subsentence-level importance ratio. We segment the samples into multiple fragments by line break or double line break (which we regard as the smallest semantic unit) and calculate the importance ratio for each fragment. Without considering clips, the optimization objectives are as follows:
+[S4.E7]
+𝒥S​S​P​O(θ)= Ex∼D,{yi}i=1G∼πθo​l​d(.|x)[1G​∑i=1G1|yi|​∑j=1Ns​e​g​(yi)|yi,j|​si,j​(θ)​A^i,j]\begin{split}&{{\mathscr{J}}_{SSPO}}\left({\theta}\right)\text{= }{E_{\text{x$\sim$D,}{{\{y_{i}\}}_{i=1}^{G}}\text{$\sim$}{\pi_{{\theta_{old}}}}(.|x)}}\\
+&\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{j=1}^{N_{seg}(y_{i})}|y_{i,j}|s_{i,j}(\theta){{{\hat{A}}_{i,j}}}\right]\end{split}
+(7)
+We adopt group-based advantage estimation:
+[S4.E8]
+A^i,j=A^i=r(x,yi)−mean({r(x,yi}i=1G)std({r(x,yi}i=1G)\hat{A}_{i,j}=\hat{A}_{i}=\frac{r(x,y_{i})-\text{mean}(\{r(x,y_{i}\}_{i=1}^{G})}{\text{std}(\{r(x,y_{i}\}_{i=1}^{G})}
+(8)
+yi,jy_{i,j} represents the j-th segment after the i-th sample is semantically segmented. Ns​e​g​(yi)N_{seg}(y_{i}) represents the number of segments in yiy_{i}. Li,j,tL_{i,j,t} denote the global index of the tt-th token in the jj-th subsentence within the ii-th sampled response Similarly to GSPO, we define the importance ratio si,j​(θ)s_{i,j}(\theta) as follows:
+[S4.E9]
+si,j​(θ)=(πθ​(yi,j|x)πθo​l​d​(yi,j|x))1|yi,j|=e​x​p​(1|yi,j|​∑t=1|yi,j|l​o​g​πθ​(yi,j,t|x,yi,<Li,j,t)πθo​l​d​(yi,j,t|x,yi,<Li,j,t))\begin{split}&s_{i,j}(\theta)=(\frac{\pi_{\theta}(y_{i,j}|x)}{\pi_{\theta_{old}}(y_{i,j}|x)})^{\frac{1}{|y_{i,j}|}}\\
+&=exp({\frac{1}{|y_{i,j}|}}\sum_{t=1}^{|y_{i,j}|}log\frac{\pi_{\theta}(y_{i,j,t}|x,y_{i,}<L_{i,j,t})}{\pi_{\theta_{old}}(y_{i,j,t}|x,y_{i,}<L_{i,j,t})})\end{split}
+(9)
+The gradient objective of SSPO is:
+[S4.E10]
+∇θ𝒥SSPO(θ)=𝔼x∼D,{yi}i=1G∼πθold(⋅∣x)[1G∑i=1G1|yi|∑j=1Nseg​(yi)|yi,j|(πθ​(yi,j∣x)πθold​(yi,j∣x))1|yi,j|A^i⋅1|yi,j|∑t=1|yi,j|∇θlogπθ(yi,j,t∣x,yi,j,<t)]\begin{split}\nabla_{\theta}\mathscr{J}_{\text{SSPO}}(\theta)=\mathbb{E}_{x\sim D,\ \{y_{i}\}_{i=1}^{G}\sim\pi_{\theta_{\text{old}}}(\cdot\mid x)}\Bigg[\\
+\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{j=1}^{N_{\text{seg}}(y_{i})}|y_{i,j}|\left(\frac{\pi_{\theta}(y_{i,j}\mid x)}{\pi_{\theta_{\text{old}}}(y_{i,j}\mid x)}\right)^{\frac{1}{|y_{i,j}|}}\hat{A}_{i}\cdot\\
+\frac{1}{|y_{i,j}|}\sum_{t=1}^{|y_{i,j}|}\nabla_{\theta}\log\pi_{\theta}(y_{i,j,t}\mid x,y_{i,j,<t})\Bigg]\end{split}
+(10)
+Detailed derivations of the gradient objective of SSPO can be found in A.1. For comparison, GRPO’s gradient objective is as follows:
+[S4.SS1.p2]
+[S4.E11]
+∇θ𝒥GRPO(θ)=𝔼x∼D,{yi}i=1G∼πθold(⋅∣x)[1G∑i=1GA^i⋅1|yi|∑t=1|yi|(πθ​(yi,t∣x,yi,<t)πθold​(yi,t∣x,yi,<t))∇θlogπθ(yi,t∣x,yi,<t)]\begin{split}\nabla_{\theta}\mathscr{J}_{\text{GRPO}}(\theta)=\mathbb{E}_{x\sim D,\ \{y_{i}\}_{i=1}^{G}\sim\pi_{\theta_{\text{old}}}(\cdot\mid x)}\Bigg[\\
+\frac{1}{G}\sum_{i=1}^{G}\hat{A}_{i}\cdot\frac{1}{|y_{i}|}\sum_{t=1}^{|y_{i}|}\left(\frac{\pi_{\theta}(y_{i,t}\mid x,y_{i,<t})}{\pi_{\theta_{\text{old}}}(y_{i,t}\mid x,y_{i,<t})}\right)\\
+\nabla_{\theta}\log\pi_{\theta}(y_{i,t}\mid x,y_{i,<t})\Bigg]\end{split}
+(11)
+The weight of each token gradient of GRPO is different, which causes the problem of high variance of the policy gradient. The gradient target of SSPO is ultimately similar to GSPO. The gradient weights of all tokens in a fragment are equal, eliminating noise interference between tokens, reducing the variance of the policy gradient, and making training more stable.
+[S4.SS2]
+4.2 Adaptive Entropy Clipping Mechanism
+[S4.SS2.p1]
+In reinforcement learning, clipping is used to control the magnitude of policy updates to ensure that changes in the old and new policies are within a certain range and enhance the stability of training. However, the clipping mechanism will inhibit the probability growth of low-probability tokens and, at the same time, tend to maintain the original high-probability tokens, resulting in rapid model fitting and entropy collapse. In order to alleviate the phenomenon of entropy collapse and encourage exploration, we propose a dynamic entropy clipping method.
+For each token yty_{t} of the output yy, when the vocabulary size is VV pairs, the entropy of the current token under the old strategy is:
+[S4.E12]
+ℋt=−∑v∈Vπθo​l​d(v|x,y<t)logπθo​l​d(v|x,y<t){{\mathcal{H}}_{t}}=-\sum_{v\in V}{\pi_{\theta_{old}}(v|x,y_{<t})log\pi_{\theta_{old}}}(v|x,y_{<t})
+(12)
+Since our importance ratio is in the semantic segment dimension, we define the entropy of the semantic segment dimension as follows:
+[S4.E13]
+ℋi,j=1|yi,j|​∑t=1|yi,j|ℋt{{\mathcal{H}}_{i,j}}=\frac{1}{|y_{i,j}|}\sum_{t=1}^{|y_{i,j}|}{\mathcal{H}}_{t}
+(13)
+We define the dynamic entropy clipping method as follows:
+[S4.E14]
+bh​i​g​h=m​i​n​(1+α+ℋi,j,γ)b_{high}=min(1+\alpha+{\mathcal{H}_{i,j}},\gamma)
+(14)
+[S4.E15]
+bl​o​w=m​a​x​(0,m​i​n​(1−ℋi,j,β))b_{low}=max(0,min(1-{\mathcal{H}_{i,j}},\beta))
+(15)
+When the entropy of the subsentence is relatively large, we expand the clip interval range, allowing tokens with high entropy to participate more in the gradient update. This prevents them from being clipped and increases the update intensity. When the entropy of the subsentence is relatively small, it means that the model has learned these tokens well. Therefore, we reduce the clipping interval bound to limit the update intensity of these tokens. bl​o​wb_{low} and bh​i​g​hb_{high} represent the lower bound and upper bound of clipping range. α\alpha, β\beta and γ\gamma are three hyperparameters.
+Through semantic segmentation and adaptive entropy clipping, our final objective is as follows:
+[S4.E16]
+𝒥SSPO(θ)=𝔼x∼D,{yi}i=1G∼πθold(⋅∣x)[1G∑i=1G1|yi|∑j=1Nseg​(yi)|yi,j|min(si,j(θ)A^i,clip(si,j(θ),blow,bhigh)A^i,j)]\begin{split}\mathscr{J}_{\text{SSPO}}(\theta)=\mathbb{E}_{x\sim D,\ \{y_{i}\}_{i=1}^{G}\sim\pi_{\theta_{\text{old}}}(\cdot\mid x)}\Bigg[\\
+\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{j=1}^{N_{\text{seg}}(y_{i})}|y_{i,j}|\min\Big(s_{i,j}(\theta)\hat{A}_{i},\\
+\text{clip}\big(s_{i,j}(\theta),\,b_{\text{low}},\,b_{\text{high}}\big)\hat{A}_{i,j}\Big)\Bigg]\end{split}
+(16)
+[S5]
+5 Experimental Setup
+[S5.SS1]
+5.1 Model
+[S5.SS1.p1]
+We experimented with two mathematical models Qwen2.5-Math-1.5B and Qwen2.5-Math-7B (Yang et al., 2024).
+[S5.SS2]
+5.2 Training
+[S5.SS2.p1]
+Following Dr.GRPO, we choose MATH Level 3-Level 5 as our training datasets, which contain 8523 mathematical problems. For each question, we sample 8 rollouts and set the model’s response length at 3000 tokens and set the batch size to 128. All problems were processed using the Qwen-Math template for both training and evaluation. In all experiments of the RL algorithms, we use the veRL (Sheng et al., 2024) framework to support our experiments. In our adaptive entropy clipping mechanism, we use settings α\alpha=0, β\beta=0.8, γ\gamma=1.75 on Qwen2.5-Math-1.5B and use settings α\alpha=0.1, β\beta=0.8, γ\gamma=2.2 on Qwen2.5-Math-7B.
+[S5.SS3]
+5.3 Baseline Settings
+[S5.SS3.p1]
+We use GRPO, GSPO, GRPO with clip-high and GRPO with CLIP-Cov as baselines
+[S5.SS4]
+5.4 Evaluation
+[S5.SS4.p1]
+We evaluated our models on five widely used mathematical reasoning benchmarks: MATH-500 (Hendrycks et al., 2021), a subset of 500 problems from MATH datasets including algebra, geometry, and number theory; AMC (Li et al., 2024) consists of 83 intermediate-difficulty multiple-choice problems; AIME24 (Li et al., 2024) contains 30 olympiad problems from American Invitational Mathematics Examination 2024; Minerva (Lewkowycz et al., 2022) comprises 272 graduate-level multi-step reasoning problems; Olympiad Bench (He et al., 2024) owns 675 high-difficulty Olympiad questions.
+[S6]
+6 Result and Analysis
+[S6.SS1]
+6.1 Main Results
+Table 1: Comparison of methods on Qwen2.5-Math-1.5B and Qwen2.5-Math-7B on five mathematical datasets. Method’s results marked with * mean directly using the experimental results reported by the paper of this method
+[S6.T1.2]
+Method
+AIME24
+AMC23
+MATH
+MIN.
+OLY.
+Avg
+Qwen2.5-Math-1.5B
+GRPO
+16.6716.67
+54.2054.20
+72.6072.60
+32.3532.35
+39.6739.67
+43.0143.01
+GSPO
+20.0020.00
+51.4951.49
+74.6074.60
+34.5634.56
+41.1641.16
+44.4244.42
+Dr. GRPO*
+20.0020.00
+53.0053.00
+74.2074.20
+25.7025.70
+37.6037.60
+42.1042.10
+GRPO(ϵhigh=0.28\epsilon_{\text{high}}=0.28)
+13.3013.30
+53.0153.01
+73.2073.20
+33.0933.09
+37.8937.89
+42.1042.10
+CLIP-Cov
+20.0020.00
+56.6356.63
+78.0
+35.6635.66
+40.5640.56
+46.1746.17
+SSPO
+23.33
+55.42
+76.0076.00
+36.42
+42.50
+46.72
+Qwen2.5-Math-7B
+GRPO
+33.3033.30
+67.4767.47
+79.0079.00
+40.0740.07
+45.9145.91
+53.1553.15
+GSPO
+33.3033.30
+65.0665.06
+80.8080.80
+42.2842.28
+47.1047.10
+53.7553.75
+Dr. GRPO*
+43.30
+62.7062.70
+80.0080.00
+30.1030.10
+41.0041.00
+51.4051.40
+GRPO(ϵhigh=0.28\epsilon_{\text{high}}=0.28)
+33.3033.30
+68.6768.67
+82.282.2
+44.49
+49.18
+55.5755.57
+CLIP-Cov
+36.6736.67
+67.4767.47
+84.60
+41.9141.91
+46.9546.95
+55.5255.52
+SSPO
+40.040.0
+69.88
+81.2081.20
+41.5441.54
+47.4047.40
+56.00
+[S6.SS1.p1]
+Table 1 summarizes the performance of various RL optimization methods, including GRPO, Dr.GRPO, GSPO, GRPO with clip-high and GRPO with CLIP-Cov, and our proposed SSPO, on five mathematical reasoning benchmarks: MATH500, AMC23, AIME24, Minerva, and Olympiad. We evaluate these datasets basically on greedy decoding(Avg@1) to intuitively present the effectiveness of our method. We evaluate all approaches in five datasets every 10 steps on both 1.5B and 7B models, and choose the best score as our final score. Among the Qwen2.5-Math-1.5B and Qwen2.5-Math-7B models, SSPO offers superior performance relative to other methods. Table 1 reports the main results on five math benchmarks (AIME24, AMC23, MATH, MIN., and OLY.) under two backbone sizes (Qwen2.5-Math-1.5B and Qwen2.5-Math-7B). Overall, SSPO delivers the most consistent gains across both model scales, achieving the best average performance in each setting.
+[S6.SS1.p2]
+On Qwen2.5-Math-1.5B, SSPO attains the highest overall average score (46.72), outperforming strong PPO-style baselines such as GRPO (43.01) and GSPO (44.42), and also surpassing the competitive CLIP-Cov variant (46.17). Notably, SSPO achieves the best performance on four of the five datasets (AIME24, AMC23, MIN., and OLY.), indicating robust improvements that generalize beyond a single benchmark. Even on MATH, where CLIP-Cov is strongest (78.0), SSPO remains competitive (76.0), preserving strong aggregate performance.
+[S6.SS1.p3]
+On the larger Qwen2.5-Math-7B model, SSPO again yields the best average (56.00), exceeding GRPO (53.15), GSPO (53.75), and CLIP-Cov (55.52). While some baselines win on individual datasets (e.g., Dr. GRPO* on AIME24 and CLIP-Cov on MATH), SSPO provides the most stable cross-dataset improvements, ranking first on AMC23 and maintaining competitive results on the remaining benchmarks. These results suggest that SSPO scales favorably with model capacity and improves overall generalization, rather than trading off gains on one dataset for regressions on others.
+[S6.SS2]
+6.2 Comparative experiments
+[S6.SS2.p1]
+In this subsection, we conduct extensive ablation studies by progressively augmenting a naive GSPO baseline with subsentence-level importance ratio and adaptive entropy clipping, thereby validating the effectiveness of both components. In addition, we perform comprehensive comparative experiments to identify the optimal sentence segmentation strategy and the best hyperparameter configuration for adaptive entropy clipping.
+[S6.SS2.SSS1]
+6.2.1 Ablation study
+[S6.SS2.SSS1.p1]
+Table 2 reports an ablation study to quantify the impact of adaptive entropy clipping in SSPO. We compare GSPO, SSPO without entropy clip (i.e., fixed clipping bounds), and the full SSPO. Entropy clip dynamically adjusts the clipping interval based on the average token entropy of each subsentence observed during training, with the goal of preserving exploration while keeping policy updates stable—tightening constraints when the policy becomes over-confident and relaxing them when uncertainty is higher.
+[S6.SS2.SSS1.p2]
+Across both model scales, entropy clip yields consistent and non-trivial gains over SSPO without this mechanism. For Qwen2.5-Math-1.5B, SSPO improves the average score from 45.54 (w/o entropy clip) to 46.72, and achieves the best results on all five benchmarks, with particularly large improvements on MIN. (32.72→36.40) and OLY. (39.52→42.50), which are more sensitive to exploration–exploitation trade-offs. For Qwen2.5-Math-7B, entropy clipping further raises the average from 53.99 to 54.85, with clear gains on AIME24 (33.30→36.67) and AMC23 (65.06→66.27). These results indicate that adaptively entropy clipping is a key driver of SSPO’s robustness and cross-dataset generalization.
+Table 2: Main results of progressive techniques applied to SSPO. +SIR represent applying subsentence-level importance ratio. +EC represent apply both subsentence-level importance ratio and adaptive entropy clipping.
+[S6.T2.2]
+Method
+AIME24
+AMC
+MATH
+MIN.
+OLY.
+Avg
+Qwen2.5-Math-1.5B
+GSPO
+20.00
+51.49
+74.6
+34.56
+41.16
+44.42
++ SIR
+20.00
+56.63
+75.00
+34.19
+41.90
+45.54
++ EC
+23.33
+57.83
+75.40
+36.40
+42.50
+46.72
+Qwen2.5-Math-7B
+GSPO
+33.30
+65.06
+80.8
+42.28
+47.1
+53.75
++ SIR
+33.30
+65.06
+81.61
+42.28
+47.70
+53.99
++ EC
+40.00
+69.88
+81.2
+41.54
+47.40
+56.0
+Table 3: Comparison of three sentence segmentation strategies: period (.), line break (\n), and double line break (\n\n).
+[S6.T3.2]
+Seg.
+AIME24
+AMC
+MATH
+MIN.
+OLY.
+Avg
+Qwen2.5-Math-1.5B
+(.)
+20.00
+53.01
+75.00
+30.88
+39.67
+43.71
+(\n)
+23.33
+56.63
+74.20
+32.72
+39.52
+45.27
+(\n\n)
+20.00
+56.63
+75.00
+34.19
+41.90
+45.54
+[S6.SS2.SSS2]
+6.2.2 Segmentation Strategy for SSPO
+[S6.SS2.SSS2.p1]
+Table 3 compares SSPO trained with three segmentation rules—splitting by period (“.”), by a single line break (\n), and by double line breaks (\n\n)—and finds that double line breaks yield the best overall performance (Avg 45.54 vs. 45.27 for \n and 43.71 for periods), with particularly clear gains on MIN. and OLY. We hypothesize that \n\n better matches the natural structure of many reasoning traces, where blank lines often mark the end of a coherent semantic step (e.g., separating intermediate conclusions or sub-cases), enabling SSPO to optimize over more meaningful segments and thus improving generalization across datasets. Therefore, we use double line breaks as the delimiter for sentence segmentation.
+[S6.SS2.SSS3]
+6.2.3 Hyperparameters in entropy clipping mechanism
+[S6.SS2.SSS3.p1]
+In Eqs. (14) (15), α\alpha, β\beta, and γ\gamma control the entropy-adaptive clipping interval. α\alpha provides an additive slack to the upper bound, enlarging the allowable update magnitude for high-entropy (uncertain) subsentences and thus encouraging exploration. γ\gamma acts as a hard cap on the upper bound to prevent overly aggressive ratio expansion and stabilize optimization. β\beta caps the entropy-dependent lower bound, tightening the clipping range for low-entropy (confident) subsentences to limit unnecessary updates and mitigate collapse.We determine the initial hyperparameter search ranges by analyzing the empirical distribution of subsentences entropy Hi,jH_{i,j} from a short pilot run, and by referencing the standard PPO-Clip setting with ϵ\epsilon = 0.2. Since bhighb_{\text{high}} is governed by 1+α+Hi,j1+\alpha+H_{i,j} and capped by γ\gamma, we set γ\gamma around the typical values of 1+α+Hi,j1+\alpha+H_{i,j} (median to high-percentile with a small margin). Similarly, β\beta is chosen to match the scale of 1−Hi,j1-H_{i,j}, ensuring the lower bound is neither trivially saturated nor inactive. We conducted exploratory experiments within the initial hyperparameter search ranges on Qwen2.5-Math-1.5B(see Table 4) and Qwen2.5-Math-7B(see Table 5) and ultimately identified the most suitable values for the three hyperparameters for each models.
+Table 4: We investigate the optimal values for each parameter and explore the hyperparameter ranges by fixing two parameters at a time and varying the remaining one. Table 4 represents the exploratory experiments on Qwen2.5-Math-1.5B.
+[S6.T4.2]
+Method
+AIME24
+AMC
+MATH
+MIN.
+OLY.
+Avg
+α=0.0,β=0.8\alpha=0.0,\beta=0.8
+γ\gamma=1.5
+20.00
+54.22
+74.80
+35.66
+41.31
+45.20
+γ\gamma=1.6
+20.00
+55.42
+74.20
+34.56
+39.23
+44.68
+γ\gamma=1.7
+16.67
+57.83
+74.60
+33.46
+40.42
+44.60
+γ\gamma=1.75
+23.33
+55.42
+76.00
+36.40
+42.50
+46.72
+γ\gamma=1.8
+23.33
+54.22
+75.20
+34.19
+40.71
+45.52
+β=0.8,γ=1.75\beta=0.8,\gamma=1.75
+α\alpha=0
+23.30
+55.42
+76.00
+36.40
+42.50
+46.72
+α\alpha=0.05
+20.00
+53.01
+75.40
+35.66
+40.71
+45.00
+α\alpha=0.1
+23.33
+55.42
+74.40
+34.93
+40.86
+45.78
+α\alpha=0.15
+20.00
+53.01
+75.60
+34.93
+40.27
+44.76
+α\alpha=0.2
+23.33
+53.01
+75.60
+36.40
+40.56
+45.77
+α=0,γ=1.75\alpha=0,\gamma=1.75
+β\beta=0.7
+23.33
+53.01
+75.00
+32.72
+40.12
+44.84
+β\beta=0.8
+23.33
+55.42
+76.00
+36.40
+42.50
+46.72
+β\beta=0.9
+23.33
+54.22
+74.00
+34.19
+39.67
+45.08
+Table 5: Table 5 represents the exploratory experiments on Qwen2.5-Math-7B.
+[S6.T5.2]
+Method
+AIME24
+AMC
+MATH
+MIN.
+OLY.
+Avg
+α=0,β=0.8\alpha=0,\beta=0.8
+γ\gamma=2.0
+30.00
+67.47
+81.8
+41.91
+47.70
+53.78
+γ\gamma=2.1
+33.33
+65.06
+80.00
+42.28
+46.95
+53.52
+γ\gamma=2.2
+36.67
+67.47
+81.20
+43.75
+47.10
+55.24
+β=0.8,γ=2.2\beta=0.8,\gamma=2.2
+α\alpha=0
+36.67
+67.47
+81.20
+43.75
+47.10
+55.24
+α\alpha=0.1
+33.33
+69.88
+81.20
+42.65
+47.40
+54.89
+α\alpha=0.15
+40.00
+69.88
+81.20
+41.54
+47.40
+56.00
+α\alpha=0.2
+36.67
+67.47
+81.20
+41.91
+48.59
+55.12
+α=0.15,γ=2.2\alpha=0.15,\gamma=2.2
+β\beta=0.7
+33.33
+63.86
+80.40
+43.01
+47.25
+53.56
+β\beta=0.8
+40.00
+69.88
+81.20
+41.54
+47.40
+56.00
+β\beta=0.9
+30.00
+69.88
+81.00
+41.54
+49.18
+54.32
+[S6.SS3]
+6.3 Observational study
+[S6.SS3.p1]
+In this subsection, we validate the advantages of our proposed SSPO algorithm over GRPO and GSPO in terms of training stability and the model’s exploration capability by examining several interesting empirical phenomena.
+[S6.SS3.SSS1]
+6.3.1 Entropy decrease on different RL methods
+[S6.SS3.SSS1.p1]
+Figure 2 illustrate that across both model scales, SSPO shows a slower and smoother entropy decay, keeping the policy at a relatively higher entropy level for longer during training. This helps preserve exploration and mitigates premature entropy collapse observed in GRPO/GSPO, leading to more stable optimization dynamics.
+[S6.SS3.SSS2]
+6.3.2 Fractions of clipped tokens
+[S6.SS3.SSS2.p1]
+Figure 3(b) reports the fraction of tokens whose importance ratios are clipped by the PPO-style surrogate objective throughout RL training for GSPO, GRPO, and SSPO (with entropy clipping). GRPO consistently exhibits the largest clipped-token fraction, indicating frequent violations of the trust-region constraint and more aggressive effective updates. SSPO clips substantially fewer tokens, with intermittent spikes, suggesting improved stability and reduced mismatch between the updated and reference policies. In contrast, GSPO remains at (or extremely close to) zero across all training steps, implying that its PPO-clipping mechanism is rarely activated and that policy ratio updates almost always stay within the clipping range. We observe that, in GSPO, few tokens are clipped during training, meaning that even extreme tokens in the sampled data are retained.
+[S6.SS3.SSS3]
+6.3.3 Training rewards of different RL methods
+[S6.SS3.SSS3.p1]
+Figure 3(a) compares the training reward trajectories of GRPO, GSPO, and SSPO w. entropy clip over training steps. SSPO exhibits a sustained and nearly monotonic increase in training reward, rising steadily from the early phase and continuing to improve throughout training while remaining at a high level thereafter. In contrast, GRPO improves initially but then deteriorates sharply in the mid-to-late stage, eventually collapsing to near-zero reward. GSPO shows a slower upward trend overall, but with noticeably larger oscillations and several abrupt drops in the late stage. Overall, SSPO delivers the most consistently improving reward curve across the entire training horizon.
+[S7]
+7 Conclusion
+[S7.p1]
+We propose SSPO, a stable variant of GRPO. By applying subsentence-level importance ratio and adaptive entropy clipping, SSPO not only allows models to improve the performance of mathematical benchmarks, but also alleviates the entropy collapse, encouraging models to explore and learn. Our experiments indicate that SSPO outperforms GRPO, Dr.GRPO, GSPO, GRPO with clip-high and GRPO with CLIP-Cov in both 1.5B and 7B models under five mathematical datasets. This work makes a contribution to developing more reliable and scalable reinforcement learning for LLMs, and future work will focus on extending SSPO to other domains, such as programming and semantic reasoning.
+[Sx1]
+Limitations
+[Sx1.p1]
+Our study has several limitations. First, due to constrained training resources, we primarily evaluate SSPO on mathematical reasoning models and benchmarks; it remains unclear how well the method generalizes to other domains, model families, or training setups. Second, our current response segmentation relies on simple heuristic delimiters (e.g., line breaks). More semantically grounded segmentation—such as using dedicated discourse/semantic segmentation models—may yield more coherent subsentences and further improve the reliability of subsentence-level updates. Third, although we perform exploratory tuning for α\alpha, β\beta, and γ\gamma, a more rigorous hyperparameter search protocol (e.g., principled range selection, interaction-aware search, and statistically grounded selection criteria) is needed to better characterize the sensitivity of entropy-adaptive clipping and to ensure reproducible optimal settings.
+[Sx2]
+Ethics Statement
+[Sx2.p1]
+This work introduces SSPO to enhance the mathematical reasoning capabilities of Large Language Models using exclusively publicly available datasets that contain no personally identifiable information. While reinforcement learning requires computational resources, our approach aims to improve training stability and data efficiency, potentially reducing the long-term environmental footprint associated with model training. We do not foresee immediate negative societal impacts from advancing mathematical reasoning, though we acknowledge the inherent biases present in the pre-trained base models and remain committed to the responsible development of AI.
+[bib]
+References
+Chen et al. (2025)
+A. Chen, A. Li, B. Gong, B. Jiang, B. Fei, B. Yang, B. Shan, C. Yu, C. Wang, C. Zhu, et al.
+MiniMax-m1: scaling test-time compute efficiently with lightning attention.
+ArXiv preprint abs/2506.13585.
+External Links: Link
+Cited by: §2.3.
+Cui et al. (2025)
+G. Cui, Y. Zhang, J. Chen, L. Yuan, Z. Wang, Y. Zuo, H. Li, Y. Fan, H. Chen, W. Chen, et al.
+The entropy mechanism of reinforcement learning for reasoning language models.
+ArXiv preprint abs/2505.22617.
+External Links: Link
+Cited by: §1.
+Guo et al. (2025)
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al.
+Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning.
+ArXiv preprint abs/2501.12948.
+External Links: Link
+Cited by: §2.1.
+He et al. (2024)
+C. He, R. Luo, Y. Bai, S. Hu, Z. L. Thai, J. Shen, J. Hu, X. Han, Y. Huang, Y. Zhang, et al.
+Olympiadbench: a challenging benchmark for promoting agi with olympiad-level bilingual multimodal scientific problems.
+ArXiv preprint abs/2402.14008.
+External Links: Link
+Cited by: §5.4.
+Hendrycks et al. (2021)
+D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt
+Measuring mathematical problem solving with the math dataset.
+ArXiv preprint abs/2103.03874.
+External Links: Link
+Cited by: §1,
+§5.4.
+Lewkowycz et al. (2022)
+A. Lewkowycz, A. Andreassen, D. Dohan, E. Dyer, H. Michalewski, V. V. Ramasesh, A. Slone, C. Anil, I. Schlag, T. Gutman-Solo, Y. Wu, B. Neyshabur, G. Gur-Ari, and V. Misra
+Solving quantitative reasoning problems with language models.
+In Advances in Neural Information Processing Systems 35: Annual Conference
+on Neural Information Processing Systems 2022, NeurIPS 2022, New Orleans,
+LA, USA, November 28 - December 9, 2022, S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.),
+External Links: Link
+Cited by: §5.4.
+Li et al. (2025)
+A. Li, B. Liu, B. Hu, B. Li, B. Zeng, B. Ye, C. Tang, C. Tian, C. Huang, C. Zhang, et al.
+Every activation boosted: scaling general reasoner to 1 trillion open language foundation.
+ArXiv preprint abs/2510.22115.
+External Links: Link
+Cited by: §2.2.
+Li et al. (2024)
+J. Li, E. Beeching, L. Tunstall, B. Lipkin, R. Soletskyi, S. Huang, K. Rasul, L. Yu, A. Q. Jiang, Z. Shen, et al.
+Numinamath: the largest public dataset in ai4maths with 860k pairs of competition math problems and solutions.
+Hugging Face repository 13 (9), pp. 9.
+Cited by: §5.4.
+Liu et al. (2025)
+Z. Liu, C. Chen, W. Li, P. Qi, T. Pang, C. Du, W. S. Lee, and M. Lin
+Understanding r1-zero-like training: a critical perspective.
+ArXiv preprint abs/2503.20783.
+External Links: Link
+Cited by: §1.
+Schulman et al. (2017)
+J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov
+Proximal policy optimization algorithms.
+ArXiv preprint abs/1707.06347.
+External Links: Link
+Cited by: §2.2.
+Shao et al. (2024)
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al.
+Deepseekmath: pushing the limits of mathematical reasoning in open language models.
+ArXiv preprint abs/2402.03300.
+External Links: Link
+Cited by: §1,
+§3.1.
+Sheng et al. (2024)
+G. Sheng, C. Zhang, Z. Ye, X. Wu, W. Zhang, R. Zhang, Y. Peng, H. Lin, and C. Wu
+HybridFlow: a flexible and efficient rlhf framework.
+arXiv preprint arXiv: 2409.19256.
+Cited by: §5.2.
+Yang et al. (2024)
+A. Yang, B. Zhang, B. Hui, B. Gao, B. Yu, C. Li, D. Liu, J. Tu, J. Zhou, J. Lin, et al.
+Qwen2. 5-math technical report: toward mathematical expert model via self-improvement.
+ArXiv preprint abs/2409.12122.
+External Links: Link
+Cited by: §5.1.
+Yang et al. (2025)
+S. Yang, C. Dou, P. Guo, K. Lu, Q. Ju, F. Deng, and R. Xin
+Dcpo: dynamic clipping policy optimization.
+ArXiv preprint abs/2509.02333.
+External Links: Link
+Cited by: §2.3.
+Yu et al. (2025)
+Q. Yu, Z. Zhang, R. Zhu, Y. Yuan, X. Zuo, Y. Yue, W. Dai, T. Fan, G. Liu, L. Liu, et al.
+Dapo: an open-source llm reinforcement learning system at scale.
+ArXiv preprint abs/2503.14476.
+External Links: Link
+Cited by: §1.
+Zhao et al. (2025)
+Y. Zhao, Y. Liu, J. Liu, J. Chen, X. Wu, Y. Hao, T. Lv, S. Huang, L. Cui, Q. Ye, et al.
+Geometric-mean policy optimization.
+ArXiv preprint abs/2507.20673.
+External Links: Link
+Cited by: §1.
+Zheng et al. (2025)
+C. Zheng, S. Liu, M. Li, X. Chen, B. Yu, C. Gao, K. Dang, Y. Liu, R. Men, A. Yang, et al.
+Group sequence policy optimization.
+ArXiv preprint abs/2507.18071.
+External Links: Link
+Cited by: §3.2.
+[A1]
+Appendix A Appendix
+[A1.SS1]
+A.1 The gradient of SSPO
+[A1.SS1.p1]
+The gradient objective of SSPO is as follows:
+[A1.E17]
+▽θ𝒥S​S​P​O(θ)= ▽θEx∼D,{yi}i=1G∼πθo​l​d(.|x)[1G∑i=1G1|yi|∑j=1Ns​e​g​(yi)|yi,j|si,j(θ)A^i,j]\triangledown_{\theta}{{\mathscr{J}}_{SSPO}}\left({\theta}\right)\text{= }{\triangledown_{\theta}E_{\text{x$\sim$D,}{{\{y_{i}\}}_{i=1}^{G}}\text{$\sim$}{\pi_{{\theta_{old}}}}(.|x)}}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{j=1}^{N_{seg}(y_{i})}|y_{i,j}|s_{i,j}(\theta){{{\hat{A}}_{i,j}}}\right]
+(17)
+[A1.SS1.p2]
+[A1.E18]
+=Ex∼D,{yi}i=1G∼πθo​l​d(.|x)[1G∑i=1G1|yi|∑j=1Ns​e​g​(yi)|yi,j|si,j(θ)A^i,j▽θlogsi,j(θ)]=E_{\text{x$\sim$D,}{{\{y_{i}\}}_{i=1}^{G}}\text{$\sim$}{\pi_{{\theta_{old}}}}(.|x)}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{j=1}^{N_{seg}(y_{i})}|y_{i,j}|s_{i,j}(\theta){{\hat{A}}_{i,j}}\triangledown_{\theta}logs_{i,j}(\theta)\right]
+(18)
+[A1.SS1.p3]
+[A1.E19]
+=Ex∼D,{yi}i=1G∼πθo​l​d(⋅|x)[1G∑i=1G1|yi|∑j=1Ns​e​g​(yi)|yi,j|(πθ​(yi,j|x)πθo​l​d​(yi,j|x))1|yi,j|A^i,j⋅1|yi,j|∑t=1|yi,j|∇θlogπθ(yi,j,t|x,yi,j,<t)]=E_{x\sim D,\{y_{i}\}_{i=1}^{G}\sim\pi_{\theta_{old}}(\cdot|x)}\\
+\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{j=1}^{N_{seg}(y_{i})}|y_{i,j}|\left(\frac{\pi_{\theta}(y_{i,j}|x)}{\pi_{\theta_{old}}(y_{i,j}|x)}\right)^{\frac{1}{|y_{i,j}|}}{{\hat{A}}_{i,j}}\cdot\frac{1}{|y_{i,j}|}\sum_{t=1}^{|y_{i,j}|}\nabla_{\theta}\log\pi_{\theta}(y_{i,j,t}|x,y_{i,j,<t})\right]
+(19)
+[A1.SS1.p4]
+[A1.E20]
+=Ex∼D,{yi}i=1G∼πθo​l​d(⋅|x)[1G∑i=1G1|yi|∑j=1Ns​e​g​(yi)|yi,j|(πθ​(yi,j|x)πθo​l​d​(yi,j|x))1|yi,j|A^i⋅1|yi,j|∑t=1|yi,j|∇θlogπθ(yi,j,t|x,yi,j,<t)]=E_{x\sim D,\{y_{i}\}_{i=1}^{G}\sim\pi_{\theta_{old}}(\cdot|x)}\\
+\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_{i}|}\sum_{j=1}^{N_{seg}(y_{i})}|y_{i,j}|\left(\frac{\pi_{\theta}(y_{i,j}|x)}{\pi_{\theta_{old}}(y_{i,j}|x)}\right)^{\frac{1}{|y_{i,j}|}}{{\hat{A}}_{i}}\cdot\frac{1}{|y_{i,j}|}\sum_{t=1}^{|y_{i,j}|}\nabla_{\theta}\log\pi_{\theta}(y_{i,j,t}|x,y_{i,j,<t})\right]
+(20)
+[A1.SS2]
+A.2 Figures of training entropy
+(a) 7B model.
+(b) 1.5B model.
+Figure 2: Training entropy of SSPO, SSPO (w/o entropy clip), GSPO, and GRPO across model scales.
+[A1.SS3]
+A.3 Figures of training reward and clipping fraction
+(a) The training reward of 1.5B model using SSPO, GSPO and GRPO
+(b) Clipping Fractions of three RL methods
+Figure 3: Figure (a) illustrates the training reward of the three algorithms as a function of training steps. Figure (b) reports fractions of clipped tokens as training progresses over three methods.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

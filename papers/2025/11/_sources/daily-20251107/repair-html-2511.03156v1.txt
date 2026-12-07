@@ -1,0 +1,753 @@
+0001 Finetuning-Free Personalization of Text to Image Generation via Hypernetworks Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 1 Introduction
+
+0008 2 Related Works
+
+0009 2.1 Text-to-Image Synthesis
+
+0010 2.2 Text-to-Image Personalization via Fine-tuning
+
+0011 2.3 Fast Text-to-Image Personalization
+
+0012 3 Background and Motivation
+
+0013 3.1 Fine-tuning Based Personalization
+
+0014 3.2 Hypernetworks for efficient personalization
+
+0015 4 Proposed Method
+
+0016 4.1 End to end training of Hypernet
+
+0017 4.2 Hybrid Model Classifier Free Guidance
+
+0018 5 Experiments
+
+0019 5.1 Closed-Category Personalization
+
+0020 5.2 Open-Category Personalization
+
+0021 5.3 Hybrid-Model CFG
+
+0022 6 Conclusion
+
+0023 References
+
+0024 A Details on HM-CFG
+
+0025 A.1 Diffusion Model Sampling
+
+0026 Forward Process.
+
+0027 Reverse Process and the Role of the Score Function.
+
+0028 Sampling via Score-Based SDE.
+
+0029 A.2 Complete Derivation of HM-CFG
+
+0030 B Experimental Details
+
+0031 B.1 Closed-Category Personalization
+
+0032 Settings
+
+0033 B.2 Open-Category Personalization
+
+0034 Baselines
+
+0035 Settings
+
+0036 C Additional Results
+
+0037 C.1 Qualitative results on AFHQ
+
+0038 C.2 Additional Results on HM-CFG
+
+0039 License: arXiv.org perpetual non-exclusive license arXiv:2511.03156v1 [cs.CV] 05 Nov 2025
+
+0040 Finetuning-Free Personalization of Text to Image Generation via Hypernetworks
+
+0041 Sagar Shrestha Note: Work done during an internship at Samsung AI Center Mountain View. Gopal Sharma Luowei Zhou Suren Kumar Abstract
+
+0042 Personalizing text-to-image diffusion models has traditionally relied on subject-specific fine-tuning approaches such as DreamBooth (Ruiz et al. 2023a), which are computationally expensive and slow at inference. Recent adapter- and encoder-based methods attempt to reduce this overhead but still depend on additional fine-tuning or large backbone models for satisfactory results. In this work, we revisit an orthogonal direction: fine-tuning-free personalization via Hypernetworks that predict LoRA-adapted weights directly from subject images. Prior hypernetwork-based approaches, however, suffer from costly data generation or unstable attempts to mimic base model optimization trajectories. We address these limitations with an end-to-end training objective, stabilized by a simple output regularization, yielding reliable and effective hypernetworks. Our method removes the need for per-subject optimization at test time while preserving both subject fidelity and prompt alignment. To further enhance compositional generalization at inference time, we introduce Hybrid-Model Classifier-Free Guidance (HM-CFG), which combines the compositional strengths of the base diffusion model with the subject fidelity of personalized models during sampling. Extensive experiments on CelebA-HQ, AFHQ-v2, and DreamBench demonstrate that our approach achieves strong personalization performance and highlights the promise of hypernetworks as a scalable and effective direction for open-category personalization.
+
+0043 1AI Center-Mountain View, Samsung Electronics
+
+0044 2Oregon State University
+
+0045 shressag@oregonstate.edu, {gopal.sharma,luowei.zhou,suren.kumar}@samsung.com
+
+0046 1 Introduction
+
+0047 In this work, we are interested in personalized generation–producing images of a specific subject instance such as a pet, a face, or a user-defined object conditioned on a prompt. The rapid progress of diffusion-based text-to-image (T2I) models (Rombach et al. 2022) have revolutionized generative image synthesis, enabling the creation of highly diverse and semantically coherent images from natural language prompts. However, existing T2I models fall short at the task of personalization and requires additional adaptation.
+
+0048 To address this limitation, early works on personalization, such as DreamBooth (Ruiz et al. 2023a) and custom diffusion (Kumari et al. 2023b), proposed fine-tuning a pre-trained diffusion model using a small set of subject images. These methods have proven effective in maintaining subject fidelity while preserving prompt compliance, making fine-tuning the promising approach for high-quality subject-driven generation. However, this comes at the cost of significant computational overhead. Each new subject requires several minutes of fine-tuning time on high-memory GPUs (e.g., 26GB for SDXL using fp32 precision), which severely limits their applicability in real-time or large-scale settings.
+
+0049 To reduce this overhead, recent methods explore fine-tuning-free alternatives, including adapters (Ye et al. 2023b), encoders (Gal et al. 2023), and prompt-based techniques (Kang et al. 2025). These approaches condition the diffusion process using auxiliary embeddings or token substitutions, avoiding subject-specific optimization at inference. Yet, they often struggle with subject fidelity in challenging cases and rely either on light fine-tuning ( [TEX: \sim] ∼\sim100 steps) to achieve acceptable alignment (see Table 1), which undermines the goal of truly fine-tuning-free personalization, or inherent capabilities of very large base models such as FLUX (Shin et al. 2025; Kang et al. 2025).
+
+0050 An underexplored complementary direction lies in hypernetworks–auxiliary networks that generate parameters for a target model conditioned on input images. In T2I personalization, hypernetworks can be trained to predict fine-tuned weights (e.g., LoRA adapters) for a diffusion model directly from subject images, thereby amortizing the cost of per-subject optimization (see Fig. 1(a)). Prior work such as HyperDreamBooth (Ruiz et al. 2023b) has demonstrated the feasibility of this idea, but often depends on large collections of fine-tuned model weights and introduces inference-time adaptation costs (Hedlin et al. 2025; Ruiz et al. 2023b). Moreover, existing approaches have been largely restricted to “closed-category” settings such as human faces or pets.
+
+0051 We propose a fully fine-tuning-free personalization framework based on end-to-end hypernetwork training. Our hypernetwork is trained directly to predict LoRA parameters for a frozen base diffusion model using subject images as input. Unlike prior methods that rely on precomputed (image, fine-tuned-weights) pairs or mimic optimization trajectories, our approach avoids noisy supervision and decoupled training. A simple output regularization suffices to stabilize learning, enabling reliable and effective hypernetworks without requiring test-time optimization.
+
+0052 Another fundamental issues associated with T2I personalization is that it tends to overfit to the small amount of provided subject images. This is characterized by poor prompt following which suggests that the models tend to forget general linguistic abilities acquired during T2I pre-training. Hence, as an additional contribution, we introduce Hybrid Model Classifier-Free Guidance (HM-CFG), a modification of the popular CFG based sampling designed for personalized diffusion models. It combines the prompt following ability of the base diffusion model with the subject generation ability of fine-tuned diffusion models via an efficient guidance scheme at inference time. In principle, this method can be applied for inference with any personalized diffusion model. We demonstrate its effectiveness in providing user control between subject and prompt fidelity for various datasets.
+
+0053 (a) Hypernet Training
+
+0054 (b) HM-CFG Inference
+
+0055 Figure 1: Overview of our approach. a) Our proposed training pipeline for hypernetwork based personalization. A frozen image encoder processes the input image, and a trainable weight decoder predicts the corresponding LoRA parameters. These parameters are then used to adapt a frozen, pre-trained text-to-image diffusion model. The hypernetwork is optimized using a composite loss function that includes both a denoising diffusion term and a regularization term on the hypernetwork’s output as shown in Sec 4.1. b) Our proposed inference approach using hybrid model based classifier-free guidance that combines base model and LoRA adapted model to improve compositional prompt adherence, as described in Sec 4.2.
+
+0056 In summary, our contributions are as follows:
+
+0057 1.
+
+0058 We propose an end-to-end training approach for hypernetwork that predicts subject-specific LoRA weights for text-to-image diffusion models, eliminating the need for test-time fine-tuning.
+
+0059 2.
+
+0060 We introduce a regularization strategy to stabilize end-to-end training and prevent overfitting of hypernetwork.
+
+0061 3.
+
+0062 We design an inference strategy called hybrid model classifier-free guidance (HM-CFG) mechanism that improves compositional prompt adherence while preserving subject fidelity.
+
+0063 4.
+
+0064 We conduct extensive experiments across benchmark datasets and show state-of-the-art performance among existing personalization methods using stable diffusion models in both open and closed category settings.
+
+0065 2 Related Works
+
+0066 2.1 Text-to-Image Synthesis
+
+0067 The landscape of generative AI has been reshaped by text-to-image (T2I) diffusion models. Seminal works like DALL-E 2 (Ramesh et al. 2022), Imagen (Saharia et al. 2022), and Stable Diffusion (Rombach et al. 2022) demonstrated that large-scale diffusion models can generate photorealistic and diverse images from complex textual prompts, leveraging deep language understanding. More recently, new architectures like FLUX.1 (Labs et al. 2025) provide state-of-the-art generation capabilities. While these models provide a strong foundation for image synthesis, they are inherently limited in their ability to render specific, user-provided subjects with high fidelity, as they are trained on broad, generic datasets. This limitation spurred the development of personalization techniques.
+
+0068 2.2 Text-to-Image Personalization via Fine-tuning
+
+0069 Dreambooth and Follow-up works. To overcome the challenge of subject-specific generation, fine-tuning emerged as the dominant paradigm. Seminal work of DreamBooth (Ruiz et al. 2023a) proposed fine-tuning the full diffusion model on subject images demonstrating promising personalization results. Many follow-up works (Ram et al. 2025; Marjit et al. 2025) were proposed to further improve the personalization performance. However, these approaches are still resource-intensive. In response, parameter-efficient techniques such as LoRA (Hu et al. 2022) became prominent. Building on this, methods like CustomDiffusion (Kumari et al. 2023a) and SVDiff (Han et al. 2023) further optimized the process by targeting specific components of the diffusion model, such as the cross-attention layers, to reduce memory and storage costs.
+
+0070 Textual Inversion and Disentanglement. Alternative approaches focus on manipulating the textual conditioning space (Gal et al. 2022a), (Weili et al. 2024). Textual Inversion (Gal et al. 2022b) learns a new token embedding to represent the subject. Other works, such as DreamArtist (Dong et al. 2025) and StyleDrop (Sohn et al. 2023), concentrate on disentangling subject identity from style.
+
+0071 2.3 Fast Text-to-Image Personalization
+
+0072 Precursors to our work, like HyperDreamBooth (Ruiz et al. 2023b), introduced hypernetworks to predict personalized weights of a diffusion model in a two stage process, where the first stage requires 50 days of compute on Nvidia RTX 3090 GPU just to prepare the training data and a second stage of fast finetuning the model requiring 20 sec per subject, both of the dependencies our method eliminates. Hedlin et al. (2025) proposed to train the hypernetwork to mimic the optimization trajectory of finetuning. This approach alleviated the need of paired dataset of image and finetuned-weights of the diffusion model to train the hypernetwork, thus simplifying the training. However, both of these approaches require finetuning to achieve satisfactory performance.
+
+0073 Besides hypernetworks, a plethora of methods have been proposed for fine-tuning-free personalization. These include adapter-based approaches (Ye et al. 2023b; Huang et al. 2025; Wang et al. 2025; Huang et al. 2025), encoder-driven methods (Li et al. 2023; Wei et al. 2023; Zhang et al. 2024; Ma et al. 2024; Shi et al. 2023), in-painting based (Zeng et al. 2024; Kang et al. 2025), and other approaches (Patel et al. 2024; Rout et al. 2024). These systems typically introduce lightweight networks (adapters or encoders) trained to condition the diffusion model with subject information provided through images or learned embeddings. While they significantly reduce inference latency and memory requirements, existing methods sometimes struggle to achieve acceptable subject fidelity. As shown in Table 1, even small amounts of test-time fine-tuning ( [TEX: \approx] ≈\approx 100 steps) can lead to substantial improvements in subject fidelity metrics like CLIP-I and DINO similarity for many methods, suggesting that they fall short in generalizing to unseen subjects without further optimization.
+
+0074 Our work aims for both speed and quality, where we uniquely employ an end-to-end trained hypernetwork to predict high-fidelity LoRA weights directly, aiming to match the quality of fine-tuning methods while retaining the speed of encoder-based approaches.
+
+0075 3 Background and Motivation
+
+0076 3.1 Fine-tuning Based Personalization
+
+0077 Personalizing text-to-image (T2I) diffusion models initially relied heavily on fine-tuning techniques. DreamBooth (Ruiz et al. 2023a), one of the earliest and most widely adopted methods, fine-tunes the entire model or its components using a small number of images for a specific subject. Given a set of subject images and prompts [TEX: (\boldsymbol{x}^{(n)},\boldsymbol{c}^{(n)})_{n=1}^{N}] (𝒙(n),𝒄(n))n=1N(\boldsymbol{x}^{(n)},\boldsymbol{c}^{(n)})_{n=1}^{N}, where [TEX: \boldsymbol{x}^{(n)}] 𝒙(n)\boldsymbol{x}^{(n)} represents the [TEX: n] nnth subject image and [TEX: {\boldsymbol{c}}^{(n)}] 𝒄(n){\boldsymbol{c}}^{(n)} being the prompt describing the image, the diffusion fine-tuning objective is as follows:
+
+0078 [TEX: \displaystyle{\minimize_{\boldsymbol{\theta}}}~\mathcal{L}_{\rm FT}:=\frac{1}{N}\sum_{n=1}^{N}\mathbb{E}_{t,{\boldsymbol{\epsilon}},{\boldsymbol{x}}_{t}^{(n)}}\left\|{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t}^{(n)},{\boldsymbol{c}}^{(n)},t)-{\boldsymbol{\epsilon}}\right\|_{2}^{2}] min𝜽⁡ℒFT:=1N​∑n=1N𝔼t,ϵ,𝒙t(n)​‖ϵ𝜽​(𝒙t(n),𝒄(n),t)−ϵ‖22\displaystyle{\minimize_{\boldsymbol{\theta}}}~\mathcal{L}_{\rm FT}:=\frac{1}{N}\sum_{n=1}^{N}\mathbb{E}_{t,{\boldsymbol{\epsilon}},{\boldsymbol{x}}_{t}^{(n)}}\left\|{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t}^{(n)},{\boldsymbol{c}}^{(n)},t)-{\boldsymbol{\epsilon}}\right\|_{2}^{2} (1)
+
+0079 where [TEX: \boldsymbol{\theta}] 𝜽\boldsymbol{\theta} is the set of parameters of the diffusion model, [TEX: \boldsymbol{\epsilon}_{\boldsymbol{\theta}}] ϵ𝜽\boldsymbol{\epsilon}_{\boldsymbol{\theta}} is the diffusion denoiser, [TEX: \boldsymbol{x}_{t}^{(n)}=\alpha_{t}\boldsymbol{x}_{t}+\sigma_{t}\epsilon] 𝒙t(n)=αt​𝒙t+σt​ϵ\boldsymbol{x}_{t}^{(n)}=\alpha_{t}\boldsymbol{x}_{t}+\sigma_{t}\epsilon is the noise-added image and [TEX: \alpha_{t},\sigma_{t}] αt,σt\alpha_{t},\sigma_{t} are scalars based on noise scheduler parameters. Dreambooth (Ruiz et al. 2023a) and many follow-up works also use regularization to prevent the text-to-image model from overfitting to the given image, text pairs. For that purpose, they often use generic images, of the same class as the subject, generated by the base diffusion model. The regularization objective is still the same diffusion objective
+
+0080 [TEX: \displaystyle{\minimize_{\boldsymbol{\theta}}}~\mathcal{L}_{\rm reg}:=\frac{1}{M}\sum_{i=1}^{M}\mathbb{E}_{t,{\boldsymbol{\epsilon}},\widehat{\boldsymbol{x}}_{t}^{(i)}}\left\|{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\widehat{\boldsymbol{x}}_{t}^{(i)},\widehat{\boldsymbol{c}}^{(i)},t)-{\boldsymbol{\epsilon}}\right\|_{2}^{2},] min𝜽⁡ℒreg:=1M​∑i=1M𝔼t,ϵ,𝒙^t(i)​‖ϵ𝜽​(𝒙^t(i),𝒄^(i),t)−ϵ‖22,\displaystyle{\minimize_{\boldsymbol{\theta}}}~\mathcal{L}_{\rm reg}:=\frac{1}{M}\sum_{i=1}^{M}\mathbb{E}_{t,{\boldsymbol{\epsilon}},\widehat{\boldsymbol{x}}_{t}^{(i)}}\left\|{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\widehat{\boldsymbol{x}}_{t}^{(i)},\widehat{\boldsymbol{c}}^{(i)},t)-{\boldsymbol{\epsilon}}\right\|_{2}^{2}, (2)
+
+0081 where [TEX: \widehat{\boldsymbol{x}}^{(m)},\widehat{c}^{(m)}] 𝒙^(m),c^(m)\widehat{\boldsymbol{x}}^{(m)},\widehat{c}^{(m)} represent the image, prompt pair for regularization (e.g., images different from the subject’s but of the same class as the subject). Often a special rare token, denoted here by [V], is used to distinguish the subject from the class images when regularization is used (Ruiz et al. 2023a) (e.g., prompt for the subject image: “a [V] cat”, and prompt for the regularization images: “a cat”). The total objective [TEX: \minimize_{\boldsymbol{\theta}}~\mathcal{L}_{\rm FT}+\gamma\mathcal{L}_{\rm reg}] min𝜽⁡ℒFT+γ​ℒreg\minimize_{\boldsymbol{\theta}}~\mathcal{L}_{\rm FT}+\gamma\mathcal{L}_{\rm reg} balances subject reconstruction with regularization from class-based data, allowing the model to preserve prompt compliance while injecting subject identity.
+
+0082 These methods achieve strong subject fidelity, while preserving prompt alignment. However, the main limitation is the computational cost. Each new subject instance demands a separate fine-tuning pass, often requiring 3–5 minutes on high-end GPUs, which makes these approaches unsuitable for real-time or large-scale personalization.
+
+0083 Table 1: Effect of Fine-tuning different methods on Dreambench dataset. *Results reported in respective papers. †Results reproduced here.
+
+0084 Method CLIP-I DINO CLIP-T
+
+0085 BLIP-Diffusion + FT* 0.805 0.670 0.302
+
+0086 BLIP-Diffusion (Li et al. 2023) 0.779 0.594 0.300
+
+0087 [TEX: \lambda] λ\lambda-ECLIPSE + FT* 0.796 0.682 0.304
+
+0088 [TEX: \lambda] λ\lambda-ECLIPSE* (Patel et al. 2024) 0.783 0.613 0.307
+
+0089 MS-Diffusion + FT* 0.805 0.702 0.313
+
+0090 MS-Diffusion* (Wang et al. 2025) 0.792 0.671 0.321
+
+0091 IP-Adapter Plus + FT † 0.832 0.718 0.301
+
+0092 IP-Adapter Plus † 0.825 0.693 0.307
+
+0093 3.2 Hypernetworks for efficient personalization
+
+0094 Hypernetworks aim to directly predict the fine-tuned parameters of the diffusion model. More specifically, a hypernetwork [TEX: \boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})] 𝒉ϕ​(𝒙)\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}) is parameterized by [TEX: \boldsymbol{\phi}] ϕ\boldsymbol{\phi} that maps an input image [TEX: \boldsymbol{x}] 𝒙\boldsymbol{x} to the parameters [TEX: \boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})=\boldsymbol{\theta}] 𝒉ϕ​(𝒙)=𝜽\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})=\boldsymbol{\theta}. The parameters [TEX: \boldsymbol{\theta}] 𝜽\boldsymbol{\theta} corresponds to the weights of the denoiser. A practical challenge in realizing this is that the output dimension of [TEX: \boldsymbol{h}_{\boldsymbol{\phi}}] 𝒉ϕ\boldsymbol{h}_{\boldsymbol{\phi}} must match the dimension of the parameters [TEX: \boldsymbol{\theta}] 𝜽\boldsymbol{\theta}. This can lead to prohibitively large dimension of [TEX: \boldsymbol{\phi}] ϕ\boldsymbol{\phi} for deep neural networks. To remedy this, existing works often only estimate the low rank adapter (LoRA) parameters (say [TEX: \boldsymbol{\beta}] 𝜷\boldsymbol{\beta}), which tend to be much more manageable. The hypernetwork consists of an image encoder (typically a frozen ViT (Gal et al. 2022a) image-encoder) and a trainable transformer decoder network that takes image features and outputs [TEX: \boldsymbol{\beta}] 𝜷\boldsymbol{\beta}. Existing literature have proposed many designs for the architecture of hypernetworks [TEX: \boldsymbol{h}_{\boldsymbol{\phi}}] 𝒉ϕ\boldsymbol{h}_{\boldsymbol{\phi}} (Ruiz et al. 2023a; Hedlin et al. 2025). We use the lightweight architecture of (Ruiz et al. 2023a).
+
+0095 In the next section, we describe our approach of training the hypernetwork in an end-to-end manner, which requires only input subject images for training and does not require fine-tuning during inference time.
+
+0096 4 Proposed Method
+
+0097 4.1 End to end training of Hypernet
+
+0098 Consider a set of subject images [TEX: \boldsymbol{x}=\{\boldsymbol{x}^{(1)},\dots,\boldsymbol{x}^{(N)}\}] 𝒙={𝒙(1),…,𝒙(N)}\boldsymbol{x}=\{\boldsymbol{x}^{(1)},\dots,\boldsymbol{x}^{(N)}\} for a given subject and finetuning objective [TEX: \mathcal{L}_{\rm FT}] ℒFT\mathcal{L}_{\rm FT}. Finetuning based personalization aims to find diffusion model parameters [TEX: \boldsymbol{\theta}^{\star}_{\boldsymbol{x}}] 𝜽𝒙⋆\boldsymbol{\theta}^{\star}_{\boldsymbol{x}} using the following criterion:
+
+0099 [TEX: \displaystyle\boldsymbol{\theta}^{\star}_{\boldsymbol{x}}=\arg\min_{\boldsymbol{\theta}}~~\mathcal{L}_{\rm FT}(\boldsymbol{x};\boldsymbol{\theta})+\gamma\mathcal{L}_{\rm reg}(\boldsymbol{\theta}).] 𝜽𝒙⋆=arg⁡min𝜽​ℒFT​(𝒙,𝜽)+γ​ℒreg​(𝜽).\displaystyle\boldsymbol{\theta}^{\star}_{\boldsymbol{x}}=\arg\min_{\boldsymbol{\theta}}~~\mathcal{L}_{\rm FT}(\boldsymbol{x};\boldsymbol{\theta})+\gamma\mathcal{L}_{\rm reg}(\boldsymbol{\theta}). (3)
+
+0100 In the context of personalization, hypernetworks are auxiliary neural networks that seek to amortize the cost of finetuning per subject by directly predicting the finetuned parameters [TEX: \theta_{\boldsymbol{x}}^{\star}] θ𝒙⋆\theta_{\boldsymbol{x}}^{\star} for subject image set [TEX: \boldsymbol{x}] 𝒙\boldsymbol{x}. Let [TEX: \boldsymbol{\theta}_{0}] 𝜽0\boldsymbol{\theta}_{0} denote the base diffusion model parameters before fine-tuning. For the efficiency of optimization, the hypernetwork [TEX: \boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}))] OPEN𝒉ϕ​(𝒙))\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})) predicts LoRA parameters for [TEX: \boldsymbol{\theta}_{0}] 𝜽0\boldsymbol{\theta}_{0}. Then the objective of hypernetwork is to
+
+0101 [TEX: \displaystyle\minimize_{\boldsymbol{\phi}}] minϕ\displaystyle\minimize_{\boldsymbol{\phi}} [TEX: \displaystyle~~\mathcal{L}_{\rm FT}(\boldsymbol{x};(\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})))+\gamma\mathcal{L}_{\rm reg}((\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})))] ℒFT​(𝒙,(𝜽0,𝒉ϕ​(𝒙)))+γ​ℒreg​((𝜽0,𝒉ϕ​(𝒙)))\displaystyle~~\mathcal{L}_{\rm FT}(\boldsymbol{x};(\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})))+\gamma\mathcal{L}_{\rm reg}((\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}))) (4)
+
+0102 Here, the goal of hypernet is to make the optimal solution [TEX: \boldsymbol{\theta}^{\star}] 𝜽⋆\boldsymbol{\theta}^{\star} of Problem (3) satisfy [TEX: \boldsymbol{h}_{\boldsymbol{\phi}^{\star}}(\boldsymbol{x})=\boldsymbol{\beta}_{\boldsymbol{x}}^{\star}] 𝒉ϕ⋆​(𝒙)=𝜷𝒙⋆\boldsymbol{h}_{\boldsymbol{\phi}^{\star}}(\boldsymbol{x})=\boldsymbol{\beta}_{\boldsymbol{x}}^{\star}.
+
+0103 Figure 2: Effect of regularization. The hypernetwork trained without regularization results in poor prompt alignment due to overfitting. Proposed regularization fixes the issue (Sec. 4.1). Prompt: “a person wearing a santa hat”.
+
+0104 Figure 3: Result of Dreambooth Finetuning at different steps for the prompt “a person as a top gun pilot”. Early stopping is important to prevent overfitting to input subject image.
+
+0105 Although hypernetworks offer a compelling direction for eliminating per-subject finetuning by predicting finetuned parameters directly, naively optimizing the objective in (4) does not yield satisfactory results in practice (see Fig. 2). Specifically, prompt alignment suffers severely. This has also been observed in existing works (Hedlin et al. 2025). The reason for the failure can be traced back to the fact that finetuning loss [TEX: \mathcal{L}_{\rm FT}+\gamma\mathcal{L}_{\rm reg}] ℒFT+γ​ℒreg\mathcal{L}_{\rm FT}+\gamma\mathcal{L}_{\rm reg} in (2) requires early stopping to prevent overfitting (Ruiz et al. 2023a; Ram et al. 2025). This is evident in Fig. 3, where we show the result of Dreambooth finetuning at different steps for the prompt “a person as a top gun pilot”. As the optimization progresses, we observe that subject fidelity improves but prompt fidelity declines, highlighting a critical need for early stopping during finetuning.
+
+0106 This insight presents a fundamental mismatch: while finetuning-based methods such as Dreambooth can benefit from early stopping by runninng limited number of gradient steps, the end-to-end hypernetwork formulation in (4) lacks a direct mechanism to control or emulate early stopping because limiting the number of gradient descent steps for parameter [TEX: \boldsymbol{\phi}] ϕ\boldsymbol{\phi} does not directly translate to any gradient based early stopping for the output of hypernet [TEX: \boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})] 𝒉ϕ​(𝒙)\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}).
+
+0107 Interestingly, our study reveals that a simple [TEX: \ell_{2}] ℓ2\ell_{2} regularization on the output of the hypernetwork often suffices to resolve this issue. By penalizing the norm of the predicted LoRA weights, we control the size of the change in LoRA parameters [TEX: \boldsymbol{\beta}] 𝜷\boldsymbol{\beta}, effectively mimicking the behavior of early-stopped solutions. The proposed objective is as follows:
+
+0108 [TEX: \displaystyle\minimize_{\boldsymbol{\phi}}] minϕ\displaystyle\minimize_{\boldsymbol{\phi}} [TEX: \displaystyle~~\mathcal{L}_{\rm FT}(\boldsymbol{x};(\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})))+\gamma\mathcal{L}_{\rm reg}((\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})))] ℒFT​(𝒙,(𝜽0,𝒉ϕ​(𝒙)))+γ​ℒreg​((𝜽0,𝒉ϕ​(𝒙)))\displaystyle~~\mathcal{L}_{\rm FT}(\boldsymbol{x};(\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})))+\gamma\mathcal{L}_{\rm reg}((\boldsymbol{\theta}_{0},\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x})))
+
+0109 [TEX: \displaystyle~~+\lambda\|\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}))\|_{2}^{2}] +λ∥𝒉ϕ(𝒙))∥22\displaystyle~~+\lambda\|\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}))\|_{2}^{2} (5)
+
+0110 Empirical results in Sec. 5 demonstrate that adding the regularization in (5) leads to performance that often exceeds that of more elaborate methods.
+
+0111 4.2 Hybrid Model Classifier Free Guidance
+
+0112 Training objectives for most of the existing personalization methods (both fine-tuning-based and fine-tuning-free) are prone to overfitting, even when strong regularization is applied. We observed that this issue is particularly severe in small models such as Stable Diffusion v1.5 (SD1.5), where overfitting to the subject image leads to poor generalization and degraded prompt fidelity. We demonstrate in Sec. 5 Fig. 6 that in some cases with complex prompt, the proposed method can also result in weak alignment with prompts.
+
+0113 To address this, we propose a general inference scheme called Hybrid Model Classifier Free Guidance (HM-CFG) that exploits the compositional nature of score function in diffusion models (Liu et al. 2022) to combine the strengths of both the base and fine-tuned diffusion models during inference. This method is, in principle, applicable to any of the existing methods as a drop-in replacement for CFG-based sampling. The core intuition is as follows:
+
+0114 •
+
+0115 The base diffusion model excels at prompt understanding and diverse image generation but lacks subject-specific detail.
+
+0116 •
+
+0117 The fine-tuned (e.g., Hypernet) model captures the subject identity well but often overfits (e.g., produces the same input subject images regardless of the prompt).
+
+0118 HM-CFG combines the strengths of the two models enabling a smooth tradeoff between prompt and subject fidelity. To clarify, consider two prompts: [TEX: \boldsymbol{c}_{\rm S}] 𝒄S\boldsymbol{c}_{\rm S}, representing the subject iden specific prompt (e.g., “a [V] face as a Minecraft character”), and [TEX: \boldsymbol{c}_{\rm G}] 𝒄G\boldsymbol{c}_{\rm G}, a generic prompt representing the desired composition (e.g., “a face as a Minecraft character”). Our goal is to sample image [TEX: \boldsymbol{x}] 𝒙\boldsymbol{x} that is consistent with both prompts [TEX: \boldsymbol{c}_{\rm S}] 𝒄S\boldsymbol{c}_{\rm S} and [TEX: \boldsymbol{c}_{\rm G}] 𝒄G\boldsymbol{c}_{\rm G}. To that end, let [TEX: p(\boldsymbol{x}_{t})] p⁡(𝒙t)p(\boldsymbol{x}_{t}) is the true noise-added image distribution and [TEX: \boldsymbol{c}=\{\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}\}] 𝒄={𝒄S,𝒄G}\boldsymbol{c}=\{\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}\}. The success of Classifier Guidance (Dhariwal and Nichol 2021) and CFG (Ho and Salimans 2022) relies on the idea of boosting/guiding the score function [TEX: \boldsymbol{s}(\boldsymbol{x}_{t},\boldsymbol{c}):=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})] 𝒔⁡(𝒙t,𝒄):=∇𝒙t​log​p​(𝒙t|𝒄)\boldsymbol{s}(\boldsymbol{x}_{t},\boldsymbol{c}):=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}) by using the classifier’s score [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t})] ∇𝒙t​log​p​(𝒄|𝒙t)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}), i.e. using the [TEX: \widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c}):=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})+w\log p(\boldsymbol{c}\mid\boldsymbol{x}_{t})] 𝒔~​(𝒙t,𝒄):=∇𝒙t​log​p​(𝒙t|𝒄)+w​log⁡p⁡(𝒄∣𝒙t)\widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c}):=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})+w\log p(\boldsymbol{c}\mid\boldsymbol{x}_{t}) instead of just [TEX: \boldsymbol{s}(\boldsymbol{x}_{t},\boldsymbol{c})] 𝒔⁡(𝒙t,𝒄)\boldsymbol{s}(\boldsymbol{x}_{t},\boldsymbol{c}), where [TEX: w] ww is the guidance strength. Using this score in the reverse diffusion process was observed to be equivalent to generating approximate samples from [TEX: \widetilde{p}(\boldsymbol{x}_{t}\mid\boldsymbol{c})\propto p(\boldsymbol{x}_{t}\mid\boldsymbol{c})p(\boldsymbol{c}\mid\boldsymbol{x}_{t})^{w}\propto p(\boldsymbol{x}_{t})p(\boldsymbol{c}|\boldsymbol{x}_{t})^{w+1}] p~​(𝒙t∣𝒄)∝p⁡(𝒙t∣𝒄)​p​(𝒄∣𝒙t)w∝p⁡(𝒙t)​p​(𝒄|𝒙t)w+1\widetilde{p}(\boldsymbol{x}_{t}\mid\boldsymbol{c})\propto p(\boldsymbol{x}_{t}\mid\boldsymbol{c})p(\boldsymbol{c}\mid\boldsymbol{x}_{t})^{w}\propto p(\boldsymbol{x}_{t})p(\boldsymbol{c}|\boldsymbol{x}_{t})^{w+1}. Thus the score [TEX: \widetilde{s}(\boldsymbol{x}_{t},\boldsymbol{c})] s~​(𝒙t,𝒄)\widetilde{s}(\boldsymbol{x}_{t},\boldsymbol{c}) used in CFG is given by (Ho and Salimans 2022):
+
+0119 [TEX: \displaystyle\widetilde{s}(\boldsymbol{x}_{t},\boldsymbol{c})] s~​(𝒙t,𝒄)\displaystyle\widetilde{s}(\boldsymbol{x}_{t},\boldsymbol{c}) [TEX: \displaystyle=\nabla_{\boldsymbol{x}_{t}}\log\widetilde{p}(\boldsymbol{x}_{t}\mid\boldsymbol{c})] =∇𝒙t​log​p~​(𝒙t∣𝒄)\displaystyle=\nabla_{\boldsymbol{x}_{t}}\log\widetilde{p}(\boldsymbol{x}_{t}\mid\boldsymbol{c}) (6)
+
+0120 [TEX: \displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}).] =∇𝒙t​log​p​(𝒙t)+(w+1)​∇𝒙t​log⁡p⁡(𝒄|𝒙t).\displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}).
+
+0121 CFG uses the fact that [TEX: p(\boldsymbol{c}|\boldsymbol{x}_{t})\propto p(\boldsymbol{x}_{t}|\boldsymbol{c})/p(\boldsymbol{x}_{t})] p⁡(𝒄|𝒙t)∝p⁡(𝒙t|𝒄)/p⁡(𝒙t)p(\boldsymbol{c}|\boldsymbol{x}_{t})\propto p(\boldsymbol{x}_{t}|\boldsymbol{c})/p(\boldsymbol{x}_{t}) to further factorize the classifier score [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t})] ∇𝒙t​log​p​(𝒄|𝒙t)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}) as [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})-\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})] ∇𝒙t​log​p​(𝒙t|𝒄)−∇𝒙t​log​p​(𝒙t)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})-\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}). In similar spirit, in HM-CFG, we use the factorization [TEX: p(\boldsymbol{c}|\boldsymbol{x}_{t})=p(\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t})=p(\boldsymbol{c}_{\rm S}|\boldsymbol{x}_{t})p(\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t})] p⁡(𝒄|𝒙t)=p⁡(𝒄S,𝒄G|𝒙t)=p⁡(𝒄S|𝒙t)​p​(𝒄G|𝒙t)p(\boldsymbol{c}|\boldsymbol{x}_{t})=p(\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t})=p(\boldsymbol{c}_{\rm S}|\boldsymbol{x}_{t})p(\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t}) (true for conditionally independent [TEX: c_{1}] c1c_{1} and [TEX: c_{2}] c2c_{2} given [TEX: \boldsymbol{x}_{t}] 𝒙t\boldsymbol{x}_{t}) and obtain [TEX: p(\boldsymbol{c}|\boldsymbol{x}_{t})=p(\boldsymbol{c}_{\rm S}|\boldsymbol{x}_{t})p(\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t})\propto p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})/{p(\boldsymbol{x}_{t})^{2}}] p⁡(𝒄|𝒙t)=p⁡(𝒄S|𝒙t)​p​(𝒄G|𝒙t)∝p⁡(𝒙t|𝒄S)​p​(𝒙t|𝒄G)/p​(𝒙t)2p(\boldsymbol{c}|\boldsymbol{x}_{t})=p(\boldsymbol{c}_{\rm S}|\boldsymbol{x}_{t})p(\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t})\propto p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})/{p(\boldsymbol{x}_{t})^{2}}. Hence, we obtain the following score function (see Appendix for the complete derivation):
+
+0122 [TEX: \displaystyle\nabla_{\boldsymbol{x}_{t}}\log\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t}\mid\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G})=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\times] ∇𝒙tlogϵ~(𝒙t∣𝒄S,𝒄G)=∇𝒙tlogp(𝒙t)+(w+1)×\displaystyle\nabla_{\boldsymbol{x}_{t}}\log\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t}\mid\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G})=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\times (7)
+
+0123 [TEX: \displaystyle\left(\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}\mid\boldsymbol{c}_{\rm S})+\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}\mid\boldsymbol{c}_{\rm G})-2\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})\right)] (∇𝒙t​log​p​(𝒙t∣𝒄S)+∇𝒙t​log​p​(𝒙t∣𝒄G)−2​∇𝒙t​log⁡p⁡(𝒙t))\displaystyle\left(\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}\mid\boldsymbol{c}_{\rm S})+\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}\mid\boldsymbol{c}_{\rm G})-2\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})\right)
+
+0124 Here, all the scores are based on the true data distribution. Generally, during inference via CFG in (6), (personalized) diffusion models replace both conditional and unconditional scores, [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}\mid\boldsymbol{c})] ∇𝒙t​log​p​(𝒙t∣𝒄)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}\mid\boldsymbol{c}) and [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})] ∇𝒙t​log​p​(𝒙t)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}), via the scaled denoiser [TEX: \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c})/\sigma_{t}] ϵ𝜽​(𝒙t,𝒄)/σt\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c})/\sigma_{t} and [TEX: \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\varnothing)/\sigma_{t}] ϵ𝜽​(𝒙t,∅)/σt\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\varnothing)/\sigma_{t}, where [TEX: \sigma_{t}] σt\sigma_{t} is a scalar determined by the noise schedule, [TEX: \theta] θ\theta is the optimized (personalized) diffusion model parameters, and [TEX: \varnothing] ∅\varnothing represents the empty prompt.
+
+0125 However, [TEX: \boldsymbol{\epsilon}_{\boldsymbol{\theta}}] ϵ𝜽\boldsymbol{\epsilon}_{\boldsymbol{\theta}} often overfits to the subject images, which compromises prompt following and reduces image diversity compared to the base diffusion model [TEX: \boldsymbol{\epsilon}_{\boldsymbol{\theta_{0}}}] ϵ𝜽𝟎\boldsymbol{\epsilon}_{\boldsymbol{\theta_{0}}}. As a result, [TEX: \boldsymbol{\epsilon}_{\boldsymbol{\theta_{0}}}] ϵ𝜽𝟎\boldsymbol{\epsilon}_{\boldsymbol{\theta_{0}}} yields superior estimates for both the unconditional score [TEX: \nabla_{\mathbf{x}_{t}}\log p(\mathbf{x}_{t})] ∇𝐱t​log​p​(𝐱t)\nabla_{\mathbf{x}_{t}}\log p(\mathbf{x}_{t}) and the generic prompt conditional score [TEX: \nabla_{\mathbf{x}_{t}}\log p(\mathbf{x}_{t}\mid\mathbf{c}_{\rm G})] ∇𝐱t​log​p​(𝐱t∣𝐜G)\nabla_{\mathbf{x}_{t}}\log p(\mathbf{x}_{t}\mid\mathbf{c}_{\rm G}), owing to its inherent diversity and capacity for generic prompt following, respectively. In contrast, [TEX: \boldsymbol{\epsilon}_{\boldsymbol{\theta}}] ϵ𝜽\boldsymbol{\epsilon}_{\boldsymbol{\theta}} more accurately estimates subject-specific prompt conditional score [TEX: \nabla_{\mathbf{x}_{t}}\log p(\mathbf{x}_{t}\mid\mathbf{c}_{\rm S})] ∇𝐱t​log​p​(𝐱t∣𝐜S)\nabla_{\mathbf{x}_{t}}\log p(\mathbf{x}_{t}\mid\mathbf{c}_{\rm S}) by leveraging its specific subject knowledge. Hence HM-CFG uses the following expression to model the effective noise estimate at each denoising step:
+
+0126 [TEX: \displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})={\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\times] ϵ~(𝒙t,𝒄)=ϵ𝜽0(𝒙t,∅)+(w+1)×\displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})={\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\times
+
+0127 [TEX: \displaystyle\left({\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})-2{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0},\varnothing}(\boldsymbol{x}_{t})\right)\vskip-2.84526pt] (ϵ𝜽​(𝒙t,𝒄S)+ϵ𝜽0​(𝒙t,𝒄G)−2​ϵ𝜽0,∅​(𝒙t))\displaystyle\left({\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})-2{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0},\varnothing}(\boldsymbol{x}_{t})\right)\vskip-2.84526pt
+
+0128 This combination allows us to combine the strength of high subject fidelity from the fine-tuned model while preserving prompt alignment and visual diversity from the base model. HM-CFG also allows us to trade-off between prompt and subject fidelity by simply using a weighting factor [TEX: \kappa\in[0,2]] κ∈[0,2]\kappa\in[0,2] as follows:
+
+0129 [TEX: \displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})={\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\times] ϵ~(𝒙t,𝒄)=ϵ𝜽0(𝒙t,∅)+(w+1)×\displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})={\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\times
+
+0130 [TEX: \displaystyle\left(\kappa{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+(2-\kappa){\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})-2{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)\right).] (κ​ϵ𝜽​(𝒙t,𝒄S)+(2−κ)​ϵ𝜽0​(𝒙t,𝒄G)−2​ϵ𝜽0​(𝒙t,∅)).\displaystyle\left(\kappa{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+(2-\kappa){\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})-2{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)\right).
+
+0131 Figure 4: Qualitative results on CelebA-HQ dataset. Proposed method shows competitive subject and prompt fidelity compared to fine-tuning-based approach Dreambooth.
+
+0132 5 Experiments
+
+0133 We now evaluate our proposed hypernetwork framework on both closed-category and open-category personalization tasks. We demonstrate that our method achieves state-of-the-art performance among existing approaches: hypernetwork based solutions and other fine-tuning-free approaches. All evaluation results reported on Sec. 5.1 and 5.2 are obtained by using CFG-based inference for a fair comparison with all the baselines which also used CFG for inference. The results of HM-CFG are in the Sec. 5.3 as well as the Appendix.
+
+0134 Metrics We use widely adopted metrics (Ruiz et al. 2023a; Huang et al. 2025) based on DINO (Caron et al. 2021) and CLIP (Radford et al. 2021) feature similarity of generated and input images for measuring the subject image alignment. To measure the prompt alignment, we use CLIP feature similarity between the generated images and the prompt applied for generation. We use CLIP-I and CLIP-T to refer to the CLIP image and text alignment, respectively.
+
+0135 5.1 Closed-Category Personalization
+
+0136 Datasets. We use the same benchmark datasets as used by (Hedlin et al. 2025): CelebA-HQ (Karras et al. 2017) and AFHQ-v2 (Choi et al. 2020). We follow the same train/test split and testing prompts as in (Hedlin et al. 2025). For CelebA-HQ, we use 29,800 images for training and 100 images for evaluation, whereas for AFHQ-v2, we use randomly selected 100 images from its test set for evaluation and all images in the training set for training. For the CelebA-HQ dataset, we also employ Facerec. as another metric that measures the face embedding similarity between the generated and input images based on VGGFace2 (Cao et al. 2018).
+
+0137 Baselines. For the closed-category tasks, our primary baseline is the recent work of (Hedlin et al. 2025) referred to as HyperNetField. We also use HyperNetField + FT as a baseline, which uses 50 steps of per-subject finetuning at test time. However, we will see that our method does not require per-subject finetuning to attain the same performance. Besides, we also use finetuning-based method Dreambooth (Ruiz et al. 2023a) as a baseline.
+
+0138 Settings. For a fair comparison with baselines, we also employ the same diffusion model Stable Diffusion v1.5 (SD1.5) (Rombach et al. 2022) as our base model. The hypernetwork is trained to predict LoRA parameters for all the cross-attention layers of the diffusion model’s U-Net. We use a rank of 3 for the LoRA matrices, which results in 223.5k total number of LoRA weights. We use the same hypernetwork architecture as in (Ruiz et al. 2023b), i.e., ViT base image encoder (Wu et al. 2020) pre-trained on Imagenet 21k (Deng et al. 2009). We use Adam optimizer with an initial learning rate of [TEX: 1e-5] 1​e−51e-5 and total batchsize of 64 distributed across 4 H100 GPUs. Details of the hypernet architecture are in the Appendix.
+
+0139 Results. Table 2 presents results attained by all methods on the AFHQ dataset, which contains non-human subjects (e.g., cats, dogs, and wild animals). Our method with [TEX: \lambda=0.15] λ=0.15\lambda=0.15 consistently outperforms Dreambooth and HyperNetField with per-subject finetuning. Note that our method does not use any finetuning. Qualitative results on AFHQ-v2 dataset are shown in the Appendix.
+
+0140 Table 3 shows the results attained by all methods on CelebA-HQ dataset. One can see that the proposed method with regularization constant [TEX: \lambda=0.15] λ=0.15\lambda=0.15 achieves the best subject alignment (as measured by DINO and CLIP-I) while maintaining comparable prompt alignment with the baselines. This is a substantial improvement over DreamBooth, which needs approximately 180 seconds per subject, and HyperNetField, which still requires 20 seconds of test-time fine-tuning to be effective. The results underscore the importance of our proposed regularization on the output of hypernetwork; the unregularized version of our model ( [TEX: \lambda=0.0] λ=0.0\lambda=0.0) overfits significantly, evidenced by a sharp drop in prompt fidelity (CLIP-T: 0.226) despite inflated subject similarity scores. Fig. 4 shows some qualitative results on the CelebA-HQ dataset. We can see that the results are comparable (if not better) than full finetuning based approach.
+
+0141 Table 2: Performance comparison of different hypernetwork types on the AFHQ-v2 dataset. *Results from (Hedlin et al. 2025).
+
+0142 Hypernet Type DINO CLIP-I CLIP-T FT time (s)
+
+0143 Dreambooth (LoRA)* 0.560 0.763 0.268 [TEX: \approx] ≈\approx180
+
+0144 HyperNetField + FT* 0.664 0.807 0.277 [TEX: \approx 20] ≈20\approx 20
+
+0145 HyperNetField* 0.495 0.746 0.285 0
+
+0146 Ours [TEX: (\lambda=0.5)] (λ=0.5)(\lambda=0.5) 0.717 0.813 0.278 0
+
+0147 Table 3: Results on the CelebA-HQ dataset. *Results from (Hedlin et al. 2025). † Result from (Ruiz et al. 2023b).
+
+0148 Method DINO [TEX: \uparrow] ↑\uparrow CLIP-I [TEX: \uparrow] ↑\uparrow Face Rec. [TEX: \uparrow] ↑\uparrow CLIP-T [TEX: \uparrow] ↑\uparrow FT time (s)
+
+0149 Dreambooth (CFG) 0.539 0.609 0.356 0.275 [TEX: \approx] ≈\approx180
+
+0150 Hyperdreambooth + FT † 0.473 0.577 0.655 0.286 [TEX: \approx] ≈\approx 20
+
+0151 HyperNetField + FT* 0.605 0.639 0.325 0.268 [TEX: \approx] ≈\approx20
+
+0152 HyperNetField* 0.532 0.582 0.157 0.284 0
+
+0153 Ours ( [TEX: \lambda=0.15] λ=0.15\lambda=0.15) 0.639 0.653 0.250 0.269 0
+
+0154 Ours ( [TEX: \lambda=0.0] λ=0.0\lambda=0.0) 0.723 0.706 0.265 0.226 0
+
+0155 5.2 Open-Category Personalization
+
+0156 Table 4: Comparison of different methods on Dreambench. “Knd.” is short for Kandinsky v2.2, “Inv.” for Inversion and “Diff.” for Diffusion. † Results reported from their respective papers. *Result reported in (Li et al. 2023). Other results are reproduced here.
+
+0157 Method Model DINO CLIP-I CLIP-T Avg.
+
+0158 Real Images* – 0.774 0.885 N/A N/A
+
+0159 Textual Inv. † SD1.5 0.569 0.780 0.255 0.535
+
+0160 DreamBooth † Imagen 0.696 0.812 0.306 0.605
+
+0161 DreamBooth † SD1.5 0.668 0.803 0.305 0.592
+
+0162 Custom Diff. † SD1.5 0.643 0.790 0.305 0.579
+
+0163 ELITE † SD1.4 0.652 0.762 0.255 0.556
+
+0164 SSR-Encoder † SD1.5 0.612 0.821 0.308 0.580
+
+0165 BLIP-Diff †. SD1.5 0.594 0.779 0.300 0.558
+
+0166 Subject-Diff. † SD1.5 0.711 0.787 0.293 0.597
+
+0167 JeDi † SD1.4 0.679 0.814 0.293 0.595
+
+0168 RF-Inv †. FLUX 0.619 0.787 0.294 0.567
+
+0169 LatentUnfold † FLUX 0.660 0.806 0.305 0.590
+
+0170 OmniControl † FLUX 0.627 0.773 0.322 0.574
+
+0171 IP-Adapter-Plus SDXL 0.693 0.825 0.307 0.608
+
+0172 PatchDPO † SDXL 0.727 0.838 0.292 0.619
+
+0173 Ours ( [TEX: \lambda=100] λ=100\lambda=100) SDXL 0.739 0.846 0.293 0.626
+
+0174 Figure 5: Qualitative results on Dreambench dataset. Notable improvement in subject fidelity and prompt adherence over the baselines can be observed.
+
+0175 Table 5: Result of HM-CFG on CelebA-HQ with [TEX: \kappa=1] κ=1\kappa=1. Note that HM-CFG is applicable to all methods relying on CFG-based diffusion sampling.
+
+0176 Guidance Type DINO [TEX: \uparrow] ↑\uparrow CLIP-I [TEX: \uparrow] ↑\uparrow Face. Rec. [TEX: \uparrow] ↑\uparrow CLIP-T [TEX: \uparrow] ↑\uparrow
+
+0177 Dreambooth (CFG) 0.539 0.609 0.356 0.275
+
+0178 Dreambooth (HM-CFG) 0.563 0.632 0.407 0.278
+
+0179 Ours (CFG) 0.639 0.653 0.250 0.269
+
+0180 Ours (HM-CFG) 0.652 0.667 0.249 0.275
+
+0181 Datasets. We use publicly available synthetic dataset Subject200k (Tan et al. 2024) for open-category training. The dataset was generated by using Flux.1 dev on LLM-synthesized prompts of single object on diverse backgrounds. We evaluate our model and all baselines on Dreambench (Ruiz et al. 2023a), which is the most widely adopted benchmark for open-category personalization.
+
+0182 Baselines. We compare our method with a variety of baselines from fine-tuning-based to training-free methods, listed in Table 4, across a variety of base diffusion models. All baseline results are extracted from their respective papers unless otherwise stated. Full description is in the Appendix.
+
+0183 Settings. Training for open-categoy images can be computationally costly given the need for generalization over a vast number of possible subjects. Therefore, it is common to bootstrap from an existing personalization model for computational efficiency (Huang et al. 2025; Wang et al. 2025). Hence, we also use the popular model IP-Adapter Plus as the base model. We noticed that using IP-Adapter Plus (Ye et al. 2023a) results in much better personalization and faster convergence in comparison to vanilla diffusion model (see Appendix for more details). To minimize redundancy, our hypernetwork architecture shares the same CLIP image encoder of IP-Adapter Plus and uses the same resampler network architecture as the LoRA weight decoder. Similar to the closed-category setting, we only predict the LoRA parameters of the cross-attention matrices of SDXL. We use [TEX: \lambda=100] λ=100\lambda=100. We use Adam optimizer with a batch size of 64 divided across 4 H100 GPU and train for 4,000 steps. To leverage multiple images per subject available in Dreambench dataset, we take the average of the output of the hypernet, i.e., [TEX: \boldsymbol{\beta}_{\boldsymbol{x}}=\frac{1}{N}\sum_{n=1}^{N}\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}^{(n)})] 𝜷𝒙=1N​∑n=1N𝒉ϕ​(𝒙(n))\boldsymbol{\beta}_{\boldsymbol{x}}=\frac{1}{N}\sum_{n=1}^{N}\boldsymbol{h}_{\boldsymbol{\phi}}(\boldsymbol{x}^{(n)}).
+
+0184 Results. We present our quantitative results in Table 4. We group methods based on whether they are fine-tuning based (Row 2-5), and base model used (SD1.4/1.5, FLUX, and SDXL). The reason that we have generally observed (also see results in their respective papers) these aspects to significantly impact both qualitative as well as quantitative results. For e.g., methods based on FLUX exhibit superior prompt following and subject detail preservation in general. Hence, fair comparison would generally require using the same base model and fine-tuning steps. Nonetheless, our method achieves state-of-the-art performance on the Dreambench benchmark based on the average score. This demonstrates our model’s strong ability to maintain subject fidelity. Moreover, it only takes about an hour on the 4 GPUs for the complete training, which is significantly lower than most of the baselines and much lower than the second best baseline PatchDPO which takes about 4 hours on 8 GPUs.
+
+0185 Figure 5 presents qualitative comparisons on the Dreambench dataset. To isolate the contribution of each method from that of the base model, we use baselines built on the same backbone (SDXL) without any fine-tuning. Under this setting, our approach produces images with higher subject fidelity than IP-Adapter Plus and PatchDPO—for example, more faithfully capturing the details of the stuffed animal and the can while placing them in the correct prompt-specified context. Although larger base models such as FLUX or subject-specific post-finetuning can further enhance subject detail and prompt alignment, such results primarily reflect the effect of additional training rather than the intrinsic capability of a method. For this reason, and unlike prior work (e.g., MS-Diffusion (Wang et al. 2025)), we focus on results without post-finetuning
+
+0186 Figure 6: Qualitative results of applying HM-CFG for on CelebA-HQ. Significant improvement in prompt alignment can be observed.
+
+0187 5.3 Hybrid-Model CFG
+
+0188 Here, we evaluate the effectiveness of HM-CFG inference technique. Table 5 shows that this inference-time strategy provides a clear benefit. The results are obtained for [TEX: \kappa=1.0] κ=1.0\kappa=1.0 and [TEX: w=5.0] w=5.0w=5.0. For DreamBooth, it improves performance across all metrics, boosting subject and prompt fidelity simultaneously. For our HyperNet, it also improves prompt alignment (CLIP-T from 0.269 to 0.275) while keeping the subject fidelity unchanged, demonstrating its value in improving prompt fidelity. More quantitative results, including the potential of controlling subject-prompt trade-off by varying [TEX: \kappa] κ\kappa, are in the Appendix.
+
+0189 Fig. 6 shows some qualitative result of HM-CFG on CelebA-HQ dataset. One can see that CFG often fails to follow complex prompts. HFM can significantly improve the prompt following while maintaining subject fidelity. It can also be observed that due to the nature of prompts, minor degradation in subject fidelity is expected and does not undermine the personalization goal. More qualitative results, including the results of HM-CFG on other baselines, are in the Appendix.
+
+0190 6 Conclusion
+
+0191 In this work, we introduced an end-to-end trained hypernetwork that enables high-fidelity, fine-tuning-free personalization of text-to-image models. By leveraging a simple [TEX: \ell_{2}] ℓ2\ell_{2} regularization on the predicted LoRA weights to prevent overfitting and a novel inference approach called Hybrid Model CFG for enhanced compositional control at inference, our framework eliminates the need for costly per-subject optimization. Our experiments demonstrate state-of-the-art results across standard benchmarks, including CelebA-HQ, AFHQ-v2, and DreamBench, outperforming existing tuning-free methods while remaining orders of magnitude faster than traditional fine-tuning. Ultimately, our approach offers an efficient solution for producing on-demand, subject-driven generative content.
+
+0192 References
+
+0193 Cao et al. (2018) Q. Cao, L. Shen, W. Xie, O. M. Parkhi, and A. Zisserman Vggface2: a dataset for recognising faces across pose and age. In 2018 13th IEEE international conference on automatic face & gesture recognition (FG 2018), pp. 67–74. Cited by: §5.1.
+
+0194 Caron et al. (2021) M. Caron, H. Touvron, I. Misra, H. Jégou, J. Mairal, P. Bojanowski, and A. Joulin Emerging properties in self-supervised vision transformers. In Proceedings of the IEEE/CVF international conference on computer vision, pp. 9650–9660. Cited by: §5.
+
+0195 Choi et al. (2020) Y. Choi, Y. Uh, J. Yoo, and J. Ha Stargan v2: diverse image synthesis for multiple domains. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 8188–8197. Cited by: §5.1.
+
+0196 Deng et al. (2009) J. Deng, W. Dong, R. Socher, L. Li, K. Li, and L. Fei-Fei Imagenet: a large-scale hierarchical image database. In 2009 IEEE conference on computer vision and pattern recognition, pp. 248–255. Cited by: §5.1.
+
+0197 Dhariwal and Nichol (2021) P. Dhariwal and A. Q. Nichol Diffusion models beat GANs on image synthesis. In Advances in Neural Information Processing Systems, A. Beygelzimer, Y. Dauphin, P. Liang, and J. W. Vaughan (Eds.), External Links: Link Cited by: §4.2.
+
+0198 Dong et al. (2025) Z. Dong, P. Wei, and L. Lin DreamArtist: controllable one-shot text-to-image generation via positive-negative adapter. International Journal of Computer Vision, pp. 1–17. External Links: Document Cited by: §2.2.
+
+0199 Dosovitskiy et al. (2020) A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, et al. An image is worth 16x16 words: transformers for image recognition at scale. arXiv preprint arXiv:2010.11929. Cited by: §B.1.
+
+0200 Gal et al. (2022a) R. Gal, Y. Alaluf, Y. Atzmon, O. Patashnik, A. H. Bermano, G. Chechik, and D. Cohen-Or An image is worth one word: personalizing text-to-image generation using textual inversion. arXiv preprint arXiv:2208.01618. Cited by: §2.2, §3.2.
+
+0201 Gal et al. (2022b) R. Gal, Y. Alaluf, Y. Atzmon, O. Patashnik, A. H. Bermano, G. Chechik, and D. Cohen-Or An image is worth one word: personalizing text-to-image generation using textual inversion. arXiv. External Links: Document, Link Cited by: Table 7, §2.2.
+
+0202 Gal et al. (2023) R. Gal, M. Arar, Y. Atzmon, A. H. Bermano, G. Chechik, and D. Cohen-Or Designing an encoder for fast personalization of text-to-image models. arXiv preprint arXiv:2302.12228 2 (3). Cited by: §1.
+
+0203 Han et al. (2023) L. Han, Y. Li, H. Zhang, P. Milanfar, D. Metaxas, and F. Yang SVDiff: compact parameter space for diffusion fine-tuning. arXiv preprint arXiv:2303.11305. Cited by: §2.2.
+
+0204 Hedlin et al. (2025) E. Hedlin, M. Hayat, F. Porikli, K. M. Yi, and S. Mahajan HyperNet fields: efficiently training hypernetworks without ground truth by learning weight trajectories. In Proceedings of the Computer Vision and Pattern Recognition Conference, pp. 22129–22138. Cited by: §1, §2.3, §3.2, §4.1, §5.1, §5.1, Table 2, Table 3.
+
+0205 Ho and Salimans (2022) J. Ho and T. Salimans Classifier-free diffusion guidance. arXiv preprint arXiv:2207.12598. Cited by: §4.2.
+
+0206 Hu et al. (2022) E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen LoRA: low-rank adaptation of large language models. In International Conference on Learning Representations, External Links: Link Cited by: §2.2.
+
+0207 Huang et al. (2025) Q. Huang, W. Dai, J. Liu, W. He, H. Jiang, M. Song, and J. Song PatchDPO: patch-level dpo for finetuning-free personalized image generation. External Links: 2412.03177, Link Cited by: Table 7, §2.3, §5.2, §5.
+
+0208 Kang et al. (2025) H. Kang, S. Fotiadis, L. Jiang, Q. Yan, Y. Jia, Z. Liu, M. J. Chong, and X. Lu Flux already knows–activating subject-driven image generation without training. arXiv preprint arXiv:2504.11478. Cited by: Table 7, §1, §2.3.
+
+0209 Karras et al. (2017) T. Karras, T. Aila, S. Laine, and J. Lehtinen Progressive growing of gans for improved quality, stability, and variation. arXiv preprint arXiv:1710.10196. Cited by: §5.1.
+
+0210 Kumari et al. (2023a) N. Kumari, B. Zhang, R. Zhang, E. Shechtman, and J. Zhu Multi-concept customization of text-to-image diffusion. Cited by: Table 7, §2.2.
+
+0211 Kumari et al. (2023b) N. Kumari, B. Zhang, R. Zhang, E. Shechtman, and J. Zhu Multi-concept customization of text-to-image diffusion. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 1931–1941. Cited by: §1.
+
+0212 Labs et al. (2025) B. F. Labs, S. Batifol, A. Blattmann, F. Boesel, S. Consul, C. Diagne, T. Dockhorn, J. English, Z. English, P. Esser, S. Kulal, K. Lacey, Y. Levi, C. Li, D. Lorenz, J. Müller, D. Podell, R. Rombach, H. Saini, A. Sauer, and L. Smith FLUX.1 kontext: flow matching for in-context image generation and editing in latent space. External Links: 2506.15742, Link Cited by: §2.1.
+
+0213 Li et al. (2023) D. Li, J. Li, and S. Hoi Blip-diffusion: pre-trained subject representation for controllable text-to-image generation and editing. Advances in Neural Information Processing Systems 36, pp. 30146–30166. Cited by: Table 7, §2.3, Table 1, Table 4.
+
+0214 Liu et al. (2022) N. Liu, S. Li, Y. Du, A. Torralba, and J. B. Tenenbaum Compositional visual generation with composable diffusion models. In European conference on computer vision, pp. 423–439. Cited by: §4.2.
+
+0215 Ma et al. (2024) J. Ma, J. Liang, C. Chen, and H. Lu Subject-diffusion: open domain personalized text-to-image generation without test-time fine-tuning. In ACM SIGGRAPH 2024 Conference Papers, pp. 1–12. Cited by: Table 7, §2.3.
+
+0216 Marjit et al. (2025) S. Marjit, H. Singh, N. Mathur, S. Paul, C. Yu, and P. Chen DiffuseKronA: a parameter efficient fine-tuning method for personalized diffusion models. In 2025 IEEE/CVF Winter Conference on Applications of Computer Vision (WACV), pp. 3529–3538. Cited by: §2.2.
+
+0217 Patel et al. (2024) M. Patel, S. Jung, C. Baral, and Y. Yang [TEX: \lambda] λ\lambda-ECLIPSE: multi-concept personalized text-to-image diffusion models by leveraging clip latent space. arXiv preprint arXiv:2402.05195. Cited by: Table 7, §2.3, Table 1.
+
+0218 Radford et al. (2021) A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, et al. Learning transferable visual models from natural language supervision. In International conference on machine learning, pp. 8748–8763. Cited by: §5.
+
+0219 Ram et al. (2025) S. Ram, T. Neiman, Q. Feng, A. Stuart, S. Tran, and T. Chilimbi DreamBlend: advancing personalized fine-tuning of text-to-image diffusion models. In 2025 IEEE/CVF Winter Conference on Applications of Computer Vision (WACV), pp. 3614–3623. Cited by: §2.2, §4.1.
+
+0220 Ramesh et al. (2022) A. Ramesh, P. Dhariwal, A. Nichol, C. Chu, and M. Chen Hierarchical text-conditional image generation with clip latents. arXiv preprint arXiv:2204.06125. Cited by: §2.1.
+
+0221 Rombach et al. (2022) R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer High-resolution image synthesis with latent diffusion models. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 10684–10695. Cited by: §1, §2.1, §5.1.
+
+0222 Rout et al. (2024) L. Rout, Y. Chen, N. Ruiz, C. Caramanis, S. Shakkottai, and W. Chu Semantic image inversion and editing using rectified stochastic differential equations. arXiv preprint arXiv:2410.10792. Cited by: Table 7, §2.3.
+
+0223 Ruiz et al. (2023a) N. Ruiz, Y. Li, V. Jampani, Y. Pritch, M. Rubinstein, and K. Aberman Dreambooth: fine tuning text-to-image diffusion models for subject-driven generation. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 22500–22510. Cited by: Table 7, §1, §2.2, §3.1, §3.1, §3.1, §3.2, §4.1, §5.1, §5.2, §5, Abstract.
+
+0224 Ruiz et al. (2023b) N. Ruiz, Y. Li, V. Jampani, W. Wei, T. Hou, Y. Pritch, N. Wadhwa, M. Rubinstein, and K. Aberman HyperDreamBooth: hypernetworks for fast personalization of text-to-image models. External Links: 2307.06949 Cited by: §B.1, §1, §2.3, §5.1, Table 3.
+
+0225 Saharia et al. (2022) C. Saharia, W. Chan, S. Saxena, L. Li, J. Whang, E. Denton, K. Ghasemipour, B. K. Ayan, T. Salimans, D. J. Fleet, et al. Photorealistic text-to-image diffusion models with deep language understanding. Advances in Neural Information Processing Systems 35, pp. 36479–36494. Cited by: §2.1.
+
+0226 Shi et al. (2023) J. Shi, W. Xiong, Z. Lin, and H. J. Jung InstantBooth: personalized text-to-image generation without test-time finetuning. External Links: 2304.03411, Link Cited by: §2.3.
+
+0227 Shin et al. (2025) C. Shin, J. Choi, H. Kim, and S. Yoon Large-scale text-to-image model with inpainting is a zero-shot subject-driven image generator. In Proceedings of the Computer Vision and Pattern Recognition Conference, pp. 7986–7996. Cited by: §1.
+
+0228 Sohn et al. (2023) K. Sohn, N. Ruiz, K. Lee, D. C. Chin, I. Blok, H. Chang, J. Barber, L. Jiang, G. Entis, Y. Li, et al. StyleDrop: text-to-image generation in any style. arXiv preprint arXiv:2306.00983. Cited by: §2.2.
+
+0229 Song et al. (2020) Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole Score-based generative modeling through stochastic differential equations. arXiv preprint arXiv:2011.13456. Cited by: §A.1.
+
+0230 Tan et al. (2024) Z. Tan, L. Songhua, Y. Xingyi, X. Qiaochu, and W. Xinchao OminiControl: minimal and universal control for diffusion transformer. arXiv preprint arXiv:2411.15098. Cited by: §5.2.
+
+0231 Wang et al. (2025) X. Wang, S. Fu, Q. Huang, W. He, and H. Jiang Ms-diffusion: multi-subject zero-shot image personalization with layout guidance. ICLR. Cited by: §2.3, Table 1, §5.2, §5.2.
+
+0232 Wei et al. (2023) Y. Wei, Y. Zhang, Z. Ji, J. Bai, L. Zhang, and W. Zuo Elite: encoding visual concepts into textual embeddings for customized text-to-image generation. In Proceedings of the IEEE/CVF International Conference on Computer Vision, pp. 15943–15953. Cited by: Table 7, §2.3.
+
+0233 Weili et al. (2024) Z. Weili, Y. Yan, Q. Zhu, Z. Chen, P. Chu, W. Zhao, and X. Yang Infusion: preventing customized text-to-image diffusion from overfitting. In ACM Multimedia 2024, External Links: Link Cited by: §2.2.
+
+0234 Wu et al. (2020) B. Wu, C. Xu, X. Dai, A. Wan, P. Zhang, Z. Yan, M. Tomizuka, J. Gonzalez, K. Keutzer, and P. Vajda Visual transformers: token-based image representation and processing for computer vision. External Links: 2006.03677 Cited by: §5.1.
+
+0235 Ye et al. (2023a) H. Ye, J. Zhang, S. Liu, X. Han, and W. Yang IP-adapter: text compatible image prompt adapter for text-to-image diffusion models. Note: https://github.com/tencent-ailab/IP-AdapterAccessed: 2025-08-01 Cited by: §B.2, §5.2.
+
+0236 Ye et al. (2023b) H. Ye, J. Zhang, S. Liu, X. Han, and W. Yang Ip-adapter: text compatible image prompt adapter for text-to-image diffusion models. arXiv preprint arXiv:2308.06721. Cited by: Table 7, §1, §2.3.
+
+0237 Zeng et al. (2024) Y. Zeng, V. M. Patel, H. Wang, X. Huang, T. Wang, M. Liu, and Y. Balaji Jedi: joint-image diffusion models for finetuning-free personalized text-to-image generation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 6786–6795. Cited by: Table 7, §2.3.
+
+0238 Zhang et al. (2024) Y. Zhang, Y. Song, J. Liu, R. Wang, J. Yu, H. Tang, H. Li, X. Tang, Y. Hu, H. Pan, et al. Ssr-encoder: encoding selective subject representation for subject-driven generation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 8069–8078. Cited by: Table 7, §2.3.
+
+0239 Supplementary Material of “Finetuning-Free Personalization of Text to Image Generation via Hypernetworks”
+
+0240 Appendix A Details on HM-CFG
+
+0241 A.1 Diffusion Model Sampling
+
+0242 Diffusion models generate samples by simulating a reverse stochastic process that transforms noise into data. This is achieved by learning to approximate the reverse of a forward diffusion process that gradually adds noise to data.
+
+0243 Forward Process.
+
+0244 The forward process defines a Markov chain:
+
+0245 [TEX: \displaystyle q(\boldsymbol{x}_{t}|\boldsymbol{x}_{t-1})=\mathcal{N}(\boldsymbol{x}_{t};\sqrt{1-\beta_{t}}\boldsymbol{x}_{t-1},\beta_{t}\mathbf{I}),] q⁡(𝒙t|𝒙t−1)=𝒩⁡(𝒙t,1−βt​𝒙t−1,βt​𝐈),\displaystyle q(\boldsymbol{x}_{t}|\boldsymbol{x}_{t-1})=\mathcal{N}(\boldsymbol{x}_{t};\sqrt{1-\beta_{t}}\boldsymbol{x}_{t-1},\beta_{t}\mathbf{I}), (8)
+
+0246 where [TEX: \beta_{t}] βt\beta_{t} controls the amount of Gaussian noise added at each step. After [TEX: T] TT steps, [TEX: \boldsymbol{x}_{T}] 𝒙T\boldsymbol{x}_{T} approximately follows a standard Gaussian distribution: [TEX: q(\boldsymbol{x}_{T})\approx\mathcal{N}(\mathbf{0},\mathbf{I})] q⁡(𝒙T)≈𝒩⁡(𝟎,𝐈)q(\boldsymbol{x}_{T})\approx\mathcal{N}(\mathbf{0},\mathbf{I}).
+
+0247 Reverse Process and the Role of the Score Function.
+
+0248 To sample from the data distribution, we run the reverse process:
+
+0249 [TEX: \displaystyle p_{\theta}(\boldsymbol{x}_{t-1}|\boldsymbol{x}_{t})=\mathcal{N}(\boldsymbol{x}_{t-1};\boldsymbol{\mu}_{\theta}(\boldsymbol{x}_{t},t),\boldsymbol{\Sigma}_{t}),] pθ​(𝒙t−1|𝒙t)=𝒩⁡(𝒙t−1,𝝁θ​(𝒙t,t),𝚺t),\displaystyle p_{\theta}(\boldsymbol{x}_{t-1}|\boldsymbol{x}_{t})=\mathcal{N}(\boldsymbol{x}_{t-1};\boldsymbol{\mu}_{\theta}(\boldsymbol{x}_{t},t),\boldsymbol{\Sigma}_{t}), (9)
+
+0250 where [TEX: \boldsymbol{\mu}_{\theta}] 𝝁θ\boldsymbol{\mu}_{\theta} is the conditional mean learned via neural networks. Under the continuous-time formulation (Song et al. 2020), the reverse process is governed by the score function:
+
+0251 [TEX: \displaystyle\boldsymbol{s}(\boldsymbol{x}_{t}):=\nabla_{\boldsymbol{x}_{t}}\log p_{t}(\boldsymbol{x}_{t}),] 𝒔⁡(𝒙t):=∇𝒙t​log​pt​(𝒙t),\displaystyle\boldsymbol{s}(\boldsymbol{x}_{t}):=\nabla_{\boldsymbol{x}_{t}}\log p_{t}(\boldsymbol{x}_{t}), (10)
+
+0252 i.e., the gradient of the log-density of the noisy data at time [TEX: t] tt. This guides how to denoise [TEX: \boldsymbol{x}_{t}] 𝒙t\boldsymbol{x}_{t} toward regions of high data density.
+
+0253 Sampling via Score-Based SDE.
+
+0254 A general way to sample is by solving the reverse-time stochastic differential equation (SDE) or its deterministic counterpart (e.g., the probability flow ODE), both of which require estimating the score function [TEX: \boldsymbol{s}(\boldsymbol{x}_{t})] 𝒔⁡(𝒙t)\boldsymbol{s}(\boldsymbol{x}_{t}). In practice, this is learned via training a noise predictor [TEX: \boldsymbol{\epsilon}_{\theta}(\boldsymbol{x}_{t},t)] ϵθ​(𝒙t,t)\boldsymbol{\epsilon}_{\theta}(\boldsymbol{x}_{t},t), which relates to the score as:
+
+0255 [TEX: \displaystyle\boldsymbol{s}(\boldsymbol{x}_{t})\approx-\frac{1}{\sigma_{t}}\boldsymbol{\epsilon}_{\theta}(\boldsymbol{x}_{t},t),] 𝒔⁡(𝒙t)≈−1σt​ϵθ​(𝒙t,t),\displaystyle\boldsymbol{s}(\boldsymbol{x}_{t})\approx-\frac{1}{\sigma_{t}}\boldsymbol{\epsilon}_{\theta}(\boldsymbol{x}_{t},t), (11)
+
+0256 where [TEX: \sigma_{t}] σt\sigma_{t} is the standard deviation of the noise added at time [TEX: t] tt.
+
+0257 Classifier-Free Guidance (CFG).
+
+0258 To condition generation on prompt [TEX: \boldsymbol{c}] 𝒄\boldsymbol{c}, classifier-free guidance (CFG) is the most commonly used sampling technique for (personalized) diffusion model, where the conditional score [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})] ∇𝒙t​log​p​(𝒙t|𝒄)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}) is boosted by interpolating with the unconditional score [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})] ∇𝒙t​log​p​(𝒙t)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}). The guided score is:
+
+0259 [TEX: \displaystyle\widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c})=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}),] 𝒔~​(𝒙t,𝒄)=∇𝒙t​log​p​(𝒙t)+(w+1)​∇𝒙t​log⁡p⁡(𝒄|𝒙t),\displaystyle\widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c})=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}), (12)
+
+0260 which effectively biases sampling toward images more consistent with the prompt [TEX: \boldsymbol{c}] 𝒄\boldsymbol{c}.
+
+0261 In practice, this score is approximated using denoisers trained with and without conditioning, via:
+
+0262 [TEX: \displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})=\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\left(\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c})-\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\varnothing)\right).] ϵ~​(𝒙t,𝒄)=ϵ𝜽​(𝒙t,∅)+(w+1)​(ϵ𝜽​(𝒙t,𝒄)−ϵ𝜽​(𝒙t,∅)).\displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})=\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\left(\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c})-\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\varnothing)\right). (13)
+
+0263 A.2 Complete Derivation of HM-CFG
+
+0264 Given two prompts [TEX: \boldsymbol{c}=\{\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}\}] 𝒄={𝒄S,𝒄G}\boldsymbol{c}=\{\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}\}, our objective is to sample from a distribution where the generated image is consistent with both the subject-specific prompt [TEX: \boldsymbol{c}_{\rm S}] 𝒄S\boldsymbol{c}_{\rm S} and the generic prompt [TEX: \boldsymbol{c}_{\rm G}] 𝒄G\boldsymbol{c}_{\rm G}. Using a classifier-free guidance (CFG) approach, we modify the score used in the reverse process.
+
+0265 The guided score under CFG is given by:
+
+0266 [TEX: \displaystyle\widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c})] 𝒔~​(𝒙t,𝒄)\displaystyle\widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c}) [TEX: \displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})+w\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t})] =∇𝒙t​log​p​(𝒙t|𝒄)+w​∇𝒙t​log⁡p⁡(𝒄|𝒙t)\displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})+w\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t})
+
+0267 [TEX: \displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}).] =∇𝒙t​log​p​(𝒙t)+(w+1)​∇𝒙t​log⁡p⁡(𝒄|𝒙t).\displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t}). (14)
+
+0268 For HM-CFG, we assume conditional independence between the subject and generic prompts given [TEX: \boldsymbol{x}_{t}] 𝒙t\boldsymbol{x}_{t}, i.e.,
+
+0269 [TEX: \displaystyle p(\boldsymbol{c}|\boldsymbol{x}_{t})] p⁡(𝒄|𝒙t)\displaystyle p(\boldsymbol{c}|\boldsymbol{x}_{t}) [TEX: \displaystyle=p(\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t})] =p⁡(𝒄S,𝒄G|𝒙t)\displaystyle=p(\boldsymbol{c}_{\rm S},\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t})
+
+0270 [TEX: \displaystyle=p(\boldsymbol{c}_{\rm S}|\boldsymbol{x}_{t})p(\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t}).] =p⁡(𝒄S|𝒙t)​p​(𝒄G|𝒙t).\displaystyle=p(\boldsymbol{c}_{\rm S}|\boldsymbol{x}_{t})p(\boldsymbol{c}_{\rm G}|\boldsymbol{x}_{t}). (15)
+
+0271 Now apply Bayes’ rule to each:
+
+0272 [TEX: \displaystyle p(\boldsymbol{c}_{i}|\boldsymbol{x}_{t})] p⁡(𝒄i|𝒙t)\displaystyle p(\boldsymbol{c}_{i}|\boldsymbol{x}_{t}) [TEX: \displaystyle\propto\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{i})}{p(\boldsymbol{x}_{t})}.] ∝p⁡(𝒙t|𝒄i)p⁡(𝒙t).\displaystyle\propto\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{i})}{p(\boldsymbol{x}_{t})}. (16)
+
+0273 Hence, the joint becomes:
+
+0274 [TEX: \displaystyle p(\boldsymbol{c}|\boldsymbol{x}_{t})] p⁡(𝒄|𝒙t)\displaystyle p(\boldsymbol{c}|\boldsymbol{x}_{t}) [TEX: \displaystyle\propto\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})}{p(\boldsymbol{x}_{t})}\cdot\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})}{p(\boldsymbol{x}_{t})}=\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})}{p(\boldsymbol{x}_{t})^{2}}.] ∝p⁡(𝒙t|𝒄S)p⁡(𝒙t)⋅p⁡(𝒙t|𝒄G)p⁡(𝒙t)=p⁡(𝒙t|𝒄S)​p​(𝒙t|𝒄G)p​(𝒙t)2.\displaystyle\propto\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})}{p(\boldsymbol{x}_{t})}\cdot\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})}{p(\boldsymbol{x}_{t})}=\frac{p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})}{p(\boldsymbol{x}_{t})^{2}}. (17)
+
+0275 Taking the log and gradient:
+
+0276 [TEX: \displaystyle\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t})=] ∇𝒙t​log​p​(𝒄|𝒙t)=\displaystyle\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{c}|\boldsymbol{x}_{t})= [TEX: \displaystyle\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})+\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})] ∇𝒙t​log​p​(𝒙t|𝒄S)+∇𝒙t​log​p​(𝒙t|𝒄G)\displaystyle\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})+\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})
+
+0277 [TEX: \displaystyle-2\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}).] −2​∇𝒙t​log⁡p⁡(𝒙t).\displaystyle-2\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}). (18)
+
+0278 Plugging this back into Eq. (14):
+
+0279 [TEX: \displaystyle\widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c})] 𝒔~​(𝒙t,𝒄)\displaystyle\widetilde{\boldsymbol{s}}(\boldsymbol{x}_{t},\boldsymbol{c}) [TEX: \displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\left[\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})\right.] =∇𝒙tlogp(𝒙t)+(w+1)[∇𝒙tlogp(𝒙t|𝒄S)\displaystyle=\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})+(w+1)\left[\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm S})\right.
+
+0280 [TEX: \displaystyle\quad\left.+\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})-2\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})\right]] +∇𝒙tlogp(𝒙t|𝒄G)−2∇𝒙tlogp(𝒙t)]\displaystyle\quad\left.+\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c}_{\rm G})-2\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t})\right] (19)
+
+0281 Now using the approximation [TEX: \nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})\approx-\boldsymbol{\epsilon}_{\theta}(\boldsymbol{x}_{t},\boldsymbol{c})/\sigma_{t}] ∇𝒙tlogp(𝒙t|𝒄)≈−ϵθ(𝒙t,𝒄)/σt\nabla_{\boldsymbol{x}_{t}}\log p(\boldsymbol{x}_{t}|\boldsymbol{c})\approx-\boldsymbol{\epsilon}_{\theta}(\boldsymbol{x}_{t},\boldsymbol{c})/\sigma_{t} and similarly for other terms, we obtain:
+
+0282 [TEX: \displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})=] ϵ~​(𝒙t,𝒄)=\displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})= [TEX: \displaystyle\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\big(\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})] ϵ𝜽0​(𝒙t,∅)+(w+1)​(ϵ𝜽​(𝒙t,𝒄S)+ϵ𝜽0​(𝒙t,𝒄G)CLOSE\displaystyle\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\big(\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})
+
+0283 [TEX: \displaystyle-2\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)\big).] OPEN−2​ϵ𝜽0​(𝒙t,∅)).\displaystyle-2\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)\big). (20)
+
+0284 To enable tradeoff between prompt and subject fidelity, we introduce the interpolation factor [TEX: \kappa\in[0,2]] κ∈[0,2]\kappa\in[0,2], and generalize the formulation to:
+
+0285 [TEX: \displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})=\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\times] ϵ~(𝒙t,𝒄)=ϵ𝜽0(𝒙t,∅)+(w+1)×\displaystyle\widetilde{\boldsymbol{\epsilon}}(\boldsymbol{x}_{t},\boldsymbol{c})=\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)+(w+1)\times
+
+0286 [TEX: \displaystyle\big(\kappa\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+(2-\kappa)\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})-2\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)\big).] (κ​ϵ𝜽​(𝒙t,𝒄S)+(2−κ)​ϵ𝜽0​(𝒙t,𝒄G)−2​ϵ𝜽0​(𝒙t,∅)).\displaystyle\big(\kappa\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm S})+(2-\kappa)\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\boldsymbol{c}_{\rm G})-2\boldsymbol{\epsilon}_{\boldsymbol{\theta}_{0}}(\boldsymbol{x}_{t},\varnothing)\big).
+
+0287 This completes the derivation of the Hybrid Model Classifier-Free Guidance (HM-CFG).
+
+0288 Appendix B Experimental Details
+
+0289 B.1 Closed-Category Personalization
+
+0290 Settings
+
+0291 Table 6 shows the list of the hyperparameter settings for the closed category personalization task for both CelebA-HQ and AFHQv2 datasets. For CelebA-HQ, we train the model for 30k steps, whereas for AFHQv2 only 4k steps appeared to be sufficient. We use the default ODE solver of SD1.5 for sampling from the personalized diffusion model. The hypernetwork architecture is the same for both CelebA-HQ and AFHQv2 experiments. Specifically, we use network architecture proposed in (Ruiz et al. 2023b). The image encoder is frozen ViT-B/16 (Dosovitskiy et al. 2020) and the weight decoder is a 4 hidden layer transformer decoder with embedding dimension of 4. As in (Ruiz et al. 2023b), we use 4 self iterations of the decoder, and use a separate linear layer at the output head per each LoRA weight matrix to be predicted.
+
+0292 Table 6: Hyperparameter settings used in our closed category experiments.
+
+0293 Training Settings
+
+0294 Learning Rate (LR) [TEX: 1\times 10^{-5}] 1×10−51\times 10^{-5}
+
+0295 Optimizer AdamW
+
+0296 Weight decay [TEX: 1\times 10^{-4}] 1×10−41\times 10^{-4}
+
+0297 Batch size [TEX: 64] 6464
+
+0298 [TEX: \lambda] λ\lambda (regularization) [TEX: 100] 100100
+
+0299 Scheduler constant with warmup
+
+0300 LR warmup steps 500
+
+0301 Number of steps [TEX: 4000] 40004000
+
+0302 Number of H100 hours [TEX: \approx] ≈\approx 1
+
+0303 LoRA rank 3
+
+0304 LoRA target modules Q, K, V cross attention matrices
+
+0305 Inference Settings
+
+0306 Guidance scale [TEX: (w+1)] (w+1)(w+1) [TEX: 7.5] 7.57.5
+
+0307 Number of diffusion steps [TEX: 30] 3030
+
+0308 B.2 Open-Category Personalization
+
+0309 Baselines
+
+0310 Table 7 lists all the baselines used in this work and whether they are fine-tuning based methods. The baselines were picked based on their recency, or relevance, or representativeness.
+
+0311 Figure 7: Qualitative results on AFHQ-v2 dataset.
+
+0312 Table 7: Baselines used for open-category personalization.
+
+0313 Method Fine-tuning
+
+0314 Textual Inversion (Gal et al. 2022b) Yes
+
+0315 DreamBooth (Ruiz et al. 2023a) Yes
+
+0316 Custom Diffusion (Kumari et al. 2023a) Yes
+
+0317 [TEX: \lambda] λ\lambda-ECLIPSE (Patel et al. 2024) No
+
+0318 ELITE (Wei et al. 2023) No
+
+0319 SSR-Encoder (Zhang et al. 2024) No
+
+0320 BLIP-Diffusion (Li et al. 2023) No
+
+0321 Subject-Diffusion (Ma et al. 2024) No
+
+0322 JeDi (Zeng et al. 2024) No
+
+0323 IP-Adapter-Plus (Ye et al. 2023b) No
+
+0324 PatchDPO (Huang et al. 2025) No
+
+0325 RF-Inversion (Rout et al. 2024) No
+
+0326 LatentUnfold (Kang et al. 2025) No
+
+0327 Settings
+
+0328 Table 8 shows the hyperparameters used for experiments on open-category training and inference. Note that the IP-Adapter Plus used in our work consists of SDXL as the base diffusion model. We use the default inference SDE solver, i.e., Euler integration, for the SDXL model. The hypernetwork shares the same frozen image encoder of the IP Adapter, i.e., pre-trained CLIP Vit-G/14 image encoder. For the weight decoder, we use the same architecture as the resampler network of IP Adapter Plus (Ye et al. 2023a). We use an embedding dimension of 512, and a linear head per LoRA matrix is attached to the output of the resampler network.
+
+0329 Table 8: Hyperparameter settings used in our open-category experiments.
+
+0330 Training Settings
+
+0331 Learning Rate (LR) [TEX: 1\times 10^{-6}] 1×10−61\times 10^{-6}
+
+0332 Optimizer AdamW
+
+0333 Weight decay [TEX: 1\times 10^{-4}] 1×10−41\times 10^{-4}
+
+0334 Batch size [TEX: 64] 6464
+
+0335 [TEX: \lambda] λ\lambda (regularization) [TEX: 100] 100100
+
+0336 LR Scheduler constant with warmup
+
+0337 LR warmup steps 500
+
+0338 Number of steps [TEX: 4000] 40004000
+
+0339 Number of H100 hours [TEX: \approx] ≈\approx 1
+
+0340 LoRA rank 2
+
+0341 LoRA target modules Q, K, V cross attention matrices
+
+0342 Inference Settings
+
+0343 Guidance scale [TEX: (w+1)] (w+1)(w+1) [TEX: 5.0] 5.05.0
+
+0344 Number of diffusion steps [TEX: 30] 3030
+
+0345 IP Adapter Scale 0.55
+
+0346 Figure 8: Qualitative results of varying [TEX: \kappa] κ\kappa for the HM-CFG based sampling on AFHQ-v2 dataset.
+
+0347 Appendix C Additional Results
+
+0348 C.1 Qualitative results on AFHQ
+
+0349 Fig. 7 shows the qualitative results of AFHQv2 compared to Dreambooth using CFG based sampling for both methods. One can see that the proposed method has better image diversity and prompt following compared to Dreambooth.
+
+0350 Figure 9: Qualitative results of varying [TEX: \kappa] κ\kappa for the HM-CFG based sampling on Dreambench dataset.
+
+0351 C.2 Additional Results on HM-CFG
+
+0352 Table 9 shows the result of varying [TEX: \kappa] κ\kappa for the AFHQv2 dataset for [TEX: w+1=7] w+1=7w+1=7. One can observe that changing [TEX: \kappa] κ\kappa from 0 to 2 provides a tradeoff between subject and prompt fidelity. Table 10 shows the result of changing [TEX: \kappa] κ\kappa on the Dreambench dataset for [TEX: w+1=3.5] w+1=3.5w+1=3.5. One can see similar interpolation as in AFHQv2 dataset.
+
+0353 Table 9: Generation performance using HM-CFG approach by varying [TEX: \kappa] κ\kappa on AFHQ-v2 dataset.
+
+0354 [TEX: \kappa] κ\kappa CLIP-T CLIP-I DINO
+
+0355 CFG 0.278 0.813 0.717
+
+0356 HM-CFG ( [TEX: \kappa=0.6] κ=0.6\kappa=0.6) 0.309 0.732 0.541
+
+0357 HM-CFG ( [TEX: \kappa=0.8] κ=0.8\kappa=0.8) 0.304 0.764 0.631
+
+0358 HM-CFG ( [TEX: \kappa=1.0] κ=1.0\kappa=1.0) 0.300 0.783 0.682
+
+0359 HM-CFG ( [TEX: \kappa=1.2] κ=1.2\kappa=1.2) 0.296 0.795 0.711
+
+0360 HM-CFG ( [TEX: \kappa=1.6] κ=1.6\kappa=1.6) 0.287 0.811 0.742
+
+0361 Table 10: Generation performance using HM-CFG approach by varying [TEX: \kappa] κ\kappa on Dreambench dataset.
+
+0362 [TEX: \kappa] κ\kappa CLIP-T CLIP-I DINO
+
+0363 HM-CFG ( [TEX: \kappa=1.6] κ=1.6\kappa=1.6) 0.297 0.812 0.696
+
+0364 HM-CFG ( [TEX: \kappa=1.4] κ=1.4\kappa=1.4) 0.303 0.810 0.693
+
+0365 HM-CFG ( [TEX: \kappa=1.2] κ=1.2\kappa=1.2) 0.310 0.805 0.689
+
+0366 HM-CFG ( [TEX: \kappa=1.0] κ=1.0\kappa=1.0) 0.317 0.799 0.679
+
+0367 HM-CFG ( [TEX: \kappa=0.8] κ=0.8\kappa=0.8) 0.325 0.788 0.660
+
+0368 HM-CFG ( [TEX: \kappa=0.4] κ=0.4\kappa=0.4) 0.342 0.736 0.543
+
+0369 Fig. 9 shows the qualitative results of varying [TEX: \kappa] κ\kappa between [TEX: [0,2]] [0,2][0,2] for the AFHQv2. As expected, we can see smooth interpolation between prompt and subject fidelity by varying [TEX: \kappa] κ\kappa. Fig. 8 shows the qualitative results of varying [TEX: \kappa] κ\kappa for the Dreambench dataset. One can see similar interpolation effect which validates our claims on inference time controllability between prompt and subject fidelity.
+
+0370 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0371 Instructions for reporting errors
+
+0372 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0373 Click the "Report Issue" ( ) button, located in the page header.
+
+0374 Tip: You can select the relevant text first, to include it in your report.
+
+0375 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0376 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0377 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

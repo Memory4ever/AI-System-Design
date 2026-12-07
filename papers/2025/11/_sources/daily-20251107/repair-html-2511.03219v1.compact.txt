@@ -1,0 +1,677 @@
+0001 Diffusion-Guided Mask-Consistent Paired Mixing for Endoscopic Image Segmentation Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 I Introduction
+
+0008 II Related Work
+
+0009 II-A Classical Imaging Augmentation
+
+0010 II-B Generative Augmentation
+
+0011 III Method
+
+0012 III-A Overview
+
+0013 III-B Preliminaries
+
+0014 III-C Mask-Consistent Paired Mixing (MCPMix)
+
+0015 III-D Real-Anchored Learnable Annealing (RLA)
+
+0016 III-E Differentiability and Gradient Flow of RLA
+
+0017 IV Experiment
+
+0018 IV-A Datasets
+
+0019 Public datasets
+
+0020 Private clinical dataset
+
+0021 IV-B Implementation Details
+
+0022 IV-C Evaluation metrics
+
+0023 IV-D Comparison with SOTA
+
+0024 IV-D1 SOTA Methods
+
+0025 IV-D2 Quantitative analysis
+
+0026 IV-D3 Qualitative analysis
+
+0027 IV-D4 Boundary prediction performance
+
+0028 IV-D5 Comparison with Generative dataset augmentation
+
+0029 IV-E Ablation analysis
+
+0030 IV-E1 Generative experiment out of distribution
+
+0031 IV-F Comparisons with different backbones
+
+0032 V Discussion
+
+0033 V-A Distribution Analysis
+
+0034 V-B Trainable RLA vs. handcrafted mixing schedules
+
+0035 V-C Why classical mixing causes unstable gradients
+
+0036 VI Conclusion
+
+0037 References
+
+0038 License: arXiv.org perpetual non-exclusive license arXiv:2511.03219v1 [cs.CV] 05 Nov 2025
+
+0039 Diffusion-Guided Mask-Consistent Paired Mixing for Endoscopic Image Segmentation
+
+0040 PubID: pubid: 0000–0000/00$00.00 © 2021 IEEE Pengyu Jie Wanquan Liu Rui He Yihui Wen Deyu Meng Chenqiang Gao ††thanks: Pengyu Jie, Wanquan Liu, and Chenqiang Gao are with the School of Intelligent Engineering, Sun Yat-sen University (Shenzhen Campus), Shenzhen 518107, China. Rui He and Yihui Wen are with the Department of Otolaryngology, The First Affiliated Hospital of Sun Yat-sen University, Guangzhou 510000, China. Deyu Meng is with the School of Mathematics and Statistics, Xi’an Jiaotong University, Xi’an 710049, China (corresponding authors: Wanquan Liu and Chenqiang Gao; emails: liuwq63@mail.sysu.edu.cn; gaochq6@mail.sysu.edu.cn). Abstract
+
+0041 Augmentation for dense prediction typically relies on either sample mixing or generative synthesis. Mixing improves robustness but misaligned masks yield soft label ambiguity. Diffusion synthesis increases apparent diversity but, when trained as common samples, overlooks the structural benefit of mask conditioning and introduces synthetic-real domain shift. We propose a paired, diffusion-guided paradigm that fuses the strengths of both. For each real image, a synthetic counterpart is generated under the same mask and the pair is used as a controllable input for Mask-Consistent Paired Mixing (MCPMix), which mixes only image appearance while supervision always uses the original hard mask. This produces a continuous family of intermediate samples that smoothly bridges synthetic and real appearances under shared geometry, enlarging diversity without compromising pixel-level semantics. To keep learning aligned with real data, Real-Anchored Learnable Annealing (RLA) adaptively adjusts the mixing strength and the loss weight of mixed samples over training, gradually re-anchoring optimization to real data and mitigating distributional bias. Across Kvasir-SEG, PICCOLO, CVC-ClinicDB, a private NPC-LES cohort, and ISIC 2017, the approach achieves state-of-the-art segmentation performance and consistent gains over baselines. The results show that combining label-preserving mixing with diffusion-driven diversity, together with adaptive re-anchoring, yields robust and generalizable endoscopic segmentation.
+
+0042 Index Terms: endoscopic image, conditional diffusion, mixing augmentation, lesion segmentation.
+
+0043 I Introduction
+
+0044 Endoscopic imaging is clinically critical because nasal endoscopy, gastroscopy, and colonoscopy are the only routine means of direct mucosal inspection and thus guide lesion detection, biopsy, and surgical intervention. Even small pixel-level segmentation errors, such as blurred or shifted boundaries, can alter diagnostic conclusions and treatment plans [1]. Deep learning has markedly improved segmentation performance [2, 3, 4], but these gains rely on large volumes of diverse images and high-quality, pixel-level annotations [5]. In clinical endoscopy, obtaining such annotations requires expert effort and is costly. Data augmentation offers a low-cost way to expand training diversity.
+
+0045 Fig. 1: Comparison of augmentation strategies. (a) Inter-sample mixing via linear mixing or copy-and-paste introduces semantic ambiguities and disrupted anatomical continuity. (b) Generative augmentation adds diversity, while underuses same-mask, and induces domain shift. (c) We mix each real image with a mask-consistent synthetic counterpart via diffusion model to preserve lesion geometry and train with hard label supervision, thereby boosting segmentation accuracy and robustness.
+
+0046 Most augmentation methods for dense prediction fall into two families. The first is sample mixing e.g., Mixup-style linear blending[6] or Copy-and-paste mixing [7, 8, 9]. These methods improve performance by synthesizing intermediate examples between training samples, thereby producing harder composite inputs for the model to learn from. But for segmentation, they carry a structural problem, i.e., masks from different images almost never align spatially. Standard linear mixing then produces non-binary soft labels (“half-lesion”) near the boundary (Fig. 1(a)), where supervision should be explicit [10, 11, 12]. Copy-and-paste mixing methods avoid soft labels, but introduce other issues, i.e., pasted regions may break anatomical integrity by covering or fragmenting lesions, while ignoring foreground–background coupling [8] (Fig. 1(a)). In practice, these methods increase visual diversity at the cost of semantic consistency. This may be acceptable for classification but is unsuitable for dense medical segmentation, because it compromises supervision validity and weakens pixel-level labels, especially near lesion boundaries.
+
+0047 The second family is generative augmentation. Recent work uses diffusion models to synthesize additional endoscopic images and then simply appends these synthetic images and their corresponding masks to the training set as common samples [13, 14, 15, 16]. This approach makes the data look larger and more diverse, but it is still not enough for dense prediction tasks. First, it overlooks the key value of mask-conditioned diffusion, the ability to produce multiple distinct appearances for the same semantic mask. That structural property, the same mask with new texture, is not being exploited in current usage (Fig. 1(b)). Second, it assumes synthetic data is harmless. In reality, large-scale inclusion of diffusion-generated images introduces a domain shift [17, 18], since diffusion outputs carry characteristic color, lighting, and microtexture biases. Heavy reliance on such data can push the network toward a synthetic biased distribution [19, 20] and away from real clinical data (Fig. 1(b)).
+
+0048 To address the limits of mixing in segmentation and the weak use of mask-conditioned synthesis in current generative augmentation, we propose a new method, Mask-Consistent Paired Mixing (MCPMix), that combines both. For each real image-mask pair, we use a conditional generator to create a synthetic image that shares the same mask. We then mix the real and synthetic images to form intermediate samples (Fig. 1(c)). Mixing happens only in the image appearance space, while supervision always uses the original ground-truth mask (hard label). This paired mixing adds more than variety: it builds a smooth set of samples between synthetic and real appearances under the same geometry, giving the training distribution a clear bridge from synthetic to real. To address the distribution shift introduced by generative augmentation, we propose an adaptive re-anchoring strategy, Real-Anchored Learnable Annealing (RLA), which adjusts the contribution of synthetic data during training. In early epochs, synthetic images have greater influence on learning. Later, the model adaptively anneals the mix toward real images and then converges to the clinical distribution without hand-tuned schedules. Overall, the framework differs from both conventional mixing and from using generated images as stand-alone training samples. It enables label-preserving mixing by pairing each real image with a mask-consistent, conditionally generated counterpart; it uses appearance diversity without soft labels that weaken pixel-level supervision; and it provides a clear path back to the real clinical domain, reducing drift from synthetic to real. Our contributions are as follows:
+
+0049 •
+
+0050 We present a simple yet effective endoscopic augmentation method. We unify the appearance diversity of diffusion-based generation with the interpolative diversity of mixing and use a learnable schedule to control the synthetic ratio, expanding appearance coverage while preserving lesion geometry and improving generalization and robustness.
+
+0051 •
+
+0052 We propose the MCPMix. To the best of our knowledge, this is the first mixing-based method to apply same-mask real-synthetic pairing for segmentation, preserving target geometry and reducing partial-pixel ambiguity.
+
+0053 •
+
+0054 We design a dynamic mixing weighting schedule, RLA, for the training process on MCPMix. RLA learns a real-anchored schedule that adaptively down-weights mixed samples and converge training on real images. It is fully differentiable and trained end-to-end.
+
+0055 •
+
+0056 Extensive experiments across multiple datasets demonstrate clear superiority over state-of-the-art methods in both endoscopic and dermoscopic lesion segmentation, with boundary metrics further confirming consistent advantages in endoscopic tasks.
+
+0057 Fig. 2: The proposed three-stage pipeline. Stage 1: a frozen depth network provides priors. Stage 2: diffusion-guided ControlNet is trained with mask, depth, and text, then frozen. Stage 3: MCPMix aims to preserve semantics and boundaries while expanding appearance diversity. RLA adaptively reduces both mixing strength and the loss weight of mixed samples, transitioning from strong exploration to real-domain.
+
+0058 II Related Work
+
+0059 II-A Classical Imaging Augmentation
+
+0060 Classical augmentation techniques mainly include geometric and photometric transformations applied to individual image–mask pairs, such as flipping, rotation, scaling, and intensity adjustment [21]. These operations are simple, label-preserving, and widely used, but their diversity is inherently limited and often insufficient to model complex appearance variations in endoscopic scenes [22]. Beyond single-sample transforms, inter-sample augmentation methods combine information from multiple images to enhance generalization [6, 23, 8, 7, 24, 9]. Approaches inspired by sample interpolation or region substitution introduce new combinations of structures and textures. While such strategies can improve robustness in classification, they are less suited for dense prediction tasks, where inconsistent boundaries and soft labels may weaken pixel-level supervision [10, 11]. More recently, augmentation pipelines have been designed to enhance robustness to appearance shifts by composing diverse transformations or introducing texture-based perturbations [25, 26]. Although these methods enrich style diversity and improve stability under distribution changes, they primarily operate in the image appearance domain and lack explicit semantic constraints, limiting their ability to preserve fine lesion boundaries critical for medical segmentation. Compared with the above methods, we mix only in the appearance space, with hard labels and same-mask pairing, better preserving lesion geometry and boundary consistency.
+
+0061 II-B Generative Augmentation
+
+0062 Diffusion-based augmentation with structural control, e.g., ControlNet, can generate images conditioned on masks for subsequent training, going beyond simple heuristic perturbations [27]. One line of work starts from a predicted or user-provided mask and generates an image conditioned on that mask [13]. Another category jointly synthesizes image-mask pairs [16]. A third category edits real images or inserts targets using a supplied mask [14]. A fourth category changes style to broaden appearance coverage [15]. Generative augmentation with diffusion can cut labeling cost and add variety [13, 14, 15, 16]. But two issues remain. First, current methods do not fully use mask-conditioned generation to make many appearances under the same mask. Second, synthetic images differ from real images in texture, color, and lighting, leading a distribution shift [17, 18]. If training uses too many synthetic images, models may fit the synthetic style and generalize worse to real data [19, 20]. In contrast, we integrate generative augmentation with inter-sample mixing to expand appearance diversity while preserving semantic geometry. To handle the synthetic-real shift, RLA places more weight to synthetic data early to learn diversity, then adaptively reduces this weight based on training backpropagation, guiding optimization toward the real-data distribution.
+
+0063 III Method
+
+0064 III-A Overview
+
+0065 Our method is a diffusion-guided augmentation framework that comprises Mask-Consistent Paired Mixing (MCPMix) and Real-Anchored Learnable Annealing (RLA), which enriches appearance diversity under mask-consistent geometry with hard-label supervision and adaptively rebalances synthetic and real data to reduce domain shift and stabilize optimization. Our method has three stages as shown in Fig. 2. First, a frozen depth estimator computes depth maps for training images and provides structural priors that preserve the global layout of tissues and lesions. Next, we fine tune ControlNet on real data with segmentation masks, cached depth, and short prompts to synthesize mask aligned images that increase appearance diversity while preserving lesion geometry. Finally, we train the segmentation network with MCPMix and RLA. Each real image is paired with its synthetic counterpart that shares the same mask, mixed at the input, and supervised by the original binary mask to avoid partial pixel ambiguity near boundaries. RLA learns two scalars that control the input mixing ratio and the loss weight of synthetic samples. A simple schedule with regularization uses more synthetic data early and then shifts back to real data to reduce overfitting to the synthetic domain. The diffusion model is fine-tuned before segmentation training and kept frozen during segmentation. Synthetic images are generated on-the-fly each epoch to provide new yet label consistent samples. Notably, specular highlights and motion blur can still cause local label ambiguity and boundary uncertainty. Our pairing and hard label strategy reduces these effects but does not eliminate them.
+
+0066 III-B Preliminaries
+
+0067 The training dataset consists of real endoscopic images and their pixel-wise masks, denoted by $\mathcal{D}=\{(I_{r}^{(n)},M^{(n)})\}_{n=1}^{N}$ , where $I_{r}\colon\mathbb{R}^{H\times W\times C}$ is the real image and $M\in\{0,1\}^{H\times W}$ is the corresponding binary lesion mask. A segmentation network $f_{\theta}\colon\mathbb{R}^{H\times W\times C}\to[0,1]^{H\times W}$ is trained to predict a pixel-wise probability map $\hat{M}$ . A synthetic image $I_{s}\colon\mathbb{R}^{H\times W\times C}$ is generated by a conditional generator $g_{s}$ . Generation is conditioned on the real mask $M$ and structural priors such as a depth map $D$ and a short prompt $\mathcal{P}$ , so that lesion geometry and location remain aligned while appearance varies, e.g., illumination, color, reflection, texture, device style, etc. Formally,
+
+0068 $\displaystyle I_{s}\sim g_{s}(M,D,\mathcal{P},z),$ (1)
+
+0069 where $z$ denotes the diffusion sampling noise, and the depth map $D$ for each image is estimated by a frozen pretrained depth estimator (DPT [28]). The depth prior is used only in the synthesis pipeline and not during segmentation inference. $g_{s}$ is implemented as ControlNet [27] initialized from Stable Diffusion [29] and then fine-tuned. This mask-consistent yet appearance-diverse design yields triplets $\mathcal{S}=\{(I_{r},I_{s},M)\}$ , where each real sample may be paired with multiple synthetic counterparts to broaden appearance coverage. On this basis, we innovatively introduce two complementary components: Mask-Consistent Paired Mixing (MCPMix) and Real-Anchored Learnable Annealing (RLA).
+
+0070 III-C Mask-Consistent Paired Mixing (MCPMix)
+
+0071 We construct mixed samples for any $(I_{r},I_{s},M)\in\mathcal{S}$ as
+
+0072 $\displaystyle I_{\mathrm{mix}}=(1-s_{t})I_{r}+s_{t}I_{s},$ (2)
+
+0073 where $s_{t}\in[0,s_{\max}]$ is a learnable weight produced by RLA at step $t$ (see Sec. III-D). The upper bound $s_{\max}\leq 1$ caps the synthetic share. Unlike classical mixing, we do not soften the label by $s_{t}$ . Instead, we use the ground-truth mask, $Y_{\mathrm{mix}}=M$ , to supervise training. Because $I_{s}$ and $I_{r}$ are aligned in lesion geometry and location, each pixel in $I_{\mathrm{mix}}$ is supervised by $M$ . This reduces semantic ambiguity and label conflicts, keeping semantics stable. Intuitively, MCPMix interpolates only in appearance, while the semantics are preserved. During training, the model is supervised by both real and mixed samples. The segmentation loss $\ell_{\mathrm{seg}}(\hat{M},M)$ uses binary cross-entropy to promote stable pixel-wise convergence:
+
+0074 $\displaystyle L_{\mathrm{real}}$ $\displaystyle=\ell_{\mathrm{seg}}(f_{\theta}(I_{r}),M),$ (3)
+
+0075 $\displaystyle L_{\mathrm{mix}}$ $\displaystyle=\ell_{\mathrm{seg}}(f_{\theta}(I_{\mathrm{mix}}),M).$ (4)
+
+0076 MCPMix reduces the harmful effects of classical mixing by keeping hard labels. In classical mixing, two real images $I_{a}$ and $I_{b}$ are blended as $I^{\prime}=\lambda I_{a}+(1-\lambda)I_{b}$ , and the masks are mixed as $\lambda M_{a}+(1-\lambda)M_{b}$ . At the pixel level, $M_{a}$ and $M_{b}$ often have misaligned boundaries or conflicting regions, so the supervision is no longer strictly binary. This leads to unstable gradients and encourages learning of blurred boundaries (see Sec. V-C). In contrast, MCPMix uses a shared mask $M$ for both the real and the synthetic image, thereby reducing soft label ambiguity caused by geometric mismatch. MCPMix also avoids the structural issues in cut-and-paste mixing. Such methods can cut off or break up lesions or organs, harming anatomical integrity. By sharing the same mask and mixing whole images, MCPMix keeps structures intact and helps the model learn large, continuous targets.
+
+0077 III-D Real-Anchored Learnable Annealing (RLA)
+
+0078 RLA aims to adaptively balance the benefits of using synthetic samples with the need to keep the model close to the real-data distribution during training. To this end, we introduce two learnable, differentiable scalars. The first, $\rho_{t}$ , controls the loss weight for mixed samples, and the second, $s_{t}$ , controls the input mixing ratio. For stability and differentiability, we adopt a sigmoid parameterization:
+
+0079 $\displaystyle\rho_{t}=\rho_{\max}\,\sigma(\psi_{t}),~s_{t}=s_{\max}\,\sigma(\zeta_{t}),$ (5)
+
+0080 where $\psi_{t}$ and $\zeta_{t}$ are learnable scalar outputs from a lightweight auxiliary network jointly trained with $\theta$ . $\sigma(\cdot)$ denotes the sigmoid function and $\rho_{\max},s_{\max}\in(0,1]$ are configurable upper bounds. This parameterization ensures $\rho_{t}\in[0,\rho_{\max}]$ and $s_{t}\in[0,s_{\max}]$ without extra projection or clipping, while remaining differentiable.
+
+0081 We use maximum mean discrepancy (MMD) [30] to measure the distributional discrepancy between real and mixed images. Let $\phi(\cdot)$ be a frozen feature extractor. Let $F_{m}=\phi(I_{\mathrm{mix}})$ and $F_{r}=\phi(I_{r})$ . The distributional discrepancy is $D_{t}=\mathrm{MMD}(F_{m},F_{r})$ . Rather than minimizing $D_{t}$ directly, we use a soft margin: a penalty is added only when $D_{t}$ exceeds a dynamic threshold $\tau_{t}$ ,
+
+0082 $\displaystyle\mathcal{R}_{\mathrm{dist}}=\mu[D_{t}-\tau_{t}]_{+},$ (6)
+
+0083 where $[x]_{+}=\max(x,0)$ . The threshold $\tau_{t}$ is gradually tightened during training, which guides the distribution of the mixed samples toward the real domain in later stages. We define $\tau_{t}$ with a cosine annealing schedule:
+
+0084 $\displaystyle\tau_{t}=\tau_{0}\frac{1+\cos(\pi t/T)}{2},$ (7)
+
+0085 with $T$ denoting the total number of epochs. Intuitively, this allows larger early-stage discrepancies to encourage synthetic diversity, then progressively reduces tolerance to align mixed samples with the real distribution, thereby mitigating synthetic-domain bias. The distribution constraint propagates gradients through MMD to the input $I_{mix}$ and, via Eq. (2) and Eq. (5), further back to $\zeta_{t}$ .
+
+0086 For the supervision loss, $\rho_{t}$ regulates the trade-off between real and mixed samples, while both $\rho_{t}$ and $s_{t}$ are further regularized by mild temporal priors, denoted $\rho_{t}^{\mathrm{prior}}$ and $s_{t}^{\mathrm{prior}}$ . Specifically, these priors follow cosine-annealing schedules, serving as weak trend guidance and regularization to prevent oscillations or collapse during the early and middle stages of training. The overall objective is expressed as
+
+0087 $\displaystyle L_{t}(\theta,\psi_{t},\zeta_{t})$ $\displaystyle=(1-\rho_{t})L_{\mathrm{real}}+\rho_{t}L_{\mathrm{mix}}+\mu[D_{t}-\tau_{t}]_{+}$ (8)
+
+0088 $\displaystyle+\lambda_{\rho}(\rho_{t}-\rho_{t}^{\mathrm{prior}})^{2}+\lambda_{s}(s_{t}-s_{t}^{\mathrm{prior}})^{2},$
+
+0089 where $\lambda_{\rho},\lambda_{s}>0$ are the prior regularization coefficients, set to $10^{-3}$ . These priors do not impose strong constraints on $\rho_{t}$ and $s_{t}$ . Instead, they provide weak guidance, ensuring that the dominant driving force arises from data-driven gradients rather than predefined schedules. Algorithm 1 summarizes the training procedure of MCPMix and RLA.
+
+0090 Algorithm 1 Our training schedule (MCPMix+RLA). 0: Dataset $\mathcal{D}=\{(I_{r},M)\}$ ; synthesizer $g_{s}$ ; frozen encoder $\phi$ ; segmentation model $f_{\theta}$ ; priors $(D,p)$ ; hyper-params $\rho_{\max},s_{\max},\mu,\lambda_{\rho},\lambda_{s},\tau_{0}$ ; batch size $B$ ; epochs $T$ . 0: Trained $f_{\theta}$ ; 1: Initialize $\theta$ ; set gates $\psi\leftarrow 0$ , $\zeta\leftarrow 0$ 2: for $t=1$ to $T+300$ do 3: $\tau_{t}\leftarrow\tau_{0}\cdot\frac{1+\cos(\pi t/T)}{2}$ ; $\rho_{t}\leftarrow\rho_{\max}\sigma(\psi)$ ; $s_{t}\leftarrow s_{\max}\sigma(\zeta)$ 4: for each minibatch $\{(I_{r}^{(i)},M^{(i)})\}_{i=1}^{B}$ do 5: Generate $I_{s}^{(i)}\sim g_{s}(M^{(i)};D,\mathcal{P},z)$ 6: $I_{\mathrm{mix}}\leftarrow(1-s_{t})\,I_{r}+s_{t}\,I_{s}$ 7: $\hat{M}_{r}\leftarrow f_{\theta}(I_{r})$ ; $\hat{M}_{m}\leftarrow f_{\theta}(I_{\mathrm{mix}})$ 8: $L_{\mathrm{real}}\leftarrow\ell_{\mathrm{seg}}(\hat{M}_{r},M)$ ; $L_{\mathrm{mix}}\leftarrow\ell_{\mathrm{seg}}(\hat{M}_{m},M)$ 9: $F_{r}\leftarrow\phi(I_{r})$ ; $F_{m}\leftarrow\phi(I_{\mathrm{mix}})$ 10: $D_{t}\leftarrow\mathrm{MMD}(F_{m},F_{r})$ 11: $\mathcal{R}_{\mathrm{dist}}\leftarrow\mu\cdot\max(0,D_{t}-\tau_{t})$ ; $\text{prior}\leftarrow\lambda_{\rho}(\rho_{t}-\rho_{t}^{\mathrm{prior}})^{2}+\lambda_{s}(s_{t}-s_{t}^{\mathrm{prior}})^{2}$ 12: $L\leftarrow(1-\rho_{t})L_{\mathrm{real}}+\rho_{t}L_{\mathrm{mix}}+\mathcal{R}_{\mathrm{dist}}+\text{prior}$ 13: Update $\theta,\psi,\zeta$ by backpropagation; 14: end for{stop after $\lceil|\mathcal{D}|/B\rceil$ batches} 15: end for
+
+0091 III-E Differentiability and Gradient Flow of RLA
+
+0092 We further provide a differentiability analysis to demonstrate that the parameters $\psi_{t}$ and $\zeta_{t}$ can indeed be updated through backpropagation. For $\psi_{t}$ , since $D_{t}$ and $s_{t}$ do not directly depend on $\rho_{t}$ (with $D_{t}$ depending on $I_{\text{mix}}$ , which itself depends only on $s_{t}$ ), we obtain
+
+0093 $\displaystyle\frac{\partial\mathcal{L}_{t}}{\partial\rho_{t}}=-L_{\text{real}}+L_{\text{mix}}+2\lambda_{\rho}(\rho_{t}-\rho_{t}^{\text{prior}}).$
+
+0094 Given $\rho_{t}=\rho_{\max}\sigma(\psi_{t})$ , it follows that
+
+0095 $\displaystyle\frac{\partial\mathcal{L}_{t}}{\partial\psi_{t}}=\Big(-L_{\text{real}}+L_{\text{mix}}+2\lambda_{\rho}(\rho_{t}-\rho_{t}^{\text{prior}})\Big)\cdot\rho_{\max}~\sigma^{\prime}(\psi_{t}).$
+
+0096 For $\zeta_{t}$ , the analysis is as follows. The real-sample loss $L_{\text{real}}$ is independent of $s_{t}$ , thus its derivative vanishes. The gradient of the mixed-sample loss is
+
+0097 $\displaystyle\frac{\partial L_{\text{mix}}}{\partial s_{t}}=\Big\langle\frac{\partial L_{\text{mix}}}{\partial I_{\text{mix}}},~I_{s}-I_{r}\Big\rangle.$
+
+0098 When $D_{t}>\tau_{t}$ , the distribution discrepancy term contributes
+
+0099 $\displaystyle\frac{\partial D_{t}}{\partial s_{t}}=\Big\langle\frac{\partial D_{t}}{\partial I_{\text{mix}}},~I_{s}-I_{r}\Big\rangle.$
+
+0100 Combining all terms, the derivative with respect to $s_{t}$ is
+
+0101 $\displaystyle\frac{\partial\mathcal{L}_{t}}{\partial s_{t}}$ $\displaystyle=\rho_{t}\Big\langle\frac{\partial L_{\text{mix}}}{\partial I_{\text{mix}}},I_{s}-I_{r}\Big\rangle$
+
+0102 $\displaystyle+~\mu~\mathbf{1}_{\{D_{t}>\tau_{t}\}}$ $\displaystyle\Big\langle\frac{\partial D_{t}}{\partial I_{\text{mix}}},I_{s}-I_{r}\Big\rangle+2\lambda_{s}(s_{t}-s_{t}^{\text{prior}}).$
+
+0103 Since $s_{t}=s_{\max}\sigma(\zeta_{t})$ , we further have
+
+0104 $\displaystyle\frac{\partial\mathcal{L}_{t}}{\partial\zeta_{t}}=\frac{\partial\mathcal{L}_{t}}{\partial s_{t}}\cdot s_{\max}~\sigma^{\prime}(\zeta_{t}).$
+
+0105 In conclusion, both $\psi_{t}$ and $\zeta_{t}$ are fully differentiable and can be optimized via standard backpropagation, thereby ensuring their learnability during training.
+
+0106 IV Experiment
+
+0107 IV-A Datasets
+
+0108 Public datasets
+
+0109 We benchmark on community datasets for comparability and reproducibility. For gastrointestinal endoscopy, we use Kvasir-SEG [31] with 1,000 polyp images, PICCOLO [32] with 3,433 multi-center images, and CVC-ClinicDB [33] with 612 images. To assess transfer beyond endoscopy, we report results on ISIC 2017 [34] with 2,600 dermoscopic images and binary expert lesion masks. All datasets follow community split protocols.
+
+0110 Private clinical dataset
+
+0111 We further evaluate on NPC-LES 2023 [3], a nasal endoscopic dataset for nasopharyngeal carcinoma segmentation collected at the First Affiliated Hospital of Sun Yat-sen University with ethics approval and written informed consent. The dataset contains 3,182 training images and 453 test images with pixel-level labels. Splits are patient-level to prevent leakage from adjacent frames.
+
+0112 IV-B Implementation Details
+
+0113 Stage 1. We estimate a depth map for each training image using DPT. Depth serves only as a conditioning signal in the next stages and receives no gradients. Stage 2. We fine tune ControlNet on Stable Diffusion v1.5 with the ground truth mask, the cached depth, and a short text prompt to synthesize mask aligned images. The prompt is: A clinical {IMAGING POSITION} endoscopic image showing a {TARGET} lesion, realistic texture and clear boundary. Stage 3. We train SegFormer [35] in PyTorch with $512{\times}512$ inputs using AdamW with learning rate $1\times 10^{-3}$ and weight decay $1\times 10^{-4}$ . The total budget is $T{=}400$ epochs with effective batch size $32$ . ControlNet remains frozen, and synthetic images are generated on-the-fly by data loader workers. Each real image is paired with its ControlNet counterpart conditioned on the same mask, and we apply full image linear mixing with supervision from the original mask. In RLA, we learn $s_{t}$ and $\rho_{t}$ with upper bounds $s_{\max}{=}0.7$ and $\rho_{\max}{=}0.5$ . MMD is computed in a frozen ResNet 50 feature space with a Gaussian RBF kernel.
+
+0114 IV-C Evaluation metrics
+
+0115 We report five standard metrics consistent with [3, 36]: mean Intersection over Union (mIoU), Precision, Recall, Pixel Accuracy (PA), and Dice Similarity Coefficient (DSC). Here $TP,FP,FN,TN$ are pixel counts and $k$ indicates two classes i.e., foreground and background. Formally:
+
+0116 $\begin{aligned} \mathrm{mIoU}&=\frac{1}{k}\sum_{i=1}^{k}\frac{TP_{i}}{TP_{i}+FP_{i}+FN_{i}}\times 100\%,\\ \mathrm{Precision}&=\frac{TP}{TP+FP}\times 100\%,\\ \mathrm{Recall}&=\frac{TP}{TP+FN}\times 100\%,\\ \mathrm{PA}&=\frac{TP+TN}{TP+TN+FP+FN}\times 100\%,\\ \mathrm{DSC}&=\frac{2TP}{2TP+FP+FN}\times 100\%.\end{aligned}$
+
+0117 (9)
+
+0118 We report $\text{HD}_{95}$ , ASSD [37], boundary Precision, Recall, and F1 (B-P, B-R, B-F1) [38], and Boundary IoU (BIoU) [39] at tolerances $\delta\in\{2,5,10\}$ pixels. Let $y,\hat{y}\in\{0,1\}^{H\times W}$ denote the ground truth and the prediction, $\partial y,\partial\hat{y}$ their pixel boundaries, and $d(p,\partial y)$ the Euclidean distance in pixels from a pixel $p$ to $\partial y$ . Then
+
+0119 $\begin{aligned} \text{HD}_{95}&=\operatorname{perc}_{95}\!\Big(\{\,d(p,\partial\hat{y})\mid p\!\in\!\partial y\,\}\cup\{\,d(p,\partial y)\mid p\!\in\!\partial\hat{y}\,\}\Big),\\ \text{ASSD}&=\tfrac{1}{2}\!\Big(\frac{1}{|\partial y|}\!\sum_{p\in\partial y}\!d(p,\partial\hat{y})+\frac{1}{|\partial\hat{y}|}\!\sum_{g\in\partial\hat{y}}\!d(g,\partial y)\Big),\\ \mathrm{B\textrm{-}R}&=\frac{1}{|\partial y|}\sum_{p\in\partial y}1[\,d(p,\partial\hat{y})\leq\delta\,],\\ \mathrm{B\textrm{-}P}&=\frac{1}{|\partial\hat{y}|}\sum_{p\in\partial\hat{y}}1[\,d(p,\partial y)\leq\delta\,],~\mathrm{B\textrm{-}F1}=\frac{2\,\mathrm{B\textrm{-}P}\,\mathrm{B\textrm{-}R}}{\mathrm{B\textrm{-}P}+\mathrm{B\textrm{-}R}}.\end{aligned}$
+
+0120 (10)
+
+0121 For BIoU, define the $r$ -neighborhood (boundary band) of a boundary as $\mathcal{B}_{y}^{(r)}=\{\,p\in\Omega:\,d(p,\partial y)\leq r\,\}$ and $\mathcal{B}_{\hat{y}}^{(r)}=\{\,p\in\Omega:\,d(p,\partial\hat{y})\leq r\,\}$ . The boundary IoU is
+
+0122 $\begin{aligned} \mathrm{BIoU}=\frac{\left|\mathcal{B}_{y}^{(r)}\cap\mathcal{B}_{\hat{y}}^{(r)}\right|}{\left|\mathcal{B}_{y}^{(r)}\cup\mathcal{B}_{\hat{y}}^{(r)}\right|}\in[0,1].\end{aligned}$
+
+0123 (11)
+
+0124 Our method is expected to lower $\text{HD}_{95}$ and ASSD while increasing B-F1 and $\mathrm{BIoU}$ ( $r=2$ px).
+
+0125 IV-D Comparison with SOTA
+
+0126 IV-D1 SOTA Methods
+
+0127 We compare our method with four families of mixing-based baselines: (i) global linear mixing (Mixup [6], SmoothMix [23]); (ii) copy-and-paste (CutMix [7], GridMix [24], PuzzleMix [8], HSMix [9]); (iii) multi-augmentation blending for robustness (AugMix [25], PixMix [26]); and (iv) real–synthetic composition with generative appearance perturbation (DiffuseMix [15]). These cover classical mixing methods, forming complementary and competitive baselines. For fairness, we adopt open source implementations when available and otherwise reimplement them under a unified recipe with search ranges following prior recommendations.
+
+0128 We also compare our method with diffusion driven data augmentation that synthesizes training samples (Sec. IV-D5). The suite includes mask conditioned editing on real images with ControlPolypNet [14], mask first synthesis with GenSRRFI [40], and joint image mask generation with SatSynth [16]. All methods are retrained under a unified setting with the same backbone and input resolution to ensure fair and reproducible comparison.
+
+0129 TABLE I: Comparison with mixing-based methods on Kvasir-SEG, PICCOLO, CVC ClinicDB and NPC-LES (Mean $\pm$ Standard deviation, n=4).
+
+0130 Dataset Methods mIoU $\left(\%\right)$ PA $\left(\%\right)$ Recall $\left(\%\right)$ Precision $\left(\%\right)$ DSC $\left(\%\right)$
+
+0131 Kvasir -SEG CutMix[7] 86.76 $\pm$ 0.95 96.02 $\pm$ 0.62 85.85 $\pm$ 1.14 91.13 $\pm$ 0.39 86.24 $\pm$ 0.91
+
+0132 Mixup[6] 85.16 $\pm$ 0.98 95.36 $\pm$ 0.93 83.78 $\pm$ 1.01 90.37 $\pm$ 0.73 84.59 $\pm$ 0.64
+
+0133 GridMix[24] 80.25 $\pm$ 1.09 93.90 $\pm$ 1.18 72.92 $\pm$ 1.56 92.63 $\pm$ 1.24 77.35 $\pm$ 0.91
+
+0134 SmoothMix[23] 86.82 $\pm$ 1.70 96.12 $\pm$ 0.72 86.30 $\pm$ 0.52 90.87 $\pm$ 0.83 85.97 $\pm$ 1.31
+
+0135 PuzzleMix[8] 86.80 $\pm$ 1.55 95.94 $\pm$ 1.18 86.39 $\pm$ 1.32 90.47 $\pm$ 0.48 86.61 $\pm$ 1.23
+
+0136 AugMix[25] 86.68 $\pm$ 0.81 95.88 $\pm$ 0.80 85.29 $\pm$ 0.53 91.01 $\pm$ 1.19 86.24 $\pm$ 0.33
+
+0137 PixMix[26] 86.72 $\pm$ 1.63 95.80 $\pm$ 0.81 84.49 $\pm$ 0.65 92.17 $\pm$ 0.85 86.78 $\pm$ 1.27
+
+0138 DiffuseMix[15] 87.60 $\pm$ 1.02 96.24 $\pm$ 0.71 86.55 $\pm$ 1.08 91.35 $\pm$ 0.75 87.43 $\pm$ 0.96
+
+0139 HSMix[9] 86.77 $\pm$ 1.54 96.00 $\pm$ 0.67 86.18 $\pm$ 1.45 90.50 $\pm$ 0.82 86.02 $\pm$ 1.05
+
+0140 Ours 88.72 $\pm$ 0.30 96.55 $\pm$ 0.75 87.18 $\pm$ 0.66 93.21 $\pm$ 0.77 88.13 $\pm$ 0.33
+
+0141 PICCOLO CutMix[7] 81.52 $\pm$ 1.03 95.61 $\pm$ 0.59 73.70 $\pm$ 1.02 90.48 $\pm$ 0.91 77.99 $\pm$ 1.38
+
+0142 Mixup[6] 80.19 $\pm$ 1.01 94.29 $\pm$ 0.70 71.82 $\pm$ 0.96 91.13 $\pm$ 0.64 76.46 $\pm$ 1.04
+
+0143 GridMix[24] 68.99 $\pm$ 0.75 90.66 $\pm$ 0.81 51.02 $\pm$ 0.53 87.57 $\pm$ 0.71 63.43 $\pm$ 0.62
+
+0144 SmoothMix[23] 82.03 $\pm$ 1.17 95.96 $\pm$ 0.66 73.01 $\pm$ 0.22 90.10 $\pm$ 1.12 79.16 $\pm$ 0.19
+
+0145 PuzzleMix[8] 79.08 $\pm$ 0.73 94.86 $\pm$ 0.73 67.84 $\pm$ 1.07 94.15 $\pm$ 0.51 72.30 $\pm$ 0.99
+
+0146 AugMix[25] 83.08 $\pm$ 0.44 95.31 $\pm$ 0.60 82.03 $\pm$ 1.49 84.87 $\pm$ 1.54 81.84 $\pm$ 0.95
+
+0147 PixMix[26] 81.53 $\pm$ 0.78 94.91 $\pm$ 0.73 76.58 $\pm$ 0.27 85.69 $\pm$ 0.74 79.18 $\pm$ 0.62
+
+0148 DiffuseMix[15] 78.67 $\pm$ 0.41 93.08 $\pm$ 0.67 70.09 $\pm$ 0.57 90.18 $\pm$ 0.32 75.10 $\pm$ 0.98
+
+0149 HSMix[9] 81.27 $\pm$ 0.70 95.74 $\pm$ 0.66 70.91 $\pm$ 0.24 91.75 $\pm$ 1.68 77.01 $\pm$ 0.94
+
+0150 Ours 87.11 $\pm$ 0.59 97.62 $\pm$ 0.34 81.27 $\pm$ 0.78 92.94 $\pm$ 0.42 84.24 $\pm$ 0.49
+
+0151 CVC ClinicDB CutMix[7] 90.87 $\pm$ 2.40 98.62 $\pm$ 0.25 87.32 $\pm$ 0.77 93.38 $\pm$ 0.91 91.15 $\pm$ 0.80
+
+0152 Mixup[6] 86.33 $\pm$ 1.00 98.09 $\pm$ 0.29 77.75 $\pm$ 0.90 95.55 $\pm$ 1.32 83.59 $\pm$ 0.56
+
+0153 GridMix[24] 79.30 $\pm$ 1.22 96.87 $\pm$ 0.45 66.95 $\pm$ 0.58 86.49 $\pm$ 1.33 75.92 $\pm$ 0.64
+
+0154 SmoothMix[23] 91.43 $\pm$ 1.16 98.69 $\pm$ 0.18 88.33 $\pm$ 1.23 94.37 $\pm$ 0.56 91.23 $\pm$ 1.12
+
+0155 PuzzleMix[8] 82.39 $\pm$ 1.12 97.04 $\pm$ 0.64 71.65 $\pm$ 0.55 93.74 $\pm$ 0.96 78.93 $\pm$ 0.12
+
+0156 AugMix[25] 90.88 $\pm$ 0.99 98.62 $\pm$ 0.24 87.10 $\pm$ 1.25 93.46 $\pm$ 1.22 91.51 $\pm$ 1.01
+
+0157 PixMix[26] 88.92 $\pm$ 0.48 98.38 $\pm$ 0.24 85.13 $\pm$ 0.94 91.28 $\pm$ 1.22 88.91 $\pm$ 0.51
+
+0158 DiffuseMix[15] 89.13 $\pm$ 0.55 98.25 $\pm$ 0.42 84.01 $\pm$ 1.16 93.54 $\pm$ 0.66 88.60 $\pm$ 0.60
+
+0159 HSMix[9] 88.20 $\pm$ 0.25 98.27 $\pm$ 0.28 83.17 $\pm$ 1.05 91.95 $\pm$ 0.80 88.12 $\pm$ 0.45
+
+0160 Ours 92.63 $\pm$ 0.36 98.95 $\pm$ 0.05 90.16 $\pm$ 0.92 95.32 $\pm$ 0.71 91.94 $\pm$ 0.60
+
+0161 NPC -LES CutMix[7] 86.47 $\pm$ 0.76 94.21 $\pm$ 0.25 88.94 $\pm$ 1.36 92.18 $\pm$ 1.93 88.33 $\pm$ 2.14
+
+0162 Mixup[6] 85.97 $\pm$ 1.20 94.05 $\pm$ 0.52 89.11 $\pm$ 1.58 91.52 $\pm$ 1.74 87.30 $\pm$ 1.80
+
+0163 GridMix[24] 84.97 $\pm$ 0.74 93.51 $\pm$ 0.41 87.29 $\pm$ 0.98 92.03 $\pm$ 0.74 86.90 $\pm$ 1.61
+
+0164 SmoothMix[23] 86.79 $\pm$ 0.15 94.44 $\pm$ 0.14 90.56 $\pm$ 0.38 90.86 $\pm$ 0.51 88.64 $\pm$ 0.23
+
+0165 PuzzleMix[8] 86.66 $\pm$ 1.17 94.08 $\pm$ 0.51 89.19 $\pm$ 1.25 92.81 $\pm$ 1.48 88.90 $\pm$ 1.64
+
+0166 AugMix[25] 88.47 $\pm$ 0.58 94.64 $\pm$ 0.34 90.06 $\pm$ 1.19 94.98 $\pm$ 0.85 91.29 $\pm$ 0.95
+
+0167 PixMix[26] 87.57 $\pm$ 1.00 94.40 $\pm$ 0.60 90.19 $\pm$ 1.81 93.35 $\pm$ 1.53 89.83 $\pm$ 1.21
+
+0168 DiffuseMix[15] 88.01 $\pm$ 0.79 94.52 $\pm$ 0.43 90.41 $\pm$ 1.28 93.92 $\pm$ 1.12 90.46 $\pm$ 0.96
+
+0169 HSMix[9] 87.40 $\pm$ 0.86 94.47 $\pm$ 0.47 89.64 $\pm$ 1.39 93.17 $\pm$ 1.37 89.52 $\pm$ 1.28
+
+0170 Ours 90.10 $\pm$ 0.66 95.49 $\pm$ 0.41 92.78 $\pm$ 1.20 94.49 $\pm$ 0.83 92.57 $\pm$ 0.37
+
+0171 Fig. 3: Visualization of different methods on Kvasir-SEG, CVC ClinicDB, PICCOLO and NPC-LES. (A:Image, B:Ground-Truth, C:Ours, D:CutMix, E:Mixup, F:GridMix, G:SmoothMix, H:PuzzleMix, I:Augmix, J:PixMix, K:DiffuseMix, L:HSMix)
+
+0172 IV-D2 Quantitative analysis
+
+0173 Table I summarizes all datasets in a single view. Across Kvasir-SEG, PICCOLO, CVC-ClinicDB, and NPC-LES, our method achieves the best overall segmentation quality with consistent gains in mIoU and DSC and competitive Precision–Recall balance. On Kvasir-SEG, our mIoU reaches 88.72% with DSC 88.13%, exceeding the strongest baseline by about one point while keeping low variance across runs. On PICCOLO, which is larger and more diverse, our gains are more pronounced, with mIoU 87.11% and DSC 84.24%, clearly ahead of mixing-based baselines. On CVC-ClinicDB we obtain the highest mIoU 92.63% and DSC 91.94%, with the best PA and the strongest Recall among competitors. On the private clinical cohort NPC-LES our method delivers mIoU 90.10% and DSC 92.57%, the highest among all methods, with the top Recall 92.78% and near-top Precision 94.49%. These trends match the design goal: mask-consistent appearance mixing preserves lesion geometry and boundary supervision while still widening appearance coverage. Global linear mixing often raises Recall at the cost of Precision, copy-and-paste methods may hurt Recall on large lesions, and photometric blending favors robustness but can underfit boundaries. Our approach reduces these trade-offs and remains stable, as reflected by smaller standard deviations (four runs).
+
+0174 TABLE II: Boundary sensitivity of mixing-based methods on Kvasir-SEG, PICCOLO, CVC ClinicDB and NPC-LES.
+
+0175 Dataset Methods $\text{HD}_{95}\downarrow$ $\text{ASSD}\downarrow$ $\delta=$ 2px $\delta=$ 5px $\delta=$ 10px $\text{BIoU}\uparrow$
+
+0176 $\text{B-P\%}\uparrow$ $\text{B-R\%}\uparrow$ $\text{B-F1\%}\uparrow$ $\text{B-P\%}\uparrow$ $\text{B-R\%}\uparrow$ $\text{B-F1\%}\uparrow$ $\text{B-P\%}\uparrow$ $\text{B-R\%}\uparrow$ $\text{B-F1\%}\uparrow$
+
+0177 Kvasir -SEG CutMix [7] (ICCV 2019) 48.32 11.72 44.21 45.08 44.18 68.28 70.16 68.48 79.11 81.78 79.56 27.54
+
+0178 Mixup [6] (ICLR 2018) 50.65 13.35 37.19 37.63 37.03 61.71 62.23 61.36 75.74 76.68 75.48 22.72
+
+0179 GridMix [24] (PR 2021) 65.27 17.47 23.83 32.70 26.97 42.10 57.53 47.48 55.06 73.89 61.60 16.16
+
+0180 SmoothMix [23] (CVPR 2020) 48.15 11.36 45.82 47.36 46.12 67.95 70.76 68.67 78.09 81.89 79.18 28.73
+
+0181 PuzzleMix [8] (ICML 2020) 44.73 11.18 40.14 40.33 39.88 66.39 67.10 66.16 79.44 80.75 79.38 24.76
+
+0182 AugMix [25] (ICLR 2020) 43.80 11.30 39.68 38.95 39.03 65.91 65.31 65.14 79.39 79.30 78.80 24.30
+
+0183 PixMix [26] (CVPR 2022) 44.69 11.59 42.77 41.62 41.83 67.73 66.48 66.55 79.92 79.24 78.92 26.07
+
+0184 DiffuseMix [15] (CVPR 2024) 45.93 11.03 43.20 42.24 42.39 68.89 67.90 67.86 81.41 81.04 80.58 26.36
+
+0185 HSMix [9] (InfFus 2025) 48.36 11.69 43.72 44.52 43.69 67.75 69.52 67.99 78.91 81.75 79.53 27.21
+
+0186 Ours 40.43 9.68 50.13 49.05 49.26 73.26 72.71 72.47 83.38 83.41 82.79 31.38
+
+0187 PICCOLO CutMix [7] (ICCV 2019) 52.07 12.96 48.33 49.65 48.65 65.19 67.30 65.76 74.68 76.92 75.16 30.24
+
+0188 Mixup [6] (ICLR 2018) 58.38 15.85 41.13 40.87 40.52 61.26 61.13 60.47 73.39 73.47 72.55 24.84
+
+0189 GridMix [24] (PR 2021) 83.36 22.83 18.83 31.75 22.60 31.98 52.03 37.98 43.51 67.17 50.69 12.69
+
+0190 SmoothMix [23] (CVPR 2020) 53.52 13.12 47.27 48.80 47.70 65.09 67.36 65.63 75.42 77.90 75.92 29.63
+
+0191 PuzzleMix [8] (ICML 2020) 54.01 14.57 44.23 44.91 44.21 62.75 63.71 62.71 73.55 74.28 73.29 27.33
+
+0192 AugMix [25] (ICLR 2020) 46.98 11.35 47.83 48.76 47.90 66.58 68.67 67.01 77.32 80.02 77.97 29.84
+
+0193 PixMix [26] (CVPR 2022) 50.23 13.15 47.13 47.59 46.95 66.20 67.51 66.25 76.48 78.11 76.51 29.61
+
+0194 DiffuseMix [15] (CVPR 2024) 70.60 17.78 44.99 45.26 44.50 62.50 63.33 61.96 72.48 73.21 71.57 27.75
+
+0195 HSMix [9] (InfFus 2025) 49.03 12.55 47.85 48.32 47.76 66.55 67.31 66.39 77.34 77.74 76.70 29.81
+
+0196 Ours 31.46 6.99 57.03 57.45 57.02 74.90 76.03 75.17 84.20 85.53 84.55 37.05
+
+0197 CVC ClinicDB CutMix [7] (ICCV 2019) 24.25 6.27 41.13 38.93 39.89 74.04 71.46 72.46 89.41 87.83 88.26 25.37
+
+0198 Mixup [6] (ICLR 2018) 34.41 9.22 26.03 23.84 24.78 55.22 51.33 52.95 79.09 75.04 76.64 15.64
+
+0199 GridMix [24] (PR 2021) 78.84 19.50 17.69 22.32 19.40 36.52 46.00 40.04 53.72 66.12 58.28 11.50
+
+0200 SmoothMix [23] (CVPR 2020) 23.48 5.89 46.15 44.21 45.05 77.13 75.19 75.94 90.09 89.17 89.39 28.93
+
+0201 PuzzleMix [8] (ICML 2020) 42.75 12.90 24.94 22.45 23.49 49.12 44.69 46.48 71.20 65.72 67.84 14.05
+
+0202 AugMix [25] (ICLR 2020) 23.34 6.13 38.47 35.58 36.89 71.42 67.09 69.01 89.94 86.33 87.86 23.24
+
+0203 PixMix [26] (CVPR 2022) 28.67 8.05 32.49 30.55 31.35 62.68 59.86 60.93 83.58 81.25 81.96 19.47
+
+0204 DiffuseMix [15] (CVPR 2024) 27.30 7.57 36.22 33.26 34.55 67.85 62.95 65.07 86.39 82.01 83.81 21.71
+
+0205 HSMix [9] (InfFus 2025) 33.17 8.75 30.69 29.14 29.74 61.11 58.58 59.52 82.22 80.17 80.77 18.67
+
+0206 Ours 20.46 5.11 50.57 47.98 49.12 81.93 79.25 80.35 92.69 90.69 91.42 31.56
+
+0207 NPC -LES CutMix [7] (ICCV 2019) 59.51 16.18 28.46 29.66 28.95 50.00 52.16 50.89 64.13 66.93 65.27 17.30
+
+0208 Mixup [6] (ICLR 2018) 56.61 14.95 29.01 29.78 29.30 51.05 52.48 51.60 66.34 68.29 67.08 17.51
+
+0209 GridMix [24] (PR 2021) 72.34 19.80 16.25 25.62 19.35 30.80 48.55 36.67 43.24 67.36 51.28 11.28
+
+0210 SmoothMix [23] (CVPR 2020) 56.55 15.48 28.84 30.55 29.56 50.51 53.50 51.76 64.33 67.94 65.83 17.71
+
+0211 PuzzleMix [8] (ICML 2020) 58.45 16.33 28.51 29.73 29.02 50.43 52.50 51.27 64.22 66.55 65.14 17.40
+
+0212 AugMix [25] (ICLR 2020) 53.49 14.55 29.42 29.88 29.57 51.61 52.57 51.92 66.61 67.93 67.06 17.68
+
+0213 PixMix [26] (CVPR 2022) 55.49 15.03 29.70 30.46 29.99 51.90 53.35 52.46 66.33 68.24 67.07 18.00
+
+0214 DiffuseMix [15] (CVPR 2024) 54.14 14.54 29.77 30.86 30.19 52.15 54.23 52.96 66.46 69.21 67.53 18.09
+
+0215 HSMix [9] (InfFus 2025) 58.15 15.43 28.99 29.99 29.37 50.68 52.58 51.42 65.31 67.69 66.21 17.53
+
+0216 Ours 45.68 12.23 34.23 34.50 34.28 58.34 59.07 58.55 72.52 73.57 72.84 20.76
+
+0217 IV-D3 Qualitative analysis
+
+0218 Visual comparisons on Kvasir-SEG, PICCOLO, CVC-ClinicDB, and NPC-LES (Figs. 3) show that our method finds the lesion location more accurately under difficult conditions, including gradual lesion-mucosa changes, specular highlights, mucus streaks, motion blur, and uneven colors. With better localization, the predicted masks also match the real boundaries more closely: small or thin lesions are kept, false holes are reduced, and over-segmented areas are fewer. On NPC-LES, which has many early lesions and site-specific backgrounds, our results stay consistent in ambiguous regions and keep the correct shape. Overall, same-mask appearance mixing improves lesion localization without label ambiguity, and, together with our training pipeline, keeps realistic textures while delivering precise boundaries.
+
+0219 TABLE III: Comparison with Generative dataset augmentation methods on NPC-LES (Mean $\pm$ Standard deviation, n=4).
+
+0220 Metric ControlPolypNet [14] GenSRRFI [40] SatSynth [16] Ours
+
+0221 mIoU 88.96 $\pm$ 0.28 89.21 $\pm$ 0.33 78.53 $\pm$ 1.29 90.10 $\pm$ 0.66
+
+0222 PA 95.07 $\pm$ 0.20 95.20 $\pm$ 0.54 82.46 $\pm$ 1.96 95.49 $\pm$ 0.41
+
+0223 Recall 91.94 $\pm$ 0.49 92.01 $\pm$ 0.39 83.94 $\pm$ 2.01 92.78 $\pm$ 1.20
+
+0224 Precision 93.56 $\pm$ 0.52 93.55 $\pm$ 0.45 83.92 $\pm$ 1.63 94.49 $\pm$ 0.83
+
+0225 DSC 91.44 $\pm$ 0.30 91.58 $\pm$ 0.40 78.21 $\pm$ 2.22 92.57 $\pm$ 0.37
+
+0226 IV-D4 Boundary prediction performance
+
+0227 Across all four datasets shown in Table II, our method consistently excels on boundary-sensitive metrics: lower $\text{HD}_{95}$ and ASSD, higher B-F1 at both strict and moderate tolerances, and the best BIoU. Notably, improvements in B-F1 persist even at small $\delta$ , indicating robustness on thin and tortuous contours, while at larger $\delta$ we observe concurrent gains in B-P and B-R, suggesting reduced over- and under-segmentation. The overall increase in BIoU over the strongest mixing baseline further evidences more accurate overlap along fine boundaries. These trends align tightly with our core design. Mask-Consistent Paired Mixing constrains appearance mixing within a shared semantic mask, explicitly avoiding cross-image misalignment and soft label blurring at lesion edges, which lowers boundary distances and boosts B-F1. Real-Anchored Learnable Annealing then learns to down-weight synthetic samples over time so that features re-anchor to the real domain, reinforcing the balance between B-P and B-R and stabilizing gains in BIoU. In combination, decreasing boundary distances and increasing boundary agreement occur jointly, reflecting the synergy between mask-consistent mixing and learnable re-anchoring for boundary quality.
+
+0228 IV-D5 Comparison with Generative dataset augmentation
+
+0229 As reported in Table III, under the same settings our method leads on all five core metrics. Relative to GenSRRFI, the improvements are 0.89% in mIoU, 0.29% in PA, 0.77% in Recall, 0.94% in Precision, and 0.99% in DSC. The limited overlap between the DSC mean–std ranges may relate to enhanced stability in boundary learning. Compared with ControlPolypNet and GenSRRFI, concurrent gains in Precision and Recall suggest better control of leakage and misses near complex borders. SatSynth attains lower scores with higher variance, possibly influenced by domain statistics. Qualitatively, we often observe more continuous contours and clearer confidence maps under blurred boundaries, reflective occlusions, and small lesions. Overall, geometry-consistent paired mixing and learnable annealing may jointly contribute to these trends.
+
+0230 TABLE IV: Ablation Experiment on Kvasir-SEG, PICCOLO, CVC ClinicDB and NPC-LES (Mean $\pm$ Standard deviation, n=4).
+
+0231 Dataset Ablation Settings mIoU $\left(\%\right)$ PA $\left(\%\right)$ Recall $\left(\%\right)$ Precision $\left(\%\right)$ DSC $\left(\%\right)$
+
+0232 Full-Supervised +MCPMix +RLA
+
+0233 Kvasir-SEG (Public Dataset) ✓ 84.25 $\pm$ 0.39 93.21 $\pm$ 0.51 84.44 $\pm$ 0.51 89.39 $\pm$ 0.52 85.55 $\pm$ 0.43
+
+0234 ✓ ✓ 88.21 $\pm$ 0.76 96.34 $\pm$ 0.51 87.15 $\pm$ 1.10 92.63 $\pm$ 0.93 87.73 $\pm$ 1.41
+
+0235 ✓ ✓ ✓ 88.72 $\pm$ 0.30 96.55 $\pm$ 0.75 87.18 $\pm$ 0.66 93.21 $\pm$ 0.77 88.13 $\pm$ 0.33
+
+0236 PICCOLO (Public Dataset) ✓ 76.53 $\pm$ 0.92 90.28 $\pm$ 0.68 70.22 $\pm$ 1.01 84.44 $\pm$ 1.25 72.00 $\pm$ 0.80
+
+0237 ✓ ✓ 86.63 $\pm$ 0.78 97.16 $\pm$ 0.68 82.78 $\pm$ 0.72 89.74 $\pm$ 0.39 85.30 $\pm$ 0.89
+
+0238 ✓ ✓ ✓ 87.11 $\pm$ 0.59 97.62 $\pm$ 0.34 81.27 $\pm$ 0.78 92.94 $\pm$ 0.42 84.24 $\pm$ 0.49
+
+0239 CVC ClinicDB (Public Dataset) ✓ 85.33 $\pm$ 0.95 95.01 $\pm$ 0.88 74.56 $\pm$ 1.10 89.98 $\pm$ 1.00 84.12 $\pm$ 0.75
+
+0240 ✓ ✓ 91.68 $\pm$ 1.23 98.73 $\pm$ 0.21 88.99 $\pm$ 1.69 94.71 $\pm$ 0.84 91.03 $\pm$ 0.44
+
+0241 ✓ ✓ ✓ 92.63 $\pm$ 0.36 98.95 $\pm$ 0.05 90.16 $\pm$ 0.92 95.32 $\pm$ 0.71 91.94 $\pm$ 0.60
+
+0242 NPC-LES (Private Dataset) ✓ 84.51 $\pm$ 0.24 91.82 $\pm$ 0.54 88.66 $\pm$ 1.02 89.26 $\pm$ 1.00 86.67 $\pm$ 0.87
+
+0243 ✓ ✓ 89.20 $\pm$ 0.79 95.00 $\pm$ 0.43 92.29 $\pm$ 0.77 93.97 $\pm$ 0.88 91.88 $\pm$ 0.86
+
+0244 ✓ ✓ ✓ 90.10 $\pm$ 0.66 95.49 $\pm$ 0.41 92.78 $\pm$ 1.20 94.49 $\pm$ 0.83 92.57 $\pm$ 0.37
+
+0245 IV-E Ablation analysis
+
+0246 We evaluate three configurations under identical training settings and hyperparameters on Kvasir-SEG, PICCOLO, CVC-ClinicDB, and NPC-LES: Full-Sup, +MCPMix, and +MCPMix+RLA. Metrics include mIoU, PA, Precision, Recall, and DSC. Results are reported in Table IV. Compared with Full-Sup, +MCPMix consistently improves mIoU, DSC, and Precision. Same-mask linear mixing enlarges the appearance neighborhood without semantic ambiguity and injects diversity. We observe gains of mIoU $+4.69\%$ , DSC $+5.21\%$ , and Precision $+4.71\%$ . Higher Precision indicates fewer false positives in complex backgrounds, and higher ${DSC}$ indicates sharper and more consistent boundaries. With RLA, Recall, Precision, and PA further increase, and mIoU and DSC reach the best performance. Learnable mixing and loss weighting guided by mild temporal priors and distribution signals shift training from early “appearance exploration” to late “real convergence”. Pixel accuracy and Precision rise, residual synthetic bias shrinks, and Recall improves slightly without harming Precision, which yields a better Recall–Precision balance. Additional gains in mIoU and DSC confirm the consolidation of regional consistency and boundary refinement. In summary, MCPMix introduces ambiguity-free appearance diversity that enhances invariance and robustness, while RLA mitigates synthetic-domain overfitting by re-anchoring to the real distribution. Together they form an expansion-then-alignment loop and yield a balanced performance across all metrics.
+
+0247 TABLE V: Comparison with mixing-based methods on ISIC 2017 dataset(Mean $\pm$ Standard deviation, n=4).
+
+0248 Method mIoU PA Recall Precision DSC
+
+0249 CutMix (ICCV 2019) 81.32 $\pm$ 1.26 92.46 $\pm$ 0.88 76.70 $\pm$ 1.69 95.13 $\pm$ 1.01 81.83 $\pm$ 1.54
+
+0250 Mixup (ICLR 2018) 80.48 $\pm$ 1.38 92.48 $\pm$ 0.86 74.74 $\pm$ 2.31 95.84 $\pm$ 0.90 80.66 $\pm$ 1.69
+
+0251 GridMix (PR 2021) 81.24 $\pm$ 1.33 92.59 $\pm$ 0.82 76.49 $\pm$ 1.79 94.84 $\pm$ 1.05 81.88 $\pm$ 1.60
+
+0252 SmoothMix (CVPR 2020) 81.20 $\pm$ 1.12 92.67 $\pm$ 0.85 78.04 $\pm$ 1.44 93.62 $\pm$ 1.06 81.39 $\pm$ 1.38
+
+0253 PuzzleMix (ICML 2020) 80.05 $\pm$ 1.54 91.77 $\pm$ 1.04 73.78 $\pm$ 2.28 95.98 $\pm$ 0.93 80.19 $\pm$ 1.84
+
+0254 AugMix (ICLR 2020) 82.16 $\pm$ 1.19 92.98 $\pm$ 0.80 77.79 $\pm$ 1.56 95.53 $\pm$ 1.03 83.13 $\pm$ 1.28
+
+0255 PixMix (CVPR 2022) 81.35 $\pm$ 1.19 92.64 $\pm$ 0.82 75.75 $\pm$ 1.66 96.33 $\pm$ 0.70 81.86 $\pm$ 1.41
+
+0256 DiffuseMix (CVPR 2024) 81.66 $\pm$ 0.85 92.65 $\pm$ 0.27 76.39 $\pm$ 1.58 96.19 $\pm$ 0.42 82.46 $\pm$ 1.12
+
+0257 HSMix (InfFus 2025) 80.85 $\pm$ 0.96 92.50 $\pm$ 0.96 75.44 $\pm$ 1.45 95.62 $\pm$ 0.54 80.94 $\pm$ 1.22
+
+0258 Ours 83.13 $\pm$ 0.84 93.55 $\pm$ 0.60 79.84 $\pm$ 0.82 94.91 $\pm$ 0.23 83.93 $\pm$ 0.86
+
+0259 IV-E1 Generative experiment out of distribution
+
+0260 We evaluate cross-domain generalization on the ISIC 2017 dermoscopic dataset, with results summarized in Table V. Our method achieves the best mIoU, DSC, Recall, and PA, indicating higher overall quality, better lesion coverage, and more consistent boundaries. Concurrent gains in mIoU and DSC reflect a balanced overlap between precision and recall, which is relevant for clinical use. Mask-consistent paired mixing with hard label supervision together with learnable annealing reduces synthetic-real shift and improves robustness under blurred edges and low contrast. As shown in Fig. 4, faint or partially occluded rims are delineated more reliably with less leakage into background.
+
+0261 Fig. 4: Visualization of different methods on ISIC 2017 dataset.
+
+0262 TABLE VI: Comparisons with different backbones on NPC-LES(Mean $\pm$ Standard deviation, n=4).
+
+0263 Method mIoU PA Recall Precision DSC
+
+0264 SegFormer 85.51 $\pm$ 0.87 93.82 $\pm$ 0.78 90.66 $\pm$ 0.65 89.26 $\pm$ 0.79 86.67 $\pm$ 0.38
+
+0265 SegFormer $\mathbf{+}$ Ours 90.10 $\pm$ 0.66 95.49 $\pm$ 0.41 92.78 $\pm$ 1.20 94.49 $\pm$ 0.83 92.57 $\pm$ 0.37
+
+0266 SegNet 81.64 $\pm$ 0.37 93.78 $\pm$ 0.40 90.87 $\pm$ 0.60 81.16 $\pm$ 0.47 79.53 $\pm$ 0.89
+
+0267 SegNet & Ours 84.60 $\pm$ 0.91 94.78 $\pm$ 0.18 91.94 $\pm$ 0.45 86.11 $\pm$ 0.72 84.57 $\pm$ 0.33
+
+0268 DeepLabV3+ 84.35 $\pm$ 0.40 93.38 $\pm$ 0.93 87.83 $\pm$ 0.78 90.91 $\pm$ 1.02 86.01 $\pm$ 0.84
+
+0269 DeepLabV3+ & Ours 87.48 $\pm$ 0.43 94.73 $\pm$ 0.28 93.12 $\pm$ 0.81 89.99 $\pm$ 0.83 88.75 $\pm$ 1.33
+
+0270 UNet 74.04 $\pm$ 1.01 91.52 $\pm$ 0.37 89.06 $\pm$ 1.06 69.72 $\pm$ 0.97 68.35 $\pm$ 1.25
+
+0271 UNet & Ours 77.72 $\pm$ 1.19 93.49 $\pm$ 0.41 91.70 $\pm$ 0.80 73.81 $\pm$ 1.20 72.95 $\pm$ 0.89
+
+0272 IV-F Comparisons with different backbones
+
+0273 Across various backbone networks, our method consistently enhances segmentation performance, demonstrating strong model-agnostic properties (Table VI). It effectively improves both CNN-based backbones (e.g., DeepLabV3+, UNet, SegNet) and Transformer-based backbones (e.g., SegFormer), indicating that its benefits are not tied to a specific model design. The improvements arise from data- and feature-level regularization rather than structural dependence, suggesting good transferability and generality. Overall, the method serves as a plug-and-play enhancement module that yields stable and consistent gains across diverse segmentation frameworks.
+
+0274 V Discussion
+
+0275 This section studies how MCPMix and RLA shape representations and optimization, evaluates learnable versus fixed mixing, and explains why classical inter sample mixing destabilizes boundary gradients through distribution dynamics, schedule comparisons, and a gradient level analysis.
+
+0276 V-A Distribution Analysis
+
+0277 We first quantify how the representation of $I_{\text{mix}}$ evolves during training. Specifically, we embed features of mixed and real samples with a fixed backbone (ResNet-50, IMAGENET1K_V2; 2048-d) and project them to two dimensions via UMAP at nine checkpoints over 400 epochs. We then measure cross-set separation as the Euclidean distance between the corresponding centroids. Empirically, the trajectories exhibit a larger early separation followed by a monotonic downward trend in centroid distance (Fig. 5). This pattern is consistent with RLA gradually re-anchoring mixed samples toward the real domain and, consequently, reducing learning deviation. However, we emphasize that this analysis queries a fixed ImageNet feature space. Therefore, it captures relative drift rather than full distributional discrepancies.
+
+0278 Fig. 5: Distribution changes during training process.
+
+0279 V-B Trainable RLA vs. handcrafted mixing schedules
+
+0280 RLA uses a cosine-annealed prior for $s_{t}$ that decays to near zero by epoch 400. The learned controller is data-driven, so $s_{t}$ is not forced to follow this prior exactly. It adaptively adjusts to the learning dynamics. In a representative run (Fig. 6), $s_{t}$ receives downward gradients earlier than the preset curve and ultimately converges around a more suitable in that experiment rather than the preset prior value 0. To further assess the benefit of RLA, we compare it with two fixed mixing schedules, summarized in Table VII. The first is a stepwise decay, where the weight of $I_{s}$ is initially sampled from $[0,1]$ , then reduced every 50 epochs after epoch 100, and clipped to 0 at epoch 400. The second is a cosine schedule, $\lambda_{cos}=r\cdot 0.25\bigl(1+\cos(\pi t/400)\bigr)$ with $r\in[0,1]$ and $t\in[0,400]$ . The comparisons indicate that RLA tends to converge to a more suitable, data-driven value than the fixed priors, thereby improving performance and reducing reliance on handcrafted schedules.
+
+0281 TABLE VII: Validation of different mixing weight strategies on NPC-LES.
+
+0282 Method mIoU PA Recall Precision DSC
+
+0283 Stepwise Decay 89.60 $\pm$ 0.72 95.34 $\pm$ 0.39 92.22 $\pm$ 0.94 94.27 $\pm$ 0.58 91.79 $\pm$ 0.44
+
+0284 Cosine Annealing 89.45 $\pm$ 0.34 94.09 $\pm$ 0.32 92.19 $\pm$ 0.62 93.88 $\pm$ 0.99 91.68 $\pm$ 0.25
+
+0285 Ours 90.10 $\pm$ 0.66 95.49 $\pm$ 0.41 92.78 $\pm$ 1.20 94.49 $\pm$ 0.83 92.57 $\pm$ 0.37
+
+0286 Fig. 6: Different mixing weight strategies.
+
+0287 V-C Why classical mixing causes unstable gradients
+
+0288 Classical inter sample mixing forms $I^{\prime}=\lambda I_{a}+(1-\lambda)I_{b}$ with a soft label $\tilde{M}=\lambda M_{a}+(1-\lambda)M_{b}$ . Since $M_{a}$ and $M_{b}$ are rarely pixel aligned, boundary pixels often satisfy $\tilde{M}\approx 0.5$ . Under cross entropy the per pixel update scales with $\hat{M}-\text{label}$ , and under soft DSC fractional labels reduce contributions, so the contour signal is weakened. Across mini batches different partners and $\lambda$ values make $\tilde{M}$ at the same coordinates drift within $(0,1)$ , which flips the update direction between foreground and background and yields high variance low mean gradients that favor a wide transition band instead of a sharp edge. In contrast, our same mask appearance mixing (Eq. (2)) builds $I_{\mathrm{mix}}=(1-s_{t})I_{r}+s_{t}I_{s}$ while keeping the hard label $Y_{\mathrm{mix}}\equiv M$ . Every pixel of $I_{\mathrm{mix}}$ is consistent with $M$ , preserving strong and stable contour gradients while appearance diversity is injected through $I_{s}$ .
+
+0289 VI Conclusion
+
+0290 We introduce a paired, diffusion-guided augmentation for endoscopic segmentation. MCPMix provides label-preserving diversity under fixed geometry, while an adaptive reanchoring scheme progressively restores real-domain dominance, giving a smooth path from synthetic to real. Departing from conventional mixing and generate-and-append usage, the framework mitigates domain drift and sharpens boundaries, showing consistent gains across experiments on multiple public and private clinical datasets.
+
+0291 References
+
+0292 [1] A. Tiwari, S. Mishra, and T. Kuo (2025) Current ai technologies in cancer diagnostics and treatment. Molecular Cancer 24 (1), pp. 159. External Links: ISSN 1476-4598 Cited by: §I.
+
+0293 [2] Y. Shi, H. Wang, H. Ji, H. Liu, Y. Li, N. He, D. Wei, Y. Huang, Q. Dai, J. Wu, X. Chen, Y. Zheng, and H. Yu (2023) A deep weakly semi-supervised framework for endoscopic lesion segmentation. Medical Image Analysis 90, pp. 102973. Cited by: §I.
+
+0294 [3] P. Jie, W. Liu, C. Gao, Y. Wen, R. He, W. Wen, P. Li, J. Zhang, and D. Meng (2025) A point-neighborhood learning framework for nasal endoscopic image segmentation. IEEE Transactions on Circuits and Systems for Video Technology (), pp. 1–1. Cited by: §I, §IV-A, §IV-C.
+
+0295 [4] R. He, P. Jie, W. Hou, Y. Long, G. Zhou, S. Wu, W. Liu, W. Lei, W. Wen, and Y. Wen (2025) Real-time artificial intelligence-assisted detection and segmentation of nasopharyngeal carcinoma using multimodal endoscopic data: a multi-center, prospective study. eClinicalMedicine 81. External Links: ISSN 2589-5370 Cited by: §I.
+
+0296 [5] L. Zhang, B. Jindal, A. Alaa, R. Weinreb, D. Wilson, E. Segal, J. Zou, and P. Xie (2025) Generative ai enables medical image segmentation in ultra low-data regimes. Nature Communications 16 (1), pp. 6486. External Links: ISSN 2041-1723 Cited by: §I.
+
+0297 [6] H. Zhang, M. Cissé, Y. N. Dauphin, and D. Lopez-Paz (2018) Mixup: beyond empirical risk minimization. In 6th International Conference on Learning Representations, ICLR 2018, Vancouver, BC, Canada, April 30 - May 3, 2018, Conference Track Proceedings, Cited by: §I, §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0298 [7] S. Yun, D. Han, S. J. Oh, S. Chun, J. Choe, and Y. Yoo (2019) CutMix: regularization strategy to train strong classifiers with localizable features. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV), Cited by: §I, §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0299 [8] J. Kim, W. Choo, and H. O. Song (2020) Puzzle mix: exploiting saliency and local statistics for optimal mixup. In Proceedings of the 37th International Conference on Machine Learning, Vol. 119, pp. 5275–5285. Cited by: §I, §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0300 [9] D. Sun, F. Dornaika, and N. Barrena (2025) HSMix: hard and soft mixing data augmentation for medical image segmentation. Information Fusion 115, pp. 102741. Cited by: §I, §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0301 [10] Y. Hou, S. Gould, and L. Zheng (2024) View-coherent correlation consistency for semi-supervised semantic segmentation. Pattern Recognition 147, pp. 110089. External Links: ISSN 0031-3203 Cited by: §I, §II-A.
+
+0302 [11] C. Park, S. Yun, and S. Chun (2022) A unified analysis of mixed sample data augmentation: a loss function perspective. In Advances in Neural Information Processing Systems, Vol. 35, pp. 35504–35518. Cited by: §I, §II-A.
+
+0303 [12] V. Olsson, W. Tranheden, J. Pinto, and L. Svensson (2021) ClassMix: segmentation-based data augmentation for semi-supervised learning. In Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision (WACV), pp. 1369–1378. Cited by: §I.
+
+0304 [13] N. Konz, Y. Chen, H. Dong, and M. A. Mazurowski (2024) Anatomically-controllable medical image generation with segmentation-guided diffusion models. In International Conference on Medical Image Computing and Computer-Assisted Intervention, pp. 88–98. Cited by: §I, §II-B.
+
+0305 [14] V. Sharma, A. Kumar, D. Jha, M.K. Bhuyan, P. K. Das, and U. Bagci (2024) ControlPolypNet: towards controlled colon polyp synthesis for improved polyp segmentation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) Workshops, pp. 2325–2334. Cited by: §I, §II-B, §IV-D1, TABLE III.
+
+0306 [15] K. Islam, M. Z. Zaheer, A. Mahmood, and K. Nandakumar (2024) DiffuseMix: label-preserving data augmentation with diffusion models. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 27621–27630. Cited by: §I, §II-B, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0307 [16] A. Toker, M. Eisenberger, D. Cremers, and L. Leal-Taixé (2024) SatSynth: augmenting image-mask pairs through diffusion models for aerial semantic segmentation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 27695–27705. Cited by: §I, §II-B, §IV-D1, TABLE III.
+
+0308 [17] I. Ktena, O. Wiles, I. Albuquerque, S. Rebuffi, R. Tanno, A. G. Roy, S. Azizi, D. Belgrave, P. Kohli, T. Cemgil, A. Karthikesalingam, and S. Gowal (2024) Generative models improve fairness of medical classifiers under distribution shifts. Nature Medicine 30 (4), pp. 1166–1173. External Links: ISSN 1546-170X Cited by: §I, §II-B.
+
+0309 [18] Y. O. Wang, Y. Chung, C. H. Wu, and F. De la Torre (2024) Domain gap embeddings for generative dataset augmentation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 28684–28694. Cited by: §I, §II-B.
+
+0310 [19] R. Barbano, A. Denker, H. Chung, T. H. Roh, S. Arridge, P. Maass, B. Jin, and J. C. Ye (2025) Steerable conditional diffusion for out-of-distribution adaptation in medical image reconstruction. IEEE Transactions on Medical Imaging. Cited by: §I, §II-B.
+
+0311 [20] J. Guo, J. Zhao, C. Du, Y. Wang, C. Ge, Z. Ni, S. Song, H. Shi, and G. Huang (2025) Everything to the synthetic: diffusion-driven test-time adaptation via synthetic-domain alignment. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 30503–30513. Cited by: §I, §II-B.
+
+0312 [21] E. D. Cubuk, B. Zoph, D. Mane, V. Vasudevan, and Q. V. Le (2019) AutoAugment: learning augmentation strategies from data. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), Cited by: §II-A.
+
+0313 [22] C. Shorten and T. M. Khoshgoftaar (2019) A survey on image data augmentation for deep learning. Journal of Big Data 6 (1), pp. 60. External Links: ISSN 2196-1115 Cited by: §II-A.
+
+0314 [23] J. Lee, M. Z. Zaheer, M. Astrid, and S. Lee (2020) SmoothMix: a simple yet effective data augmentation to train robust classifiers. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) Workshops, Cited by: §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0315 [24] K. Baek, D. Bang, and H. Shim (2021) GridMix: strong regularization through local context mapping. Pattern Recognition 109, pp. 107594. External Links: ISSN 0031-3203 Cited by: §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0316 [25] D. Hendrycks, N. Mu, E. D. Cubuk, B. Zoph, J. Gilmer, and B. Lakshminarayanan (2020) AugMix: a simple data processing method to improve robustness and uncertainty. Proceedings of the International Conference on Learning Representations (ICLR). Cited by: §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0317 [26] D. Hendrycks, A. Zou, M. Mazeika, L. Tang, B. Li, D. Song, and J. Steinhardt (2022) PixMix: dreamlike pictures comprehensively improve safety measures. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 16783–16792. Cited by: §II-A, §IV-D1, TABLE I, TABLE I, TABLE I, TABLE I, TABLE II, TABLE II, TABLE II, TABLE II.
+
+0318 [27] L. Zhang, A. Rao, and M. Agrawala (2023) Adding conditional control to text-to-image diffusion models. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV), pp. 3836–3847. Cited by: §II-B, §III-B.
+
+0319 [28] R. Ranftl, A. Bochkovskiy, and V. Koltun (2021) Vision transformers for dense prediction. In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV), pp. 12179–12188. Cited by: §III-B.
+
+0320 [29] R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022) High-resolution image synthesis with latent diffusion models. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 10684–10695. Cited by: §III-B.
+
+0321 [30] A. Gretton, K. M. Borgwardt, M. J. Rasch, B. Schölkopf, and A. Smola (2012) A kernel two-sample test. The journal of machine learning research 13 (1), pp. 723–773. Cited by: §III-D.
+
+0322 [31] D. Jha, P. H. Smedsrud, M. A. Riegler, P. Halvorsen, T. De Lange, D. Johansen, and H. D. Johansen (2020) Kvasir-seg: a segmented polyp dataset. In MultiMedia modeling: 26th international conference, MMM 2020, Daejeon, South Korea, January 5–8, 2020, proceedings, part II 26, pp. 451–462. Cited by: §IV-A.
+
+0323 [32] L. F. Sánchez-Peralta, J. B. Pagador, A. Picón, Á. J. Calderón, F. Polo, N. Andraka, R. Bilbao, B. Glover, C. L. Saratxaga, and F. M. Sánchez-Margallo (2020) Piccolo white-light and narrow-band imaging colonoscopic dataset: a performance comparative of models and datasets. Applied Sciences 10 (23), pp. 8501. Cited by: §IV-A.
+
+0324 [33] D. Vázquez, J. Bernal, F. J. Sánchez, G. Fernández-Esparrach, A. M. López, A. Romero, M. Drozdzal, and A. Courville (2017) A benchmark for endoluminal scene segmentation of colonoscopy images. Journal of Healthcare Engineering 2017 (1), pp. 4037190. Cited by: §IV-A.
+
+0325 [34] N. C. F. Codella, D. Gutman, M. E. Celebi, B. Helba, M. A. Marchetti, S. W. Dusza, A. Kalloo, K. Liopyris, N. Mishra, H. Kittler, and A. Halpern (2018) Skin lesion analysis toward melanoma detection: a challenge at the 2017 international symposium on biomedical imaging (isbi), hosted by the international skin imaging collaboration (isic). In 2018 IEEE 15th International Symposium on Biomedical Imaging (ISBI 2018), Vol. , pp. 168–172. Cited by: §IV-A.
+
+0326 [35] E. Xie, W. Wang, Z. Yu, A. Anandkumar, J. M. Alvarez, and P. Luo (2021) SegFormer: simple and efficient design for semantic segmentation with transformers. In Advances in Neural Information Processing Systems, Vol. 34, pp. 12077–12090. Cited by: §IV-B.
+
+0327 [36] S. Xiang, L. Wei, and K. Hu (2024) Lightweight colon polyp segmentation algorithm based on improved deeplabv3+. Journal of Cancer 15 (1), pp. 41. Cited by: §IV-C.
+
+0328 [37] T. Fick, J. A. M. van Doormaal, L. Tosic, R. J. van Zoest, J. W. Meulstee, E. W. Hoving, and T. P. C. van Doormaal (2021) Fully automatic brain tumor segmentation for 3d evaluation in augmented reality. Neurosurgical Focus 51 (2), pp. E14. Cited by: §IV-C.
+
+0329 [38] M. Zhou, H. Sui, S. Chen, J. Liu, W. Shi, and X. Chen (2022) Large-scale road extraction from high-resolution remote sensing images based on a weakly-supervised structural and orientational consistency constraint network. ISPRS Journal of Photogrammetry and Remote Sensing 193, pp. 234–251. External Links: ISSN 0924-2716 Cited by: §IV-C.
+
+0330 [39] Y. Meng, H. Zhang, Y. Zhao, X. Yang, Y. Qiao, I. J. C. MacCormick, X. Huang, and Y. Zheng (2022) Graph-based region and boundary aggregation for biomedical image segmentation. IEEE Transactions on Medical Imaging 41 (3), pp. 690–701. Cited by: §IV-C.
+
+0331 [40] S. Go, Y. Ji, S. J. Park, and S. Lee (2024) Generation of structurally realistic retinal fundus images with diffusion models. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) Workshops, pp. 2335–2344. Cited by: §IV-D1, TABLE III.
+
+0332 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0333 Instructions for reporting errors
+
+0334 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0335 Click the "Report Issue" ( ) button, located in the page header.
+
+0336 Tip: You can select the relevant text first, to include it in your report.
+
+0337 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0338 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0339 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

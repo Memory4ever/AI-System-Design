@@ -1,0 +1,800 @@
+Parametric Retrieval-Augmented Generation using Latent Routing of LoRA Adapters
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Related Works
+3 Preliminaries
+4 Methodology
+4.1 Document Eocoding: From one-to-one to Many-to-few Latent Experts
+4.2 Poly-PRAG: Latent Routing for Document Parametrization
+4.3 Poly-PRAG Inference
+4.4 Computation and Storage Cost Analysis
+Offline Storage Cost
+Online Computation
+5 Experiments
+5.1 Datasets
+5.2 Evaluation Metrices
+5.3 Baselines
+5.4 Results
+6 Ablation Study
+6.1 LoRA rank analysis for PRAG and Poly-PRAG
+6.2 The number of latent LoRA for Poly-PRAG
+6.3 Offline Storage Comparison
+6.4 Offline Encoding Time Comparison
+6.5 Online Inference Time
+6.6 Which parts in the transformer to inject the LoRAs?
+7 Discussion
+8 Conclusion
+References
+A Appendix
+A.1 training loss analysis
+A.2 LoRA rank analysis
+A.3 Implementation Details
+License: arXiv.org perpetual non-exclusive license
+arXiv:2511.17044v1 [cs.IR] 21 Nov 2025
+Parametric Retrieval-Augmented Generation using Latent Routing of LoRA Adapters
+DOI: XXXXXXX.XXXXXXXConference: Make sure to enter the correct
+conference title from your rights confirmation email; June 03–05,
+2018; Woodstock, NYISBN: 978-1-4503-XXXX-X/2018/06CCS: Information systems Information retrievalCCS: Computing methodologies Artificial intelligence
+Zhan Su
+Affiliation: Université de Montréal, Montréal, Québec, Canada
+email: zhan.su@umontreal.ca
+,
+Fengran Mo
+Affiliation: Université de Montréal, Montréal, Québec, Canada
+email: fengran.mo@umontreal.ca
+and
+Jian-Yun Nie
+Affiliation: Université de Montréal, Montréal, Québec, Canada
+email: nie@iro.umontreal.ca
+2018
+Abstract.
+Parametric Retrieval-Augmented Generation (PRAG) is a novel RAG paradigm that integrates external knowledge directly into a Large Language Model (LLM) by parameterizing documents using LoRA adapters, demonstrating reduced inference costs compared to traditional RAG approaches. However, current PRAG approaches adopt a one-to-one document encoding scheme, using a dedicated LoRA adapter for each individual document. This scheme introduces two major limitations: First, it leads to data scarcity, as the training datasets for individual LoRA adapters are limited. Second, it incurs high overhead during inference, requiring the merging of LLM weights with a new LoRA adapter for every candidate passage, which is computationally inefficient. To overcome these challenges, we propose a novel paradigm for encoding passages in PRAG that utilizes a latent routing encoding process (Poly-PRAG). During offline encoding, we treat the encoding of a set of documents as a multi-task learning process, where each passage is assigned a unique task identifier. By employing a routing function, we use a small set of latent LoRA adapters to encode the entire passage space. During online inference, this routing function selectively activates a subset of latent experts based on the input query. We conduct comprehensive evaluations of Poly-PRAG across multiple knowledge-intensive NLP tasks. Our extensive experiments demonstrate the effectiveness of the proposed method, achieving state-of-the-art results on four distinct datasets.
+Keywords: Retrieval-Augmented Generation, Latent Routing, Parametric Knowledge, Large Language Model
+1. Introduction
+Figure 1. Inference Comparison among different methods. (1) Standard RAG inputs the plaintext documents and
+questions. (2) PRAG generates QA pairs per document to fine-tune LoRA adapters, and sums them
+to obtain document-aggregated representations for
+LLM injection. (3) DyPRAG trains a hypternetwork to translate individual documents to its LoRA and averages them to achieve document aggregation for LLM injection. (4) For Poly-PRAG, a set of LoRA adapters are created for a document collection
+before the inference time, then selected through a routing function.
+Large Language Models (LLMs) have demonstrated impressive capabilities in various
+natural language processing tasks (Achiam et al., 2023; Liu et al., 2024). However, once the pre-training process has finished, it is difficult to integrate new knowledge not covered by the pre-training dataset. This causes degradation in performance on knowledge-intensive
+tasks (Kandpal et al., 2023; Kaplan et al., 2020). To address this issue, retrieval augment generation (RAG) has emerged as a
+popular approach to enhance the performance of LLMs by incorporating external
+knowledge (Guu et al., 2020; Kandpal et al., 2023; Asai et al., 2024; Li et al., 2025), which enables LLMs to access and utilize relevant information
+from a large corpus of documents during the generation process. Existing RAG methods inject the external knowledge through input prompts, which firstly conduct retrieval to obtain some candidate documents and then concatenate the document with the original input before the generation (Shi et al., 2024; Borgeaud et al., 2022; Robertson et al., 2009; Ma et al., 2023; Izacard and Grave, 2020; Lewis et al., 2020; Su et al., 2024).
+To enhance the effectiveness of RAG approaches, existing studies generally focus on two primary areas. First, a line of research aims to improve the underlying retrieval systems (Shi et al., 2024; Robertson et al., 2009; Ma et al., 2023). Second, other works focus on optimizing the utilization of the retrieved documents during the generation phase
+(Shi et al., 2024; Jin et al., 2024; Wang et al., 2024b; Weller et al., 2022; Cho et al., 2024; Yoran et al., 2023). These generation-focused approaches primarily work by selecting the most relevant documents and incorporating them into the input prompt. The aforementioned approaches directly augment the LLM’s context by injecting the retrieved passages or documents, a strategy proven effective for grounding LLMs with external knowledge (Borgeaud et al., 2022; Guu et al., 2020). Despite the effectiveness of this method, injecting
+knowledge via input prompts inevitably increases the context length. Long contexts
+not only introduce significant computational overhead but also hinder the performance
+of LLMs in understanding and utilizing the external knowledge. The performance degradation is often attributed to the difficulty LLMs have in discerning useful information within the increasingly noisy passages of the retrieved documents (Shi et al., 2023; Yoran et al., 2023; Yu et al., [n. d.]; Tu et al., 2025).
+Recently, a novel approach called Parametric Retrieval Augment Generation (PRAG)
+has been proposed to address the aforementioned issue (Su et al., 2025; Tan et al., 2025). They observed that once the pre-training has finished, it is difficult to inject external knowledge into the LLM if these datasets were never trained by the LLM. Therefore, PRAG is proposed to integrate external
+knowledge through "parameters" instead of "input prompts" (Su et al., 2025; Tan et al., 2025). Specifically, PRAG leverages Low-Rank Adaptation (LoRA) (Hu et al., 2022)
+adapters to parameterize each document, which is then directly injected into the feed-forward layers of the LLM for generation. As shown in the Fig. 1, there are two stages for PRAG methods: offline encoding and online inference. In the offline stage, PRAG trains the corresponding LoRA
+adapter for each retrieved document separately. In this way, one LoRA adapter will be specialized to this specific passage. Given |𝒯||\mathcal{T}| passages, PRAG will obtain |𝒯||\mathcal{T}| corresponding LoRA adapters. We term this one-to-one encoding paradigm.
+In the online stage,
+the LLM is updated with
+the parametric representations of the retrieved documents before being used for generation.
+To reduce latency, an improved model DyPRAG (Tan et al., 2025) finetunes LLM for each passage to obtain the corresponding LoRA-like PRAG and trains a hypernetwork to translate the document to LoRA adapters. As shown in the Fig. 1, DyPRAG does not need to store all the LoRA adapters offline and it generates the LoRA for each passage using the translator. Although PRAG has shown
+the advantage of reducing the inference cost, there are still some challenges.
+First, as the existing PRAG approaches train a LoRA adapter to encode each document, the training data for training the LoRA adapters is limited, which suffers from the perplexing curse (Jiang et al., 2024b). In this case, the LLM quickly overfits but fails to correctly extract all the relevant knowledge (Berglund et al., 2023).
+Second, in the inference time for a new query,
+the LLM has to unload the previous LoRAs and then inject the new one. This approach is prohibitive expensive when the number of documents increases. This raises a challenge: Can we create document-agnostic LoRA adapters for the document collection and efficiently use them to deal with a new query?
+To answer this question, we propose a novel LoRA encoding method based on latent
+routing. Instead of encoding each passage for each LoRA adapter in a one-to-one paradigm, we encode the whole set of
+documents to a small set of LoRA adapters and use a latent routing to select them for a given input (Ponti et al., 2023; Page-Caccia et al., 2023). In the offline stage, for each document, we select a set of LoRA adapters to
+encode the document based on the routing function. Then we select
+the LoRA adapters based on the routing function Z∈ℝ|𝒯|×mZ\in\mathbb{R}^{|\mathcal{T}|\times m}, where |𝒯||\mathcal{T}| is the number of documents and mm is the number of latent LoRA adapters and m≪|𝒯|m\ll|\mathcal{T}|. We named this small set of LoRA adapters as “latent LoRA" and the routing function here is a "latent routing" function (Page-Caccia et al., 2023). In this way, a small set
+of LoRA adapters can encode a large set of documents for PRAG. In the online
+Inference process, instead of loading and unloading LoRA adapters for different queries, the latent routing function selects the LoRA adapters to activate based on the input query, as shown in Fig.1. The approach is expected to be more efficient than the current PRAG approaches.
+We conduct extensive experiments to evaluate the effectiveness of our proposed
+method. Specifically, we evaluate our method on QA tasks, including 2wikimultihopQA (2WQA) (Ho et al., 2020), HotpotQA (Yang et al., 2018), PopQA (Mallen et al., 2022), and ComplexWebQuestions(Talmor and Berant, 2018). The experimental
+results demonstrate that our proposed method outperforms existing strong PRAG baselines,
+achieving state-of-the-art results on several benchmarks.
+The main contributions of this paper are as follows:
+•
+We propose a novel PRAG framework (Poly-PRAG) that encodes entire documents into a compact set of LoRA adapters through latent routing.
+•
+Experimental results on four benchmark datasets demonstrate that our method achieves state-of-the-art (SOTA) performance compared with strong PRAG baselines.
+•
+Further analysis shows that Poly-PRAG substantially reduces offline encoding time, storage requirements, and online inference cost.
+2. Related Works
+Retrieval-Augmented Generations (RAG) enhances the performance
+of LLMs by incorporating external knowledge (Borgeaud et al., 2022; Wang et al., 2024a; Guu et al., 2020; Chen et al., 2024), which has demonstrated impressive capabilities in knowledge-intensive tasks. To improve the effectiveness of RAG, a rich body of research has been proposed (Shi et al., 2024; Jin et al., 2024; Wang et al., 2024b; Weller et al., 2022; Cho et al., 2024; Yoran et al., 2023; Dong et al., 2024; Jiang et al., 2024a). One line a research is to improve the quality of retrieval systems (Shi et al., 2024; Robertson et al., 2009; Ma et al., 2023; Setty et al., 2024; Cuconasu et al., 2024; Sawarkar et al., 2024). For example, in the paper (Setty et al., 2024), they explore strategies such as sophisticated chunking techniques, query expansion to improve the RAG in financial documents. In paper (Cuconasu et al., 2024), the authors argue that the retrieval component of RAG systems, be it dense or sparse, deserves increased attention from the research community, and they conduct a comprehensive examination of the retrieval strategy of RAG systems.
+Another line is to improve the ability of LLM to use the candidate documents after the retrieval parts to improve the (Zhou et al., 2024; Jin et al., 2024; Wang et al., 2024b; Weller et al., 2022; Cho et al., 2024; Yoran et al., 2023). In paper (Asai et al., 2024), they introduce a new framework called Self-RAG that enhances an LM’s quality and factuality through retrieval and self-reflection. Followed by this, in the paper (Yan et al., 2024), the author proposes the Corrective Retrieval Augmented Generation (CRAG) to improve the robustness of generation. However, all these approaches improve the RAG systems at the text level. We call this family of approaches
+in-context RAG retrieval-augmented
+generation (RAG) methods, where the external knowledge is typically incorporated into the model through input
+prompts.
+Recently, parameteric retrieval-augmented generation (PRAG) has been proposed (Su et al., 2025; Tan et al., 2025) to facilitate the integration of external knowledge in LLMs. Instead of injecting knowledge through input prompts, the PRAG approach leverages Low-Rank Adaptation (LoRA) adapters to parameterize each document. The corresponding document representation is injected into the feed-forward layers of the LLM, allowing to update LLM’s parameters. Dynamic PRAG (DPRAG) (Tan et al., 2025) introduces a parametric translator that maps documents to parameters at test-time,
+enabling document-specific parameterization without additional fine-tuning or storage overhead. Our approach is an extension of the PRAG approach. Instead of using one LoRA adapter to encode each passage, we use a small set of LoRA adapters to encode the whole set of documents. This new paradigm can significantly reduce the storage of the parametric representation of the documents and improve the effectiveness of the PRAG.
+3. Preliminaries
+Parametric Retrieval-Augmented Generation
+Parametric RAG (PRAG) represents an alternative approach to traditional RAG by integrating external knowledge directly into the parameters of the language model (MM) (Su et al., 2025; Tan et al., 2025), aiming to circumvent the computational and memory overhead associated with managing long input contexts.
+In this paradigm, each external document 𝒅i∈K\boldsymbol{d}_{i}\in K (where KK is the external knowledge corpus) is transformed into a parametric embedding πi=𝒢⁡(𝒅i)\pi_{i}=\mathcal{G}(\boldsymbol{d}_{i}), where 𝒢\mathcal{G} is a dedicated mapping function. To ensure an effective transformation that captures the document’s content, PRAG employs a technique inspired by Document Augmentation to generate diverse linguistic variations and knowledge-rich pairs. Specifically, the original document 𝒅i\boldsymbol{d}_{i} is first rewritten into multiple variations {𝒅i1,𝒅i2,…,𝒅in}\{\boldsymbol{d}_{i}^{1},\boldsymbol{d}_{i}^{2},\ldots,\boldsymbol{d}_{i}^{n}\}, and the model MM is prompted to generate a set of question-answer (QA) pairs, resulting in the augmented dataset 𝐀i\mathbf{A}_{i}:
+(1)
+𝐀i={(𝒅ik,q^ij,a^ij)∣k∈[1,n],j∈[1,m]}\mathbf{A}_{i}=\left\{\left(\boldsymbol{d}_{i}^{k},\hat{q}_{i}^{j},\hat{a}_{i}^{j}\right)\mid k\in[1,n],j\in[1,m]\right\}
+where 𝐀i\mathbf{A}_{i} is the augmented dataset for document 𝒅i\boldsymbol{d}_{i}, nn is the number of document variations, and mm is the number of QA pairs per variation. Each generated triple (𝒅ik,q^ij,a^ij)(\boldsymbol{d}_{i}^{k},\hat{q}_{i}^{j},\hat{a}_{i}^{j}) is concatenated to form a training sample 𝑰=[𝒅ik;q^ij;a^ij]\boldsymbol{I}=[\boldsymbol{d}_{i}^{k};\hat{q}_{i}^{j};\hat{a}_{i}^{j}].
+The process of embedding this knowledge into the model is referred to as Document Parameterizing.
+PRAG using LoRA adapters
+LoRA is a parameter-efficient adapter architecture that achieves a competitive balance between performance and parameter efficiency (Hu et al., 2022). For each linear transformation corresponding to the query (qq), key (kk), value (vv), and output (oo) of the self-attention layers, LoRA modifies the base model parameters as follows:
+(2)
+h=W0​x+s⋅A​(B)⊤​xh=W_{0}x+s\cdot A(B)^{\top}x
+where W0W_{0} are the (frozen) weights of the pre-trained model. A,B∈ℝd×rA,B\in\mathbb{R}^{d\times r} are low-rank learnable parameters and s≥1s\geq 1 is a tunable scalar hyperparameter.
+PRAG utilizes LoRA to encode the parametric knowledge for each document 𝐀i\mathbf{A}_{i}. The overall objective is to optimize the following loss function:
+(3)
+minΔ​Φ∑(𝒅ik,q^ij,a^ij)∈𝐀i∑t=1T−logPΘ+Δ​Φ(𝑰t∣𝑰<t)\min_{\Delta\Phi}\sum_{(\boldsymbol{d}_{i}^{k},\hat{q}_{i}^{j},\hat{a}_{i}^{j})\in\mathbf{A}_{i}}\sum_{t=1}^{T}-\log P_{\Theta+\Delta\Phi}(\boldsymbol{I}_{t}\mid\boldsymbol{I}_{<t})
+where Δ​Φ\Delta\Phi is the trainable, low-rank parameter matrix.
+4. Methodology
+Figure 2. Poly-PRAG: For the offline encoding process, instead of encoding the document using a one-to-one paradigm. Poly-PRAG encodes the whole set of documents with a latent LoRA adapter. During inference time, give a query, once the document is retrieved, the routing function will select which latent LoRA adapters can be active in the generation.
+4.1. Document Eocoding: From one-to-one to Many-to-few Latent Experts
+Traditional Parametric RAG employs a direct, one-to-one encoding process to represent document knowledge and integrate it into the language model (MM) (Su et al., 2025; Tan et al., 2025). These approach treat each document as a dedicated "task" and formalizes the parameter injection as follows:
+𝒅i⟶PRAGLoRA𝐢\boldsymbol{d}_{i}\stackrel{{\scriptstyle\text{PRAG}}}{{\longrightarrow}}\text{LoRA}_{\mathbf{i}}
+where an external document 𝒅i\boldsymbol{d}_{i} is mapped directly to individual LoRA adapter, LoRA𝐢\text{LoRA}_{\mathbf{i}}, which has its own unique set of low-rank parameters (Δ​ΦP​R​A​G)i(\Delta\Phi_{PRAG})_{i}. This leads to a substantial scalability issues: the total storage and overhead for inference-time adapter merging scales linearly with the size of the document corpus (|𝒯||\mathcal{T}|).
+We propose a many-to-few latent experts encoding paradigm to address this scalability bottleneck. Instead of using one adapter to encode one document, each document 𝒅i\boldsymbol{d}_{i} is encoded as a sparse, weighted combination of a shared, fixed inventory of latent experts ℳ={ϕ1,…,ϕm}\mathcal{M}=\{\phi_{1},...,\phi_{m}\}. This approach enables knowledge compression and sharing, as the number of experts (m) is much smaller than the number of documents (|𝒯||\mathcal{T}|). The encoding is formalized as:
+{𝒅1,𝒅2,…,𝒅|𝒯|}⟶Poly-PRAG{LoRA𝟏,LoRA𝟐,LoRA𝐦}\{\boldsymbol{d}_{1},\boldsymbol{d}_{2},...,\boldsymbol{d}_{|\mathcal{T}|}\}\stackrel{{\scriptstyle\text{Poly-PRAG}}}{{\longrightarrow}}\{\text{LoRA}_{\mathbf{1}},\text{LoRA}_{\mathbf{2}},\text{LoRA}_{\mathbf{m}}\}
+Compared to the one-to-one encoding, there are several advantages for the many-to-few encoding: 1) By encoding the whole documents into a small set of LoRA adapters, this paradigm can alleviate the dataset sparsity issue for the current PRAG approaches.
+2) This method effectively compresses the knowledge of |𝒯||\mathcal{T}| documents into mm shared experts, drastically reducing storage and improving efficiency at inference time. 3): In Poly-PRAG, LoRA adapters can encode the most meaningful content of the whole document collection. Some common and recurrent contents can be encoded by a shared loRA adapter. Each LoRA adapter can capture distinct characteristics of the document collection.
+4.2. Poly-PRAG: Latent Routing for Document Parametrization
+Our proposed Poly-PRAG method utilizes the latent expert framework, adapting the latent routing architecture for the purpose of dynamic knowledge injection (Page-Caccia et al., 2023). In this framework, the parameters for any document-specific LoRA adapters A𝒯A^{\mathcal{T}} and B𝒯B^{\mathcal{T}} are generated as a dynamic combination of the shared latent experts parameters, A(i)A^{(i)} and B(i)B^{(i)}.
+We maintain a fixed inventory of latent experts ℳ\mathcal{M}, where each expert ϕi\phi_{i} is a LoRA adapter defined by parameters A(i),B(i)∈ℝd×rA^{(i)},B^{(i)}\in\mathbb{R}^{d\times r}. The key component is the routing matrix Z∈ℝ|𝒯|×|ℳ|Z\in\mathbb{R}^{|\mathcal{T}|\times|\mathcal{M}|} to select the adapters for documents. For a specific document 𝒯τ\mathcal{T}_{\tau}, the routing vector zτ=Zτ,:∈ℝ|ℳ|z_{\tau}=Z_{\tau,:}\in\mathbb{R}^{|\mathcal{M}|} contains the logits that dictate the usage probability of each expert.
+The routing function r⁡(⋅)r(\cdot) is designed to enforce a soft, sparse partition across the documents. During training, the mixing coefficients Z^τ,j\hat{Z}_{\tau,j} are drawn from a Gumbel-sigmoid distribution, Z^τ,j∼Gumbel​(Zτ,j)\hat{Z}_{\tau,j}\sim\texttt{Gumbel}(Z_{\tau,j}). At inference time, or when generating the effective adapter for a document 𝒯τ\mathcal{T}_{\tau}, the final adapter parameters AτA^{\tau} and BτB^{\tau} are calculated as follows:
+(4)
+Aτ=∑i=1mαi​A(i);Bτ=∑i=1mαi​B(i)A^{\tau}=\sum_{i=1}^{m}\alpha_{i}A^{(i)};\quad B^{\tau}=\sum_{i=1}^{m}\alpha_{i}B^{(i)}
+where the mixing coefficients are normalized by the active logits:
+(5)
+αi=Z^τ,i∑j=1mZ^τ,j\alpha_{i}=\frac{\hat{Z}_{\tau,i}}{\sum_{j=1}^{m}\hat{Z}_{\tau,j}}
+This weighted combination ensures that a unique, document-specific set of parameters (Aτ,Bτ)(A^{\tau},B^{\tau}) is constructed using a sparse subset of the shared latent experts. Finally, the output of the Poly-PRAG layer is added to the output of the original layer in the frozen backbone model (W0W_{0}):
+(6)
+h=W0​x+s​Aτ​(Bτ)⊤​xh=W_{0}x+sA^{\tau}(B^{\tau})^{\top}x
+This mechanism replaces the expensive one-to-one adapter and merges with a lightweight, dynamic parameter generation process, enabling efficient scaling to a large document corpus.
+4.3. Poly-PRAG Inference
+As discussed in the Sec.4.1, standard PRAG approaches encode each document using one corresponding LoRA adapter. Given a query qtq^{t}, the retrieval model identifies candidate documents did_{i}, and the corresponding LoRA adapter is then loaded into the LLM. However, when a new query qn​e​wtq^{t}_{new} arrives, the LLM must unload the previous LoRA adapter and subsequently load the adapters for the new documents. This repeated uploading and loading process is an inherently expensive and time-consuming overhead in a real-world application.
+In our approaches, we encode the entire document set using latent LoRA adapters. This design permits the document encoding to be performed offline, completely eliminating the need for adapter loading during online inference. When a new query qtq^{t} is received, the latent routing function directly selects the appropriate latent LoRA adapters for each retrieved document ditd_{i}^{t}. In the ablation study of Sec.6.5, we compare these two paradigms in the real question answering tasks.
+4.4. Computation and Storage Cost Analysis
+In paper (Tan et al., 2025), a broad evaluation of computation and storage costs of PRAG methods is provided. We will extend this evaluation and compare the different costs of approaches, and show the advantages of Poly-PRAG.
+Offline Storage Cost
+The main shortcomings of the PRAG method (Su et al., 2025) are the storage cost. Since these approaches encode each document using a distinct LoRA, the storage for PRAG is prohibitively large when the number of documents increases. DyPRAG (Tan et al., 2025)
+using a hyper network to translate each document to the LoRA adapter during the inference time. Although they do not need to store all the LoRA adapters in inference time, they still need to train a LoRA adapter for each document in the offline process. Assume a document collection of size |𝒯||\mathcal{T}| and the number of parameters of LoRA pp for each document. The whole storage is p​|𝒯|p|\mathcal{T}| for previous PRAGs.
+Instead, Poly-PRAG encodes the whole set of documents using a latent LoRA expert. Then the whole set of training parameters is m×|𝒯|m\times|\mathcal{T}|, where mm is the number of latent LoRAs and m≪𝒯m\ll\mathcal{T}.
+Online Computation
+Suppose the average token count of a document is |d||d|. |c||c| represents the number of retrieved documents. |q||q| denotes the length of the question. The inference context of the traditional RAG is c​|d|+|q|c|d|+|q|. For parameteric RAG methods PRAG (Su et al., 2025) and DyPRAG (Tan et al., 2025)
+, the inference context is |q||q| (Su et al., 2025; Tan et al., 2025) for one-time inference. Given a new question qn​e​wq_{new}, the model has to unload the previously injected LoRA and then load the new LoRA adapters. That is, there is |𝒯||\mathcal{T}| times load and unload process in the inference time, which degrades the efficiency of the inference. Instead, Poly-PRAG only needs to load the latent LoRA adapters one time, and the selection of LoRA adapters can be conducted by the routing function. Given a new query qn​e​wq_{new}, the retrieved system will retrieve some documents, and then the routing function will select only the corresponding latent experts. This approach only needs to load the LoRA adapters once for the retrieval parts and saves time for load and unload time.
+5. Experiments
+5.1. Datasets
+To make a comprehensive comparison with the previous PRAG approaches (Tan et al., 2025; Su et al., 2025), we use a variety of benchmark datasets, including multi-hop reasoning and commonsense inference. The selected datasets are 2wikimultihopQA (2WQA) (Ho et al., 2020), HotpotQA (Yang et al., 2018), PopQA (Mallen et al., 2022), and ComplexWebQuestions(Talmor and Berant, 2018).
+5.2. Evaluation Metrices
+Following the experimental settings of previous PRAG approaches (Su et al., 2025; Tan et al., 2025), we use F1 (%) as the evaluation score. Both 2WQA and HQA categorize questions by reasoning type. Both results in the Tab. 1 are reported for 300 samples for each task.
+5.3. Baselines
+Following (Su et al., 2025; Tan et al., 2025), we choose the following RAG baselines for comparison:
+Vanilla represents the answer from original LLMs without any external knowledge. Standard RAG appends top-retrieved documents to the LLM’s input prompt, explicitly instructing the model to reference them when answering. PRAG injects relevant documents into the LLM’s parameters via offline LoRA adapters, reducing reliance on input context length. DyPRAG shares the same offline one-to-one encoding process as PRAG. Different from the PRAG, DyPRAG trains a hypernetwork to translate the document to LoRA adapters in the online inference.
+For any retrieved document, DyPRAG can transform it into a parametric LoRA without the high storage cost. The experimental setting is presented in the Appendix A.3.
+5.4. Results
+Table 1. The experimental results (F1 scores %) of Poly-PRAG on four knowledge-intensive tasks. The best performance is bolded. The Avg is the average score for each subtask. † denotes significant improvement with t-test at p<0.05p<0.05 over the PRAG.
+Base LLM
+Method
+2WQA
+HQA
+PQA
+CWQ
+Avg
+Compare
+Bridge
+Inference
+Compose
+Bridge
+Compare
+LLaMa3-2.1B
+Vanilla
+42.89
+24.17
+16.91
+7.87
+13.25
+40.26
+2.26
+34.94
+22.82
+Standard RAG
+41.23
+26.78
+22.51
+10.21
+21.38
+42.46
+17.65
+37.39
+27.45
+PRAG
+50.20
+24.34
+19.11
+8.24
+13.65
+40.90
+23.58
+35.86
+26.99
+DyPRAG
+51.25
+48.15
+17.35
+7.54
+14.05
+43.90
+11.33
+36.86
+28.80
+Poly-PRAG
+53.24†
+49.23†
+23.11†
+12.45†
+16.78†
+44.30†
+24.70†
+37.60†
+32.68†
+Qwen2.5-1.5B
+Vanilla
+45.74
+39.06
+17.04
+7.27
+12.18
+39.46
+2.87
+26.47
+23.76
+Standard RAG
+38.75
+38.84
+11.87
+5.68
+16.19
+37.13
+9.97
+27.33
+23.33
+PRAG
+44.96
+43.96
+19.29
+11.14
+13.27
+40.42
+21.55
+30.82
+28.18
+DyPRAG
+43.03
+47.20
+17.04
+8.55
+13.72
+41.39
+6.64
+31.94
+26.19
+Poly-PRAG
+46.74†
+48.74†
+20.04†
+12.03†
+15.18†
+42.46†
+24.03†
+32.85†
+30.26†
+LLaMa3-8B
+Vanilla
+54.90
+55.20
+24.59
+14.43
+19.00
+45.63
+7.96
+42.44
+33.02
+Standard RAG
+58.43
+47.77
+19.20
+11.07
+19.68
+42.10
+16.13
+35.45
+31.23
+PRAG
+57.78
+58.93
+27.61
+19.17
+33.68
+65.88
+26.13
+43.54
+41.59
+DyPRAG
+57.39
+56.43
+25.33
+18.88
+24.85
+58.89
+13.60
+41.87
+37.16
+Poly-PRAG
+58.39
+59.70†
+28.64†
+20.03†
+34.03
+67.04†
+28.20†
+45.37†
+42.68†
+Table 1 presents an evaluation of different RAG methods – Vanilla, Standard RAG, PRAG, DyPRAG, and Poly-PRAG – across three distinct base Large Language Models (LLMs): LLaMa3-2.1B, Qwen2.5-1.5B, and LLaMa3-8B. Performance is measured across several question-answering datasets and task categories: 2WQA (Compare, Bridge, Inference, Compose), HQA (Bridge, Compare), PQA, and CWQ, with an Avg (Average) score provided as the overall metric. Higher values indicate better performance.
+LLaMa3-2.1B: The Poly-PRAG method significantly outperforms all other methods, achieving the highest Avg score of 32.68%. This represents a substantial improvement over the baseline Vanilla (22.82%) and Standard RAG (27.45%). Poly-PRAG achieves the highest scores in all categories for this base model, including a dominant performance in 2WQA Bridge (49.23%) and 2WQA Inference (23.11%). Qwen2.5-1.5B: Similar to LLaMa3-2.1B, Poly-PRAG leads in overall performance with an Avg score of 30.26%. It demonstrates exceptional strength in the multi-hop reasoning tasks, registering the best results in 2WQA Bridge (48.74%) and 2WQA Inference (20.04%), as well as the highest scores for PQA (24.03%) and CWQ (32.85%). LLaMa3-8B: For the largest base model, LLaMa3-8B, Poly-PRAG again secures the highest Avg score of 42.24%. Its performance is particularly strong in the HQA Compare (67.04%), 2WQA Bridge (59.70)%, and PQA (28.20%) categories. Interestingly, the Standard RAG method registers the highest score in 2WQA Compare (58.43%), and PRAG excels in 2WQA Compose (19.17%) and HQA Bridge (33.68%) for this model, indicating some task-specific variability in performance among the advanced RAG methods.
+Poly-PRAG emerges as the most robust method, achieving the highest average score for every base model, showcasing its generalizability and effectiveness across different model sizes and tasks. Performance generally scales with the size of the base model, with all methods achieving their highest average scores when used with the LLaMa3-8B model. The absolute scores for tasks like PQA and the sub-tasks within 2WQA remain relatively low (especially 2WQA Inference and Compose), suggesting these multi-step or complex reasoning tasks are still challenging areas for current RAG methodologies. The experimental results demonstrate a clear trend where the proposed Poly-PRAG method consistently achieves state-of-the-art or near-state-of-the-art performance across all base LLMs and most task categories, highlighting its effectiveness in complex reasoning tasks.
+6. Ablation Study
+6.1. LoRA rank analysis for PRAG and Poly-PRAG
+Table 2. This table presents a LoRA rank analysis comparing PRAG and Poly-PRAG performance metrics on the HotpotQA dataset. The analysis focuses on the trade-off between LoRA Rank, Offline Storage (size of the adapter), and the resulting F1 Score.
+Method
+LoRA Rank
+Offline Storage
+F1 score
+PRAG
+1
+1020MB
+13.07
+PRAG
+2
+2040MB
+13.27
+PRAG
+4
+4200MB
+13.03
+PRAG
+8
+8100MB
+12.04
+Poly-PRAG
+1
+10MB
+12.34
+Poly-PRAG
+2
+21MB
+13.30
+Poly-PRAG
+4
+42MB
+15.07
+Poly-PRAG
+8
+84MB
+15.18
+To eavluate the impact of rank of the LoRA, we conductexperts on r=[1,2,4,8]r=[1,2,4,8]. Table 2 compares the impact of increasing the LoRA rank on Offline Storage and F1 Score for both PRAG and Poly-PRAG methods. Both methods are trained for one epoch with adapters.
+For both methods, Offline Storage scales approximately linearly with the LoRA rank. Doubling the rank roughly doubles the storage requirement. Poly-PRAG demonstrates massive storage savings compared to PRAG across all ranks. At Rank 1, PRAG requires 1020MB, while Poly-PRAG requires only 10MB (over 100× less). At Rank 8, PRAG demands 8100MB (8.1GB), whereas Poly-PRAG needs only 84MB. This difference confirms Poly-PRAG’s superior design for minimizing the memory footprint of the knowledge adapter.
+In conclusion, Poly-PRAG is drastically more storage-efficient, requiring less than 1% of the storage of PRAG for the same rank, which is essential for deployment and scalability. Poly-PRAG benefits from increased rank up to Rank 4 (with minimal further gain at Rank 8), suggesting that its architecture effectively leverages higher capacity adapters for better task performance, achieving a peak F1 Score of 15.18. This strongly supports Poly-PRAG as a highly resource-efficient and high-performing PRAG method. Its ability to achieve superior F1 scores while using 100× less storage makes it a compelling and scalable alternative to standard PRAG/DyPRAG.
+6.2. The number of latent LoRA for Poly-PRAG
+Poly-PRAG utilizes a small set of latent LoRA to encode the document corpus. This design choice naturally raises a critical question: How many LoRA adapters are sufficient to effectively represent all the documents?. Consequently, in this subsection, we study the number of latent LoRA adapters for document encoding.
+Figure 3. Analysis of the number of latent experts to the F1 scores. The analysis is based on the LLama3-2.1B.
+As shown in the Fig. 3, we present the relationship between the Number of latent experts (1,2,3,8,20,30) and the resulting F1 Score for Poly-PRAG across four diverse RAG benchmarks. The number of latent experts required to achieve peak performance varies significantly by the complexity and nature of the task. For 2wikimultihopQA, the F1 Score rapidly increases, peaking at 20 experts. Performance then drops slightly or remains stable at 30 experts. For HotPotQA, the F1 Score shows a sharp increase, peaking decisively at 20 experts. It then drops to 30 experts. For popQA, the F1 Score shows a steady, monotonic improvement as the number of experts increases, with the highest score achieved at the maximum tested count of 30 experts. For CWQ, the F1 Score quickly reaches a plateau. Performance essentially maximizes at 8 experts and shows negligible change at 20 or 30 experts. The clearest instance of performance degradation due to an oversized expert pool is seen in HotPotQA, where the F1 Score drops by approximately 1.7 points when moving from 20 to 30 experts. This reinforces the finding that excess capacity can lead to performance instability or inefficient utilization for certain complex retrieval-heavy tasks. This variability highlights that the optimal capacity for knowledge specialization must be carefully tuned for the specific downstream task complexity.
+6.3. Offline Storage Comparison
+Table 3. Comparison of Storage during Encoding for 4 tasks, "ALL" is the whole storage during the encoding process. For PRAG and DyPRAG, we use the same setting used in the paper (Tan et al., 2025). For Poly-PRAG, we use the 8 LoRAs.
+Base LLM
+Method
+2WQA
+HQA
+PQA
+CWQ
+ALL
+LLaMa3-2.1B
+PRAG
+13.6GB
+6.8GB
+3.4GB
+3.4GB
+27.2GB
+DyPRAG
+13.6GB
+6.8GB
+3.4GB
+3.4GB
+27.2GB
+Poly-PRAG
+48MB
+24MB
+12MB
+12MB
+96MB
+Qwen2.5-1.5B
+PRAG
+24GB
+12GB
+6GB
+6GB
+48GB
+DyPRAG
+24GB
+12GB
+6GB
+6GB
+48GB
+Poly-PRAG
+84MB
+42MB
+21MB
+21MB
+168MB
+LLaMa3-8B
+PRAG
+48GB
+24GB
+12GB
+12GB
+96GB
+DyPRAG
+48GB
+24GB
+12GB
+12GB
+96GB
+Poly-PRAG
+432MB
+218MB
+109MB
+109MB
+872MB
+PRAG methods reparametrize documents using LoRA adapters. Consequently, this paradigm suffers from significant offline storage overhead that scales linearly with the number of documents. Tab. 3 presents a comparison of the storage requirements during the offline encoding process for three RAG methods—PRAG, DyPRAG, and Poly-PRAG—across four distinct question-answering tasks with only 300 documents for each subtask. and the overall required storage ("ALL").
+For a given base LLM, the storage requirement for PRAG and DyPRAG is identical across all tasks. This is caused by the one-to-one encoding schema used in PRAG and DyPRAG, where each document will use a distinct LoRA. Poly-PRAG requires substantially less storage. For LLaMa3-2.1B, the "ALL" storage is reduced from 27.2 GB (for PRAG/DyPRAG) to only 96 MB for Poly-PRAG. This is a reduction of over 283 times. For Qwen2.5-1.5B, the "ALL" storage is reduced from 48 GB to 168 MB, representing a reduction of approximately 286 times. For LLaMa3-8B, the "ALL" storage is reduced from 96 GB to 872 MB, a reduction of approximately 110 times. The overall storage requirement scales with the size of the base LLM, which is expected as the model parameters contribute significantly to the storage. The largest model, LLaMa3-8B, demands the most storage for PRAG/DyPRAG (96 GB), while the smallest model, LLaMa3-2.1B, demands the least (27.2 GB). Crucially, even with the largest model (LLaMa3-8B), the storage requirement for Poly-PRAG remains manageable at 872 MB. This highlights the method’s robustness and efficiency across different model scales.
+In conclusion, Poly-PRAG compresses the encoded representation, yielding storage savings of over 100× across different LLM sizes. This massive reduction is a critical advantage, making Poly-PRAG highly practical for deployment on resource-constrained devices or in large-scale systems where minimizing memory footprint and storage cost is essential.
+6.4. Offline Encoding Time Comparison
+Figure 4. The figure presents the offline encoding time for three PRAG methods. The base language model is Llama3-1B. To isolate the performance difference, the LoRA rank is 2 across all methods. Note that the time reported for DyPRAG explicitly incorporates the training time for its translator module.
+The standard PRAG approach employs a one-to-one mapping, where each document is encoded into a corresponding LoRA adapter. In contrast, Poly-PRAG uses a set of LoRA adapters to encode the complete set of documents. This architectural difference motivates our subsequent analysis of the relative encoding efficiency of the two paradigms.
+Fig. 4 presents a comparison of the Offline Encoding process time in minutes for three different PRAG methods across four distinct task categories. The comparison utilizes the LLaMA3 1B model with a consistent LoRA rank of 2. As shown in the Fig. 4, the Poly-PRAG method consistently demonstrates a substantial reduction in offline encoding time compared to both PRAG and DyPRAG across all task categories. For WQA, Poly-PRAG reduces the encoding time from approximately 165 minutes (PRAG) to about 88 minutes, representing a reduction of nearly 47%. For HQA, Poly-PRAG reduces the time from approximately 95 minutes to about 45 minutes, a reduction of approximately 53%. For PQA and CWQ, the absolute encoding times are lower overall. Poly-RAG reduces the time from approximately 45 minutes to about 20 minutes for PQA and to around 18 minutes for CWQ, resulting in reductions of approximately 56% and 60%, respectively.
+The ablation study clearly demonstrates the efficiency benefits of the Poly-RAG method in the offline encoding process. It achieves a significantly lower encoding time—ranging from approximately 47% to 60% faster—than both PRAG across all tested question-answering tasks. Notably, although DyPRAG avoids storing all pre-trained LoRA adapters, it still uses the same one-to-one encoding paradigm and requires training an additional translator, which is time-consuming. In conclusion, the substantial time reduction offered by Poly-RAG is a crucial advantage for its scalability and deployment, particularly for systems where the initial indexing or encoding of knowledge sources is a bottleneck.
+Table 4. Comparison of the injection place of LoRA adapters for Poly-PRAG. The FFN indicates that we only inject LoRA in the feedforward layer (gate-proj, up-proj,down-proj). The Self-Attn
+indicate that we inject the LoRAs on Q,K,V,O layers. Cross here means we inject the LoRA to both Self-Attn and FFN.
+Base LLM
+Method
+2WQA
+HQA
+PQA
+CWQ
+Avg
+Compare
+Bridge
+Inference
+Compose
+Bridge
+Compare
+LLaMa3-2.1B
+FFN
+50.04
+46.37
+18.20
+8.25
+12.68
+41.20
+17.70
+32.54
+28.37
+Self-Attn
+42.30
+39.74
+17.11
+7.30
+13.34
+35.74
+14.30
+27.30
+24.64
+Cross
+53.24
+49.23
+23.11
+12.45
+16.78
+44.30
+24.70
+37.60
+32.68
+Qwen2.5-1.5B
+FFN
+43.46
+47.14
+19.30
+9.00
+12.10
+39.45
+21.04
+31.05
+27.82
+Self-Attn
+41.20
+47.73
+15.03
+9.02
+12.10
+37.43
+23.67
+31.43
+27.20
+Cross
+46.74
+48.74
+20.04
+12.03
+15.18
+42.46
+24.03
+32.85
+30.26
+LLaMa3-8B
+FFN
+54.23
+57.34
+27.05
+15.43
+32.02
+65.07
+27.31
+39.40
+39.73
+Self-Attn
+47.35
+50.03
+20.30
+15.4
+25.03
+60.33
+20.40
+41.30
+35.02
+Cross
+58.39
+59.70
+28.64
+20.03
+34.03
+67.04
+28.20
+45.37
+42.68
+6.5. Online Inference Time
+The main difference between PRAG and Poly-PRAG lies in their adapter loading mechanisms. In PRAG, after retrieval, the model must load the corresponding LoRA adapter for each query, which inevitably incurs overhead from frequent loading and unloading. In contrast, Poly-PRAG loads the LoRA adapters once for all documents, thereby eliminating this overhead. We further compare the inference time between these two paradigms.
+Fig. 5 compares the Online Inference Time (in seconds) between PRAG and Poly-PRAG for the 2wikimultihopQA tasks. The core finding is that Poly-PRAG consistently achieves faster online inference than PRAG across all four multi-hop reasoning sub-tasks. While the absolute time reduction varies, Poly-PRAG offers a meaningful speedup across the board. The relative time saved (calculated as PRAG time−Poly-PRAG timePRAG time\frac{\text{PRAG time}-\text{Poly-PRAG time}}{\text{PRAG time}} is consistently in the range of 6% to 14%.
+)
+The observation confirms that the architectural advantages of Poly-PRAG, specifically its highly efficient LoRA-based adaptation, translate directly into a time reduction during the online inference phase. By achieving lower latency than PRAG across all tasks, Poly-PRAG is a more suitable method for real-world deployment where inference speed is a critical factor.
+Figure 5. Online inference time comparison between PRAG and Poly-PRAG. We select the 2wikimultihopQA tasks based on Qwen2.5-1.5B. We use an A100 Nvidia 80G card to run the experiments.
+6.6. Which parts in the transformer to inject the LoRAs?
+Once the documents are parameterized by LoRA adapters, it becomes necessary to investigate how these adapters can be effectively merged into the LLMs. As shown in Table 4, we compare the F1-scores of Poly-PRAG across four tasks by varying the injection location of the LoRA adapters: FFN (Feed-Forward Network layers), Self-Attn (Self-Attention Q, K, V layers), and Cross (injection into both Self-Attn and FFN layers).
+For all three Base LLMs, the Cross injection method consistently achieves the highest average F1 Score.
+The FFN injection strategy generally outperforms the Self-Attn strategy in terms of average F1 Score for all three LLMs. This suggests that the feed-forward layer, which handles the non-linear transformation of token embedding, is a more impactful location for task-specific adaptation than the attention mechanism alone in the Poly-PRAG setting. "Cross" injection leads in the vast majority of sub-tasks. Notable increases are seen in the Bridge and Compose sub-tasks, which often require more complex reasoning or multi-step information synthesis, suggesting that the combined adaptation is most beneficial for higher-order reasoning. The ablation study clearly shows that the “cross” injection strategy is the best one for Poly-PRAG. This combined approach leverages the strengths of both locations, allowing the model to adapt its relational memory (Self-Attn) and its representational capacity (FFN),
+7. Discussion
+While Poly-PRAG demonstrates strong performance within the experimental framework, the current design presents two potential future improvements. (1) Dependency on Document ID: The training of the latent routing function currently necessitates the inclusion of all documents in the initial training set. Consequently, the introduction of new documents requires a complete retraining of both the routing function and the latent LoRA adapters. This reliance significantly limits the scalability and generalization ability of the retrieval model. Developing a zero-shot routing mechanism that allows the model to effectively generalize to an unbounded, unseen document corpus remains a critical challenge. (2) Lack of Semantic Control: The current Poly-PRAG framework does not enforce or control the topical specialization of the latent LoRA adapters. As a result, it is challenging to explicitly determine which adapter contains useful semantic information related to a specific domain or topic. We will leave these two limitations as our future work.
+8. Conclusion
+We presented Poly-PRAG, a new parametric retrieval augmentation framework designed to overcome the storage and latency limitations of existing methods. Unlike prior approaches that dedicate a LoRA adapter per passage, our method strategically utilizes a pool of shared LoRA adapters to encode the complete set of documents. This innovative encoding paradigm yields substantial savings in offline storage overhead. Crucially, for online operation, Poly-PRAG incorporates a latent routing function that dynamically selects and activates the relevant adapter set on a per-query basis. This targeted activation eliminates the need to load and unload LoRA for each query, resulting in a marked improvement in online inference speed. Comprehensive evaluation on various benchmark datasets validates the superior performance of our technique. Ultimately, Poly-PRAG also provides valuable insights into how to effectively and efficiently inject extensive external knowledge into RAG systems.
+References
+Achiam et al. (2023)
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al. 2023.
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774 (2023).
+Asai et al. (2024)
+Akari Asai, Zeqiu Wu, Yizhong Wang, Avirup Sil, and Hannaneh Hajishirzi. 2024.
+Self-rag: Learning to retrieve, generate, and critique through self-reflection.
+(2024).
+Berglund et al. (2023)
+Lukas Berglund, Meg Tong, Max Kaufmann, Mikita Balesni, Asa Cooper Stickland, Tomasz Korbak, and Owain Evans. 2023.
+The Reversal Curse: LLMs trained on" A is B" fail to learn" B is A".
+arXiv preprint arXiv:2309.12288 (2023).
+Borgeaud et al. (2022)
+Sebastian Borgeaud, Arthur Mensch, Jordan Hoffmann, Trevor Cai, Eliza Rutherford, Katie Millican, George Bm Van Den Driessche, Jean-Baptiste Lespiau, Bogdan Damoc, Aidan Clark, et al. 2022.
+Improving language models by retrieving from trillions of tokens. In International conference on machine learning. PMLR, 2206–2240.
+Chen et al. (2024)
+Jiawei Chen, Hongyu Lin, Xianpei Han, and Le Sun. 2024.
+Benchmarking large language models in retrieval-augmented generation. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 38. 17754–17762.
+Cho et al. (2024)
+Sukmin Cho, Soyeong Jeong, Jeongyeon Seo, Taeho Hwang, and Jong C Park. 2024.
+Typos that Broke the RAG’s Back: Genetic Attack on RAG Pipeline by Simulating Documents in the Wild via Low-level Perturbations.
+arXiv preprint arXiv:2404.13948 (2024).
+Cuconasu et al. (2024)
+Florin Cuconasu, Giovanni Trappolini, Federico Siciliano, Simone Filice, Cesare Campagnano, Yoelle Maarek, Nicola Tonellotto, and Fabrizio Silvestri. 2024.
+The power of noise: Redefining retrieval for rag systems. In Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval. 719–729.
+Dong et al. (2024)
+Guanting Dong, Xiaoshuai Song, Yutao Zhu, Runqi Qiao, Zhicheng Dou, and Ji-Rong Wen. 2024.
+Toward general instruction-following alignment for retrieval-augmented generation.
+arXiv preprint arXiv:2410.09584 (2024).
+Guu et al. (2020)
+Kelvin Guu, Kenton Lee, Zora Tung, Panupong Pasupat, and Mingwei Chang. 2020.
+Retrieval augmented language model pre-training. In International conference on machine learning. PMLR, 3929–3938.
+Ho et al. (2020)
+Xanh Ho, Anh-Khoa Duong Nguyen, Saku Sugawara, and Akiko Aizawa. 2020.
+Constructing a multi-hop qa dataset for comprehensive evaluation of reasoning steps.
+arXiv preprint arXiv:2011.01060 (2020).
+Hu et al. (2022)
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, Weizhu Chen, et al. 2022.
+Lora: Low-rank adaptation of large language models.
+ICLR 1, 2 (2022), 3.
+Izacard and Grave (2020)
+Gautier Izacard and Edouard Grave. 2020.
+Leveraging passage retrieval with generative models for open domain question answering.
+arXiv preprint arXiv:2007.01282 (2020).
+Jiang et al. (2024a)
+Ziyan Jiang, Xueguang Ma, and Wenhu Chen. 2024a.
+Longrag: Enhancing retrieval-augmented generation with long-context llms.
+arXiv preprint arXiv:2406.15319 (2024).
+Jiang et al. (2024b)
+Zhengbao Jiang, Zhiqing Sun, Weijia Shi, Pedro Rodriguez, Chunting Zhou, Graham Neubig, Xi Lin, Wen-tau Yih, and Srini Iyer. 2024b.
+Instruction-tuned language models are better knowledge learners. In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers). 5421–5434.
+Jin et al. (2024)
+Zhuoran Jin, Pengfei Cao, Yubo Chen, Kang Liu, Xiaojian Jiang, Jiexin Xu, Qiuxia Li, and Jun Zhao. 2024.
+Tug-of-war between knowledge: Exploring and resolving knowledge conflicts in retrieval-augmented language models.
+arXiv preprint arXiv:2402.14409 (2024).
+Kandpal et al. (2023)
+Nikhil Kandpal, Haikang Deng, Adam Roberts, Eric Wallace, and Colin Raffel. 2023.
+Large language models struggle to learn long-tail knowledge. In International conference on machine learning. PMLR, 15696–15707.
+Kaplan et al. (2020)
+Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec Radford, Jeffrey Wu, and Dario Amodei. 2020.
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361 (2020).
+Lewis et al. (2020)
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, et al. 2020.
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+Advances in neural information processing systems 33 (2020), 9459–9474.
+Li et al. (2025)
+Kuan Li, Liwen Zhang, Yong Jiang, Pengjun Xie, Fei Huang, Shuai Wang, and Minhao Cheng. 2025.
+LaRA: Benchmarking Retrieval-Augmented Generation and Long-Context LLMs–No Silver Bullet for LC or RAG Routing.
+arXiv preprint arXiv:2502.09977 (2025).
+Liu et al. (2024)
+Aixin Liu, Bei Feng, Bing Xue, Bingxuan Wang, Bochao Wu, Chengda Lu, Chenggang Zhao, Chengqi Deng, Chenyu Zhang, Chong Ruan, et al. 2024.
+Deepseek-v3 technical report.
+arXiv preprint arXiv:2412.19437 (2024).
+Ma et al. (2023)
+Yixiao Ma, Yueyue Wu, Weihang Su, Qingyao Ai, and Yiqun Liu. 2023.
+CaseEncoder: A Knowledge-enhanced Pre-trained Model for Legal Case Encoding.
+arXiv preprint arXiv:2305.05393 (2023).
+Mallen et al. (2022)
+Alex Mallen, Akari Asai, Victor Zhong, Rajarshi Das, Daniel Khashabi, and Hannaneh Hajishirzi. 2022.
+When not to trust language models: Investigating effectiveness of parametric and non-parametric memories.
+arXiv preprint arXiv:2212.10511 (2022).
+Page-Caccia et al. (2023)
+Lucas Page-Caccia, Edoardo Maria Ponti, Zhan Su, Matheus Pereira, Nicolas Le Roux, and Alessandro Sordoni. 2023.
+Multi-head adapter routing for cross-task generalization.
+Advances in Neural Information Processing Systems 36 (2023), 56916–56931.
+Ponti et al. (2023)
+Edoardo Maria Ponti, Alessandro Sordoni, Yoshua Bengio, and Siva Reddy. 2023.
+Combining parameter-efficient modules for task-level generalisation. In Proceedings of the 17th Conference of the European Chapter of the Association for Computational Linguistics. 687–702.
+Robertson et al. (2009)
+Stephen Robertson, Hugo Zaragoza, et al. 2009.
+The probabilistic relevance framework: BM25 and beyond.
+Foundations and Trends® in Information Retrieval 3, 4 (2009), 333–389.
+Sawarkar et al. (2024)
+Kunal Sawarkar, Abhilasha Mangal, and Shivam Raj Solanki. 2024.
+Blended rag: Improving rag (retriever-augmented generation) accuracy with semantic search and hybrid query-based retrievers. In 2024 IEEE 7th international conference on multimedia information processing and retrieval (MIPR). IEEE, 155–161.
+Setty et al. (2024)
+Spurthi Setty, Harsh Thakkar, Alyssa Lee, Eden Chung, and Natan Vidra. 2024.
+Improving retrieval for rag based question answering models on financial documents.
+arXiv preprint arXiv:2404.07221 (2024).
+Shi et al. (2023)
+Freda Shi, Xinyun Chen, Kanishka Misra, Nathan Scales, David Dohan, Ed H Chi, Nathanael Schärli, and Denny Zhou. 2023.
+Large language models can be easily distracted by irrelevant context. In International Conference on Machine Learning. PMLR, 31210–31227.
+Shi et al. (2024)
+Yunxiao Shi, Xing Zi, Zijing Shi, Haimin Zhang, Qiang Wu, and Min Xu. 2024.
+Enhancing retrieval and managing retrieval: A four-module synergy for improved quality and efficiency in rag systems.
+arXiv preprint arXiv:2407.10670 (2024).
+Su et al. (2024)
+Weihang Su, Yichen Tang, Qingyao Ai, Zhijing Wu, and Yiqun Liu. 2024.
+DRAGIN: dynamic retrieval augmented generation based on the information needs of large language models.
+arXiv preprint arXiv:2403.10081 (2024).
+Su et al. (2025)
+Weihang Su, Yichen Tang, Qingyao Ai, Junxi Yan, Changyue Wang, Hongning Wang, Ziyi Ye, Yujia Zhou, and Yiqun Liu. 2025.
+Parametric retrieval augmented generation. In Proceedings of the 48th International ACM SIGIR Conference on Research and Development in Information Retrieval. 1240–1250.
+Talmor and Berant (2018)
+Alon Talmor and Jonathan Berant. 2018.
+The web as a knowledge-base for answering complex questions.
+arXiv preprint arXiv:1803.06643 (2018).
+Tan et al. (2025)
+Yuqiao Tan, Shizhu He, Huanxuan Liao, Jun Zhao, and Kang Liu. 2025.
+Dynamic parametric retrieval augmented generation for test-time knowledge enhancement.
+arXiv preprint arXiv:2503.23895 (2025).
+Tu et al. (2025)
+Yiteng Tu, Weihang Su, Yujia Zhou, Yiqun Liu, and Qingyao Ai. 2025.
+RbFT: Robust Fine-tuning for Retrieval-Augmented Generation against Retrieval Defects.
+arXiv preprint arXiv:2501.18365 (2025).
+Wang et al. (2024a)
+Changyue Wang, Weihang Su, Qingyao Ai, Yichen Tang, and Yiqun Liu. 2024a.
+Knowledge editing through chain-of-thought.
+arXiv preprint arXiv:2412.17727 (2024).
+Wang et al. (2024b)
+Fei Wang, Xingchen Wan, Ruoxi Sun, Jiefeng Chen, and Sercan Ö Arık. 2024b.
+Astute rag: Overcoming imperfect retrieval augmentation and knowledge conflicts for large language models.
+arXiv preprint arXiv:2410.07176 (2024).
+Weller et al. (2022)
+Orion Weller, Aleem Khan, Nathaniel Weir, Dawn Lawrie, and Benjamin Van Durme. 2022.
+Defending against disinformation attacks in open-domain question answering.
+arXiv preprint arXiv:2212.10002 (2022).
+Yan et al. (2024)
+Shi-Qi Yan, Jia-Chen Gu, Yun Zhu, and Zhen-Hua Ling. 2024.
+Corrective retrieval augmented generation.
+(2024).
+Yang et al. (2018)
+Zhilin Yang, Peng Qi, Saizheng Zhang, Yoshua Bengio, William W Cohen, Ruslan Salakhutdinov, and Christopher D Manning. 2018.
+HotpotQA: A dataset for diverse, explainable multi-hop question answering.
+arXiv preprint arXiv:1809.09600 (2018).
+Yoran et al. (2023)
+Ori Yoran, Tomer Wolfson, Ori Ram, and Jonathan Berant. 2023.
+Making retrieval-augmented language models robust to irrelevant context.
+arXiv preprint arXiv:2310.01558 (2023).
+Yu et al. ([n. d.])
+Wenhao Yu, Hongming Zhang, Xiaoman Pan, Kaixin Ma, Hongwei Wang, and Dong Yu Chain-of Note. [n. d.].
+Enhancing Robustness in Retrieval-Augmented Language Models, November 2023.
+URL https://arxiv. org/abs/2311.09210 ([n. d.]).
+Zhou et al. (2024)
+Yujia Zhou, Yan Liu, Xiaoxi Li, Jiajie Jin, Hongjin Qian, Zheng Liu, Chaozhuo Li, Zhicheng Dou, Tsung-Yi Ho, and Philip S Yu. 2024.
+Trustworthiness in retrieval-augmented generation systems: A survey.
+arXiv preprint arXiv:2409.10102 (2024).
+Appendix A Appendix
+Figure 6. Fig(left) illustrates the loss versus train steps during the encoding (training) of a single document for the PRAG method. The analysis compares two training regimes: train 1 epoch (red dashed line) and train 5 epochs (green dashed line). Fig (middle) illustrates the training Loss based on different LoRA rank for the PRAG method. Fig(right) shows the training loss based on various LoRA ranks for Poly-PRAG.
+A.1. training loss analysis
+In the current encoding process of PRAG or DyPRAG (Su et al., 2025; Tan et al., 2025), their performance is all based on training one document with LoRA with one epoch. We study this by investigating this by showing the loss function. Fig. 6 provides an illustrative comparison of the training loss convergence during the encoding process for a single document within the PRAG framework, contrasting training for 1 epoch versus 5 epochs.
+The comparison clearly demonstrates the necessity of increasing the number of training steps (epochs) during the offline encoding process for PRAG. Training for only 1 epoch stops prematurely, leaving the model underfitted with a high residual loss. Training for 5 epochs allows the loss to converge effectively, indicating that sufficient training steps are crucial to fully encode the document and create a high-quality representation required for effective retrieval in the PRAG system. This highlights a critical trade-off: model quality (low loss) requires a greater number of training steps (increased encoding time), reinforcing the need for efficient encoding strategies, especially for large corpora.
+A.2. LoRA rank analysis
+As shown in the Fig. 6, all four curves start at a similar initial validation loss, around 1.65, at step 0. They all exhibit a rapid and consistent decrease in loss until approximately step 10, after which the convergence becomes much more gradual. The most critical observation is that all four LoRA ranks converge to a nearly identical final validation loss value, close to 0.00, by the end of the 25 training steps. There is no obvious or significant difference in the ultimate performance based on the rank size. The results of the rank analysis demonstrate that increasing the LoRA rank beyond rank 1 provides negligible benefit in terms of reducing the final validation loss during multi-task pretraining for the PRAG method.
+The lack of improvement with higher ranks (e.g., rank 8) suggests that the underlying multi-task dataset may not contain enough complexity or diversity to warrant a more expressive parameter space offered by a larger LoRA rank. The complexity of the dataset is effectively captured by the minimal rank, indicating that further increases in model capacity (via rank) yield diminishing returns.
+A.3. Implementation Details
+To make a fair comparison, we use the same augmented question answer pairs from the paper (Su et al., 2025; Tan et al., 2025). For the offline line encoding process, we use the same settings as used in DyPRAG. Specifically, we use a learning rate of 0.0003 to train the LoRA adapters. We study the rank of LoRA for PRAG and Poly-PRAG. All the experiments with LLama3-2.1B and Qwen2.5-1.5B are performed on one NVIDIA-A100 80G GPU card. For LLama3-8B, we use 4 NVIDIA-H100 80 GPU cards.
+For the implementation, we use the PEFT library to implement the LoRA adapters and our approaches. For the dataset augmentation, we download the pre-processing datasets from the paper (Tan et al., 2025). Most of the dataset processing is based on the script in the paper (Tan et al., 2025).
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

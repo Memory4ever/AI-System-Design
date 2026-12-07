@@ -1,0 +1,1277 @@
+ChainV: Atomic Visual Hints Make Multimodal Reasoning Shorter and Better
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Multimodal Chain-of-Thought Reasoning
+2.2 Visual Injection for Chain-of-Thought
+2.3 Efficiency in Chain-of-Thought Reasoning
+3 Proposed Approach: ChainV
+3.1 Preliminary: Multimodal Reasoning Model
+3.2 Visual Patch Selection
+3.3 Atomic Visual Hint Selection
+3.4 Visual Hint Reliability Scoring
+3.5 Visual Hint Insertion
+4 Experiments
+4.1 Experimental Settings
+Implementation Details.
+Benchmarks.
+Models.
+Baselines.
+4.2 Main Results
+5 Analysis
+5.1 Effects of Components in ChainV
+5.2 Efficiency Analysis
+5.3 Reliability Work Better as Numbers or Words?
+5.4 Has the Model Truly Recalled Visual Hint?
+6 Conclusion
+References
+A Implementation Details
+B Benchmarks
+B.1 Reasoning Benchmarks
+B.2 General Benchmarks
+C Statistical Significance Analysis
+D Analysis of Output Tokens Reduction
+E Analysis of TLOPs Reduction
+F Broader Impact
+G Qualitative Case Studies
+License: CC BY-NC-SA 4.0
+arXiv:2511.17106v1 [cs.CV] 21 Nov 2025
+ChainV: Atomic Visual Hints Make Multimodal Reasoning Shorter and Better
+Yuan Zhang
+Ming Lu
+Junwen Pan
+Tao Huang
+Affiliation: School of Computer Science, Peking University ByteDance Inc. Shanghai Jiao Tong University
+Kuan Cheng
+Qi She
+Shanghang Zhang
+Abstract
+Recent advances in multimodal reasoning models have demonstrated impressive capabilities across text and vision. However, even leading models exhibit redundant self-reflection when generating lengthy reasoning chains. While training-free CoT compression methods have emerged in the LLMs domain, they rely on static visual references and thus provide limited gains for multimodal reasoning. Therefore, we propose ChainV, a framework that dynamically integrates visual hints into the reasoning process, thereby making multimodal reasoning shorter and better. Specifically, ChainV first performs a coarse visual patch selection based on the previous reasoning step, then refines it by identifying the most representative atomic visual hint according to the averaged attention intensity. Additionally, ChainV introduces a consistency-based evaluation mechanism to assess the reliability of the chosen hint, guiding the model to adaptively adjust its level of self-reflection. Eventually, the pixel coordinates of the selected visual hint and its reliability are incorporated into thinking with a Bernoulli stochastic process. Experiments indicate that our method significantly improves reasoning accuracy and efficiency, especially on math-intensive benchmarks where visual hints are crucial for multi-step symbolic reasoning. For example, ChainV achieves 2.3%2.3\% improvement on the MathVista within MIMO-VL-RL, while reducing inference latency by 51.4%51.4\% and shortening output token length by 24.5%24.5\%.
+1 Introduction
+Chain-of-Thought (CoT) [14, 19, 34] has proven to be an effective mechanism for strengthening the reasoning ability of Large Language Models (LLMs) [4, 1, 30, 23, 3] by encouraging them to generate explicit, step-by-step rationales. With the rise of Multimodal Large Language Models (MLLMs) [32, 6, 50, 38, 49], CoT has also become increasingly essential across a wide range of multimodal tasks [40, 27, 43, 39, 9]. It enables MLLMs to perform reasoning over textual and visual inputs, bridging low-level perceptual understanding with high-level abstract reasoning.
+However, these performance gains are accompanied by a non-trivial efficiency cost, as the autoregressive generation of lengthy reasoning tokens introduces considerable latency and memory overhead at inference time. For instance, in Figure 1, MiMo-VL-RL [40] requires an average of 3.53.5s to respond to a single MathVista [18] question, consuming nearly 1,0001,000 tokens per answer. In deployment scenarios where user experience and response time are critical, such overhead becomes a practical bottleneck, rendering blind expansion of reasoning both inefficient and unsustainable.
+Figure 1: ChainV enables efficient multimodal reasoning.
+Results demonstrate shorter reasoning chains, lower inference latency, and improved accuracy with ChainV.
+To our knowledge, existing CoT efficiency techniques, whether training-free or training-based, have been developed almost exclusively for LLMs, leaving the multimodal setting largely unexplored.
+Training-free methods [42, 46, 16], e.g., reducing output length via prompt design [42] or manually inserting <wait> tokens [46], can be applied to MLLMs. However, these approaches perform chain-of-thought reasoning solely in language, relying on the same static visual references, and thus offer limited benefits for multimodal reasoning. In contrast, human reasoning naturally integrates both language and vision. Therefore, visual references should also dynamically evolve to align with the reasoning process.
+Training-based methods [37, 33, 12], on the other hand, typically rely on additional training, curated datasets, or supervised fine-tuning, thereby introducing substantial engineering complexity and resource overhead. Furthermore, their reliance on task-specific data or model customization limits generalizability, hindering scalability and deployment in real-world systems.
+This reveals a clear gap: an efficient, training-free CoT mechanism that is explicitly grounded in visual evidence is still missing for multimodal reasoning. In this work, we address this gap by introducing ChainV, a plug-and-play reasoning pipeline that leverages visual hints to adaptively regulate thinking depth, reducing unnecessary token generation without any retraining or architectural changes.
+We begin by examining how multimodal reasoning models actually behave during deliberate “slow thinking”.
+Our analysis reveals that the model frequently emits a large number of <wait> tokens used for internal self-reflection, e.g., MiMo-VL-RL produces an average of 11.211.2 such pauses on MathVista, without introducing any new visual evidence.
+This indicates that the model is not lacking reasoning time, but rather lacking grounded visual guidance during reasoning.
+Motivated by this observation, ChainV intervenes precisely at the “wait stage”: instead of allowing the model to enter another redundant reflection loop, we probabilistically replace it with a visual hint. Concretely, ChainV first performs a coarse visual assistant patch selection based on the previous reasoning step, then refines it by selecting the most representative atomic hint according to the averaged answer attention intensity.
+In addition, ChainV introduces a consistency-based evaluation mechanism to estimate the reliability of the selected hint, to measure how faithfully it supports the thinking process.
+Eventually, the pixel-level coordinates of the selected atomic hint and its reliability are injected into the reasoning stream, enabling the model to recall grounded evidence.
+ChainV leverages customized visual hints to reduce redundant reflection loops (“wait cycles”), thereby shortening reasoning traces, improving accuracy, and lowering token and time costs compared to full CoT decoding (Figure 1). Concretely, when integrated with Keye-VL-Thinking 8B [27], ChainV reduces inference latency by 44.7% on MMMU Provis\text{MMMU Pro}_{\text{vis}} [45] while still improving accuracy by 6.7%.
+Similarly, applying ChainV to Qwen3-VL-Thinking 8B [43] yields an average 34.1% latency reduction and a 3.4% accuracy gain across six benchmarks, demonstrating both its effectiveness and general compatibility with different multimodal reasoning models.
+Our main contributions are summarized as follows:
+•
+We introduce a training-free multimodal reasoning framework dubbed ChainV. It explores answer-aware visual hint guidance for efficient Chain-of-Thought inference.
+•
+Particularly, we introduce a coarse-to-fine strategy to extract visual assistant regions aligned with the reasoning, along with a reliability judgment. Bernoulli-based scheduler to probabilistically inject visual hints, effectively reducing reflection loop and shortening the reasoning trace.
+•
+Our ChainV enables various multimodal reasoning models to think faster and answer better, achieving simultaneous gains in efficiency and accuracy on mathematical, logical, and scientific vision-language benchmarks.
+Figure 2: The pipeline of ChainV. In Figure (a), a multimodal reasoning model is solving a mathematical problem, during which our ChainV is invoked twice. Figure (b-d) shows the detailed process of ChainV, where the output is a visual hint annotated with coordinates.
+2 Related Work
+2.1 Multimodal Chain-of-Thought Reasoning
+Multimodal reasoning [22, 10, 48, 17, 28, 47, 25, 40, 27, 43] is a core component of AI models, enabling human-like, step-by-step inference across multimodal contexts (e.g., images and text). Over time, it has evolved through three paradigms: (1) Explicit modular reasoning, where models like Chain-of-Image [22] and Visual SketchPad [10] externalize reasoning via visual synthesis or sketching; (2) Supervised chain-of-thought reasoning, as in LLaVA-CoT [41] and LlamaV-o1 [28], which employ structured templates and step-wise supervision; and (3) Reinforcement learning optimization, adopted by LLaVA-Reasoner [47], MiMo-VL-RL [40], Keye-VL-Thinking [27], and Qwen3-VL-Thinking [43].
+Our work builds upon this final line, targeting the redundancy in implicit adaptive-length.
+2.2 Visual Injection for Chain-of-Thought
+Visual injection is a technique for enhancing CoT reasoning in multimodal contexts. Prior works, such as visual CoT models [26, 22], rely on pre-selected visual cues to ground reasoning steps in relevant evidence. More recent approaches, including Look-Back [44], guide MLLMs to autonomously re-focus on visual inputs during reasoning, leveraging their intrinsic visual fusion capabilities by finetuning. MINT-CoT [5] advances in this direction by interleaving visual tokens into mathematical Chain-of-Thought, dynamically selecting relevant regions at the token level, and requiring a dedicated dataset for training. Unlike these training-intensive methods, ChainV targets training-free visual reasoning and optimizes efficiency during inference. We introduce a new category of visual injection, termed visual hints, which insert diverse atomic visual hints in an answer-aware manner with varying confidence levels.
+2.3 Efficiency in Chain-of-Thought Reasoning
+Standard CoT methods are computationally intensive due to the lengthy intermediate reasoning steps they generate [8, 40, 43]. Recent efforts, such as Chain-of-Draft [42], mitigate this issue, where each reasoning step is constrained to only a few words to reduce token usage. Similarly, AlphaOne [46] dynamically transitions from slow to fast reasoning through an α\alpha-moment mechanism and stochastic transition tokens, deterministically terminating slow thinking for efficient output.
+However, these efficiency-oriented paradigms remain limited to the textual domain, and no corresponding approaches have been explored for multimodal reasoning to date. To this end, we present ChainV, which optimizes multimodal reasoning efficiency in a training-free manner by injecting adaptive visual hints.
+3 Proposed Approach: ChainV
+3.1 Preliminary: Multimodal Reasoning Model
+Multimodal reasoning models process visual and textual inputs and produce a step-by-step chain-of-thought reasoning output, divided into two parts by the </think> token.
+Formally, for an original input image 𝒙v{\bm{x}}_{v}, the vision embedding tokens 𝑯v∈ℝLv×D{\bm{H}}_{v}\in\mathbb{R}^{L_{v}\times D} can be computed as
+𝑯v:=𝑾​𝒁v,{\bm{H}}_{v}:={\bm{W}}{\bm{Z}}_{v},
+(1)
+where LvL_{v} denotes the number of tokens, and DD is the dimension. 𝒁v{\bm{Z}}_{v} is the visual feature provided by visual encoder 𝒁v:=g⁡(𝒙v){\bm{Z}}_{v}:=g({\bm{x}}_{v}), and 𝑾{\bm{W}} is the projection that maps 𝒁v{\bm{Z}}_{v} to vision embedding tokens 𝑯v{\bm{H}}_{v}. In this work, we additionally incorporate an OCR-recognized image [7], denoted as 𝒙o{\bm{x}}_{o}, referred to as the visual assistant. The same embedding process is applied to obtain its corresponding tokens 𝑯o{\bm{H}}_{o}.
+Next, the visual tokens mentioned above, along with the query embedding 𝑯q{\bm{H}}_{q} obtained via the tokenizer, are fed into the language model to produce the thinking steps 𝕋{\mathbb{T}},
+𝕋:=fLM​(𝑯q,[𝑯v;𝑯o]).{\mathbb{T}}:=f_{\text{LM}}({\bm{H}}_{q},[{\bm{H}}_{v};{\bm{H}}_{o}]).
+(2)
+[⋅;⋅][\cdot;\cdot] denotes token concatenation, and fLMf_{\text{LM}} represents the language model that autoregressively generates the chain-of-thought reasoning output 𝕋={𝑻(1),𝑻(2),…,𝑻(n)}{\mathbb{T}}=\{{\bm{T}}^{(1)},{\bm{T}}^{(2)},\dots,{\bm{T}}^{(n)}\} until the end-of-thought token is produced, and each 𝑻(i)∈ℝD{\bm{T}}^{(i)}\in\mathbb{R}^{D} is the embedding of the ii-th generated answer token.
+3.2 Visual Patch Selection
+Previous chain-of-thought approaches in multimodal reasoning models primarily rely on textual reasoning, lacking explicit grounding in visual cues. This limitation hampers their ability to handle tasks requiring precise visual understanding, such as mathematical and geometric reasoning.
+To address this gap, we introduce a mechanism that dynamically identifies visual patches most relevant to the current reasoning process, enabling the model to establish a tight see-and-think correspondence throughout reasoning. Specifically, for each generated thinking token 𝑻(i){\bm{T}}^{(i)}, we compute its attention intensity with the auxiliary visual assistant embedding 𝑯o∈ℝLv×D{\bm{H}}_{o}\in\mathbb{R}^{L_{v}\times D}, measured by
+𝑨o(i):=𝑻(i)​(𝑯o)⊤.{\bm{A}}^{(i)}_{o}:={\bm{T}}^{(i)}({\bm{H}}_{o})^{\top}.
+(3)
+Then, to obtain a stable and reliable estimation of visual relevance across all recent thinking tokens, we compute the mean of their token-wise attention responses:
+𝑨:=1Na​∑i=1Na𝑨o(i),{\bm{A}}:=\frac{1}{N_{a}}\sum_{i=1}^{N_{a}}{\bm{A}}^{(i)}_{o},
+(4)
+where Na≪nN_{a}\ll n denotes the total number of recently generated thinking tokens within the current reasoning sentence, which preserves timeliness while saving computation.
+We then select the top-kk visual tokens according to the averaged attention distribution:
+𝕀:=TopK​(𝑨,k),k∈{3,…,Lv}{\mathbb{I}}:=\mbox{TopK}({\bm{A}},k),\quad k\in\{3,\dots,L_{v}\}
+(5)
+where 𝕀{\mathbb{I}} denotes the indices of selected visual tokens, and k=3k=3 in our implementation corresponds to the most salient visual regions that contribute to the model’s reasoning process at the current step. With attention signals from the answer, ChainV initially identifies coarse-grained regions that are visually relevant to the current reasoning step.
+3.3 Atomic Visual Hint Selection
+While the above selection provides guidance, it is inherently restricted to patch regions, which fail to capture the fine-grained structures necessary for precise reasoning.
+Therefore, we decompose the coarse regions into fine-grained atomic visual hints, with three types of elementary geometric units: lines, triangles, and boxes that provide more interpretable and semantically aligned hints.
+Line.
+We first convert the selected patch indices 𝕀{\mathbb{I}} into spatial center coordinates ℙ{\mathbb{P}}. Then construct a line hint by applying principal component analysis (PCA) [35] to extract the dominant direction:
+𝒟:=eigvecmax(Cov​(ℙ)),\mathcal{D}:=\operatorname*{eigvec}_{\max}\!\big(\mbox{Cov}({\mathbb{P}})\big),
+(6)
+where Cov​(⋅)\mbox{Cov}(\cdot) is the covariance matrix and eigvecmax(⋅)\operatorname*{eigvec}_{\max}(\cdot) returns the eigenvector of the largest eigenvalue. Spatial centers are projected onto 𝒟\mathcal{D}, and the two extreme points along this direction form the atomic line hint segment.
+Triangle.
+Based on the boundary coordinates of the selected patches, we construct the triangular atomic hint by locating the largest adjacent triangle within their geometric boundary. This atomic unit is represented by three vertices.
+Box.
+With the spatial layout of the selected patches, we compute the smallest bounding rectangle that encloses their spatial extent.
+This atomic box hint provides a coarse yet complete localization of the attended visual region.
+Once we construct the atomic visual hints, we select one based on the average attention intensity within the corresponding region during the current reasoning step. Formally, given an atomic visual hint ℛ\mathcal{R}, we map the region to the pixel grid of the original image. A mask 𝑴ℛ{\bm{M}}_{\mathcal{R}} is generated to indicate which pixels fall inside ℛ\mathcal{R}. The average attention within the region is computed as
+𝒂¯ℛ:=1|𝑴ℛ|​∑(x,y)∈𝑴ℛ𝑨pixel​(x,y),\bar{{\bm{a}}}_{\mathcal{R}}:=\frac{1}{|{\bm{M}}_{\mathcal{R}}|}\sum_{(x,y)\in{\bm{M}}_{\mathcal{R}}}{\bm{A}}_{\text{pixel}}(x,y),
+(7)
+where 𝑨pixel{\bm{A}}_{\text{pixel}} is the pixel-level attention map obtained by appropriately mapping token-level attention to the image, and |𝑴ℛ||{\bm{M}}_{\mathcal{R}}| is the number of pixels within the region.
+3.4 Visual Hint Reliability Scoring
+Selecting the atomic visual hint with the highest response intensity raises questions about its reliability in guiding reasoning. A high similarity sum does not ensure stable attention across individual answer tokens. To address this, we propose a consistency-aware scoring mechanism designed to assign a reliable score to the hint, enabling the reasoning process to depend more effectively on the visual hint.
+In particular, we employ the consistency of visual attention across different answer tokens within the visual hint region as an indicator of that region reliability.
+Firstly, for the iith answer token, we normalize its attention over the selected region ℛ\mathcal{R} as
+𝒂^ℛ(i):=𝑨pixel(i)​(x,y)∑(x′,y′)∈𝑴ℛ𝑨pixel(i)​(x′,y′)+ε,\hat{{\bm{a}}}^{(i)}_{\mathcal{R}}:=\frac{{\bm{A}}_{\text{pixel}}^{(i)}(x,y)}{\sum_{(x^{\prime},y^{\prime})\in{\bm{M}}_{\mathcal{R}}}{\bm{A}}_{\text{pixel}}^{(i)}(x^{\prime},y^{\prime})+\varepsilon},
+(8)
+where 𝑨pixel(i)​(x,y){\bm{A}}_{\text{pixel}}^{(i)}(x,y) is the pixel-level attention of the iith answer token, and ε\varepsilon is a small constant.
+We then adopt the widely-used Pearson correlation [2] ρp\rho_{\mathrm{p}} to measure the pairwise consistency between attention distributions, and the consistency score is defined as
+𝒞ℛ:=∑i<jρp​(𝒂^(i),𝒂^(j)),\mathcal{C}_{\mathcal{R}}:=\sum_{i<j}\rho_{\mathrm{p}}(\hat{{\bm{a}}}^{(i)},\,\hat{{\bm{a}}}^{(j)}),
+(9)
+where
+ρp​(𝒖,𝒗)\displaystyle\rho_{\mathrm{p}}({\bm{u}},{\bm{v}})
+:=Cov​(𝒖,𝒗)Std​(𝒖)​Std​(𝒗)\displaystyle:=\frac{\mbox{Cov}({\bm{u}},{\bm{v}})}{\mbox{Std}({\bm{u}})\,\mbox{Std}({\bm{v}})}
+=∑i=1C(ui−u¯)​(vi−v¯)∑i=1C(ui−u¯)2​∑i=1C(vi−v¯)2,\displaystyle=\frac{\sum_{i=1}^{C}(u_{i}-\bar{u})(v_{i}-\bar{v})}{\sqrt{\sum_{i=1}^{C}(u_{i}-\bar{u})^{2}\sum_{i=1}^{C}(v_{i}-\bar{v})^{2}}},
+(10)
+where Cov​(𝒖,𝒗)\mbox{Cov}({\bm{u}},{\bm{v}}) is the covariance of 𝒖{\bm{u}} and 𝒗{\bm{v}}, u¯\bar{u} and Std​(𝒖)\mbox{Std}({\bm{u}}) denote the mean and standard deviation of 𝒖{\bm{u}}, respectively.
+3.5 Visual Hint Insertion
+After computing the precise consistency scores for the three atomic visual hints, we rank them and assign them labels of high, medium, or low. Eventually, we select the hint with the highest average attention intensity as the final visual hint. The resulting template 𝒱\mathcal{V} contains two variables: the spatial coordinates of the hint and the score of reliability, as detailed below:
+𝒱:=The {quality label} highlight location in the\mathcal{V}:=\textit{The }{\color[rgb]{0.2227,0.7109,0.2891}\textit{\lx@text@lbrace quality label\lx@text@rbrace}}\textit{ highlight location in the}
+second image is {<hint type>hint location </hint type>}.
+With the content 𝒱\mathcal{V} ready for insertion, our ChainV employs a Bernoulli stochastic process [21], using a trigger word at the start to interrupt and guide the reasoning. In our experiments, the trigger word is consistently set to “Hold on.” Inspired by [46, 11], the 𝒑Hold on\bm{p}_{\text{Hold on}} is decided by a linear annealing scheduling function, concerning the length of generated output tokens, indicating a fast-to-slow thinking strategy.
+4 Experiments
+Table 1: Comparison of ChainV with other training-free reasoning paradigms across various advanced models. The benchmarks include challenging tasks in mathematics, reasoning, and science. Time refers to the average inference time per sample (in seconds). Method efficiency is measured by acc/s (accuracy per second), which is presented in the last column.
+Method
+Mathematical
+Reasoning
+Science
+Avg.
+MathVistamini\text{MathVista}_{\text{mini}}
+MathVision
+WeMath
+MMMU Provis\text{MMMU Pro}_{\text{vis}}
+LogicVista
+Olympiad
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+MiMo-VL-RL (7B)
+Base
+81.4
+3.5
+59.9
+5.1
+66.0
+1.6
+40.2
+4.2
+61.4
+6.1
+57.4
+5.8
+61.1
+4.4
+No Think
+76.0
+3.0
+52.1
+4.9
+58.3
+1.9
+37.6
+4.0
+53.3
+4.7
+50.4
+5.0
+54.6
+3.9
+CoD
+82.0
+2.5
+57.9
+5.0
+63.9
+2.1
+40.4
+1.0
+60.3
+3.7
+57.4
+5.7
+60.3
+3.3
+Alpha-1
+82.0
+1.5
+58.1
+4.2
+66.0
+1.5
+41.3
+3.7
+63.3
+3.8
+56.2
+4.5
+61.1
+3.2
+ChainV
+83.3+1.9{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.9}}}}
+1.7
+61.1+1.2{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.2}}}}
+4.0
+68.4+2.4{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.4}}}}
+1.5
+43.0+2.8{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.8}}}}
+3.3
+63.9+2.5{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.5}}}}
+4.1
+59.4+2.0{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.0}}}}
+4.1
+63.2+2.1{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.1}}}}
+3.1↓\downarrow 30%
+Keye-VL-Thinking (8B)
+Base
+75.2
+3.9
+42.5
+5.7
+58.8
+1.4
+32.9
+4.7
+50.2
+5.9
+45.2
+5.5
+50.8
+4.5
+No Think
+70.8
+3.1
+41.0
+5.0
+55.8
+1.6
+31.6
+4.4
+48.4
+5.7
+43.0
+4.5
+48.4
+4.1
+CoD
+76.9
+3.3
+40.7
+5.2
+59.4
+1.8
+34.5
+2.5
+50.6
+4.3
+46.0
+5.0
+51.4
+3.7
+Alpha-1
+77.3
+3.0
+42.9
+4.8
+60.1
+1.3
+34.9
+2.3
+54.0
+5.0
+46.2
+4.3
+52.6
+3.5
+ChainV
+77.9+2.7{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.7}}}}
+2.5
+43.9+1.4{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.4}}}}
+4.2
+61.9+3.1{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+3.1}}}}
+1.1
+35.1+2.2{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.2}}}}
+2.6
+54.6+4.4{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+4.4}}}}
+3.6
+47.1+1.9{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.9}}}}
+4.3
+53.4+2.6{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.6}}}}
+3.1↓\downarrow 31%
+Qwen3-VL-Thinking (2B)
+Base
+73.1
+2.8
+44.7
+3.7
+50.4
+2.9
+27.9
+3.1
+30.4
+5.9
+44.8
+3.8
+45.2
+3.7
+No Think
+71.8
+1.4
+42.8
+2.9
+40.2
+1.8
+23.3
+2.8
+28.2
+4.0
+40.8
+2.3
+41.2
+2.5
+CoD
+74.9
+1.6
+43.0
+2.9
+50.4
+2.0
+30.4
+2.4
+32.3
+4.2
+44.2
+3.1
+45.9
+2.7
+Alpha-1
+76.0
+1.3
+44.9
+3.1
+51.1
+1.8
+31.9
+2.6
+35.5
+3.7
+45.8
+3.2
+47.5
+2.6
+ChainV
+76.9+3.8{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+3.8}}}}
+1.6
+45.7+1.0{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.0}}}}
+2.7
+52.3+1.9{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.9}}}}
+1.6
+33.2+5.3{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+5.3}}}}
+2.6
+37.7+7.3{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+7.3}}}}
+4.1
+46.2+1.4{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.4}}}}
+2.8
+48.7+3.5{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+3.5}}}}
+2.6↓\downarrow 30%
+Qwen3-VL-Thinking (8B)
+Base
+81.0
+3.7
+61.4
+3.7
+58.1
+3.0
+39.7
+3.6
+55.8
+6.1
+54.1
+4.7
+58.5
+4.1
+No Think
+78.2
+2.0
+57.9
+2.8
+55.8
+2.6
+37.0
+2.6
+53.6
+5.0
+51.4
+3.0
+55.7
+3.0
+CoD
+81.9
+2.0
+61.0
+3.0
+59.3
+2.3
+40.0
+2.1
+56.6
+4.7
+54.0
+3.3
+58.8
+2.9
+Alpha-1
+81.9
+1.8
+62.4
+2.5
+59.7
+2.4
+40.2
+2.7
+58.3
+5.3
+54.6
+2.9
+59.5
+2.9
+ChainV
+83.0+2.0{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.0}}}}
+1.5
+62.9+1.5{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.5}}}}
+2.2
+60.7+2.6{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.6}}}}
+2.1
+41.6+1.9{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.9}}}}
+2.8
+59.0+3.2{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+3.2}}}}
+5.0
+55.9+1.8{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.8}}}}
+2.9
+60.5+2.0{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.0}}}}
+2.7↓\downarrow 34%
+4.1 Experimental Settings
+Implementation Details.
+All inference experiments are conducted on 8×8\times NVIDIA A100 GPUs. To ensure reproducibility, we fix all random seeds and maintain consistent GPU memory utilization and inference batch sizes across experiments on the same model, preventing fluctuations in inference latency. Details can be found in Appendix A.
+Benchmarks.
+We evaluate our method on six challenging multimodal reasoning tasks, including MathVista [18], MathVision [31], WeMath [24], MMMU Pro [45], LogicVista [39], and OlympiadBench [9]. In addition, we further evaluate it on general visual understanding tasks, including VStar [36], CVBench [29], ConBench [50], ChartVQA [20], SEED-Bench [15], and ScreenSpot [13], resulting in a total of twelve benchmarks.
+Their characteristics and categories are detailed in Appendix B.
+Models.
+We apply ChainV to three open-source multimodal reasoning models: MiMo-VL-RL-7B [40], Keye-VL-8B-Thinking [27], and the latest Qwen3-VL-2B/8B-Thinking [43], which vary significantly in model size.
+Baselines.
+We evaluate ChainV against four training-free baselines: Base, which automatically switches between slow and fast thinking; No Think, which disables slow thinking; CoD paradigm [42]; and Alpha-1 schedule [46].
+Table 2: Comparison of ChainV with other reasoning paradigms on MiMo-VL-RL. The benchmarks cover vision-centric understanding, optical character recognition, and GUI understanding. For better distinction, the time values are kept to two decimal places.
+Method
+Vision-Centric
+OCR
+GUI
+Avg.
+VStar
+CVBench
+ConBench
+ChartVQA
+SEED-Bench
+ScreenSpot
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+Base
+81.7
+1.34
+82.1
+0.42
+26.3
+1.35
+91.7
+1.39
+72.9
+0.52
+87.1
+0.33
+73.6
+0.89
+No Think
+82.2
+1.21
+82.0
+0.53
+27.8
+1.01
+92.9
+1.22
+69.9
+0.51
+87.2
+0.30
+73.7
+0.80
+CoD
+80.6
+1.46
+77.9
+0.73
+13.2
+1.03
+91.0
+1.67
+65.2
+0.81
+87.7
+0.29
+69.3
+1.00
+Alpha-1
+82.2
+1.28
+82.4
+0.40
+27.2
+1.12
+92.1
+1.53
+72.9
+0.46
+87.6
+0.30
+74.1
+0.85
+ChainV
+82.7+1.0{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.0}}}}
+1.26
+83.3+1.2{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.2}}}}
+0.38
+29.0+2.7{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.7}}}}
+1.01
+92.9+1.2{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.2}}}}
+1.29
+74.9+2.0{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+2.0}}}}
+0.55
+88.2+1.1{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.1}}}}
+0.29
+75.2+1.6{}_{\text{{\color[rgb]{0.9531,0.3711,0.1523}{+1.6}}}}
+0.79↓\downarrow 11%
+4.2 Main Results
+As shown in Table 1, ChainV consistently improves both the accuracy and inference efficiency across four representative multimodal reasoning models (22B∼\sim88B scale) and six challenging benchmarks spanning mathematics, logical reasoning, and scientific problem solving. Unlike prior efficiency-oriented decoding strategies that typically trade accuracy for latency reduction, ChainV achieves a favorable Pareto shift: it reduces inference time in all settings while maintaining or even boosting task performance.
+Accuracy Gains.
+On average, ChainV brings +2.1∼3.5+2.1\sim 3.5 absolute improvement in accuracy over the baseline models while outperforming other comparative methods. The gains are especially pronounced on benchmarks that urgently require multi-step symbolic reasoning, e.g., Qwen3-VL-Thinking 2B achieves improvements of +3.8+3.8 on MathVista and +7.3+7.3 on LogicVista when equipped with ChainV. Furthermore, ChainV is the only method that yields an average accuracy gain on the MiMo-VL-RL, whereas all other LLM-oriented approaches either degrade performance or show no improvement. For instance, although the state-of-the-art AlphaOne [46] reduces latency, it fails to deliver accuracy gains on average. This confirms that the visual hint offers timely grounding to the intermediate reasoning trajectory, enabling more precise step-by-step reasoning.
+Latency Reduction.
+Here, the measured time refers to the Inference Time Latency (ITL), which includes tokenizer, prefill, decoding loop, and post-processing.
+ChainV yields consistent reductions in inference time, with an average 30%∼34%30\%\sim 34\% relative speedup across all baseline models. Specifically, when equipped with ChainV, Qwen3-VL-Thinking 8B on MathVista reduces its per-sample inference time from 3.73.7s to 1.51.5s, corresponding to a 59.5%59.5\% reduction (2.47×2.47\times speedup). The improvement mainly comes from (1) fewer “wait cycles” during staged decoding and (2) a shorter final token trace enabled by early visual anchoring. Notably, even for the 22B Qwen model with already low decoding overhead, the inference time still drops from 3.73.7s to 2.62.6s, corresponding to a ∼30%\sim 30\% reduction.
+Robustness Beyond Models and Tasks.
+The efficacy of ChainV is not confined to a specific multimodal model architecture or training paradigm. Consistent improvements are observed on RL-enhanced models (MiMo-VL-RL), adaptive thinking models (Keye-VL-Thinking), and MoE-based Qwen3-VL variants, demonstrating robust cross-architecture performance. Beyond architectural diversity, ChainV exhibits strong cross-task robustness, yielding stable gains across math, logical reasoning, and science QA benchmarks. Additional experiments on general multimodal benchmarks11
+1
+Here, the visual assistant is generated by a tiny object detector., reported in the Table 2, further validate this finding.
+These results indicate that ChainV functions as a model-agnostic reasoning framework rather than an architecture- or task-specific optimization. The stronger gains over state-of-the-art methods on math-heavy datasets further support our hypothesis that visual priors are especially valuable when multi-step symbolic reasoning steps are explicitly grounded in visual evidence.
+5 Analysis
+Table 3: Ablation of components in ChainV. va: visual assistant, vp(2): visual patch selection in section 3.2, vh(3): atomic hint selection in section 3.3, re(4): reliability scoring in section 3.4.
+va
+vp(2)
+vh(3)
+re(4)
+MathVistamini\text{MathVista}_{\text{mini}}
+Olympiad
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+✗
+✗
+✗
+✗
+81.4
+3.5
+57.4
+5.8
+✗
+✓
+✓
+✓
+82.9
+1.6
+58.8
+3.9
+✓
+✗
+✗
+✗
+81.9
+4.3
+58.1
+6.6
+✓
+✓
+✗
+✗
+82.5
+1.5
+58.7
+3.7
+✓
+✓
+✓
+✗
+83.0
+1.6
+59.2
+4.0
+✓
+✓
+✓
+✓
+83.3
+1.7
+59.4
+4.1
+Figure 3: Accuracy–Latency trade-off on multimodal reasoning models. Green and red numbers indicate the reduction in inference time and the accuracy improvement achieved by ChainV compared to the baseline, respectively. Yellow arrows point toward better performance.
+5.1 Effects of Components in ChainV
+To validate the effectiveness of each proposed component in ChainV, we perform ablation experiments, as shown in Table 3. The metrics include accuracy and wall-clock inference time. +Visual Assistant. The visual assistant essentially provides higher-quality visual hints generated by a lightweight OCR model. It directly improves reasoning accuracy; for example, it raises OlympiadBench accuracy by +0.7+0.7, but it also increases time cost by 0.80.8s. Interestingly, comparing the 2nd and last rows shows that our ChainV maintains its benefits while mitigating costs: with only a 0.20.2s increase, accuracy still improves by +0.6+0.6. +Visual Patch Selection. Performing visual patch localization based on the current reasoning step is fundamental and crucial. This module starts a visual interruption mechanism during text thinking, leading to +0.6+0.6 improvement on both benchmarks and, more importantly, a substantial reduction in time latency. The reason is that it reduces the number of redundant reflection loop. +Atomic Visual Hint Selection. After undergoing coarse-grained visual patch localization, we refine it using atomic visual hint, which leads to a noticeable boost in accuracy. However, constructing these hints adds some overhead, especially for line segments requiring PCA. The 0.30.3s extra delay on the OlympiadBench likely comes from large-area hints enlarging the PCA matrices. +Visual Hint Reliability Scoring. After determining the final region, we provide the model with the reliability of this hint, allowing it to adaptively adjust its level of self-reflection. If the hint is highly reliable, little additional reflection is needed; otherwise, more reasoning is required. This yields a +0.2∼0.3+0.2\sim 0.3 improvement while adding only 0.10.1s of delay on both benchmarks, thanks to the low computational cost of our Pearson correlation.
+Eventually, our full ChainV achieves an average significant improvement of +2.0+2.0 points and saves 18001800ms compared to the baseline on these two benchmarks.
+5.2 Efficiency Analysis
+To further examine the efficiency of our proposed method, we conduct a detailed analysis from two complementary perspectives: accuracy vs. inference time and accuracy vs. output length. These metrics reflect how effectively the ChainV balances reasoning quality and computational cost, as well as its advantages over existing efficient approaches.
+Accuracy vs. Latency.
+We have already reported the detailed accuracy and inference time in the main table 1. To better illustrate the “faster and better” property of our approach, we further visualize the results in Figure 3. Across four evaluated reasoning models, ChainV achieves a clear Pareto improvement over other comparative methods, consistently shifting the accuracy–latency frontier upward and leftward. For instance, compared with the default reasoning mode, ChainV reduces average inference time by over 30%30\% while boosting relative performance by 3%∼8%3\%\sim 8\%. On the Qwen3-VL-Thinking 8B, our method further surpasses AlphaOne [46], achieving relative 1.7%1.7\% higher accuracy and 200200ms faster inference on average. This demonstrates that, compared with pure textual prompts, our visual hint enables the model to reach more accurate conclusions with fewer iterative steps and lower computational overhead.
+Figure 4: Comparison of REP metric across six benchmarks, based on the accuracy and the length of output tokens. Higher REP indicates a more favorable trade-off between reasoning accuracy and output efficiency. The evaluated model is MiMo-VL-RL 7B.
+Accuracy vs. Output Token Length.
+We then analyze the efficiency concerning answer accuracy and the number of generated output tokens. In current large-model deployment scenarios, the number of output tokens is directly tied to inference cost, making token compression a crucial factor for practical efficiency. Here, we adopt the REP metric proposed in [46], which is defined as follows:
+REP(i):=(𝒜(i)−𝒜base)⋅𝒯max𝒯(i),\mbox{REP}^{(i)}:=(\mathcal{A}^{(i)}-\mathcal{A}_{\text{base}})\cdot\frac{\mathcal{T}_{\text{max}}}{\mathcal{T}^{(i)}},
+(11)
+where 𝒜(i)\mathcal{A}^{(i)} and 𝒯(i)≫n(i)\mathcal{T}^{(i)}\gg n^{(i)} denote the accuracy and total number of output tokens of the iith method, respectively. 𝒜base\mathcal{A}_{\text{base}} is the reasoning accuracy of the base model, and 𝒯max\mathcal{T}_{\text{max}} is the maximum token length in setting, used for normalization. Higher REP indicates stronger performance with better reasoning efficiency. As illustrated in Figure 4, we compare the REP scores of CoD, AlphaOne, and ChainV across six reasoning benchmarks using the MiMo-VL-RL 7B model. ChainV consistently achieves the highest REP on all benchmarks, demonstrating a more favorable trade-off between reasoning performance and efficiency.
+In particular, ChainV surpasses CoD by +19.10+19.10 and AlphaOne by +18.60+18.60 on OlympiadBench, and further exceeds AlphaOne by +24.40+24.40 on MMMU Provis\text{MMMU Pro}_{\text{vis}}. These results highlight that our ChainV is highly economical and serves as a more cost-effective and efficient multimodal reasoning plugin.
+5.3 Reliability Work Better as Numbers or Words?
+Table 4: Ablation on reliability score representation. A quantitative score (numbers) versus a qualitative description (words).
+numbers
+words
+MathVistamini\text{MathVista}_{\text{mini}}
+Olympiad
+Acc. ↑\uparrow
+Time ↓\downarrow
+Acc. ↑\uparrow
+Time ↓\downarrow
+✗
+✗
+83.0
+1.6
+59.2
+4.0
+✓
+✗
+82.8
+2.0
+58.9
+4.2
+✗
+✓
+83.3
+1.7
+59.4
+4.1
+✓
+✓
+83.0
+1.9
+58.8
+4.3
+To investigate how the reliability score should be represented, we compare two strategies on MIMO-VL-RL: providing a quantitative score versus a qualitative description of hint reliability. In the quantitative setting, reliability is injected as a continuous scalar value, with its range indicating confidence. In contrast, the qualitative setting conveys reliability through natural language cues (e.g., high, medium).
+As shown in Table 4, using qualitative descriptions consistently yields better reasoning accuracy while maintaining comparable or even lower latency. For instance, on MathVista, the qualitative form improves accuracy from 83.083.0 to 83.383.3 with reduced inference time. Similar trends are observed on the OlympiadBench.
+We hypothesize that, unlike spatial coordinates, where the model has already developed a quantitative understanding during pre-training and fine-tuning, the notion of confidence remains abstract and difficult to interpret numerically. Therefore, conveying reliability through relative linguistic descriptions provides a more interpretable and effective signal for multimodal reasoning. By allowing the model to rely on qualitative assessments of trustworthiness, we can bridge the gap between abstract concepts and actionable insights in multimodal tasks.
+5.4 Has the Model Truly Recalled Visual Hint?
+By utilizing attention signals obtained from the generated answers, our method effectively connects textual reasoning with visual evidence, creating a more reliable and interpretable multimodal reasoning pipeline.
+To further verify that our method indeed encourages the model to recall visual assistant information during reasoning, we visualize the variation of the received attention to the visual assistant 𝒙o{\bm{x}}_{o} across the generation steps. We randomly sampled a case from MIMO-VL-RL on the MathVista benchmark, as illustrated by the blue curve in Figure 5. It can be observed that at step 3434, the attention to the visual assistant begins to rise again, precisely when ChainV is inserted into thinking process, demonstrating the effectiveness of our approach. This visualization provides clearer insights into the cross-modal interaction dynamics, revealing how our visual cues are selectively reactivated to guide and refine the reasoning trajectory toward the correct solution.
+Figure 5: Visualization of the received attention of visual assistant. The reasoning case is randomly sampled from MIMO-VL-RL 7B on the MathVista benchmark. Best viewed in color.
+6 Conclusion
+In this paper, we propose a novel training-free framework dubbed ChainV that utilizes reliability-scored atomic visual hints to make multimodal reasoning better and faster. By leveraging the cross-attention derived from the generated thinking tokens, we first select the answer-relevant visual patches, then convert the selected visual patches into three types of atomic visual hints, which are more semantically related to multimodal reasoning. In addition, we also introduce a consistency-based evaluation score to assess the reliability of the atomic visual hints and measure how faithfully it supports the thinking process. Finally, the pixel-level coordinates and the score of the visual hint are inserted into the reasoning process with a Bernoulli stochastic process. Detailed experiments across various baselines and datasets demonstrate the effectiveness of the proposed method.
+References
+[1]
+J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, et al. (2023)
+Gpt-4 technical report.
+arXiv:2303.08774.
+Cited by: §1.
+[2]
+J. Benesty, J. Chen, Y. Huang, and I. Cohen (2009)
+Pearson correlation coefficient.
+In Noise reduction in speech processing,
+Cited by: §3.4.
+[3]
+X. Bi, D. Chen, G. Chen, S. Chen, D. Dai, C. Deng, H. Ding, K. Dong, Q. Du, Z. Fu, et al. (2024)
+Deepseek LLM: scaling open-source language models with longtermism.
+arXiv:2401.02954.
+Cited by: §1.
+[4]
+T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al. (2020)
+Language models are few-shot learners.
+Advances in neural information processing systems.
+Cited by: §1.
+[5]
+X. Chen, R. Zhang, D. Jiang, A. Zhou, S. Yan, W. Lin, and H. Li (2025)
+MINT-cot: enabling interleaved visual tokens in mathematical chain-of-thought reasoning.
+Advances in neural information processing systems.
+Cited by: §2.2.
+[6]
+Z. Chen, J. Wu, W. Wang, W. Su, G. Chen, S. Xing, M. Zhong, Q. Zhang, X. Zhu, L. Lu, et al. (2024)
+Internvl: scaling up vision foundation models and aligning for generic visual-linguistic tasks.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+Cited by: §1.
+[7]
+C. Cui, T. Sun, M. Lin, T. Gao, Y. Zhang, J. Liu, X. Wang, Z. Zhang, C. Zhou, H. Liu, et al. (2025)
+PaddleOCR 3.0 technical report.
+arXiv preprint arXiv:2507.05595.
+Cited by: §3.1.
+[8]
+D. Guo, D. Yang, H. Zhang, J. Song, P. Wang, Q. Zhu, R. Xu, R. Zhang, S. Ma, X. Bi, et al. (2025)
+Deepseek-r1 incentivizes reasoning in llms through reinforcement learning.
+Nature.
+Cited by: §2.3.
+[9]
+C. He, R. Luo, Y. Bai, S. Hu, Z. L. Thai, J. Shen, J. Hu, X. Han, Y. Huang, Y. Zhang, et al. (2024)
+Olympiadbench: a challenging benchmark for promoting agi with olympiad-level bilingual multimodal scientific problems.
+Annual Meeting of the Association for Computational Linguistics.
+Cited by: §1,
+§B.1,
+§4.1.
+[10]
+Y. Hu, W. Shi, X. Fu, D. Roth, M. Ostendorf, L. Zettlemoyer, N. A. Smith, and R. Krishna (2024)
+Visual sketchpad: sketching as a visual chain of thought for multimodal language models.
+Advances in Neural Information Processing Systems.
+Cited by: §2.1.
+[11]
+J. Huang, B. Lin, G. Feng, J. Chen, D. He, and L. Hou (2025)
+Efficient reasoning for large reasoning language models via certainty-guided reflection suppression.
+arXiv preprint arXiv:2508.05337.
+Cited by: §3.5.
+[12]
+X. Huang, T. K. Vangani, Z. Liu, B. Zou, and A. T. Aw (2025)
+AdaCoT: rethinking cross-lingual factual reasoning through adaptive chain-of-thought.
+arXiv preprint arXiv:2501.16154.
+Cited by: §1.
+[13]
+M. Jurmu, S. Boring, and J. Riekki (2008)
+ScreenSpot: multidimensional resource discovery for distributed applications in smart spaces.
+In Proceedings of the 5th Annual International Conference on Mobile and Ubiquitous Systems: Computing, Networking, and Services,
+Cited by: §B.2,
+§4.1.
+[14]
+T. Kojima, S. S. Gu, M. Reid, Y. Matsuo, and Y. Iwasawa (2022)
+Large language models are zero-shot reasoners.
+Advances in neural information processing systems.
+Cited by: §1.
+[15]
+B. Li, Y. Ge, Y. Ge, G. Wang, R. Wang, R. Zhang, and Y. Shan (2024)
+Seed-bench: benchmarking multimodal large language models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+Cited by: §B.2,
+§4.1.
+[16]
+G. Li, Y. Gao, Y. Li, and Y. Wu (2025)
+ThinkLess: a training-free inference-efficient method for reducing reasoning redundancy.
+arXiv preprint arXiv:2505.15684.
+Cited by: §1.
+[17]
+D. Liu, Z. Wang, M. Ruan, F. Luo, C. Chen, P. Li, and Y. Liu (2025)
+Visual abstract thinking empowers multimodal reasoning.
+arXiv preprint arXiv:2505.20164.
+Cited by: §2.1.
+[18]
+P. Lu, H. Bansal, T. Xia, J. Liu, C. Li, H. Hajishirzi, H. Cheng, K. Chang, M. Galley, and J. Gao (2024)
+Mathvista: evaluating mathematical reasoning of foundation models in visual contexts.
+In International Conference on Learning Representations,
+Cited by: §1,
+§B.1,
+§4.1.
+[19]
+Q. Lyu, S. Havaldar, A. Stein, L. Zhang, D. Rao, E. Wong, M. Apidianaki, and C. Callison-Burch (2023)
+Faithful chain-of-thought reasoning.
+In International Joint Conference on Natural Language Processing,
+Cited by: §1.
+[20]
+A. Masry, X. L. Do, J. Q. Tan, S. Joty, and E. Hoque (2022)
+Chartqa: a benchmark for question answering about charts with visual and logical reasoning.
+In Findings of the association for computational linguistics: ACL 2022,
+Cited by: §B.2,
+§4.1.
+[21]
+J. Medhi (1994)
+Stochastic processes.
+New Age International.
+Cited by: §3.5.
+[22]
+F. Meng, H. Yang, Y. Wang, and M. Zhang (2023)
+Chain of images for intuitively reasoning.
+arXiv preprint arXiv:2311.09241.
+Cited by: §2.1,
+§2.2.
+[23]
+B. Peng, C. Li, P. He, M. Galley, and J. Gao (2023)
+Instruction tuning with gpt-4.
+arXiv:2304.03277.
+Cited by: §1.
+[24]
+R. Qiao, Q. Tan, G. Dong, M. Wu, C. Sun, X. Song, Z. GongQue, S. Lei, Z. Wei, M. Zhang, et al. (2025)
+We-math: does your large multimodal model achieve human-like mathematical reasoning?.
+Annual Meeting of the Association for Computational Linguistics.
+Cited by: §B.1,
+§4.1.
+[25]
+R. Rafailov, A. Sharma, E. Mitchell, C. D. Manning, S. Ermon, and C. Finn (2023)
+Direct preference optimization: your language model is secretly a reward model.
+Advances in neural information processing systems.
+Cited by: §2.1.
+[26]
+H. Shao, S. Qian, H. Xiao, G. Song, Z. Zong, L. Wang, Y. Liu, and H. Li (2024)
+Visual cot: advancing multi-modal language models with a comprehensive dataset and benchmark for chain-of-thought reasoning.
+Advances in Neural Information Processing Systems.
+Cited by: §2.2.
+[27]
+K. K. Team, B. Yang, B. Wen, C. Liu, C. Chu, C. Song, C. Rao, C. Yi, D. Li, D. Zang, et al. (2025)
+Kwai keye-vl technical report.
+arXiv preprint arXiv:2507.01949.
+Cited by: §1,
+§1,
+§2.1,
+§4.1.
+[28]
+O. Thawakar, D. Dissanayake, K. More, R. Thawkar, A. Heakl, N. Ahsan, Y. Li, M. Zumri, J. Lahoud, R. M. Anwer, et al. (2025)
+Llamav-o1: rethinking step-by-step visual reasoning in llms.
+arXiv preprint arXiv:2501.06186.
+Cited by: §2.1.
+[29]
+P. Tong, E. Brown, P. Wu, S. Woo, A. J. V. IYER, S. C. Akula, S. Yang, J. Yang, M. Middepogu, Z. Wang, et al. (2024)
+Cambrian-1: a fully open, vision-centric exploration of multimodal llms.
+Advances in Neural Information Processing Systems.
+Cited by: §B.2,
+§4.1.
+[30]
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, et al. (2023)
+Llama: open and efficient foundation language models.
+arXiv:2302.13971.
+Cited by: §1.
+[31]
+K. Wang, J. Pan, W. Shi, Z. Lu, H. Ren, A. Zhou, M. Zhan, and H. Li (2024)
+Measuring multimodal mathematical reasoning with math-vision dataset.
+Advances in Neural Information Processing Systems.
+Cited by: §B.1,
+§4.1.
+[32]
+P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge, et al. (2024)
+Qwen2-vl: enhancing vision-language model’s perception of the world at any resolution.
+arXiv preprint arXiv:2409.12191.
+Cited by: §1.
+[33]
+X. Wang, Y. Huang, Y. Wang, X. Luo, K. Guo, Y. Zhou, and X. Zhang (2025)
+AdaReasoner: adaptive reasoning enables more flexible thinking.
+arXiv preprint arXiv:2505.17312.
+Cited by: §1.
+[34]
+X. Wang and D. Zhou (2024)
+Chain-of-thought reasoning without prompting.
+Advances in Neural Information Processing Systems.
+Cited by: §1.
+[35]
+S. Wold, K. Esbensen, and P. Geladi (1987)
+Principal component analysis.
+Chemometrics and intelligent laboratory systems.
+Cited by: §3.3.
+[36]
+P. Wu and S. Xie (2024)
+V?: guided visual search as a core mechanism in multimodal llms.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+Cited by: §B.2,
+§4.1.
+[37]
+S. Wu, J. Xie, Y. Zhang, A. Chen, K. Zhang, Y. Su, and Y. Xiao (2025)
+ARM: adaptive reasoning model.
+Advances in neural information processing systems.
+Cited by: §1.
+[38]
+Z. Wu, X. Chen, Z. Pan, X. Liu, W. Liu, D. Dai, H. Gao, Y. Ma, C. Wu, B. Wang, et al. (2024)
+Deepseek-vl2: mixture-of-experts vision-language models for advanced multimodal understanding.
+arXiv preprint arXiv:2412.10302.
+Cited by: §1.
+[39]
+Y. Xiao, E. Sun, T. Liu, and W. Wang (2024)
+Logicvista: multimodal llm logical reasoning benchmark in visual contexts.
+arXiv preprint arXiv:2407.04973.
+Cited by: §1,
+§B.1,
+§4.1.
+[40]
+L. Xiaomi and C. Team (2025)
+Mimo-vl technical report.
+arXiv preprint arXiv:2506.03569.
+Cited by: §1,
+§1,
+§2.1,
+§2.3,
+§4.1.
+[41]
+G. Xu, P. Jin, Z. Wu, H. Li, Y. Song, L. Sun, and L. Yuan (2025)
+Llava-cot: let vision language models reason step-by-step.
+Proceedings of the IEEE/CVF International Conference on Computer Vision.
+Cited by: §2.1.
+[42]
+S. Xu, W. Xie, L. Zhao, and P. He (2025)
+Chain of draft: thinking faster by writing less.
+arXiv preprint arXiv:2502.18600.
+Cited by: §1,
+§2.3,
+§4.1.
+[43]
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. (2025)
+Qwen3 technical report.
+arXiv preprint arXiv:2505.09388.
+Cited by: §1,
+§1,
+§2.1,
+§2.3,
+§4.1.
+[44]
+S. Yang, Y. Niu, Y. Liu, Y. Ye, B. Lin, and L. Yuan (2025)
+Look-back: implicit visual re-focusing in mllm reasoning.
+arXiv preprint arXiv:2507.03019.
+Cited by: §2.2.
+[45]
+X. Yue, T. Zheng, Y. Ni, Y. Wang, K. Zhang, S. Tong, Y. Sun, B. Yu, G. Zhang, H. Sun, et al. (2024)
+Mmmu-pro: a more robust multi-discipline multimodal understanding benchmark.
+arXiv preprint arXiv:2409.02813.
+Cited by: §1,
+§B.1,
+§4.1.
+[46]
+J. Zhang, R. Dong, H. Wang, X. Ning, H. Geng, P. Li, X. He, Y. Bai, J. Malik, S. Gupta, et al. (2025)
+AlphaOne: reasoning models thinking slow and fast at test time.
+Empirical Methods in Natural Language Processing.
+Cited by: §1,
+§2.3,
+§3.5,
+§4.1,
+§4.2,
+§5.2,
+§5.2.
+[47]
+R. Zhang, B. Zhang, Y. Li, H. Zhang, Z. Sun, Z. Gan, Y. Yang, R. Pang, and Y. Yang (2024)
+Improve vision language model chain-of-thought reasoning.
+arXiv preprint arXiv:2410.16198.
+Cited by: §2.1.
+[48]
+Y. Zhang, C. Fan, T. Huang, M. Lu, S. Yu, J. Pan, K. Cheng, Q. She, and S. Zhang (2025)
+AutoV: learning to retrieve visual prompt for large vision-language models.
+arXiv preprint arXiv:2506.16112.
+Cited by: §2.1.
+[49]
+Y. Zhang, C. Fan, J. Ma, W. Zheng, T. Huang, K. Cheng, D. Gudovskiy, T. Okuno, Y. Nakata, K. Keutzer, et al. (2024)
+Sparsevlm: visual token sparsification for efficient vision-language model inference.
+arXiv preprint arXiv:2410.04417.
+Cited by: §1.
+[50]
+Y. Zhang, F. Xiao, T. Huang, C. Fan, H. Dong, J. Li, J. Wang, K. Cheng, S. Zhang, and H. Guo (2024)
+Unveiling the tapestry of consistency in large vision-language models.
+Advances in Neural Information Processing Systems.
+Cited by: §1,
+§B.2,
+§4.1.
+Supplementary Material
+Contents
+1 Introduction
+2 Related Work
+2.1 Multimodal Chain-of-Thought Reasoning
+2.2 Visual Injection for Chain-of-Thought
+2.3 Efficiency in Chain-of-Thought Reasoning
+3 Proposed Approach: ChainV
+3.1 Preliminary: Multimodal Reasoning Model
+3.2 Visual Patch Selection
+3.3 Atomic Visual Hint Selection
+3.4 Visual Hint Reliability Scoring
+3.5 Visual Hint Insertion
+4 Experiments
+4.1 Experimental Settings
+4.2 Main Results
+5 Analysis
+5.1 Effects of Components in ChainV
+5.2 Efficiency Analysis
+5.3 Reliability Work Better as Numbers or Words?
+5.4 Has the Model Truly Recalled Visual Hint?
+6 Conclusion
+References
+A Implementation Details
+B Benchmarks
+B.1 Reasoning Benchmarks
+B.2 General Benchmarks
+C Statistical Significance Analysis
+D Analysis of Output Tokens Reduction
+E Analysis of TLOPs Reduction
+F Broader Impact
+G Qualitative Case Studies
+A Implementation Details
+All inference experiments are conducted on 8×8\times NVIDIA A100 80GB GPUs. We run the models with the lmms-eval22
+2
+https://github.com/XiaomiMiMo/lmms-eval inference framework with vLLM33
+3
+https://github.com/vllm-project/vllm. To ensure reproducibility, we fix all random seeds and maintain a consistent gpu memory utilization setting across experiments, preventing fluctuations in inference latency. Reported latency values are averaged over five independent trials. The main inference configuration is as follows:
+Listing 1: Inference Configuration.
+⬇
+{
+"device": "cuda",
+"gpus": 8,
+"gpu_type": "A100-80G",
+"inference_framework": "lmms-eval",
+"max_new_tokens": 32768,
+"temperature": 0.0,
+"num_beams": 1,
+"do_sample": false,
+"top_p": 1.0,
+"batch_size": 8,
+"random_seed": 0,
+"numpy_seed": 1234,
+"torch_seed": 1234,
+"fewshot_seed": 1234
+}
+For GPT-based evaluation, we adopt the GPT-4o (2024-05-13) version to ensure consistency and reproducibility. In our experiments, we additionally inserted the following connective text into the query: “The second image is the visual OCR, highlighted by a red rectangle.” This sentence was appended at the end of the input query to provide the model with explicit clarification about the role of the second image, ensuring consistent grounding between the visual OCR signal and the main reasoning process.
+B Benchmarks
+B.1 Reasoning Benchmarks
+We conduct comprehensive experiments on six widely used multimodal reasoning benchmarks as follows:
+MathVista. [18] MathVista assesses mathematical reasoning grounded in visual contexts, such as diagrams and plots. It integrates 2828 prior datasets and adds new subsets targeting logical, functional, and scientific figure reasoning. The benchmark challenges models to combine precise visual understanding with compositional calculations and multi-step quantitative reasoning, featuring a mini version that contains 1,0001,000 samples for lightweight evaluation.
+MathVision. [31] MathVision is a benchmark for multimodal mathematical reasoning that involves visual information, such as diagrams, plots, and geometric figures. It contains 3,0403,040 problems sourced from real mathematical competitions, covering 1616 disciplines with five difficulty levels. The dataset tests a model’s ability to integrate visual understanding with symbolic computation and logical inference, requiring multi-step reasoning for the correct solution.
+Table 5: Runs on MathVista task with various seeds. The reported results include both accuracy and inference time.
+Run
+Seed
+ChainV
+Baseline
+Difference
+Acc(%)
+Time(s)
+Acc(%)
+Time(s)
+Δ\DeltaAcc
+Δ\DeltaTime
+1
+1234
+83.3
+1.7
+81.4
+3.5
++1.9
+-1.8
+2
+2000
+83.4
+1.6
+81.4
+3.0
++2.0
+-1.4
+3
+3000
+83.3
+2.0
+81.5
+2.8
++1.8
+-0.8
+4
+4000
+83.3
+2.3
+81.5
+3.6
++1.8
+-1.3
+5
+5000
+83.2
+2.2
+81.4
+3.2
++1.8
+-1.0
+WeMath. [24] WeMath evaluates large multimodal models in visual mathematical reasoning. It comprises about 65006500 problems covering 6767 knowledge concepts across 55 granularity levels, combining visual elements such as diagrams, geometric figures, and charts. Each problem is decomposed into sub-problems to analyze reasoning behaviors. It introduces a four-dimensional diagnostic framework to assess knowledge acquisition and generalization abilities.
+MMMU Pro. [45] It aims to evaluate the ability to integrate and reason over both visual and textual information. The dataset comprises 10,50010,500 test questions, 900900 validation questions, and 150150 development questions, covering multiple disciplines. In this work, we adopt the vision version with 10-option multiple-choice questions, which focuses on visual understanding and reasoning while expanding the number of candidate answers from four to ten.
+LogicVista. [39] It assesses the logical reasoning abilities of large multimodal models in visual contexts. It contains 448448 multiple-choice questions spanning 55 reasoning tasks and 99 underlying capabilities, with human-written reasoning annotations for each question. The problems involve visual elements, such as diagrams and puzzles, requiring the integration of perception and logical inference. LogicVista enables both multiple-choice and open-ended evaluations.
+OlympiadBench. [9] OlympiadBench is an Olympiad-level bilingual multimodal scientific benchmark comprising 84768476 problems drawn from high-level mathematics and physics competitions (including the Chinese college entrance exam) with both text and image modalities. Each problem is annotated with expert step-by-step solutions and metadata such as answer types and subfields, making it suitable for the evaluation of large multimodal models.
+B.2 General Benchmarks
+We conduct comprehensive experiments on six widely used multimodal understanding benchmarks as follows:
+VStar. [36]
+VStar is a high-resolution multimodal benchmark designed to evaluate the visual search and reasoning capabilities of MLLMs. It comprises a diverse collection of complex visual scenes paired with textual queries that require precise localization and fine-grained understanding. Each example is constructed to test the model’s ability to identify, attend to, and reason over critical visual regions rather than uniformly processing the entire image.
+CV-Bench. [29]
+CV-Bench is a vision-centric benchmark designed to evaluate the fine-grained visual reasoning capabilities of MLLMs. It consists of 2,6382{,}638 manually curated image–question pairs derived from standard vision datasets, covering both 2D and 3D understanding tasks. By emphasizing visual comprehension and cross-dimensional reasoning, CV-Bench provides a rigorous evaluation of vision-grounded reasoning and spatial awareness, complementing existing text-heavy multimodal benchmarks.
+ConBench. [50]
+ConBench is designed to evaluate the consistency of MLLMs when presented with varying prompt solution spaces around the same knowledge point. It comprises approximately 1,0001{,}000 publicly sourced images and, for each image, constructs multiple discriminative question types (varying the solution space size) along with a generative question without a fixed ground truth.
+ChartQA. [20]
+ChartQA is a large-scale multimodal benchmark for question answering over chart images, designed to challenge models with both visual understanding and logical reasoning. It contains 9.69.6K human-written questions and 23.123.1K machine-generated questions based on real-world bar, line, and pie charts.
+SEED-Bench. [15]
+SEED-Bench is a comprehensive benchmark for evaluating MLLMs across hierarchically defined capability levels. It comprises ∼24\sim 24K multiple‐choice questions with high‐quality human annotations, spanning 2727 evaluation dimensions, including both comprehension and generation of text and images.
+ScreenSpot. [13]
+ScreenSpot is a dataset originally introduced for resource discovery in smart spaces, comprising multidimensional GUI screenshots with annotated interactive elements. Each screenshot is paired with metadata about the target GUI element (e.g., icon, text, widget) and the spatial region related to user instruction or interaction cue. Over 1,2001,200 instructions from multiple platforms (iOS, Android, macOS, Windows, Web) have been annotated.
+Table 6: Reduction of Wait Tokens and Output Tokens on six multimodal reasoning benchmarks.
+Method
+MathVista
+MathVision
+WeMath
+MMMU Pro Vis
+LogicVista
+Olympiad
+Output
+Wait
+Output
+Wait
+Output
+Wait
+Output
+Wait
+Output
+Wait
+Output
+Wait
+CoD
+778.7
+9.9
+4280.3
+46.6
+943.9
+16.1
+2646.4
+23.2
+1382.4
+17.5
+6432.7
+9.1
+Alpha-1
+729.4
+8.9
+4387.7
+43.9
+1178.8
+14.8
+2802.3
+23.0
+1663.7
+19.9
+5624.5
+8.0
+ChainV
+710.2
+6.5
+3977.4
+41.2
+982.4
+12.5
+2313.7
+20.3
+1498.7
+16.5
+5164.8
+7.3
+C Statistical Significance Analysis
+To further verify the robustness of the performance improvement and efficiency gains observed in the main experiments, we conduct comprehensive significance testing across multiple random seeds on representative benchmarks. Using MathVista as a case study, we perform five independent runs with different random seeds (1234, 2000, 3000, 4000, 5000), with the same methodology applied to other benchmarks. The detailed results are presented in Table 5, and the statistical analysis reveals:
+(1) Accuracy Analysis
+•
+Mean Improvement: +1.86%
+•
+Standard Deviation: ±\pm 0.08%
+•
+pp-value: <0.001<0.001
+Accuracy Consistency: ChainV demonstrates remarkable stability in accuracy improvement, achieving a mean gain of +1.86% over the baseline with an exceptionally low standard deviation of ±\pm0.08%. The consistency across all five runs (improvements ranging from +1.8% to +2.0%) underscores the method’s reliability.
+(2) Inference Time Analysis
+•
+Mean Reduction: -1.26s
+•
+Standard Deviation: ±\pm 0.36s
+•
+pp-value: <0.01<0.01
+Efficiency Enhancement: Beyond accuracy gains, ChainV significantly reduces inference time by an average of 1.26 seconds per sample (standard deviation: ±\pm0.36s), representing substantial improvements in computational efficiency.
+In summary, both improvements are statistically significant (p<0.001p<0.001 for accuracy, p<0.01p<0.01 for time reduction), confirming that the observed advantages are not due to random variation.
+This comprehensive analysis provides strong statistical evidence that ChainV delivers consistent, reproducible, and statistically significant improvements across multiple runs, highlighting its robustness and reliability in enhancing vision-language model performance while maintaining computational efficiency.
+D Analysis of Output Tokens Reduction
+The efficiency analysis of MiMo-VL-RL across six reasoning benchmarks reveals the significant advantages of ChainV in token optimization from multiple perspectives:
+Wait Token Reduction: Universal Efficiency Gains.
+ChainV demonstrates consistent and substantial reductions in wait tokens across all benchmarks, achieving the lowest wait counts in 5 out of 6 tasks. The most notable improvements include MathVista with 6.5 wait tokens (34.3% reduction vs. CoD, 27.0% vs. Alpha-1), WeMath with 12.5 wait tokens (22.4% reduction vs. CoD, 15.5% vs. Alpha-1), and MMMU Pro Vis with 20.3 wait tokens (12.5% reduction vs. both baselines). This universal reduction validates that the visual cues in our method effectively enhance model confidence and optimize the reasoning flow.
+Output Token Optimization: Strategic Conciseness.
+By incorporating additional visual cues during the reasoning process, ChainV achieves a significant reduction in output length. The method produces the shortest outputs on both MathVista (710.2) and MathVision (3977.4) tasks. Notably, even without excluding the inserted reasoning statements (approximately 30+30+ tokens), its actual response content remains the most concise across all benchmark evaluations. This balance between explanatory depth and response efficiency fully demonstrates its exceptional efficiency.
+E Analysis of TLOPs Reduction
+To further evaluate the efficiency of ChainV, we compute the inference-time TFLOPs of MIMO-VL-RL on MathVista as an example. Although the dual-image setting in ChainV introduces more visual tokens, the overall computation is significantly reduced during the autoregressive decoding stage, where the cost grows linearly with the accumulated sequence length. As a result, the original model requires about 19.0819.08 TFLOPs, while our more compact output setting only needs 16.0916.09 TFLOPs, achieving a reduction of 2.992.99 TFLOPs (∼15.7%\sim 15.7\%) in total computation.
+F Broader Impact
+Accessibility and Practical Deployment. ChainV significantly reduces computational costs in multimodal reasoning, enabling the deployment of advanced vision-language models across resource-constrained scenarios. This efficiency improvement facilitates broader application in educational, healthcare, and real-time interactive systems.
+Environmental Sustainability. By substantially decreasing token generation during inference, ChainV directly lowers energy consumption and computational resource demands. This reduction supports the development of environmentally responsible AI systems and contributes to greener large-scale model deployment.
+Democratization and Transparency. The training-free framework lowers barriers for implementing efficient reasoning, particularly benefiting researchers and organizations with limited resources. Furthermore, integrating visual grounding promotes reasoning interpretability, advancing the development of more transparent multimodal AI.
+G Qualitative Case Studies
+This section presents qualitative case studies of ChainV, including both successful and unsuccessful cases across different models and reasoning benchmarks. The examples indicate that frequently appending our visual hint after \n\n can effectively support the ongoing reasoning step, thereby helping the model achieve better performance. Two representative examples that illustrate this phenomenon are provided in the following pages for detailed examination.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

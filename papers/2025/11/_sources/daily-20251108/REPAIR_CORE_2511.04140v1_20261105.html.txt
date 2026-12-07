@@ -1,0 +1,1655 @@
+Falcon: GPU-Based Floating-point Adaptive Lossless Compression
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Preliminaries
+2.1 Floating-Point Layout
+2.2 Definitions
+2.3 GPU Execution Model
+3 Falcon Compression
+3.1 Asynchronous Pipeline
+3.2 Integer Conversion
+3.2.1 Correctness of Conversion
+3.2.2 Decimal Place Calculation
+3.2.3 Digit Transformation
+3.3 Adaptive Bit Plane Encoding
+3.4 Compressed Size Sync and Chunk Writing
+3.5 Summary of Falcon Compression
+4 Falcon Decompresion
+5 Experimental Evaluation
+5.1 Datasets and Experiment Settings
+5.1.1 Datasets.
+5.1.2 Baselines.
+5.1.3 Metrics.
+5.1.4 Settings.
+5.2 Overall Performance Comparison
+5.2.1 Compression Ratio.
+5.2.2 Compression and Decompression Throughput
+5.3 Parameter Study
+5.3.1 Performance with Different β\beta
+5.3.2 Performance with Different Data Sizes
+5.3.3 Performance with Different Batch Sizes
+5.4 Ablation Study
+5.4.1 Analysis of Pipelining Architecture
+5.4.2 Analysis of Algorithmic Components
+5.5 Performance for Single Values
+6 related works
+6.1 CPU-Based General Lossless Compression
+6.2 CPU-Based Floating-Point Lossless Compression
+6.3 GPU-Based Floating-Point Lossless Compression
+7 Conclusion and Future Work
+References
+[infobox]
+License: arXiv.org perpetual non-exclusive license
+[watermark-tr]
+arXiv:2511.04140v1 [cs.DB] 06 Nov 2025
+Falcon: GPU-Based Floating-point Adaptive Lossless Compression
+Zheng Li
+Affiliation: Chongqing University, China
+,
+Weiyan Wang
+Affiliation: Chongqing University, China
+email: zhengli@cqu.edu.cn
+email: weiyan.wang@stu.cqu.edu.cn
+,
+Ruiyuan Li
+Affiliation: Chongqing University, China
+,
+Chao Chen
+Affiliation: Chongqing University, China
+email: ruiyuan.li@cqu.edu.cn
+email: cschaochen@cqu.edu.cn
+,
+Xianlei Long
+Affiliation: Chongqing University, China
+,
+Linjiang Zheng
+Affiliation: Chongqing University, China
+email: xianlei.long@cqu.edu.cn
+email: zlj_cqu@cqu.edu.cn
+,
+Quanqing Xu
+Affiliation: OceanBase, Ant Group, China
+and
+Chuanhui Yang
+Affiliation: OceanBase, Ant Group, China
+email: xuquanqing.xqq@oceanbase.com
+email: rizhao.ych@oceanbase.com
+[abstract1] Abstract.
+Domains such as IoT (Internet of Things) and HPC (High Performance Computing) generate a torrential influx of floating-point time-series data. Compressing these data while preserving their absolute fidelity is critical, and leveraging the massive parallelism of modern GPUs offers a path to unprecedented throughput. Nevertheless, designing such a high-performance GPU-based lossless compressor faces three key challenges: 1) heterogeneous data movement bottlenecks, 2) precision-preserving conversion complexity, and 3) anomaly-induced sparsity degradation.
+To address these challenges, this paper proposes Falcon, a GPU-based Floating-point Adaptive Lossless COmpressioN framework. Specifically, Falcon first introduces a lightweight asynchronous pipeline, which hides the I/O latency during the data transmission between the CPU and GPU. Then, we propose an accurate and fast float-to-integer transformation method with theoretical guarantees, which eliminates the errors caused by floating-point arithmetic. Moreover, we devise an adaptive sparse bit-plane lossless encoding strategy, which reduces the sparsity caused by outliers. Extensive experiments on 12 diverse datasets show that our compression ratio improves by 9.1% over the most advanced CPU-based method, with compression throughput 2.43×2.43\times higher and decompression throughput 2.4×2.4\times higher than the fastest GPU-based competitors, respectively.
+††authors: .
+[p1]
+PVLDB Reference Format:
+PVLDB, 14(1): XXX-XXX, 2020.
+doi:XX.XX/XXX.XX
+††
+*Corresponding author: Ruiyuan Li
+This work is licensed under the Creative Commons BY-NC-ND 4.0 International License. Visit https://creativecommons.org/licenses/by-nc-nd/4.0/ to view a copy of this license. For any use beyond those covered by this license, obtain permission by emailing info@vldb.org. Copyright is held by the owner/author(s). Publication rights licensed to the VLDB Endowment.
+Proceedings of the VLDB Endowment, Vol. 14, No. 1 ISSN 2150-8097.
+doi:XX.XX/XXX.XX
+[p2]
+PVLDB Artifact Availability:
+The source code, data, and/or other artifacts have been made available at https://github.com/Spatio-Temporal-Lab/Falcon.
+[S1]
+1. Introduction
+[S1.p1]
+With the proliferation of sensing devices and high performance computing (HPC), an unprecedented sheer volume of floating-point data are generated, consuming a humongous amount of storage space. For example, modern airliners (e.g., Boeing 787) are equipped with extensive sensor arrays monitoring flight status, where a single flight can generate up to 0.5 terabytes (TB) of raw floating-point sensor data (Jensen et al., 2017). In the field of HPC, an individual scientific simulation can generate floating-point data volumes reaching terabytes (TB) or even petabytes (PB) (Chen et al., 2024; Liu et al., 2021).
+[S1.p2]
+One of the best ways to reduce the storage costs is to compress these data before we store them (Tang et al., 2025). When evaluating the performance of a compression algorithm, key considerations typically include its losslessness, compression ratio, and compression/decompression throughput. Lossy compression methods (e.g., SZ (Di and Cappello, 2016; Liang et al., 2018; Zhao et al., 2020; Liang et al., 2022), Machete (Shi et al., 2024), MOST (Yang and Chen, 2023) and Serf (Li et al., 2025a)) could usually achieve impressive compression ratios but would lose some information, making them inapplicable in some critical scenarios. For example, the integrity of stored data is non-negotiable in databases (Wang et al., 2020; Li et al., 2020), where any compromise through unauthorized alteration is fundamentally unacceptable to users. In addition, the high-risk characteristic of aviation (Jensen et al., 2017) necessitates absolute data fidelity, as seemingly negligible errors can trigger catastrophic disasters. Although general-purpose compression algorithms (e.g., Gzip (, n.d.), Lz4 (Collet, 2013)) can achieve lossless compression for floating-point data, they yield suboptimal compression ratios due to their inability to exploit inherent patterns in such datasets. Recently, many lossless compression algorithms tailored for floating-point data (e.g., Elf (Li et al., 2023b), ALP (Afroozeh et al., 2023) and Camel (Yao et al., 2024)) achieve superior compression ratios, but their throughput for both compression and decompression remains constrained by CPU (Central Processing Unit)-bound implementations, leaving substantial room for hardware acceleration.
+[S1.p3]
+Over recent decades, exponential hardware advancement has positioned GPUs (Graphics Processing Units) as promising accelerators for floating-point compression. Although several GPU-accelerated general-purpose lossless compressors (NVIDIA Corporation, 2023) have emerged, their compression performance remains suboptimal. The approach in (Jamalidinan and Cheshmi, 2025) introduces a floating-point transformation framework that first reorganizes records via clustering to co-locate correlated data, followed by GPU-enabled generic compression. While this hybrid scheme moderately improves both compression ratios and throughput, it suffers from underutilized GPU resources during the clustering phase and lacks dedicated encoding/decoding mechanisms for floating-point data. There are also a negligible number of GPU-based floating-point-specified compression methods (Knorr et al., 2021a; O’Neil and Burtscher, 2011; Yang et al., 2015). However, they are specifically targeted at scientific floating-point data and lack deliberate CPU-GPU co-design, resulting in suboptimal compression ratios and compromised throughput for generic floating-point datasets.
+Figure 1. Challenges of GPU-Based Lossless Compression.
+[S1.p4]
+GPUs, though possessing powerful parallelism, exhibit inferior logic operation capabilities compared to CPUs. Existing CPU-based floating-point compressors are incompatible with GPU architectures due to their fundamentally different execution models. As illustrated in Fig. 1, designing a GPU-based lossless compression algorithm for floating-point data faces three key challenges.
+[S1.p5]
+Challenge I, Heterogeneous Data Movement Bottlenecks. From the perspective of the entire compression workflow, original floating-point data are read from the external storage by the CPU (a.k.a. Host) and then transferred to the GPU (a.k.a. Device) via the PCIe (Peripheral Component Interconnect Express) (a process called H2D). After the GPU finishes the compression tasks, the compressed data are returned to the CPU from the GPU via the same PCIe (a process called D2H), and finally written to the external storage by the CPU. In this process, PCIe data transmission usually acts as a bottleneck, during which the CPU or GPU may enter an idle state, leading to a reduction in overall system throughput. Therefore, the first challenge is how to fully utilize the PCIe bandwidth through CPU-to-GPU coordination to maximize the overall throughput.
+[S1.p6]
+Challenge II, Precision-Preserving Conversion Complexity. Floating-point values have complex underlying layouts according to the IEEE 754 standard (Kahan, 1996). Most existing floating-point compression methods incorporates complicated logic operations to achieve good compression ratio. To avoid GPU-unfriendly operations, one strategy converts floating-point values to integers followed by integer compression. This necessitates decimal place (cf. Definition 2) tracking to ensure lossless reconstruction. For example, the decimal place of 1.02 is 2. During compression, 1.02 is converted to 102 since 1.02×102=1021.02\times 10^{2}=102. During decompression, we recover 1.02 by 102÷102102\div 10^{2}. However, it is non-trivial for machines to calculate the decimal places exactly and efficiently. One time-consuming method is to first convert 1.02 to a string representation “1.02", followed by the analysis of the resulting string. To accelerate the calculation, the works (Kuschewski et al., 2023; Li et al., 2023a) adopt a trial-and-error method, which gradually increases ii from 0 and checks whether 1.02×10i=⌊1.02×10i⌋1.02\times 10^{i}=\lfloor 1.02\times 10^{i}\rfloor. Once i=2i=2, the equation satisfies, so its decimal place is considered to be 2. Although fast, this method might introduce some errors due to the intrinsic imprecision of floating-point arithmetic. For example, most programming languages consider 1.11×1021.11\times 10^{2} to be 111.00000000000001111.00000000000001 and 1.11×1031.11\times 10^{3} to be 1110.01110.0, so they incorrectly assume that the decimal place of 1.11 is 3 (for clarify, in the following of this paper, we use ⊗\otimes to denote the multiplication operation that may introduce errors, while reserving the term ×\times for the multiplication in mathematics). To minimize the storage overhead of decimal place tracking, we can only store the maximum decimal place per data chunk, which introduces systemic vulnerability: any single-value computation error propagates catastrophically throughout the entire chunk, as shown in Fig. 1. Hence, computing the decimal places exactly and efficiently plays a vital role in enhancing the compression performance.
+[S1.p7]
+Challenge III, Anomaly-Induced Sparsity Degradation. Floa-ting-point datasets frequently contain outliers that would be exaggerated during integer conversion. When converted to integer bit planes, these outliers induce severe sparsity that catastrophically degrades compression performance. As shown in Fig. 1, although 7.15 constitutes a minor floating-point anomaly, its integer conversion 7150 creates a prominent outlier. To minimize bit-width specification overhead and leverage GPU parallelism, bit-aligned plane representation can be employed, i.e., we represent each integer with fixed 13 bits, causing excessive leading-zero bits for all values except 7150. Therefore, how to handle these outlier records to further improve compression performance is also a major challenge.
+[S1.p8]
+In this paper, we propose Falcon, a GPU-based Floating-point Adaptive Lossless COmpressioN framework. Falcon is composed of a series of meticulously designed stages that are highly parallelizable and tailored for the GPU architecture. Specifically, to address Challenge I, Falcon introduces a lightweight asynchronous pipeline to effectively hide the I/O latency between the CPU and GPU. To address Challenge II, Falcon proposes an accurate and fast float-to-integer transformation scheme with theoretical guarantees to eliminate the errors introduced by floating-point arithmetic. To address Challenge III, Falcon constructs an adaptive sparse bit-plane encoding strategy to reduce the sparsity cased by outliers.
+Overall, the main contributions of this paper are as follows:
+[S1.p9]
+(1) We propose a novel asynchronous compression pipeline with a lightweight event-driven scheduler, which optimizes the utilization of CPU and GPU resources during PCIe data transmission and improves the compression throughout remarkably.
+[S1.p10]
+(2) We propose a fast and accurate method with theoretical guarantees for computing the decimal places of floating-point data, eliminating the errors caused by floating-point arithmetic. Based on this, we further devise a lossless conversion scheme from floating-point to integer representation, which improves both compression ratio and compression throughout tremendously.
+[S1.p11]
+(3) We design an adaptive sparse bit-plane lossless encoding strategy, which reduces the sparsity caused by outliers and enhances the compression ratio greatly.
+[S1.p12]
+(4) Extensive experiments on 12 diverse floating-point datasets show that, compared to 10 advanced competitors, Falcon achieves the best compression ratios (average 0.299) and leads the maximum throughput for both compression and decompression (average 10.82 GB/s and 12.32 GB/s, respectively). Notably, compared to the best competitors, Falcon enjoys an relative improvement of 9% in compression ratio, 2.43×2.43\times in compression throughout, and 2.4×2.4\times in decompression throughout, respectively.
+[S1.p13]
+The remainder of this paper is organized as follows. In Section 2, we present some preliminaries. We respectively introduce Faclon compression and decompression in Section 3 and Section 4. The experimental results are shown in Section 5. In Section 6, we review the related works. Finally, we conclude this paper in Section 7.
+[S2]
+2. Preliminaries
+[S2.p1]
+This section introduces the floating-point layout and some definitions, and provides the knowledge about the GPU execution model. Table 1 lists the symbols used frequently throughout this paper.
+Table 1. Symbols and Their Meanings
+[S2.T1.5]
+[S2.T1.5.1]
+Symbols
+Meanings
+v,zv,z
+Floating-point value, converted integer
+ss, 𝒆→=⟨e1​e2​…​e11⟩\vec{\boldsymbol{e}}=\langle e_{1}e_{2}...e_{11}\rangle,
+Sign bit, exponent bits, mantissa bits under IEEE
+𝒎→=⟨m1​m2​…​m52⟩\vec{\boldsymbol{m}}=\langle m_{1}m_{2}...m_{52}\rangle
+754 format, where s,ei,mj∈{0,1}s,e_{i},m_{j}\in\{0,1\}
+α=D​P​(v),β=D​S​(v)\alpha=DP(v),\beta=DS(v)
+Decimal place and decimal significand of vv
+v(i)=v×10iv^{(i)}=v\times 10^{i}
+Decimally scaled value in mathematics
+V={v1,v2,…,vn}V=\{v_{1},v_{2},...,v_{n}\}
+A set of nn floating-point values
+Z={z1,z2,…,zn}Z=\{z_{1},z_{2},...,z_{n}\}
+A set of nn converted integer values
+U​L​P​(v)ULP(v)
+Unit in the Last Place of vv
+Figure 2. Floating-Point Layout of Double Values.
+[S2.SS1]
+2.1. Floating-Point Layout
+[S2.SS1.p1]
+A floating-point value vv can be double-precision (i.e., double value), single-precision (i.e., single value) or half-precision, etc. This paper mainly focuses on double values as they are the most widely applied, but Falcon can be easily extended to other precisions since all precisions share a similar underlying layout. As shown in Fig. 2, according to IEEE 754 standard (Kahan, 1996), a double value is stored with 64 binary bits, where 1 bit is for the sign ss (i.e., ‘0’ stands for positive and ‘1’ represents negative), 11 bits for the exponent 𝒆→=⟨e1​e2​…​e11⟩\vec{\boldsymbol{e}}=\langle e_{1}e_{2}...e_{11}\rangle (controlling the position of the decimal point), and 52 bits for the mantissa 𝒎→=⟨m1​m2​…​m52⟩\vec{\boldsymbol{m}}=\langle m_{1}m_{2}...m_{52}\rangle (recording the decimal significand of the value shown in Definition 2). Specifically, if all 64 bits are zeros, v=0v=0. Otherwise, we have 11
+1
+In fact this is only true for normal numbers. Special numbers (Li et al., 2023b; Kahan, 1996) (which are rarely used) are out of the discussion scope of this paper.:
+[S2.E1]
+(1)
+v=(−1)s×2e−1023×(1+∑i=152mi×2−i)v=(-1)^{s}\times 2^{e-1023}\times(1+\sum_{i=1}^{52}m_{i}\times 2^{-i})
+[S2.SS1.p2]
+where e=∑i=111ei×211−ie=\sum_{i=1}^{11}e_{i}\times 2^{11-i} (we also have e=⌊l​o​g2​|v|⌋+1023e=\lfloor log_{2}|v|\rfloor+1023). The 1 in the rightmost parenthesis in Equ. (1) is a hidden bit, which can be regarded as m0m_{0} (i.e., there are in fact 53 bits for the decimal significand). For each mim_{i} where 1≤i≤521\leq i\leq 52, it contributes 2e−1023×mi×2−i=2⌊l​o​g2​|v|⌋×mi×2−i2^{e-1023}\times m_{i}\times 2^{-i}=2^{\lfloor log_{2}|v|\rfloor}\times m_{i}\times 2^{-i} to the value of vv.
+[S2.SS1.p3]
+Discussion. Due to the limited bits, Equ. (1) actually contains certain approximation, which might introduce some errors for floating-point arithmetic. The introduced error would be reflected in the last mantissa bit (i.e., m52m_{52}). For example, v=1.11×102=111.0v=1.11\times 10^{2}=111.0 mathematically (for 111.0111.0, its m52=0m_{52}=0), but in computers v=1.11⊗102=111.00000000000001v=1.11\otimes 10^{2}=111.00000000000001, which sets m52m_{52} to 1 as shown in Fig. 2. If v≠0v\neq 0, the introduced error will be no more than the value that m52m_{52} can contribute, a value also called Unit in the Last Place (ULP) of vv, denoted by U​L​P​(v)=2⌊l​o​g2​|v|⌋×2−52ULP(v)=2^{\lfloor log_{2}|v|\rfloor}\times 2^{-52}.
+For any normal number vv, we have |v|×2−52=m×2e−1023×2−52=m×U​L​P​(|v|)|v|\times 2^{-52}=m\times 2^{e-1023}\times 2^{-52}=m\times ULP(|v|), where m=1+∑i=152mi×2−im=1+\sum_{i=1}^{52}m_{i}\times 2^{-i} and 1≤m<21\leq m<2. Hence, U​L​P​(|v|)≤|v|×2−52<2×U​L​P​(|v|)⇔U​L​P​(|v|)×252≤|v|<2×U​L​P​(|v|)×252ULP(|v|)\leq|v|\times 2^{-52}<2\times ULP(|v|)\Leftrightarrow ULP(|v|)\times 2^{52}\leq|v|<2\times ULP(|v|)\times 2^{52}.
+[S2.SS2]
+2.2. Definitions
+[Thmmydef1]
+Definition 1.
+[Thmmydef1.p1]
+Decimal Format 22
+2
+For clarity, the decimal format, decimal place and decimal significand used in this paper differ from these in (Li et al., 2023b), respectively.. Given a floating-point value vv, its decimal format is DF(v)=±(dh−1dh−2…d0.d−1d−2…dl)10DF(v)=\pm(d_{h-1}d_{h-2}...d_{0}.d_{-1}d_{-2}...d_{l})_{10}, where for l≤i≤h−1l\leq i\leq h-1, di∈{d_{i}\in\{‘00’, ‘11’, …, ‘99’}\}, dh−1≠d_{h-1}\neq‘00’ unless h=1h=1, and dl≠d_{l}\neq‘00’. That is, D​F​(v)DF(v) would not start with ‘0’ except that h=1h=1, and would not end with ‘0’. ‘±\pm’ means ‘++’ or ‘−-’ denoting the sign of vv. If v≥0v\geq 0, ‘++’ is usually omitted.
+[S2.SS2.p1]
+For example, DF(1)=(1.)10DF(1)=(1.)_{10} and D​F​(−0.20)=−(0.2)10DF(-0.20)=-(0.2)_{10}.
+[Thmmydef2]
+Definition 2.
+[Thmmydef2.p1]
+Decimal Place and Decimal Significand. Given a floating-point value vv with its decimal format D​F​(v)=±(dh−1​dh−2CLOSEDF(v)=\pm(d_{h-1}d_{h-2} ...d0.d−1d−2…dl)10...d_{0}.d_{-1}d_{-2}...d_{l})_{10}, we define D​P​(v)=|l|DP(v)=|l| as its decimal place. If v≠0v\neq 0 and for all h−1≥i≥k>lh-1\geq i\geq k>l, di=d_{i}= ‘00’ but dk−1≠0d_{k-1}\neq 0 (i.e., dk−1d_{k-1} is the first digit from the left that is not equal to ‘0’), we define D​S​(v)=k−lDS(v)=k-l as its decimal significand. If v=0v=0, we let D​S​(v)=0DS(v)=0.
+[S2.SS2.p2]
+For example, D​P​(−0.0314)=4DP(-0.0314)=4, D​S​(−0.0314)=3DS(-0.0314)=3; D​P​(1.11)=2DP(1.11)=2, D​S​(1.11)=3DS(1.11)=3; DP(111.)=0DP(111.)=0, DS(111.)=3DS(111.)=3; D​P​(111.00000000000001)=14DP(111.00000000000001)\\
+=14, D​S​(111.00000000000001)=17DS(111.00000000000001)=17.
+[S2.SS2.p3]
+Given a floating-point value v≠0v\neq 0, its decimal place and decimal significand have the following relation:
+[S2.E2]
+(2)
+D​S​(v)=D​P​(v)+⌊l​o​g10​|v|⌋+1DS(v)=DP(v)+\lfloor log_{10}|v|\rfloor+1
+[S2.SS2.p4]
+We use α\alpha and β\beta to respectively represent the decimal place and decimal significand of a floating-point value if we consider them to be variables or we do not care about the floating-point value vv.
+Figure 3. Illustration of GPU Execution Model.
+Figure 4. Framework of Falcon.
+[S2.SS3]
+2.3. GPU Execution Model
+[S2.SS3.p1]
+Falcon is designed to exploit the architecture of modern GPUs. Understanding the GPU execution model is key to appreciating our design choices. Fig. 3 illustrates the high-level framework.
+[S2.SS3.p2]
+Execution Hierarchy. A GPU program (a.k.a. Kernel) is launched by the CPU and executed on the GPU by a grid of blocks. Each block contains a group of threads. Threads are scheduled in a warp (typically 32 threads), which executes in a Single Instruction, Multiple Threads (SIMT) fashion. The massive parallelism is ideal for data-parallel tasks like compression.
+[S2.SS3.p3]
+Memory Hierarchy. The GPU features a memory hierarchy. Global memory is large but has high latency. Shared memory is small, low-latency, and shared among threads within a block, making it perfect for inter-thread collaboration. Local memory is private to each thread. Efficient GPU algorithms must carefully manage data movement across this hierarchy to minimize latency.
+[S2.SS3.p4]
+Host-Device Interaction. The CPU (a.k.a. Host) and the GPU (a.k.a., Device) communicate over the PCIe. This communication is usually a significant performance bottleneck.
+[S3]
+3. Falcon Compression
+[S3.p1]
+In this section, we introduce Falcon compression. As shown in Fig. 4(a), Falcon compression is an asynchronous pipeline, where the CPU first sequentially reads a batch of original data (called a batch) from external storage, and then copies this batch from the main memory to the global memory via PCIe (a.k.a. H2D). In the global memory, the batch is logically partitioned into several equal-sized disjoint chunks, each of which is processed by one GPU thread in four steps: 1) Integer Conversion, which converts the floating-point values in the corresponding chunk into integers; 2) Adaptive Bit-Plane Encoding, which encodes the converted integers into compressed binary bits; 3) Compressed Size Sync, which synchronizes the compressed chunk size among threads, so we can get the chunk offset array; and 4) Chunk Writing, which directly writes the compressed data into the right position in the global memory with the help of the chunk offset array. After the four steps are finished, the CPU copies the compressed data and the chunk offset array into the main memory via PCIe (a.k.a. D2H), and finally writes them into the external storage. Next, we first introduce the pipeline, and then present each step in detail.
+[S3.SS1]
+3.1. Asynchronous Pipeline
+[S3.SS1.p1]
+The primary bottleneck in GPU-based compression stems from the I/O latency between the CPU and GPU. To this end, Falcon implements an asynchronous pipeline to hide this latency, where the pipeline is executed at the granularity of data batches. However, the compressed size of each batch is generally unpredictable prior to execution. When multiple batches are processed concurrently, their results may be written to memory simultaneously, potentially leading to conflicts in memory access.
+Figure 5. Different Schedulers of Pipeline.
+[S3.SS1.p2]
+To address this problem, the most straightforward approach is Pre-Allocation Scheduler, as shown in Fig. 5(a), which pre-allocates a fixed-size memory space for the compressed results of each batch. Upon completion of processing, the results are copied directly into the corresponding pre-allocated space. However, if the allocated space is too large, it leads to memory wastage; if too small, it risks memory conflicts. Besides, since the CPU is unaware of the actual compressed size, it may copy a substantial amount of useless data during D2H, thereby wasting valuable PCIe bandwidth. Additionally, this approach requires an extra merging step, which reduces throughput. An alternative solution is Sync-Based Scheduler, as shown in Fig. 5(b), which decouples D2H into two phases: M-D2H (synchronizing the compressed size) and P-D2H (synchronizing the actual compressed data). After the GPU compression (i.e., CmpKernel) of the previous batch completes, the compressed size is first sent to the CPU via M-D2H. The CPU can immediately launches the compression of the next batch, since the offset for storing the next batch’s results can now be determined. This allows the P-D2H of the previous batch to overlap with the H2D of the next batch, leveraging the bidirectional communication capability of PCIe. However, this method still limits throughput, as the next batch can only start after the M-D2H step of the previous batch finishes.
+Figure 6. Illustration of Event-Driven Scheduler.
+[S3.SS1.p3]
+To resolve the issues present in the two aforementioned methods, this paper proposes Event-Driven Scheduler that makes full use of GPU event mechanisms, as shown in Fig. 5(c). Specifically, Event-Driven Scheduler divides the execution of a batch into three distinct states, as depicted in Fig. 6(a). Initially, the batch remains in Idle before the processing begins. Once the batch starts and proceeds through H2D, CmpKernel and M-D2H, its state transitions to MPend, indicating that the CPU is waiting for its meta compressed data size. Upon completion of M-D2H, the GPU immediately sends the first event to the CPU, prompting the batch to enter the PPend state, meaning that the CPU is waiting for the compressed data. Finally, after P-D2H completes, the GPU sends the second event to the CPU, signaling the completion of the batch and returning it to the Idle state. The essential is to determine the compressed data offsets of batches based on their launch order.
+Algorithm 1 E​v​e​n​t​D​r​i​v​e​n​S​c​h​e​d​u​l​e​r​(i​n,Ns,b​a​t​c​h​S​i​z​e)EventDrivenScheduler(in,N_{s},batchSize)
+[algorithm1.5]
+[algorithm1.5.1]
+/* Initialization */
+[algorithm1.5.2]
+1
+stream[Ns],state[Ns]←{𝙸𝚍𝚕𝚎},∗gIn[Ns],∗gOut[Ns]stream[N_{s}],state[N_{s}]\leftarrow\{{\tt Idle}\},*gIn[N_{s}],*gOut[N_{s}];
+[algorithm1.5.3]
+2
+e​v​e​n​t​Q​[Ns]eventQ[N_{s}], c​s​[Ns]cs[N_{s}], c​u​r​r​e​n​t←0current\leftarrow 0, a​c​t​i​v​e←0active\leftarrow 0;
+[algorithm1.5.4]
+3
+∗c​a​c​h​e,o​f​f​s​e​t←0*cache,offset\leftarrow 0, b​a​t​c​h←i​n.r​e​a​d​(b​a​t​c​h​S​i​z​e)batch\leftarrow in.read(batchSize);
+[algorithm1.5.5] /* Verification Loop */
+[algorithm1.5.6]
+4
+while b​a​t​c​h≠n​u​l​lbatch\neq null or a​c​t​i​v​e>0active>0 do
+[algorithm1.5.7]
+5
+for ii from 00 to (Ns−1)(N_{s}-1) do
+[algorithm1.5.8]
+6
+if s​t​a​t​e​[i]=𝙸𝚍𝚕𝚎state[i]={\tt Idle} then
+[algorithm1.5.9]
+7
+H​2​D​A​s​y​n​c​(b​a​t​c​h,g​I​n​[i],s​t​r​e​a​m​[i])H2DAsync(batch,gIn[i],stream[i]);
+[algorithm1.5.10]
+8
+C​m​p​K​e​r​n​e​l​A​s​y​n​c​(g​I​n​[i],g​O​u​t​[i],s​t​r​e​a​m​[i])CmpKernelAsync(gIn[i],gOut[i],stream[i]);
+[algorithm1.5.11]
+9
+M​D​2​H​A​s​y​n​c​(g​O​u​t​[i],c​s​[i],s​t​r​e​a​m​[i])MD2HAsync(gOut[i],cs[i],stream[i]);
+[algorithm1.5.12]
+10
+S​e​n​d​E​v​e​n​t​A​s​y​n​c​(e​v​e​n​t​Q​[i],s​t​r​e​a​m​[i])SendEventAsync(eventQ[i],stream[i]);
+[algorithm1.5.13]
+11
+a​c​t​i​v​e←a​c​t​i​v​e+1active\leftarrow active+1; s​t​a​t​e​[i]←𝙼𝙿𝚎𝚗𝚍state[i]\leftarrow{\tt MPend};
+[algorithm1.5.14]
+12
+else if s​t​a​t​e​[i]=𝙼𝙿𝚎𝚗𝚍state[i]={\tt MPend} then
+[algorithm1.5.15]
+13
+if c​u​r​r​e​n​t=icurrent=i and R​e​c​e​i​v​e​E​v​e​n​t​(e​v​e​n​t​Q​[i])ReceiveEvent(eventQ[i]) then
+[algorithm1.5.16]
+14
+P​D​2​H​A​s​y​n​c​(g​O​u​t​[i],c​a​c​h​e+o​f​f​s​e​t,s​t​r​e​a​m​[i])PD2HAsync(gOut[i],cache+offset,stream[i]);
+[algorithm1.5.17]
+15
+S​e​n​d​E​v​e​n​t​A​s​y​n​c​(e​v​e​n​t​Q​[i],s​t​r​e​a​m​[i])SendEventAsync(eventQ[i],stream[i]);
+[algorithm1.5.18]
+16
+c​u​r​r​e​n​t←(c​u​r​r​e​n​t+1)%​Nscurrent\leftarrow(current+1)\%N_{s};
+[algorithm1.5.19]
+17
+o​f​f​s​e​t←o​f​f​s​e​t+c​s​[i]offset\leftarrow offset+cs[i];
+s​t​a​t​e​[i]←𝙿𝙿𝚎𝚗𝚍state[i]\leftarrow{\tt PPend};
+[algorithm1.5.20]
+18
+else if R​e​c​e​i​v​e​E​v​e​n​t​(e​v​e​n​t​Q​[i])ReceiveEvent(eventQ[i]) then // PPend state
+[algorithm1.5.21]
+19
+b​a​t​c​h←i​n.r​e​a​d​(b​a​t​c​h​S​i​z​e)batch\leftarrow in.read(batchSize);
+[algorithm1.5.22]
+20
+a​c​t​i​v​e←a​c​t​i​v​e−1active\leftarrow active-1; s​t​a​t​e​[i]←𝙸𝚍𝚕𝚎state[i]\leftarrow{\tt Idle};
+[algorithm1.5.23]
+21
+return (c​a​c​h​e,o​f​f​s​e​t)(cache,offset);
+[algorithm1.5.24]
+[S3.SS1.p4]
+Algorithm 1 presents the pseudocode of Event-Driven Scheduler, which takes as input the stream of original values i​nin, the number of pipeline streams NsN_{s}, and the number of values per batch b​a​t​c​h​S​i​z​ebatchSize. It returns the starting address of the compressed data and the total size after compression. The algorithm is broadly divided into two parts: Initialization and Verification Loop.
+[S3.SS1.p5]
+In Initialization, we declare several key variables. Specifically, s​t​r​e​a​m​[Ns]stream[N_{s}] and s​t​a​t​e​[Ns]state[N_{s}] represent the NsN_{s} streams and their corresponding states (initialized to Idle), respectively. g​I​n​[Ns]gIn[N_{s}] and g​O​u​t​[Ns]gOut[N_{s}] are allocated in the global memory of GPU, storing the input (pre-compression) and output (post-compression) data for each stream. Additionally, e​v​e​n​t​Q​[Ns]eventQ[N_{s}] denotes the event queue associated with each stream, c​s​[Ns]cs[N_{s}] stores the compressed size for each stream, c​u​r​r​e​n​tcurrent indicates the index of the stream currently awaiting the compressed size (referred to as the current stream), a​c​t​i​v​eactive records the number of active streams (i.e., not Idle), c​a​c​h​ecache represents the starting address of the compressed results, o​f​f​s​e​toffset tracks the offset after obtaining the compressed result of the current stream, and b​a​t​c​hbatch holds the raw data for the upcoming batch.
+[S3.SS1.p6]
+In Verification Loop, the algorithm continuously iterates through each stream as long as there remains unprocessed data (b​a​t​c​h≠n​u​l​lbatch\neq null) or active streams (a​c​t​i​v​e>0active>0). For each stream examined, corresponding operations are performed based on its state. Due to space limitations and the self-explanatory nature of the pseudocode, a detailed step-by-step explanation is omitted here. Note that all functions labeled with “Async” are asynchronous; the CPU does not wait for their completion before proceeding to the next line of code. The last parameter of each asynchronous function specifies the stream to which it belongs, and all asynchronous operations within the same stream are executed sequentially.
+[S3.SS1.p7]
+Fig. 6(b) gives an example of pipeline with three streams. At time t1t_{1}, although Stream 1 has completed M-D2H stage, it must wait for Stream 0 to finish its M-D2H, because the CPU cannot yet determine its result offset. At time t2t_{2}, as shown in Fig. 6(c), both Stream 0 and Stream 1 have completed their M-D2H stages, so c​u​r​r​e​n​tcurrent is updated to 2, and o​f​f​s​e​toffset is set to c​s​[0]+c​s​[1]cs[0]+cs[1]. The P-D2H stage of Stream 1 may be executed before that of Stream 0.
+[S3.SS2]
+3.2. Integer Conversion
+[S3.SS2.p1]
+In accordance with IEEE 754 standard (Kahan, 1996), floating-point values have rather complex underlying layouts, where a small fluctuation in the value will result in a significant change at the bit level. To enhance the compression ratio, existing CPU-based floating-point compression methods adopt many complicated logic operations that are not friendly to the GPU parallelization. This is because the GPU works in a Single Instruction, Multiple Threads (SIMT) fashion. If there are too many logical branches, it may cause the same threads within a warp to execute sequentially, severely degrading throughput. To this end, this paper devises a GPU-friendly floating-point compression method. Intuitively, given a floating-point value vv with its decimal place α=D​P​(v)\alpha=DP(v), we can convert it to a more compressible integer33
+3
+The converted integer from a double value also occupies 64 bits. r​o​u​n​d​(v×10α)round(v\times 10^{\alpha}), and then encode the integer with a GPU-friendly encoding strategy. However, during the conversion process, there are still two problems. Problem I: Can the original value be recovered losslessly by the converted integer? Problem II: How to calculate the decimal place of a floating-point value exactly and efficiently?
+[S3.SS2.SSS1]
+3.2.1. Correctness of Conversion
+[S3.SS2.SSS1.p1]
+In this subsection, we assume that the decimal place α\alpha of vv is already given. For the convenience of expression, we provide the definition of Decimally Scaled Value.
+[Thmmydef3]
+Definition 3.
+[Thmmydef3.p1]
+Decimally Scaled Value. Given a floating-point value vv, α=D​P​(v)\alpha=DP(v), if we only consider the mathematical rule, we call v(i)=v×10iv^{(i)}=v\times 10^{i} the decimally scaled value of vv, where i≥0i\geq 0.
+[S3.Thmtheorem1]
+Theorem 1 (Decimal Significand Invariance).
+[S3.Thmtheorem1.p1]
+Given vv with α=D​P​(v)\alpha=DP(v), for any i∈{0,1,…,α}i\in\{0,1,...,\alpha\}, we have D​S​(v)=D​S​(v(i))DS(v)=DS(v^{(i)}).
+[S3.SS2.SSS1.2]
+Proof.
+[S3.SS2.SSS1.p2]
+From the mathematical view, for any 0≤i≤α0\leq i\leq\alpha, v(i)v^{(i)} merely shifts the decimal point of vv to the right by ii positions, i.e., it does not change the value of kk and ll in Definition 2. Therefore, from the mathematical view, D​S​(v)=D​S​(v(i))DS(v)=DS(v^{(i)}).
+∎
+[S3.SS2.SSS1.p3]
+Although from the mathematical view, Theorem 1 keeps correct, due to the limited bits to represent a floating-point value, v⊗10iv\otimes 10^{i} may introduce some error, i.e., it would round the overflowing bits (i.e., m53​m54​…m_{53}m_{54}... in Fig. 2 that we can image) to m52m_{52}. We call this binary round. To get the mathematically correct converted integer v(α)v^{(\alpha)}, we perform another round operation (called decimal round) on v⊗10αv\otimes 10^{\alpha}, i.e., r​o​u​n​d​(v⊗10α)round(v\otimes 10^{\alpha}). We now prove that r​o​u​n​d​(v⊗10α)=v(α)round(v\otimes 10^{\alpha})=v^{(\alpha)} under a certain condition.
+[S3.Thmtheorem2]
+Theorem 2 (Conversion Correctness).
+[S3.Thmtheorem2.p1]
+Given vv with α=D​P​(v)\alpha=DP(v) and β=D​S​(v)\beta=DS(v), if β≤15\beta\leq 15, then r​o​u​n​d​(v⊗10α)=v(α)round(v\otimes 10^{\alpha})=v^{(\alpha)}.
+[S3.SS2.SSS1.3]
+Proof.
+[S3.SS2.SSS1.p4]
+According to Theorem 1 (Decimal Significand Invariance), D​S​(v(α))=D​S​(v)=β≤15DS(v^{(\alpha)})=DS(v)=\beta\leq 15, so we let DF(v(α))=±(dβ−1dβ−2…d0.)10DF(v^{(\alpha)})=\pm(d_{\beta-1}d_{\beta-2}\\
+...d_{0}.)_{10}.
+If v=0v=0, r​o​u​n​d​(0⊗10)=0=v(α)round(0\otimes 10)=0=v^{(\alpha)}.
+If v≠0v\neq 0, we have: 1≤|v|(α)<10β≤1015⇒l​o​g2​1≤l​o​g2​|v|(α)<l​o​g2​1015⇒0≤⌈l​o​g2​(|v|(α))⌉≤⌈l​o​g2​1015⌉=501\leq|v|^{(\alpha)}<10^{\beta}\leq 10^{15}\Rightarrow log_{2}{1}\leq log_{2}{|v|^{(\alpha)}}<log_{2}{10^{15}}\Rightarrow 0\leq\lceil log_{2}(|v|^{(\alpha)})\rceil\leq\lceil log_{2}{10^{15}}\rceil=50. That is, v(α)v^{(\alpha)} can be represented by no more than 50 binary bits. Apart from the hidden bit, it can be represented by m1∼m49m_{1}\thicksim m_{49}, i.e., the m50∼m52m_{50}\thicksim m_{52} of its underlying layout are all supposed to be ‘0’s. As shown in Fig. 7, suppose mtm_{t} is the last bit that equals ‘1’ in the underlying storage of v(α)v^{(\alpha)}, and mkm_{k} is the first bit of the fractional part in v(α)v^{(\alpha)}, then t<k≤50t<k\leq 50. Due to the imprecision of floating-point arithmetic, there are three cases for the value of mt​mt+1​…​mk​…​m51​m52m_{t}m_{t+1}...m_{k}...m_{51}m_{52} in v⊗10αv\otimes 10^{\alpha}, as shown in the right of Fig. 7.
+Case 1: No Error. In this case, v⊗10α=v(α)v\otimes 10^{\alpha}=v^{(\alpha)} (e.g., v=2.5v=2.5), and the decimal round operation imposes no effect on v⊗10αv\otimes 10^{\alpha}. Hence, r​o​u​n​d​(v⊗10α)=v(α)round(v\otimes 10^{\alpha})=v^{(\alpha)}.
+Case 2: Error Up. In this case, |v|⊗10α>|v|(α)|v|\otimes 10^{\alpha}>|v|^{(\alpha)} (e.g., v=1.11v=1.11), and the decimal round operation leaves out the bits after mk−1m_{k-1} directly. Therefore, r​o​u​n​d​(v⊗10α)=v(α)round(v\otimes 10^{\alpha})=v^{(\alpha)}.
+Case 3: Error Down. In this case, |v|⊗10α<|v|(α)|v|\otimes 10^{\alpha}<|v|^{(\alpha)} (e.g., v=8.04v=8.04), and the decimal round operation not only removes the bits after mk−1m_{k-1}, but also increments mk−1m_{k-1} by 1, finally propagating to mtm_{t} and obtaining v(α)v^{(\alpha)}, i.e., r​o​u​n​d​(v⊗10α)=v(α)round(v\otimes 10^{\alpha})=v^{(\alpha)}.
+∎
+Figure 7. Illustration of Round.
+[S3.SS2.SSS1.p5]
+If β>15\beta>15, Theorem 2 may not hold, since the binary round might affect the decimal round. The value 9.110900773177071 constitutes a counterexample, as in computers r​o​u​n​d​(9.110900773177071⊗1015)=9110900773177072≠9.110900773177071(15)round(9.110900773177071\otimes 10^{15})=9110900773177072\neq 9.110900773177071^{(15)}.
+[S3.Thmtheorem3]
+Theorem 3 (Conversion Recoverability).
+[S3.Thmtheorem3.p1]
+Given vv with α=D​P​(v)≤22\alpha=DP(v)\leq 22 and β=D​S​(v)≤15\beta=DS(v)\leq 15, we have v=r​o​u​n​d​(v⊗10α)÷10αv=round(v\otimes 10^{\alpha})\div 10^{\alpha}, i.e., the floating-point arithmetic would not introduce any error44
+4
+The floating-point arithmetic error is defined as: the underlying storage of the mathematical result differs from that of the floating-point arithmetic result..
+[S3.SS2.SSS1.4]
+Proof.
+[S3.SS2.SSS1.p6]
+According to IEEE 754 standard (Kahan, 1996), whether a floating-point arithmetic introduce errors depends on whether the involved values can be fully represented by the floating-point storage (i.e., without involving binary round).
+Firstly, based on Theorem 2 (Conversion Correctness), if β≤15\beta\leq 15, r​o​u​n​d​(v⊗10α)=v(α)round(v\otimes 10^{\alpha})=v^{(\alpha)} is a representable value without any binary round error using the floating-point underlying layout.
+Secondly, for 10α10^{\alpha}, since 10α=2α×5α10^{\alpha}=2^{\alpha}\times 5^{\alpha} and 2α2^{\alpha} can be represented by the exponent part of a floating-point value, hence we only investigate how many mantissa bits are required to represent 5α5^{\alpha}. To let the mantissa bits store 5α5^{\alpha} without any binary round error, it must satisfy: ⌈l​o​g2​5α⌉≤53⇔l​o​g2​5α≤53⇔α≤53÷l​o​g2​5≈22.83\lceil log_{2}{5^{\alpha}}\rceil\leq 53\Leftrightarrow log_{2}{5^{\alpha}}\leq 53\Leftrightarrow\alpha\leq 53\div log_{2}{5}\approx 22.83. That is, if α≤22\alpha\leq 22, 10α10^{\alpha} can be represented by the 52 mantissa bits and the 1 hidden bit without any binary round error.
+∎
+[S3.SS2.SSS1.p7]
+If β≤15\beta\leq 15 and α>22\alpha>22, Theorem 3 may not hold. For example, suppose v=1.23456789876543×10−9v=1.23456789876543\times 10^{-9}, then α=D​P​(v)=23\alpha=DP(v)=23, β=D​S​(v)=15\beta=DS(v)=15, but r​o​u​n​d​(1.23456789876543×10−9⊗1023)÷1023=1.2345678987654302×10−9≠vround(1.23456789876543\times 10^{-9}\otimes 10^{23})\div 10^{23}=1.2345678987654302\times 10^{-9}\neq v in computers. Users may question why 1.11⊗1021.11\otimes 10^{2} will introduce error. This is because 1.11 cannot be fully represented by the floating-point storage, which violates the condition that all involved values are without binary round.
+[S3.SS2.SSS1.p8]
+Summary. Considering both Theorem 2 and Theorem 3, given vv with β=D​S​(v)\beta=DS(v) and α=D​P​(v)\alpha=DP(v), if β≤15\beta\leq 15 and α≤22\alpha\leq 22, we convert vv to r​o​u​n​d​(v⊗10α)round(v\otimes 10^{\alpha}) during compression, and recover v=round(v⊗v=round(v\otimes OPEN10α)÷10α10^{\alpha})\div 10^{\alpha} during decompression. In Section 3.2.3, we will propose another conversion method for the case of β>15\beta>15 or α>22\alpha>22.
+[S3.SS2.SSS2]
+3.2.2. Decimal Place Calculation
+[S3.SS2.SSS2.p1]
+As discussed in Section 1, it is challenging to calculate the decimal place of a floating-point value. Existing methods may encounter the efficiency or accuracy problem. To this end, in this paper, we propose a novel method to quickly and accurately calculate the decimal places of floating-point values. The proposed method is based on the following theorem.
+Figure 8. Illustration of Digit Transformation.
+[S3.Thmtheorem4]
+Theorem 4 (Conversion Error Bound).
+[S3.Thmtheorem4.p1]
+Given vv with α=D​P​(v)≤22\alpha=DP(v)\leq 22 and β=D​S​(v)≤15\beta=DS(v)\leq 15, let εi=|v⊗10i−r​o​u​n​d​(v⊗10i)|\varepsilon_{i}=|v\otimes 10^{i}-round(v\otimes 10^{i})| and μi=|v⊗10i|×2−52\mu_{i}=|v\otimes 10^{i}|\times 2^{-52}, for i∈{0,1,…,α−1}i\in\{0,1,...,\alpha-1\}, we have εi>μi\varepsilon_{i}>\mu_{i} and εα≤μα\varepsilon_{\alpha}\leq\mu_{\alpha}.
+[S3.SS2.SSS2.2]
+Proof.
+[S3.SS2.SSS2.p2]
+If v=0v=0, α=0\alpha=0, εα=0\varepsilon_{\alpha}=0 and μα=0\mu_{\alpha}=0, i.e., Theorem 4 holds. Next, we prove that Theorem 4 holds if v≠0v\neq 0.
+[S3.SS2.SSS2.p3]
+Since β≤15\beta\leq 15 and α≤22\alpha\leq 22, for i∈{0,1,…,α}i\in\{0,1,...,\alpha\}, v⊗10iv\otimes 10^{i} and v(i)v^{(i)} are normal numbers. |v⊗10i−v(i)||v\otimes 10^{i}-v^{(i)}| means the error introduced by the floating-point arithmetic v⊗10iv\otimes 10^{i} itself. Let μi′=U​L​P​(|v⊗10i|)\mu^{\prime}_{i}=ULP(|v\otimes 10^{i}|), as discussed in Section 2.1, we have |v⊗10i−v(i)|≤μi′|v\otimes 10^{i}-v^{(i)}|\leq\mu^{\prime}_{i}. For the normal number v⊗10iv\otimes 10^{i}, we have μi′≤|v⊗10i|×2−52=μi<2×μi′\mu^{\prime}_{i}\leq|v\otimes 10^{i}|\times 2^{-52}=\mu_{i}<2\times\mu^{\prime}_{i}.
+[S3.SS2.SSS2.p4]
+We first prove εα≤μα\varepsilon_{\alpha}\leq\mu_{\alpha}. Since β≤15\beta\leq 15, according to Theorem 2 (Conversion Correctness), we have r​o​u​n​d​(v⊗10α)=v(α)round(v\otimes 10^{\alpha})=v^{(\alpha)}. Therefore, εα=|v⊗10α−v(α)|≤μα\varepsilon_{\alpha}=|v\otimes 10^{\alpha}-v^{(\alpha)}|\leq\mu_{\alpha}.
+[S3.SS2.SSS2.p5]
+We now prove that for i∈{0,1,…,α−1}i\in\{0,1,...,\alpha-1\}, εi>μi\varepsilon_{i}>\mu_{i}.
+Firstly, because i<αi<\alpha, v(i)v^{(i)} is definitely not an integer. According to Theorem 1 (Decimal Place Invariance), D​S​(v(i))=D​S​(v)=βDS(v^{(i)})=DS(v)=\beta , so we have |v(i)|=a×10b|v^{(i)}|=a\times 10^{b}, where 1≤a<101\leq a<10 and D​S​(a)=βDS(a)=\beta. We let DF(a)=(d0.d−1…d−β+1)10DF(a)=(d_{0}.d_{-1}...d_{-\beta+1})_{10} where d−β+1≠d_{-\beta+1}\neq ‘0’, so we have |v(i)−r​o​u​n​d​(v(i))|¯≥m​i​n​(d−β+1,10−d−β+1)×10b−β+1≥10b−β+1=10×10b×10−β>|v(i)|×10−β≥|v(i)|×10−15¯\underline{|v^{(i)}-round(v^{(i)})|}\geq min(d_{-\beta+1},10-d_{-\beta+1})\times 10^{b-\beta+1}\geq 10^{b-\beta+1}=10\times 10^{b}\times 10^{-\beta}>|v^{(i)}|\times 10^{-\beta}\geq\underline{|v^{(i)}|\times 10^{-15}}.
+Secondly, as discussed in Section 2.1, for the normal number v(i)v^{(i)}, we have U​L​P​(|v(i)|)≤|v(i)|×2−52⇒1/U​L​P​(|v(i)|)≥1/(|v(i)|×2−52)⇒|v(i)−r​o​u​n​d​(v(i))|/U​L​P​(|v(i)|)ULP(|v^{(i)}|)\leq|v^{(i)}|\times 2^{-52}\Rightarrow 1/ULP(|v^{(i)}|)\geq 1/(|v^{(i)}|\times 2^{-52})\Rightarrow|v^{(i)}-round(v^{(i)})|/ULP(|v^{(i)}|) >10−15/2−52>4.5⇒|v(i)−r​o​u​n​d​(v(i))|>4.5×U​L​P​(|v(i)|)¯>10^{-15}/2^{-52}>4.5\Rightarrow\\
+\underline{|v^{(i)}-round(v^{(i)})|>4.5\times ULP(|v^{(i)}|)}.
+Thirdly, suppose ev(i)=⌊l​o​g2​|v(i)|⌋+1023e_{v^{(i)}}=\lfloor log_{2}|v^{(i)}|\rfloor+1023 and ev⊗10i=⌊l​o​g2​|v⊗10i|⌋+1023e_{v\otimes 10^{i}}=\lfloor log_{2}|v\otimes 10^{i}|\rfloor+1023. For the normal number v(i)v^{(i)}, we have 2ev(i)≤|v(i)|<2ev(i)+12^{e_{v^{(i)}}}\leq|v^{(i)}|<2^{e_{v^{(i)}}+1} (see Section 2.1). Since the binary round operation always maps v(i)v^{(i)} to the nearest representable floating-point value, if |v(i)|∈(2ev(i)+1−2ev(i)+1−53,2ev(i)+1)⇔|v(i)−2ev(i)+1|<2ev(i)+1−53≈2ev(i)×2.22×10−16|v^{(i)}|\in(2^{e_{v^{(i)}}+1}-2^{e_{v^{(i)}}+1-53},2^{e_{v^{(i)}}+1})\Leftrightarrow|v^{(i)}-2^{e_{v^{(i)}}+1}|<2^{e_{v^{(i)}}+1-53}\approx 2^{e_{v^{(i)}}}\times 2.22\times 10^{-16}, |v(i)||v^{(i)}| is rounded to the integer 2ev(i)+12^{e_{v^{(i)}}+1} (i.e., v⊗10i=2ev(i)+1v\otimes 10^{i}=2^{e_{v^{(i)}}+1}, and we also have r​o​u​n​d​(|v(i)|)=2ev(i)+1round(|v^{(i)}|)=2^{e_{v^{(i)}}+1}). In this case, ev⊗10i=ev(i)+1⇒U​L​P​(v⊗10i)=2×U​L​P​(v(i))e_{v\otimes 10^{i}}=e_{v^{(i)}}+1\Rightarrow ULP(v\otimes 10^{i})=2\times ULP(v^{(i)}). But this case never exists for β≤15\beta\leq 15, because |v(i)−r​o​u​n​d​(v(i))|=|v(i)−2ev(i)+1|>|v(i)|×10−15≥2ev(i)×10−15|v^{(i)}-round(v^{(i)})|=|v^{(i)}-2^{e_{v^{(i)}}+1}|>|v^{(i)}|\times 10^{-15}\geq 2^{e_{v^{(i)}}}\times 10^{-15}, which contradicts |v(i)−2ev(i)+1|<2ev(i)+1−53|v^{(i)}-2^{e_{v^{(i)}}+1}|<2^{e_{v^{(i)}}+1-53}. Therefore, |v(i)||v^{(i)}| must be mapped to the value with the same exponent with |v(i)||v^{(i)}|, i.e., ev⊗10i=ev(i)⇒U​L​P​(|v⊗10i|)=U​L​P​(|v(i)|)=μi′⇒|v(i)−r​o​u​n​d​(v(i))|>4.5×μi′¯e_{v\otimes 10^{i}}=e_{v^{(i)}}\Rightarrow ULP(|v\otimes 10^{i}|)=ULP(|v^{(i)}|)=\mu^{\prime}_{i}\Rightarrow\underline{|v^{(i)}-round(v^{(i)})|>4.5\times\mu^{\prime}_{i}}. We also have |v(i)−r​o​u​n​d​(v(i))|≤0.5¯\underline{|v^{(i)}-round(v^{(i)})|\leq 0.5} according to the definition of decimal round.
+Finally, we let p=v⊗10i−v(i)p=v\otimes 10^{i}-v^{(i)}, q=v(i)−r​o​u​n​d​(v(i))q=v^{(i)}-round(v^{(i)}), r=r​o​u​n​d​(v(i))−r​o​u​n​d​(v⊗10i)r=round(v^{(i)})-round(v\otimes 10^{i}). Therefore, we have |p|≤μi′|p|\leq\mu^{\prime}_{i}, 4.5×μi′<|q|≤0.54.5\times\mu^{\prime}_{i}<|q|\leq 0.5, |r|=0|r|=0 or 11, and εi=|p+q+r|\varepsilon_{i}=|p+q+r|.
+Because |p|≤μi′|p|\leq\mu^{\prime}_{i} and 4.5×μi′<|q|≤0.54.5\times\mu^{\prime}_{i}<|q|\leq 0.5, we have 0≤μi′<1/90\leq\mu^{\prime}_{i}<1/9. We consider three cases.
+Case 1: r=0r=0. Considering |p|≤μi′⇔−μi′≤p≤μi′|p|\leq\mu^{\prime}_{i}\Leftrightarrow-\mu^{\prime}_{i}\leq p\leq\mu^{\prime}_{i} and |q|>4.5×μi′|q|>4.5\times\mu^{\prime}_{i}, Case 1.1: if q≥0q\geq 0, we have q>4.5×μi′⇒p+q>3.5×μi′≥0⇒εi=p+q>2×μi′>μiq>4.5\times\mu^{\prime}_{i}\Rightarrow p+q>3.5\times\mu^{\prime}_{i}\geq 0\Rightarrow\varepsilon_{i}=p+q>2\times\mu^{\prime}_{i}>\mu_{i}; Case 1.2: if q<0q<0, we have q<−4.5×μi′⇒p+q<−3.5×μi′≤0⇒εi=−(p+q)>2×μi′>μiq<-4.5\times\mu^{\prime}_{i}\Rightarrow p+q<-3.5\times\mu^{\prime}_{i}\leq 0\Rightarrow\varepsilon_{i}=-(p+q)>2\times\mu^{\prime}_{i}>\mu_{i}.
+Case 2: r=1r=1. Case 2.1: if q≥0q\geq 0, as discussed in Case 1.1, we have εi=p+q+1>3.5×μi′+1>2×μi′>μi\varepsilon_{i}=p+q+1>3.5\times\mu^{\prime}_{i}+1>2\times\mu^{\prime}_{i}>\mu_{i}; Case 2.2: if q<0q<0, since |q|≤0.5|q|\leq 0.5, we have −0.5≤q<0-0.5\leq q<0. Considering |p|≤μi′|p|\leq\mu^{\prime}_{i} and 0≤μi′<1/90\leq\mu^{\prime}_{i}<1/9, we have p+q+1≥−μi′+(−0.5)+1=0.5−μi′>0.5−1/9=7/18⇒εi=|p+q+1|>2/9>2×μi′>μip+q+1\geq-\mu^{\prime}_{i}+(-0.5)+1=0.5-\mu^{\prime}_{i}>0.5-1/9=7/18\Rightarrow\varepsilon_{i}=|p+q+1|>2/9>2\times\mu^{\prime}_{i}>\mu_{i}.
+Case 3: r=−1r=-1. Since |p|≤μi′<1/9|p|\leq\mu^{\prime}_{i}<1/9 and |q|≤0.5|q|\leq 0.5, we have p+q<1/9+0.5=11/18p+q<1/9+0.5=11/18 and 1−2×μ′i>1−2×1/9=7/9⇒p+q<1−2×μ′i⇒p+q−1<−2×μ′i≤0⇒εi=|p+q−1|>2×μ′i>μi1-2\times\mu^{\prime}_{i}>1-2\times 1/9=7/9\Rightarrow p+q<1-2\times\mu^{\prime}_{i}\Rightarrow p+q-1<-2\times\mu^{\prime}_{i}\leq 0\Rightarrow\varepsilon_{i}=|p+q-1|>2\times\mu^{\prime}_{i}>\mu_{i}.
+∎
+Algorithm 2 D​P​A​n​d​D​S​C​a​l​c​u​l​a​t​i​o​n​(v)DPAndDSCalculation(v)
+[algorithm2.5]
+[algorithm2.5.1]
+if v=0v=0 then return (0,0)(0,0);
+[algorithm2.5.2]
+1
+// Special case
+α←0;β←α+⌊l​o​g10​|v|⌋+1\alpha\leftarrow 0;\beta\leftarrow\alpha+\lfloor log_{10}|v|\rfloor+1; // Equ. (2)
+[algorithm2.5.3]
+2
+while β≤15\beta\leq 15 and α≤22\alpha\leq 22 do
+[algorithm2.5.4]
+3
+if |v⊗10α−r​o​u​n​d​(v⊗10α)|≤|v⊗10α|×2−52|v\otimes 10^{\alpha}-round(v\otimes 10^{\alpha})|\leq|v\otimes 10^{\alpha}|\times 2^{-52} then
+[algorithm2.5.5]
+4
+if r​o​u​n​d​(v⊗10α)÷10α≠vround(v\otimes 10^{\alpha})\div 10^{\alpha}\neq v then
+[algorithm2.5.6]
+5
+α←23\alpha\leftarrow 23; β←16\beta\leftarrow 16;
+[algorithm2.5.7]
+6
+break;
+[algorithm2.5.8]
+7
+α←α+1\alpha\leftarrow\alpha+1; β←β+1\beta\leftarrow\beta+1;
+[algorithm2.5.9]
+8
+return (α,β)(\alpha,\beta);// We regard α>22\alpha>22 or β>15\beta>15 as Exception
+[algorithm2.5.10]
+[S3.SS2.SSS2.p6]
+Therefore, we can enumerate ii from 0 until εi≤μi\varepsilon_{i}\leq\mu_{i}, at which point i=αi=\alpha. Algorithm 2 shows the pseudocode of the calculation of α\alpha and β\beta of vv. In Line 2, if v=0v=0, we set α=β=0\alpha=\beta=0, and return them directly. Otherwise, we enumerate α\alpha from 0, until we encounter the exception (i.e., β>15\beta>15 or α>22\alpha>22) or find the results. We design another method for the exception, so the exception will not affect the compression. The loop is executed at most 1515 times, leading to a time complexity of 𝒪⁡(15)\mathcal{O}(15). Its space complexity is 𝒪⁡(1)\mathcal{O}(1) obviously.
+[S3.SS2.SSS3]
+3.2.3. Digit Transformation
+[S3.SS2.SSS3.p1]
+Intuitively, given a chunk of values V={v1,v2,…,vn}V=\{v_{1},v_{2},...,v_{n}\}, we can calculate their decimal places 𝒜={α1,α2,…,αn}\mathcal{A}=\{\alpha_{1},\alpha_{2},...,\alpha_{n}\} and decimal significands ℬ={β1,β2,…,βn}\mathcal{B}=\{\beta_{1},\beta_{2},...,\beta_{n}\} based on Algorithm 2. For 1≤i≤n1\leq i\leq n, if αi≤22\alpha_{i}\leq 22 and βi≤15\beta_{i}\leq 15, we convert viv_{i} into r​o​u​n​d​(vi⊗10αi)round(v_{i}\otimes 10^{\alpha_{i}}), and record αi\alpha_{i} for the recovery of viv_{i}. However, if we record every αi\alpha_{i}, it would occupy too much space, which degrades the compression ratio. Since in a floating-point dataset, the decimal places of values tend to be similar (Li et al., 2023b; Li et al., 2023a; Li et al., 2025b), Falcon regards the decimal place of all viv_{i} as αm​a​x=m​a​x​{α1,α2,…,αn}\alpha_{max}=max\{\alpha_{1},\alpha_{2},...,\alpha_{n}\}, and record αm​a​x\alpha_{max} only. Based on αm​a​x\alpha_{max}, we calculate a new decimal significand set ℬ^={β1^,β2^,…,βn^}\hat{\mathcal{B}}=\{\hat{\beta_{1}},\hat{\beta_{2}},...,\hat{\beta_{n}}\}, where βi^=αm​a​x+⌊l​o​g10​|vi|⌋+1\hat{\beta_{i}}=\alpha_{max}+\lfloor log_{10}{|v_{i}|}\rfloor+1 if vi≠0v_{i}\neq 0, or βi^=0\hat{\beta_{i}}=0 if vi=0v_{i}=0. Let βm​a​x^=m​a​x​{β1^,β2^,…,βn^}\hat{\beta_{max}}=max\{\hat{\beta_{1}},\hat{\beta_{2}},...,\hat{\beta_{n}}\} (we also have βm​a​x^=αm​a​x+⌊l​o​g10​vm​a​x⌋+1\hat{\beta_{max}}=\alpha_{max}+\lfloor log_{10}{v_{max}}\rfloor+1 if vm​a​x≠0v_{max}\neq 0, or βm​a​x^=0\hat{\beta_{max}}=0 if vm​a​x=0v_{max}=0, where vm​a​x=m​a​x​{|v1|,|v2|,…,|vn|}v_{max}=max\{|v_{1}|,|v_{2}|,...,|v_{n}|\}). Next, we elaborate on the digit transformation from two cases.
+[S3.SS2.SSS3.p2]
+Case 1: If αm​a​x≤22\alpha_{max}\leq 22 and βm​a​x^≤15\hat{\beta_{max}}\leq 15, as shown in Fig. 8(a), we first convert V={v1,v2,…,vn}V=\{v_{1},v_{2},...,v_{n}\} into G={g1,g2,…,gn}G=\{g_{1},g_{2},...,g_{n}\}, where gi=r​o​u​n​d​(vi⊗10αm​a​x)g_{i}=round(v_{i}\otimes 10^{\alpha_{max}}) for 1≤i≤n1\leq i\leq n. The recoverability is guaranteed by the following theorem.
+[S3.Thmtheorem5]
+Theorem 5 (Conversion Recoverability).
+[S3.Thmtheorem5.p1]
+If αm​a​x≤22\alpha_{max}\leq 22 and βm​a​x^≤15\hat{\beta_{max}}\leq 15, we have vi=gi÷10αm​a​xv_{i}=g_{i}\div 10^{\alpha_{max}} for 1≤i≤n1\leq i\leq n.
+[S3.SS2.SSS3.2]
+Proof.
+[S3.SS2.SSS3.p3]
+If vi=0v_{i}=0, we have gi=0g_{i}=0, i.e., vi=gi÷10αm​a​xv_{i}=g_{i}\div 10^{\alpha_{max}}.
+[S3.SS2.SSS3.p4]
+If vi≠0v_{i}\neq 0, as αi≤αm​a​x\alpha_{i}\leq\alpha_{max}, vi(αm​a​x)v_{i}^{(\alpha_{max})} must be an integer. Since βi^=αm​a​x+⌊l​o​g10​|vi|⌋+1\hat{\beta_{i}}=\alpha_{max}+\lfloor log_{10}{|v_{i}|}\rfloor+1 and βi=αi+⌊l​o​g10​|vi|⌋+1\beta_{i}=\alpha_{i}+\lfloor log_{10}{|v_{i}|}\rfloor+1, we have βi^−βi=αm​a​x−αi\hat{\beta_{i}}-\beta_{i}=\alpha_{max}-\alpha_{i}. Because D​S​(vi(αi))=D​S​(vi)=βiDS(v_{i}^{(\alpha_{i})})=DS(v_{i})=\beta_{i}, and vi(αm​a​x)=vi(αi)×10αm​a​x−αiv_{i}^{(\alpha_{max})}=v_{i}^{(\alpha_{i})}\times 10^{\alpha_{max}-\alpha_{i}} (i.e., vi(αm​a​x)v_{i}^{(\alpha_{max})} shifts the decimal point of v(αi)v^{(\alpha_{i})} to the right by αm​a​x−αi\alpha_{max}-\alpha_{i} positions), we have D​S​(vi(αm​a​x))=βi+(αm​a​x−αi)=βi^≤15DS(v_{i}^{(\alpha_{max})})=\beta_{i}+(\alpha_{max}-\alpha_{i})=\hat{\beta_{i}}\leq 15. By regarding vi(αm​a​x)v_{i}^{(\alpha_{max})} as v(α)v^{(\alpha)} in the proof of Theorem 2, we can prove that gi=r​o​u​n​d​(vi⊗10αm​a​x)=vi(αm​a​x)g_{i}=round(v_{i}\otimes 10^{\alpha_{max}})=v_{i}^{(\alpha_{max})}. Since gig_{i} and 10αm​a​x10^{\alpha_{max}} are both representable values without any binary round error, as discussed in Theorem 3, we have vi=gi÷10αm​a​xv_{i}=g_{i}\div 10^{\alpha_{max}}.
+∎
+[S3.SS2.SSS3.p5]
+For example, as shown in Fig. 8(a), suppose αm​a​x=2\alpha_{max}=2, although D​P​(−1.2)=1DP(-1.2)=1, we still convert it into -120 by round(−1.2⊗102)round(-1.2\otimes 10^{2}).
+[S3.SS2.SSS3.p6]
+We further transform G={g1,g2,…,gn}G=\{g_{1},g_{2},...,g_{n}\} into Z={z1,z2,…,zn}Z=\{z_{1},z_{2},...,z_{n}\}, where z1=g1z_{1}=g_{1} and zi=Z​i​g​z​a​g​(gi−gi−1)z_{i}=Zigzag(g_{i}-g_{i-1}) for i∈(1,n]i\in(1,n]. Here, if 1<i≤n1<i\leq n, Z​i​g​z​a​g​(xi)=(xi<<1)⊕(xi>>63)Zigzag(x_{i})=(x_{i}<<1)\oplus(x_{i}>>63) is the Zigzag encoding (Google, 2001) function to ensure ziz_{i} to be positive, where ⊕\oplus is the bitwise XORing operation, and xi=gi−gi−1x_{i}=g_{i}-g_{i-1} (a.k.a. Δ\Delta operation) is based on the assumption that two consecutive values in a dataset usually do not vary significantly, thereby making ziz_{i} tend to be small. By doing this, we make each ziz_{i} contain as many leading zeros as possible to facilitate our subsequent encoding.
+[S3.SS2.SSS3.p7]
+Case 2: If αm​a​x>22\alpha_{max}>22 or βm​a​x^>15\hat{\beta_{max}}>15, since viv_{i} may not be able to recover from r​o​u​n​d​(vi⊗10αm​a​x)round(v_{i}\otimes 10^{\alpha_{max}}), we propose to adopt another conversion method. Specifically, as shown in Fig. 8(b), we first convert V={v1,v2,…,vn}V=\{v_{1},v_{2},...,v_{n}\} into G={g1,g2,…,gn}G=\{g_{1},g_{2},...,g_{n}\}, where gi=Z​i​g​z​a​g​(B​i​n​L​o​n​g​(vi))g_{i}=Zigzag(BinLong(v_{i})), and then transform G={g1,g2,…,gn}G=\{g_{1},g_{2},...,g_{n}\} into Z={z1,z2,…,zn}Z=\{z_{1},z_{2},...,z_{n}\} as the Case 1 does, i.e., z1=g1z_{1}=g_{1} and zi=Z​i​g​z​a​g​(gi−gi−1)z_{i}=Zigzag(g_{i}-g_{i-1}) for i∈(1,n]i\in(1,n]. Here, B​i​n​L​o​n​g​(vi)BinLong(v_{i}) means that we interpret the underlying floating-point bits of viv_{i} as a long integer directly (e.g., Double.doubleToLongBits in Java).
+[S3.SS2.SSS3.p8]
+Discussion. In Case 2, we perform an extra Zigzag operation when getting gig_{i}. Let gi′=B​i​n​L​o​n​g​(vi)g^{\prime}_{i}=BinLong(v_{i}) and Z​i​g​z​a​g​(gi′)≈2×|gi′|Zigzag(g^{\prime}_{i})\approx 2\times|g^{\prime}_{i}|. In this case, if there are two consecutive values vtv_{t} and vt−1v_{t-1} with different signs, since |gt′||g^{\prime}_{t}| and |gt−1′||g^{\prime}_{t-1}| are usually very large and |gt′|≈|gt−1′||g^{\prime}_{t}|\approx|g^{\prime}_{t-1}|, zt′=Z​i​g​z​a​g​(gt′−gt−1′)≈4×|gt′|z^{\prime}_{t}=Zigzag(g^{\prime}_{t}-g^{\prime}_{t-1})\approx 4\times|g^{\prime}_{t}| will result in an extremely large value that dominates ZZ, i.e., zt′z^{\prime}_{t} is the largest value in ZZ. Reducing ztz_{t} plays a vital role in high-performance encoding (detailed in Section 3.3). We can roughly prove that if |gt′|<|gt−1′|<3×|gt′||g^{\prime}_{t}|<|g^{\prime}_{t-1}|<3\times|g^{\prime}_{t}| or gt−1′<|gt′|<3×|gt−1′|g^{\prime}_{t-1}<|g^{\prime}_{t}|<3\times|g^{\prime}_{t-1}|, zt=Z​i​g​z​a​g​(Z​i​g​z​a​g​(gt′)−Z​i​g​z​a​g​(gt−1′))z_{t}=Zigzag(Zigzag(g^{\prime}_{t})-Zigzag(g^{\prime}_{t-1})) is usually smaller than zt′z^{\prime}_{t} (i.e., zt′>zt⇔≈2×|gt′−gt−1′|>4×|gt′+gt−1′|⇔|gt′|+|gt−1′|>2×|gt′+gt−1′|⇔|gt′|<|gt−1′|<3×|gt′|z^{\prime}_{t}>z_{t}\xLeftrightarrow{\approx}2\times|g^{\prime}_{t}-g^{\prime}_{t-1}|>4\times|g^{\prime}_{t}+g^{\prime}_{t-1}|\Leftrightarrow|g^{\prime}_{t}|+|g^{\prime}_{t-1}|>2\times|g^{\prime}_{t}+g^{\prime}_{t-1}|\Leftrightarrow|g^{\prime}_{t}|<|g^{\prime}_{t-1}|<3\times|g^{\prime}_{t}| or gt−1′<|gt′|<3×|gt−1′|g^{\prime}_{t-1}<|g^{\prime}_{t}|<3\times|g^{\prime}_{t-1}|).
+For example, considering the third value in Fig. 8(b), if we do not perform the first Zigzag operation, we will get z3′=z^{\prime}_{3}= 18,433,351,846,175,465,127, which is much larger than 77,963,581,577,303,054.
+[S3.SS2.SSS3.p9]
+In Case 1, we do not perform the extra Zigzag operation when getting gig_{i}, as gi=r​o​u​n​d​(vi⊗10αm​a​x)g_{i}=round(v_{i}\otimes 10^{\alpha_{max}}) is generally much smaller compared to that in Case 2. Even if vtv_{t} and vt−1v_{t-1} have different signs, zt=Z​i​g​z​a​g​(gt−gt−1)z_{t}=Zigzag(g_{t}-g_{t-1}) usually does not dominate ZZ. Inversely, the extra Zigzag operation usually increases the maximum value in ZZ.
+[S3.SS2.SSS3.p10]
+Because the values in a dataset tend to have similar decimal places and decimal significands, when compressing a single dataset, all threads in GPUs tend to handle the same case. That is, the two distinct processing branches result in negligible warp divergence.
+[S3.SS2.SSS3.p11]
+Summary. Combining Case 1 and Case 2 together, we have:
+[S3.E3]
+(3)
+gi={r​o​u​n​d​(vi⊗10αm​a​x)if​αm​a​x≤22​and​βm​a​x^≤15Z​i​g​z​a​g​(B​i​n​L​o​n​g​(vi))if​αm​a​x>22​or​βm​a​x^>15g_{i}=\left\{\begin{array}[]{ll}round(v_{i}\otimes 10^{\alpha_{max}})\quad{\rm if}\ \alpha_{max}\leq 22\ {\rm and}\ \hat{\beta_{max}}\leq 15\\
+Zigzag(BinLong(v_{i}))\quad{\rm if}\ \alpha_{max}>22\ {\rm or}\ \hat{\beta_{max}}>15\end{array}\right.
+[S3.E4]
+(4)
+zi={g1if​i=1Z​i​g​z​a​g​(gi−gi−1)if​i>1z_{i}=\left\{\begin{array}[]{ll}g_{1}\quad{\rm if}\ i=1\\
+Zigzag(g_{i}-g_{i-1})\quad{\rm if}\ i>1\end{array}\right.
+[S3.SS3]
+3.3. Adaptive Bit Plane Encoding
+Figure 9. Adaptive Bit Plane Encoding (n=65n=65 in the example).
+[S3.SS3.p1]
+In this step, we encode Z={z1,z2,…,zn}Z=\{z_{1},z_{2},...,z_{n}\}, where zi∈Zz_{i}\in Z is a long integer that occupies 64 bits, and nn is the number of values in a chunk. Since zi∈Zz_{i}\in Z is positive and usually small, ziz_{i} tends to contain many leading zeros. The number of leading zeros of ziz_{i} is l​e​a​di=64−(⌊l​o​g2​zi⌋+1)lead_{i}=64-(\lfloor log_{2}{z_{i}}\rfloor+1). We let l​e​a​dm​i​n=m​i​n​{l​e​a​d2,l​e​a​d3,…,l​e​a​d65}lead_{min}=min\{lead_{2},lead_{3},...,lead_{65}\}. Thus, we trim the first l​e​a​dm​i​nlead_{min} leading zeros of zj∈Z∖{z1}z_{j}\in Z\setminus\{z_{1}\}, forming a new bit plane matrix 𝐌∈{0,1}(n−1)×w\mathbf{M}\in\{0,1\}^{(n-1)\times w}, where w=64−l​e​a​dm​i​nw=64-lead_{min} is the bit width. Note that we do not consider z1z_{1} here because we store z1z_{1} as it is. Fig. 9(a) gives an example, where n=65n=65 and w=10w=10.
+[S3.SS3.p2]
+As each row of 𝐌\mathbf{M} may not be byte-aligned, we get the transposed bit plane matrix 𝐌T∈{0,1}w×(n−1)\mathbf{M}^{\rm T}\in\{0,1\}^{w\times(n-1)}, since we can ensure each row of 𝐌T\mathbf{M}^{\rm T} is byte-aligned by setting n=k×64+1n=k\times 64+1, where kk is a positive integer (in our implementation, n=1025n=1025). Suppose Bi​-​jB_{i\text{-}j} is the jj-th byte in the ii-th row of 𝐌T\mathbf{M}^{\rm T}. As shown in Fig. 9(b), if all bits in Bi​-​jB_{i\text{-}j} are 0s, we call Bi​-​jB_{i\text{-}j} zero byte (e.g., B2​-​1B_{2\text{-}1} and B3​-​2B_{3\text{-}2} marked in blue); otherwise, we call it non-zero byte (e.g., B1​-​1B_{1\text{-}1} and B2​-​2B_{2\text{-}2} marked in yellow). We devise two storage schemes for each row of 𝐌T\mathbf{M}^{\rm T}. 1) Sparse Storage. We utilize a bitmap with a size of (n−1)/64(n-1)/64 bytes to indicate the byte types in the row (‘1’ represents non-zero byte while ‘0’ stands for zero byte), sequentially followed by the non-zero bytes themselves in the row. As shown in Fig. 9(c), the bitmap of the first row (i.e., b10b_{10}) of 𝐌T\mathbf{M}^{\rm T} is “1000000010000000”, representing there is only one non-zero byte (i.e., the first byte). 2) Dense Storage. We store the bytes in the row as they are. Suppose λi\lambda_{i} be the number of zero bytes in the ii-th row, then the cost of Sparse Storage is (n−1)/64+((n−1)/8−λi)(n-1)/64+((n-1)/8-\lambda_{i}) bytes, while the cost of Dense Storage is (n−1)/8(n-1)/8 bytes. We propose an adaptive storage scheme selection with the minimum storage cost. Specifically, if (n−1)/64+((n−1)/8−λi)<(n−1)/8⇔λi>(n−1)/64(n-1)/64+((n-1)/8-\lambda_{i})<(n-1)/8\Leftrightarrow\lambda_{i}>(n-1)/64, we adopt the Sparse Storage scheme; otherwise, we adopt the Dense Storage scheme.
+The advantages of our design are twofold. First, due to the existence of outliers, there are commonly many zero bytes in the first few rows. Our Sparse Storage scheme can well handle these outliers and achieve good compression ratio. Second, the zero bytes mainly appear in the first few rows, i.e., the threads in GPUs do not execute branches randomly, which alleviates the warp divergence issue.
+[S3.SS3.p3]
+Fig. 9(c) presents the underlying compressed storage layout. We first store αm​a​x\alpha_{max} and βm​a​x^\hat{\beta_{max}} with 1 byte, respectively, and then store z1z_{1} with 8 bytes, followed by 1 byte of ww. Because w≤64w\leq 64, 1 byte (i.e., 8 bits) is enough for ww. The following ⌈w/8⌉\lceil w/8\rceil bytes are the storage scheme flags, where the last ww bits respectively indicate the adopted storage scheme of each row of 𝐌T\mathbf{M}^{\rm T} (‘0’ represents the sparse storage scheme while ‘1’ is the dense storage scheme). The actual compressed data of each row are stored in sequence.
+[S3.SS4]
+3.4. Compressed Size Sync and Chunk Writing
+[S3.SS4.p1]
+The compressed data from each thread are stored in the local memory of the GPU, and need to be merged into a single stream in the global memory. One basic solution is to reserve a portion of the global memory for each thread, allowing each thread to copy its compressed data into its corresponding space. However, this solution presents two issues: 1) Determining the size of the reserved space is challenging. If the reserved space is too small, it cannot accommodate the compressed data; if it is too large, it leads to wasteful utilization of GPU global memory. 2) An additional merging operation is required, thereby affecting compression throughput.
+[S3.SS4.p2]
+Therefore, this paper proposes to first synchronize the compressed chunk sizes among threads. Based on the compressed chunk sizes, we calculate the offset of each compressed chunk data, and thus each thread is able to copy its compressed chunk data directly into the right address in the global memory. We employ the decoupled look-back strategy (Huang et al., 2024; Merrill and Garland, 2016) to accelerate this process.
+[S3.SS4.p3]
+When all threads have finished writing their chunks, the compression of one data batch is complete (i.e., the CmpKernel in Fig. 5). At this point, the compressed data residing in the global memory consists of two components: a compressed chunk size array and the actual compressed chunk data, which form the complete compressed data of the batch.
+[S3.SS5]
+3.5. Summary of Falcon Compression
+[S3.SS5.p1]
+Algorithm 3 depicts the pseudocode of Falcon’s CmpKernel (which is called by Algorithm 1). Most lines of Algorithm 3 are self-explanatory. Note that the code segments in Lines 2-15 are executed in parallel across different GPU threads.
+Algorithm 3 C​m​p​K​e​r​n​e​l​A​s​y​n​c​(g​I​n​A​r​r,g​O​u​t​A​r​r,s​t​r​e​a​m​I​d)CmpKernelAsync(gInArr,gOutArr,streamId)
+[algorithm3.5]
+[algorithm3.5.1]
+Divide g​I​n​A​r​rgInArr into multiple chunks, each containing nn values;
+[algorithm3.5.2]
+1
+parallel each GPU thread processes a chunk V={v1,v2,…,vn}V=\{v_{1},v_{2},...,v_{n}\} do
+[algorithm3.5.3] /* Integer Conversion */
+[algorithm3.5.4]
+2
+αm​a​x←m​a​x​{D​P​(v1),D​P​(v2),…,D​P​(vn)}\alpha_{max}\leftarrow max\{DP(v_{1}),DP(v_{2}),...,DP(v_{n})\};
+[algorithm3.5.5]
+3
+vm​a​x←m​a​x​{|v1|,|v2|,…,|vn|}v_{max}\leftarrow max\{|v_{1}|,|v_{2}|,...,|v_{n}|\};
+[algorithm3.5.6]
+4
+if vm​a​x=0v_{max}=0 then βm​a​x^←0\hat{\beta_{max}}\leftarrow 0;
+[algorithm3.5.7]
+5
+else βm​a​x^←αm​a​x+⌊l​o​g10​vm​a​x⌋+1\hat{\beta_{max}}\leftarrow\alpha_{max}+\lfloor log_{10}{v_{max}}\rfloor+1;
+[algorithm3.5.8]
+6
+Calculate Z={z1,z2,…,zn}Z=\{z_{1},z_{2},...,z_{n}\} based on Equ. (3) and Equ. (4);
+[algorithm3.5.9] /* Adaptive Bit Plane Encoding */
+[algorithm3.5.10]
+7
+Construct 𝐌\mathbf{M} based on Z∖{z1}Z\setminus\{z_{1}\}, and then get 𝐌T\mathbf{M}^{\rm T};
+[algorithm3.5.11]
+8
+for each row r​o​wirow_{i} in 𝐌T\mathbf{M}^{\rm T} do
+[algorithm3.5.12]
+9
+λi←\lambda_{i}\leftarrow the number of zero bytes in r​o​wirow_{i};
+[algorithm3.5.13]
+10
+if λi>(n−1)/64\lambda_{i}>(n-1)/64 then Encode r​o​wirow_{i} with Sparse Storage;
+[algorithm3.5.14]
+11
+else Encode r​o​wirow_{i} with Sparse Storage;
+[algorithm3.5.15]
+12
+Construct the compressed chunk data shown in Fig. 9;
+[algorithm3.5.16] /* Compressed Size Sync and Chunk Writing */
+[algorithm3.5.17]
+13
+Synchronize the compressed chunk size and get result offset;
+[algorithm3.5.18]
+14
+Write the compressed chunk data into g​O​u​t​A​r​rgOutArr with the offset;
+[algorithm3.5.19]
+15
+Copy the compressed chunk size array into g​O​u​t​A​r​rgOutArr;
+[algorithm3.5.20]
+[S4]
+4. Falcon Decompresion
+[S4.p1]
+As shown in Fig. 4(b), Falcon decompression is essentially the inverse of its compression. Specifically, the compressed chunk size array is first read directly from the compressed data, based on which the compressed chunk offset array is then computed and broadcast in the global memory, facilitating parallel access by GPU threads. Subsequently, GPU threads concurrently read the compressed chunk data and perform adaptive bit-plane decoding to reconstruct a set of integer values. The original floating-point values are then recovered by applying the inverse operations of Equ. (3) and Equ. (4). Finally, the decompressed floating-point values are written in parallel to their corresponding locations in the global memory. Note that since the decompressed size of all chunks is identical and known a priori, we adopt Pre-Allocation Scheduler shown in Fig. 5(a) during decompression.
+[S5]
+5. Experimental Evaluation
+[S5.SS1]
+5.1. Datasets and Experiment Settings
+[S5.SS1.SSS1]
+5.1.1. Datasets.
+[S5.SS1.SSS1.p1]
+Our evaluation is performed on 12 diverse floating-point datasets, the details of which are summarized in Table 2. Specifically, we select 9 large-volume real-world datasets covering financial, geospatial and scientific domains. Furthermore, we include 3 synthetic datasets generated by the Time Series Benchmark Suite (TSBS) (Timescale, 2023) and NYX (Almgren et al., 2013) to assess the performance on controlled and simulated data patterns from IoT, system monitoring, and cosmological simulations, respectively.
+Table 2. Details of Datasets.
+[S5.T2.5]
+[S5.T2.5.1]
+Dataset
+#Records
+βa​v​g{\beta}_{avg}
+βm​a​x{\beta}_{max}
+Description
+Real-World Datasets
+Air-pressure (AP) (National Ecological Observatory Network (NEON), 2022b)
+13356090
+8
+8
+Barometric pressure
+City-temp (CT) (Kaggle, 2019)
+57727468
+3
+5
+Main cities’ temperature
+Gas-sensor (GS) (Fonollosa, 2015)
+67332177
+6
+7
+Ethylene CO sensor data
+JaneStreet-market (JM) (Mohamed Sameh, n.d.)
+71935770
+8
+9
+Jane street market prices
+Stocks-price (SP) (INFORE project, 2023)
+11321684
+4
+6
+Stock price in 3 countries
+Solar-wind (SW) (kingabzpro, n.d.)
+104139947
+3
+6
+NASA solar wind data
+Taxi-amount (TA) (Kaggle, 2021)
+47248845
+3
+8
+Taxi order fare amount
+Taxi-position (TP) (Kaggle, 2021)
+47248844
+16
+17
+Taxi order pickup position
+Wind-speed (WS) (National Ecological Observatory Network (NEON), 2022a)
+20860255
+3
+7
+Wind speed data
+Synthetic Datasets
+NYX (Almgren et al., 2013)
+9437184
+8
+9
+Cosmological hydrodynamics
+Sim-Memory (SM) (Timescale, 2023)
+51840000
+10
+11
+Simulated memory metrics
+Sim-Truck (ST) (Timescale, 2023)
+34422759
+8
+9
+Simulated truck position
+[S5.SS1.SSS2]
+5.1.2. Baselines.
+[S5.SS1.SSS2.p1]
+We compare Falcon against 10 representative competitors, including 3 state-of-the-art CPU-based floating-point lossless compressors (i.e., Elf (Li et al., 2023b), ALP (Afroozeh et al., 2023), and Elf* (Li et al., 2025b)), 1 GPU-based lossless compressor designed specifically for scientific data (i.e., ndzip (Knorr et al., 2021a; Knorr et al., 2021b)), and 4 GPU-based general-purpose compression algorithms (i.e., Bitcomp, LZ4, Snappy, GDeflate) that are extracted from NVIDIA’s nvCOMP (NVIDIA Corporation, 2023) library. To enable a fair assessment on the same hardware, we also transplant the most 2 state-of-the-art CPU-based floating-point compressors to the GPU (i.e., GPU:Elf*, GPU:ALP), allowing us to evaluate the core algorithmic innovations of Falcon under equitable conditions. The pioneering GPU-based floating-point compression methods (O’Neil and Burtscher, 2011; Yang et al., 2015) are not compared, because they have been proven to perform worse than the more advanced ndzip (Knorr et al., 2021a; Knorr et al., 2021b). The method (Jamalidinan and Cheshmi, 2025) is also excluded from our comparison because it contains a clustering-based preprocessing step, followed by GPU-enabled generic compression. The clustering-based preprocessing step is not amenable to GPU acceleration.
+[S5.SS1.SSS3]
+5.1.3. Metrics.
+[S5.SS1.SSS3.p1]
+We evaluate the performance by 3 metrics: 1) compression ratio, defined as the ratio of the compressed data size to the original one, 2) compression throughput (GB/s), which means the original data size divided by the total processing time, and 3) decompression throughput (GB/s), which indicates the decompressed data size divided by the total processing time.
+Table 3. Compression Ratio (The best results are in bold, and the suboptimal results are in underlined. The same below).
+[S5.T3.6]
+[S5.T3.6.1]
+Data
+Set
+GPU
+CPU
+Falcon
+ndzip
+Lz4
+Bitc.
+GDef.
+Snap.
+Elf*
+ALP
+Elf
+Elf*
+ALP
+AP
+0.139
+0.990
+0.376
+0.687
+0.862
+0.386
+0.151
+0.258
+0.163
+0.150
+0.257
+CT
+0.096
+0.989
+0.388
+0.882
+0.472
+0.345
+0.158
+0.133
+0.189
+0.160
+0.133
+GS
+0.204
+1.003
+0.558
+1.001
+0.743
+0.524
+0.267
+0.220
+0.312
+0.280
+0.219
+JM
+0.550
+0.990
+0.730
+0.974
+0.907
+0.745
+0.584
+0.529
+0.637
+0.585
+0.536
+SP
+0.096
+0.988
+0.424
+0.899
+0.635
+0.403
+0.144
+0.161
+0.174
+0.157
+0.161
+SW
+0.150
+1.000
+0.468
+1.000
+0.728
+0.487
+0.241
+0.189
+0.269
+0.241
+0.188
+TA
+0.207
+1.000
+0.414
+0.977
+0.590
+0.401
+0.286
+0.223
+0.318
+0.282
+0.222
+TP
+0.765
+1.000
+0.607
+0.998
+0.536
+0.569
+0.538
+0.830
+0.630
+0.537
+0.830
+WS
+0.148
+0.998
+0.430
+0.957
+0.685
+0.448
+0.229
+0.175
+0.258
+0.231
+0.175
+NYX
+0.484
+0.996
+0.936
+1.001
+0.946
+0.987
+0.491
+0.480
+0.539
+0.493
+0.479
+SM
+0.436
+1.000
+0.943
+1.001
+0.939
+0.979
+0.529
+0.433
+0.589
+0.527
+0.433
+ST
+0.312
+1.000
+0.668
+0.987
+0.791
+0.760
+0.424
+0.310
+0.478
+0.422
+0.310
+Avg.
+0.299
+0.996
+0.579
+0.947
+0.736
+0.586
+0.337
+0.329
+0.380
+0.339
+0.329
+[S5.SS1.SSS4]
+5.1.4. Settings.
+[S5.SS1.SSS4.p1]
+The number of streams in the pipeline is set to 16 by default. We fix the number of floating-point values in a data chunk to be 1025, which is similar to that of Elf (Li et al., 2023b) and ALP (Afroozeh et al., 2023). The default batch size (i.e., the number of floating-point values in a batch) is set to 1025×1024×41025\times 1024\times 4. The general compression competitors are set to their default compression level. All experiments are conducted on a workstation equipped with an NVIDIA GeForce RTXTM 5080 GPU, an Intel® CoreTM i7-14700KF CPU, and 32 GB of DDR4 host memory. The software environment consists of Ubuntu 24.04.2 LTS, running with CUDA Toolkit 12.9 and NVIDIA Driver 575.51.03.
+[S5.SS2]
+5.2. Overall Performance Comparison
+[S5.SS2.SSS1]
+5.2.1. Compression Ratio.
+[S5.SS2.SSS1.p1]
+With regard to the compression ratio, we have the following observations from Table 3.
+[S5.SS2.SSS1.p2]
+Falcon exhibits improved compression performance compared to state-of-the-art CPU-based floating-point data compression algorithms. On average, Falcon achieves a relative compression ratio improvement of (0.38−0.299)/0.38=21%(0.38-0.299)/0.38=21\% over Elf, 11% over Elf* and 9% over ALP. This advantage is also observed when comparing Falcon to the GPU-ported versions of Elf* and ALP, demonstrating the effectiveness of Falcon’s GPU implementation. We note that, on the synthetic datasets (i.e., NYX, SM and ST), ALP achieves a slightly better compression ratio than Falcon. The probable cause is that, the synthetic datasets commonly have limited data ranges, which are friendly to the FOR (Frame Of Reference) operation of ALP. We also observe that the TP dataset (characterized by a generally β^m​a​x>15\hat{\beta}_{max}>15) exhibits a large number of trailing zeros, which has a unique advantage for XOR-based algorithms such as Elf*.
+[S5.SS2.SSS1.p3]
+Furthermore, Falcon demonstrates a clear advantage in compression ratio over other GPU-based compression algorithms across most datasets. Specifically, Falcon achieves average relative compression ratio improvements of 70%, 48%, 68%, 59%, and 49% over ndzip, Lz4, Snappy, GDeflate and Bitcomp across all datasets, respectively. These results highlight the effectiveness of our GPU implementation and the superiority of Falcon in terms of compression ratio. Similarly, byte-oriented algorithms like Lz4, Snappy, and GDeflate are well-suited for the TP dataset due to its abundance of trailing zeros.
+Table 4. Compression Throughput (GB/s).
+[S5.T4.5]
+[S5.T4.5.1]
+Data
+Set
+GPU
+CPU
+Falcon
+ndzip
+Lz4
+Bitc.
+GDef.
+Snap.
+Elf*
+ALP
+Elf
+Elf*
+ALP
+AP
+8.32
+1.87
+1.58
+3.34
+3.79
+0.10
+0.86
+3.06
+0.15
+0.09
+0.71
+CT
+15.05
+1.93
+1.63
+3.14
+5.31
+0.30
+0.87
+5.04
+0.14
+0.07
+0.76
+GS
+13.23
+1.92
+1.52
+2.78
+4.50
+0.19
+0.82
+4.64
+0.12
+0.06
+0.75
+JM
+10.27
+1.96
+1.43
+2.90
+4.21
+0.86
+0.74
+3.78
+0.11
+0.05
+0.68
+SP
+8.23
+1.91
+1.55
+2.59
+4.33
+0.07
+0.85
+2.89
+0.13
+0.07
+0.70
+SW
+16.19
+1.93
+1.59
+2.88
+4.62
+0.44
+0.84
+4.74
+0.12
+0.06
+0.74
+TA
+13.29
+1.89
+1.63
+2.83
+4.93
+0.22
+0.82
+4.74
+0.11
+0.06
+0.76
+TP
+7.61
+1.94
+1.51
+2.74
+5.06
+0.16
+0.76
+3.55
+0.13
+0.06
+0.68
+WS
+10.74
+1.85
+1.53
+2.68
+4.50
+0.10
+0.84
+3.96
+0.13
+0.07
+0.76
+NYX
+4.91
+1.91
+1.49
+2.29
+3.75
+0.13
+0.75
+2.16
+0.11
+0.05
+0.68
+SM
+10.42
+1.91
+1.31
+2.78
+4.14
+0.57
+0.76
+2.21
+0.12
+0.06
+0.74
+ST
+11.56
+1.91
+1.42
+2.77
+4.39
+0.16
+0.78
+4.35
+0.12
+0.06
+0.75
+Avg.
+10.82
+1.91
+1.52
+2.81
+4.46
+0.28
+0.81
+3.76
+0.12
+0.06
+0.73
+Table 5. Decompression Throughput (GB/s).
+[S5.T5.5]
+[S5.T5.5.1]
+Data
+Set
+GPU
+CPU
+Falcon
+ndzip
+Lz4
+Bitc.
+GDef.
+Snap.
+Elf*
+ALP
+Elf
+Elf*
+ALP
+AP
+9.36
+1.63
+2.47
+1.61
+3.88
+0.24
+5.63
+1.45
+0.23
+0.18
+4.07
+CT
+15.95
+1.69
+2.58
+2.06
+5.49
+1.03
+6.27
+2.30
+0.21
+0.16
+4.34
+GS
+14.36
+1.72
+2.47
+2.13
+4.64
+0.70
+5.55
+2.13
+0.18
+0.15
+4.10
+JM
+12.82
+1.73
+2.40
+2.10
+4.42
+1.67
+4.38
+1.86
+0.15
+0.11
+3.57
+SP
+8.81
+1.67
+2.49
+1.58
+4.02
+0.25
+5.11
+1.41
+0.19
+0.16
+4.04
+SW
+16.94
+1.72
+2.57
+2.15
+4.92
+1.18
+5.79
+2.25
+0.17
+0.13
+4.12
+TA
+14.25
+1.70
+2.61
+1.96
+5.08
+1.05
+5.20
+2.09
+0.15
+0.12
+4.08
+TP
+10.86
+1.71
+2.44
+1.99
+5.37
+0.91
+4.77
+1.59
+0.19
+0.12
+3.42
+WS
+11.63
+1.66
+2.48
+1.84
+4.43
+0.34
+5.57
+1.59
+0.18
+0.14
+4.22
+NYX
+7.03
+1.65
+2.14
+1.84
+3.30
+0.37
+3.78
+0.91
+0.15
+0.11
+3.68
+SM
+13.01
+1.71
+2.26
+2.15
+4.24
+1.24
+4.64
+1.39
+0.17
+0.13
+3.76
+ST
+12.86
+1.71
+2.39
+1.91
+4.45
+0.65
+4.86
+1.84
+0.17
+0.14
+4.04
+Avg.
+12.32
+1.69
+2.44
+1.94
+4.52
+0.80
+5.13
+1.73
+0.18
+0.14
+3.95
+[S5.SS2.SSS2]
+5.2.2. Compression and Decompression Throughput
+[S5.SS2.SSS2.p1]
+Based on the throughput results presented in Table 4 and Table 5, we have the following observations.
+[S5.SS2.SSS2.p2]
+(1) Falcon demonstrates significantly higher throughput in both compression and decompression compared to other mainstream GPU-based compression algorithms. During compression, the throughput of Falcon is consistently 2.4×\times to 7.1×\times faster than competitors like ndzip and the nvCOMP suite. During decompression, this advantage is even more pronounced, with Falcon achieving throughput up to 2.7×\times faster than the best-performing nvCOMP algorithm (i.e., GDeflate), and 7.3×\times faster than ndzip.
+[S5.SS2.SSS2.p3]
+(2) When compared against state-of-the-art CPU-based algorithms and their GPU-ported versions, Falcon maintains a clear performance advantage. During compression, Falcon’s throughput far exceeds that of the CPU-based algorithms, with its average throughput being 87×87\times, 15×15\times, 169×169\times higher than Elf, Elf* and SIMD-accelerated ALP, respectively. Moreover, compared to our GPU-ported versions, Falcon’s compression throughput is 13×13\times higher than GPU:Elf* and 2.9×2.9\times higher than GPU:ALP. This performance superiority extends to the decompression process, where Falcon demonstrates a similar advantage. Notably, its decompression throughput is 2.4×2.4\times higher than its most competitive counterpart GPU:Elf*.
+[S5.SS3]
+5.3. Parameter Study
+Figure 10. Performance with Different Decimal Significands.
+[S5.SS3.SSS1]
+5.3.1. Performance with Different β\beta
+[S5.SS3.SSS1.p1]
+We observe a strong correlation between the performance of Falcon and the decimal significand values β\beta of the dataset. To investigate this relationship, we conduct a set of experiments on the TP dataset by gradually reducing its decimal significand through string truncation in advance. We then compare Falcon’s performance against four top-performing algorithms in Section 5.2.
+The results show that Falcon’s compression ratio improves as the β\beta value increases in Fig. 10(a). For data with small β\beta values, the advantage of our conversion scheme is less pronounced. This is because the binary representation of TP data inherently contains a large number of trailing zeros, which diminishes the relative gains from our method. As illustrated in Fig. 10(b) and Fig. 10(c), while Falcon’s compression and decompression throughputs decrease with larger β\beta values, it consistently remains the highest-performing solution among all competitors.
+Figure 11. Performance with Different Data Size.
+[S5.SS3.SSS2]
+5.3.2. Performance with Different Data Sizes
+[S5.SS3.SSS2.p1]
+We analyze the variation of throughput with increasing data size, as shown in Fig. 11, based on the SW dataset. We do not present the compression ratio, since the compression ratios of all methods keep stable under different total data sizes and the same chunk size. Here we select three competitors with the best throughput for comparison.
+[S5.SS3.SSS2.p2]
+The throughput of all competitors saturates quickly. For instance, the throughput of GDeflate stagnates around 4 GB/s, regardless of the data size. This confirms that these methods are architecturally limited and cannot benefit from larger workloads.
+[S5.SS3.SSS2.p3]
+In contrast, Falcon exhibits strong scalability. On the same dataset, as the data size increases from 100 MB to 700 MB, its compression throughput rises from approximately 8 GB/s to over 15 GB/s, representing a growth of more than 1.8×\times. This indicates that Falcon’s performance advantage becomes particularly pronounced at larger data scales: its asynchronous pipeline effectively hides latency, making the benefits more significant with an increasing data size.
+Table 6. Performance with Different Batch Sizes.
+[S5.T6.5]
+Size(×\times1025×\times1024)
+0.5
+1
+2
+4
+8
+CT (GB/s)
+7.26
+9.37
+10.52
+11.30
+11.16
+DT (GB/s)
+11.37
+11.58
+11.59
+11.61
+10.81
+[S5.SS3.SSS3]
+5.3.3. Performance with Different Batch Sizes
+[S5.SS3.SSS3.p1]
+To investigate the impact of batch size on overall performance, we conduct a set of experiments to evaluate its effect on the throughput of Falcon. The results, presented in Table 6, show a clear trend: both the compress throughput (CT) and the decompress throughput (DT) of Falcon increase as the batch size grows, reaching its peak at a size of 4×1025×1024. This behavior can be explained by a trade-off. A small batch size leads to the under utilization of the GPU’s parallel processing capabilities. Conversely, an excessively large batch size can cause significant imbalances in the execution time across different pipeline stages, which in turn degrades throughput. The compression ratio has nothing to do with the batch size given a fixed chunk size, so we do not present the compression ratio here.
+[S5.SS4]
+5.4. Ablation Study
+[S5.SS4.SSS1]
+5.4.1. Analysis of Pipelining Architecture
+[S5.SS4.SSS1.p1]
+Fig. 12 (a) reports the average compression throughput of the three schedulers introduced in Fig. 5 under varying numbers of streams on all datasets.
+[S5.SS4.SSS1.p2]
+As the number of streams increases, the compression throughput of both Pre-Allocation Scheduler and Event-Driven Scheduler gradually improves, plateauing after reaching 16 streams. In contrast, Sync-Based Scheduler maintains a constant Compression throughput regardless of stream number. This behavior occurs because a higher stream number enables Pre-Allocation Scheduler and Event-Driven Scheduler to process more streams concurrently. When the number of streams reaches 16, the system’s processing capacity becomes saturated. However, Sync-Based Scheduler serializes stream execution due to its synchronous operations, which hinders parallel processing and limits throughput scalability.
+[S5.SS4.SSS1.p3]
+Event-Driven Scheduler consistently achieves the highest compression throughput in multi-stream configurations. When there are 16 streams, it achieves over 2×\times improvement compared to the single-stream case and outperforms Pre-Allocation Scheduler and Sync-Based Scheduler by 2.6×\times and 2×\times, respectively, demonstrating the effectiveness of our proposed approach. Pre-Allocation Scheduler manifests the lowest compression throughput in all numbers of streams, because it transfers many useless data from GPU to CPU, and performs an extra merging step.
+Figure 12. Ablation Study Results.
+[S5.SS4.SSS2]
+5.4.2. Analysis of Algorithmic Components
+[S5.SS4.SSS2.p1]
+To further evaluate the contributions of our core algorithmic innovations, we conduct another ablation study by comparing the performance of Falcon against three variants with key optimizations disabled. Specifically, we compared Falcon with: Fal.Elf, which adopts the imprecise decimal place calculation scheme from Elf; Fal.Sparse, which treats all bit-planes as sparse; and Fal.Dense, which treats all bit-planes as dense. We do not compare the string-analysis decimal place calculation method, because in our CUDA settings, it does not support converting a floating-point value into a string.
+[S5.SS4.SSS2.p2]
+The results, presented in Fig. 12(b), demonstrate that both of our core optimizations are critical for performance. First, Falcon achieves substantially better compression ratio and throughput than Fal.Elf. This demonstrates the effectiveness of our accurately decimal place calculations, leading to better compression. Second, our adaptive bit-plane encoding proves superior to both static strategies of Fal.Sparse and Fal.Dense. Although the adaptive approach incurs additional overhead, its ability to achieve a better compression ratio drastically reduces data transmission, leading to an overall throughput improvement compared to both static strategies.
+[S5.SS5]
+5.5. Performance for Single Values
+[S5.SS5.p1]
+Falcon can be easily extended to single-precision floating-point data. Table 7 presents the results of our experiments on datasets with β<8\beta<8. We can see that Falcon achieves superior compression ratio and throughput. Specifically, Falcon outperforms its best competitor, Elf*, by an average relative compression ratio improvement of 31%. Furthermore, Falcon’s compression throughput is significantly higher than the best-performing alternative, GDeflate, achieving an average speedup of 2.7×2.7\times. The improved decompression throughput further demonstrates Falcon’s advantage, with an average increase of 2.7×2.7\times compared to GDeflate. These results highlight Falcon’s effectiveness in handling single-precision data.
+Table 7. Performance for Single Values.
+[S5.T7.5]
+[S5.T7.5.1]
+Metrics
+GPU
+CPU
+Falcon
+ndzip
+Lz4
+Bitc.
+GDef.
+Snap.
+Elf*
+ALP
+Elf
+Elf*
+ALP
+CR
+0.279
+0.982
+0.740
+0.984
+0.713
+0.620
+0.404
+0.484
+0.461
+0.413
+0.454
+CT(GB/s)
+11.86
+1.71
+1.34
+2.43
+4.38
+0.07
+0.45
+3.61
+0.06
+0.03
+0.23
+DT(GB/s)
+11.57
+1.40
+2.11
+1.72
+4.21
+0.38
+4.17
+1.44
+0.09
+0.07
+1.63
+[S6]
+6. related works
+[S6.SS1]
+6.1. CPU-Based General Lossless Compression
+[S6.SS1.p1]
+Traditional general-purpose lossless compression methods can also be applied to compress floating-point data. Common algorithms include Lz77 (Ziv and Lempel, 1977) and Huffman coding, which reduce data redundancy through sliding windows and optimal encoding methods, respectively. Deflate (Deutsch, 1996) is a widely used compression method based on Lz77 and Huffman coding, offering a moderate balance between compression efficiency and speed. Bzip2 (Seward, 1996), on the other hand, uses Burrows-Wheeler Transform (BWT) and Run-Length Encoding (RLE), achieving higher compression ratios than Gzip but at a slower speed, making it more suitable for scenarios that require higher compression ratios.
+[S6.SS1.p2]
+Zstandard (ZSTD) (Collet, 2016) is a newer general-purpose compression algorithm that combines Lz77 with entropy coding, providing both high compression ratios and speed, and supports adjustable compression levels. Snappy (Google, 2023) adopts a simple sliding window algorithm focused on compression speed and low latency, making it suitable for high-performance computing and real-time applications, though its compression ratio is lower than that of ZSTD. Additionally, Lz4 (Collet, 2013) is another fast compression algorithm focused on speed, especially suitable for real-time applications that require low latency and high throughput.
+[S6.SS1.p3]
+Although these general algorithms perform well in many scenarios, they are not optimized for floating-point data, often resulting in limited compression ratios. This has led to the development of specialized compression algorithms for floating-point data.
+[S6.SS2]
+6.2. CPU-Based Floating-Point Lossless Compression
+[S6.SS2.p1]
+Several specialized compression methods have been proposed in response to the characteristics of floating-point data, such as continuity and local correlation. The classic FPzip (Lindstrom and Isenburg, 2006) algorithm leverages the prediction of residuals in floating-point data, followed by Huffman encoding for compression. ndzip (Knorr et al., 2021b) similarly uses differential calculation followed by bitmap encoding. Both PDE (Kuschewski et al., 2023) and ALP (Afroozeh et al., 2023) employ the concept of Pseudo-Decimals, converting floating-point data into integers for further encoding and compression. The algorithms also encounter challenges due to computational errors inherent in floating-point data.
+[S6.SS2.p2]
+Gorilla (Pelkonen et al., 2015) compresses adjacent floating-point values by XORing them with the previous value. Chimp and Chimp128 (Liakos et al., 2022) optimize Gorilla. Chimp128 selects the best-matching historical value from the previous 128 values for XOR, increasing the number of trailing zeros in the XOR result. Elf (Li et al., 2023b) and Elf* (Li et al., 2025b) introduce an “erasing” strategy that removes selected bits to further increase trailing zeros, with Elf* combining adaptive Huffman coding and dynamic programming for improved compression. Its streaming version, SElf* (Li et al., 2025b), further enhances efficiency in real-time processing and edge computing scenarios. Despite their effectiveness, the complexity of these encoding schemes limits parallelism.
+[S6.SS3]
+6.3. GPU-Based Floating-Point Lossless Compression
+[S6.SS3.p1]
+With the advancement of GPU hardware, an increasing number of studies have focused on parallelizing the floating-point compression process on GPU platforms to overcome performance bottlenecks in large-scale data compression (Hishida et al., 2025).
+[S6.SS3.p2]
+nvCOMP (NVIDIA Corporation, 2023) is a compression library developed by NVIDIA that provides a collection of GPU-based compression algorithms. It mainly adapts conventional and widely used compression schemes, such as LZ4, Deflate and Snappy, to run on GPUs. nvCOMP’s advantages lie in its high throughput and parallelism, fully leveraging the CUDA architecture. However, there are still issues with compression ratio and throughput for general-purpose compression. In addition, nvCOMP also includes Bitcomp, a proprietary compressor designed for floating-point data.
+[S6.SS3.p3]
+GPU-based Floating-Point Compressor (GFC) (O’Neil and Burtscher, 2011) is a GPU-based algorithm that compresses double-precision data using residuals, but its fixed-size blocks limit input data to 512 MB. Massive Parallel Compression (MPC) (Yang et al., 2015) combines delta compression and data transformation. The method relies on large block sizes, which may lead to performance degradation in highly fluctuating data. ndzip-GPU (Knorr et al., 2021a) is the GPU version of the ndzip algorithm. However, ndzip is designed for high-dimensional floating-point data and is less effective for compressing low-dimensional data. Typed Data Transformation (TDT) (Jamalidinan and Cheshmi, 2025) is a data pre-processing method that rearranges bytes within floating-point numbers to enhance the efficiency of subsequent general-purpose compressors.
+[S6.SS3.p4]
+In summary, GPU-based floating-point data compression algorithms significantly improve compression and decompression efficiency through parallelized processing. However, they also face challenges such as reduced compression ratios and low throughput.
+[S7]
+7. Conclusion and Future Work
+[S7.p1]
+In this paper, we introduce Falcon, a novel GPU-based adaptive lossless floating-point compression framework. Extensive experiments on 12 different datasets demonstrate that Falcon achieves an average compression ratio of 0.299, with average compression and decompression throughputs of 10.82 GB/s and 12.32 GB/s, respectively. Compared to the best-performing competitor, Falcon provides a 9.1% relative improvement in compression ratio. Furthermore, it delivers a 2.4×2.4\times to 39×39\times speedup in compression throughput and a 2.7×2.7\times to 15×15\times speedup in decompression throughput over competing GPU-based solutions. In our future work, we will explore direct analytics on Falcon’s compressed data without full decompression.
+[bib]
+References
+Afroozeh et al. (2023)
+A. Afroozeh, L. X. Kuffo, and P. Boncz
+Alp: adaptive lossless floating-point compression.
+Proceedings of the ACM on Management of Data 1 (4), pp. 1–26.
+Cited by: §1,
+§5.1.2,
+§5.1.4,
+§6.2.
+Almgren et al. (2013)
+A. S. Almgren, J. B. Bell, M. J. Lijewski, Z. Lukić, and E. Van Andel
+Nyx: a massively parallel amr code for computational cosmology.
+The Astrophysical Journal 765 (1), pp. 39.
+External Links: Document,
+Link
+Cited by: §5.1.1,
+Table 2.
+Chen et al. (2024)
+X. Chen, J. Tian, I. Beaver, C. Freeman, Y. Yan, J. Wang, and D. Tao
+FCBench: cross-domain benchmarking of lossless compression for floating-point data.
+Proceedings of the VLDB Endowment 17 (6), pp. 1418–1431.
+Cited by: §1.
+Collet (2016)
+Y. Collet
+Zstd github repository from facebook.
+Note: Retrieved July 26, 2023 from https://github.com/facebook/zstd
+Cited by: §6.1.
+Collet (2013)
+Y. Collet
+Lz4: extremely fast compression algorithm.
+Note: https://github.com/lz4/lz4Accessed: April 28, 2025
+Cited by: §1,
+§6.1.
+Deutsch (1996)
+P. Deutsch
+DEFLATE compressed data format specification version 1.3.
+Technical report
+Cited by: §6.1.
+Di and Cappello (2016)
+S. Di and F. Cappello
+Fast error-bounded lossy hpc data compression with sz.
+In 2016 ieee international parallel and distributed processing symposium (ipdps),
+pp. 730–739.
+Cited by: §1.
+Fonollosa (2015)
+J. Fonollosa
+Gas sensor array under dynamic gas mixtures.
+Note: UCI Machine Learning RepositoryDOI: https://doi.org/10.24432/C5WP4C
+Cited by: Table 2.
+Google (2001)
+Google
+Protocol buffers encoding.
+Note: https://protobuf.dev/programming-guides/encoding/
+Cited by: §3.2.3.
+Google (2023)
+Google
+Snappy | a fast compressor/decompressor.
+Note: Retrieved July 26, 2023 from https://github.com/google/snappy
+Cited by: §6.1.
+[11]
+(n.d.)
+Gzip: the gnu data compression utility.
+Note: https://www.gnu.org/software/gzip/Accessed: May 31, 2025
+Cited by: §1.
+Hishida et al. (2025)
+K. Hishida, C. Liu, J. Paparrizos, and A. J. Elmore
+Beyond compression: a comprehensive evaluation of lossless floating-point compression.
+Proceedings of the VLDB Endowment 18 (11), pp. 4396–4409.
+Cited by: §6.3.
+Huang et al. (2024)
+Y. Huang, S. Di, G. Li, and F. Cappello
+CUSZP2: A GPU Lossy Compressor with Extreme Throughput and Optimized Compression Ratio.
+In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis (SC ’24),
+Atlanta, GA, USA.
+Cited by: §3.4.
+INFORE project (2023)
+INFORE project
+Financial data set used in INFORE project.
+Note: Accessed: March 19, 2023
+External Links: Link
+Cited by: Table 2.
+Jamalidinan and Cheshmi (2025)
+S. Jamalidinan and K. Cheshmi
+Floating-point data transformation for lossless compression.
+arXiv preprint arXiv:2506.18062.
+Cited by: §1,
+§5.1.2,
+§6.3.
+Jensen et al. (2017)
+S. K. Jensen, T. B. Pedersen, and C. Thomsen
+Time series management systems: a survey.
+IEEE Transactions on Knowledge and Data Engineering 29 (11), pp. 2581–2600.
+Cited by: §1,
+§1.
+Kaggle (2019)
+Kaggle
+Climate weather surface of brazil - hourly.
+Note: https://www.kaggle.com/datasets/PROPPG-PPG/hourly-weather-surface-brazil-southeast-regionAccessed February 13, 2025
+Cited by: Table 2.
+Kaggle (2021)
+Kaggle
+NYC yellow taxi trip data.
+Note: https://www.kaggle.com/datasets/elemento/nyc-yellow-taxi-trip-dataAccessed February 13, 2024
+Cited by: Table 2,
+Table 2.
+Kahan (1996)
+W. Kahan
+IEEE standard 754 for binary floating-point arithmetic.
+Lecture Notes on the Status of IEEE 754 (94720-1776), pp. 11.
+Cited by: §1,
+§2.1,
+§3.2.1,
+§3.2,
+footnote 1.
+kingabzpro (n.d.)
+kingabzpro
+MAGNET nasa dataset.
+Note: https://www.kaggle.com/datasets/kingabzpro/magnet-nasa?select=solar_wind.csvAccessed April 28, 2025
+Cited by: Table 2.
+Knorr et al. (2021a)
+F. Knorr, P. Thoman, and T. Fahringer
+Ndzip-gpu: efficient lossless compression of scientific floating-point data on gpus.
+In SC21: International Conference for High Performance Computing, Networking, Storage and Analysis,
+Vol. , pp. 1–13.
+External Links: Document
+Cited by: §1,
+§5.1.2,
+§6.3.
+Knorr et al. (2021b)
+F. Knorr, P. Thoman, and T. Fahringer
+Ndzip: a high-throughput parallel lossless compressor for scientific data.
+In 2021 Data Compression Conference (DCC),
+pp. 103–112.
+Cited by: §5.1.2,
+§6.2.
+Kuschewski et al. (2023)
+M. Kuschewski, D. Sauerwein, A. Alhomssi, and V. Leis
+Btrblocks: efficient columnar compression for data lakes.
+Proceedings of the ACM on Management of Data 1 (2), pp. 1–26.
+Cited by: §1,
+§6.2.
+Li et al. (2025a)
+R. Li, Z. Chen, R. Lu, X. Xu, G. Yang, C. Chen, J. Bao, and Y. Zheng
+Serf: streaming error-bounded floating-point compression.
+Proceedings of the ACM on Management of Data 3 (3), pp. 1–27.
+Cited by: §1.
+Li et al. (2020)
+R. Li, H. He, R. Wang, Y. Huang, J. Liu, S. Ruan, T. He, J. Bao, and Y. Zheng
+Just: jd urban spatio-temporal data engine.
+In 2020 IEEE 36th International Conference on Data Engineering (ICDE),
+pp. 1558–1569.
+Cited by: §1.
+Li et al. (2023a)
+R. Li, Z. Li, Y. Wu, C. Chen, S. Guo, M. Zhang, and Y. Zheng
+Erasing-based lossless compression method for streaming floating-point time series.
+arXiv preprint arXiv:2306.16053.
+Cited by: §1,
+§3.2.3.
+Li et al. (2023b)
+R. Li, Z. Li, Y. Wu, C. Chen, and Y. Zheng
+Elf: erasing-based lossless floating-point compression.
+Proceedings of the VLDB Endowment 16 (7), pp. 1763–1776.
+Cited by: §1,
+§3.2.3,
+§5.1.2,
+§5.1.4,
+§6.2,
+footnote 1,
+footnote 2.
+Li et al. (2025b)
+Z. Li, R. Li, X. Xu, Y. Wu, C. Chen, T. Liu, J. Shang, and Y. Zheng
+Adaptive encoding strategies for lossless floating-point compression.
+IEEE Internet of Things Journal.
+Cited by: §3.2.3,
+§5.1.2,
+§6.2.
+Liakos et al. (2022)
+P. Liakos, K. Papakonstantinopoulou, and Y. Kotidis
+Chimp: efficient lossless floating point compression for time series databases.
+Proceedings of the VLDB Endowment 15 (11), pp. 3058–3070.
+Cited by: §6.2.
+Liang et al. (2018)
+X. Liang, S. Di, D. Tao, S. Li, S. Li, H. Guo, Z. Chen, and F. Cappello
+Error-controlled lossy compression optimized for high compression ratios of scientific datasets.
+In 2018 IEEE International Conference on Big Data (Big Data),
+pp. 438–447.
+Cited by: §1.
+Liang et al. (2022)
+X. Liang, K. Zhao, S. Di, S. Li, R. Underwood, A. M. Gok, J. Tian, J. Deng, J. C. Calhoun, D. Tao, et al.
+SZ3: a modular framework for composing prediction-based error-bounded lossy compressors.
+IEEE Transactions on Big Data 9 (2), pp. 485–498.
+Cited by: §1.
+Lindstrom and Isenburg (2006)
+P. Lindstrom and M. Isenburg
+Fast and efficient compression of floating-point data.
+IEEE transactions on visualization and computer graphics 12 (5), pp. 1245–1250.
+Cited by: §6.2.
+Liu et al. (2021)
+T. Liu, J. Wang, Q. Liu, S. Alibhai, T. Lu, and X. He
+High-ratio lossy compression: exploring the autoencoder to compress scientific data.
+IEEE Transactions on Big Data 9 (1), pp. 22–36.
+Cited by: §1.
+Merrill and Garland (2016)
+D. Merrill and M. Garland
+Single-pass parallel prefix scan with decoupled look-back.
+Technical Report
+Technical Report NVR-2016-002, NVIDIA Corporation.
+Cited by: §3.4.
+Mohamed Sameh (n.d.)
+Mohamed Sameh
+Jane street dataset.
+Note: https://www.kaggle.com/datasets/mohamedsameh0410/jane-street-datasetAccessed April 28, 2025
+Cited by: Table 2.
+National Ecological Observatory Network (NEON) (2022a)
+National Ecological Observatory Network (NEON)
+2D wind speed and direction (DP1.00001.001).
+Note: https://data.neonscience.org/data-products/DP1.00001.001Dataset. DOI: 10.48443/77N6-EH42. Accessed on: April 30, 2024
+Cited by: Table 2.
+National Ecological Observatory Network (NEON) (2022b)
+National Ecological Observatory Network (NEON)
+Barometric pressure (DP1.00004.001).
+Note: https://data.neonscience.org/data-products/DP1.00004.001Dataset. DOI: 10.48443/ZR37-0238. Accessed on: April 30, 2024
+Cited by: Table 2.
+NVIDIA Corporation (2023)
+NVIDIA Corporation
+NvCOMP.
+Note: https://github.com/NVIDIA/nvcompAccessed: April 28, 2025
+Cited by: §1,
+§5.1.2,
+§6.3.
+O’Neil and Burtscher (2011)
+M. A. O’Neil and M. Burtscher
+Floating-point data compression at 75 gb/s on a gpu.
+In Proceedings of the Fourth Workshop on General Purpose Processing on Graphics Processing Units,
+pp. 1–7.
+Cited by: §1,
+§5.1.2,
+§6.3.
+Pelkonen et al. (2015)
+T. Pelkonen, S. Franklin, J. Teller, P. Cavallaro, Q. Huang, J. Meza, and K. Veeraraghavan
+Gorilla: a fast, scalable, in-memory time series database.
+Proceedings of the VLDB Endowment.
+Cited by: §6.2.
+Seward (1996)
+J. Seward
+Bzip2 and libbzip2.
+avaliable at http://www. bzip. org, pp. 8–18.
+Cited by: §6.1.
+Shi et al. (2024)
+Y. Shi, X. Zou, X. Chen, S. Jin, D. Tao, D. Cai, Y. Chen, and W. Xia
+Machete: an efficient lossy floating-point compressor designed for time series databases.
+In 2024 Data Compression Conference (DCC),
+Cited by: §1.
+Tang et al. (2025)
+Y. Tang, F. Zhang, J. Guan, Y. Tian, X. Huang, C. Wang, J. Wang, and X. Du
+Improving time series data compression in apache iotdb.
+Proceedings of the VLDB Endowment 18 (10), pp. 3406–3420.
+Cited by: §1.
+Timescale (2023)
+Timescale
+Time series benchmark suite (TSBS).
+External Links: Link
+Cited by: §5.1.1,
+Table 2,
+Table 2.
+Wang et al. (2020)
+C. Wang, X. Huang, J. Qiao, T. Jiang, L. Rui, J. Zhang, R. Kang, J. Feinauer, K. A. McGrail, P. Wang, et al.
+Apache iotdb: time-series database for internet of things.
+Proceedings of the VLDB Endowment 13 (12), pp. 2901–2904.
+Cited by: §1.
+Yang et al. (2015)
+A. Yang, H. Mukka, F. Hesaaraki, and M. Burtscher
+MPC: a massively parallel compression algorithm for scientific data.
+In 2015 IEEE International Conference on Cluster Computing,
+pp. 381–389.
+Cited by: §1,
+§5.1.2,
+§6.3.
+Yang and Chen (2023)
+Z. Yang and S. Chen
+MOST: model-based compression with outlier storage for time series data.
+Proceedings of the ACM on Management of Data 1 (4), pp. 1–29.
+Cited by: §1.
+Yao et al. (2024)
+Y. Yao, L. Chen, Z. Fang, Y. Gao, C. S. Jensen, and T. Li
+Camel: efficient compression of floating-point time series.
+Proceedings of the ACM on Management of Data 2 (6), pp. 1–26.
+Cited by: §1.
+Zhao et al. (2020)
+K. Zhao, S. Di, X. Liang, S. Li, D. Tao, Z. Chen, and F. Cappello
+Significantly improving lossy compression for hpc datasets with second-order prediction and parameter optimization.
+In Proceedings of the 29th International Symposium on High-Performance Parallel and Distributed Computing,
+pp. 89–100.
+Cited by: §1.
+Ziv and Lempel (1977)
+J. Ziv and A. Lempel
+A universal algorithm for sequential data compression.
+IEEE Transactions on Information Theory 23 (3), pp. 337–343.
+External Links: Document
+Cited by: §6.1.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]

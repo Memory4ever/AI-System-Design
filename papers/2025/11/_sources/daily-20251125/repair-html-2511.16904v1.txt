@@ -1,0 +1,491 @@
+Warm Diffusion: Recipe for Blur-Noise Mixture Diffusion Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Proposed Method
+2.1 Blur-Noise Forward Diffusion Processes
+2.2 Generative Process in a Divide-and-Conquer Manner
+2.3 The Impact of Blur-to-noise Ratio on Model Behavior and Data Manifold
+2.4 Selecting BNR
+3 Experiments
+3.1 Image Generation
+3.2 Analysis of Different BNRs and Scheduling
+3.3 Ablation Studies on Training Objectives and Variations of Parameterizations
+4 Conclusions
+References
+License: CC BY-NC-SA 4.0
+arXiv:2511.16904v1 [cs.CV] 21 Nov 2025
+Warm Diffusion: Recipe for Blur-Noise Mixture Diffusion Models
+Affiliation: Hao-Chien Hsueh
+Affiliation: Chi-En Yen
+Affiliation: Wen-Hsiao Peng
+Affiliation: Ching-Chun Huang
+Abstract
+Diffusion probabilistic models have achieved remarkable success in generative tasks across diverse data types. While recent studies have explored alternative degradation processes beyond Gaussian noise, this paper bridges two key diffusion paradigms: hot diffusion, which relies entirely on noise, and cold diffusion, which uses only blurring without noise. We argue that hot diffusion fails to exploit the strong correlation between high-frequency image detail and low- frequency structures, leading to random behaviors in the early steps of generation. Conversely, while cold diffusion leverages image correlations for prediction, it neglects the role of noise (randomness) in shaping the data manifold, resulting in out-of-manifold issues and partially explaining its performance drop. To integrate both strengths, we propose Warm Diffusion, a unified Blur-Noise Mixture Diffusion Model (BNMD), to control blurring and noise jointly. Our divide-and- conquer strategy exploits the spectral dependency in images, simplifying score model estimation by disentangling the denoising and deblurring processes. We further analyze the Blur-to-Noise Ratio (BNR) using spectral analysis to investigate the trade-off between model learning dynamics and changes in the data manifold. Extensive experiments across benchmarks validate the effectiveness of our approach for image generation.
+Index Terms: Image Generation, data manifold, spectral dependency, diffusion models
+††address:
+1Department of Computer Science,
+National Yang Ming Chiao Tung University, Hsinchu, Taiwan
+E-mail: chingchun@nycu.edu.tw
+1 Introduction
+Diffusion probabilistic models [15, 4, 12, 16] have shown remarkable performance in generative tasks by learning data distributions through iterative denoising. Traditionally, these models apply Gaussian noise during the forward process and learn to reverse this via a score-based network. However, this domain-agnostic design overlooks the spectral dependency in natural images, which refers to the strong correlation between low-frequency structures and high-frequency details. This limitation reduces the efficiency of image generation.
+Recent studies [1, 2, 14, 5, 11, 3, 9, 21, 10] have explored alternatives to standard noise-driven diffusion, including cold diffusion methods based on deterministic transformations like blurring. While promising for specific restoration tasks, such methods often sacrifice sample diversity and generation quality.
+As illustrated in Fig. 1, we propose a new Warm Diffusion process that jointly incorporates blur and noise during the forward process, aiming to balance the benefits of both hot and cold approaches. Our method introduces a controllable Blur-to-Noise Ratio (BNR) to navigate between blurring and noise, effectively leveraging spectral dependencies while preserving data manifold integrity. We analyze power spectral densities to guide BNR selection, improving training efficiency and sample realism.
+Figure 1: Illustration of Warm Diffusion, the proposed two-pronged diffusion process. (a) Blur-noise mixture diffusion processes that allow flexible control over blur and noise levels, enabling a smooth transition between (1) Hot Diffusion and (4) Cold Diffusion.
+(b) A divide-and-conquer strategy using a joint model for denoising and deblurring, which leverages spectral dependency to recover noise-obscured signals and restore high-frequency details.
+(c) Data manifolds under different BNRs. Red and blue lines denote Gaussian means with shared low-frequency but distinct high-frequency components. Higher BNR leads to earlier merging as blurring removes high-frequency detail, potentially causing manifold shifts.
+Our approach, targeting image generation, has the following contributions:
+•
+We propose a Warm Diffusion process that combines blurring and noise in the forward process. The scheme allows flexible control over blur and noise levels, enabling joint deblurring and denoising to enhance image generation quality.
+•
+We introduce the new concept of Blur-to-Noise Ratio (BNR) control and show that increasing the BNR (leaning toward cold diffusion) simplifies model learning by leveraging spectral dependency effectively. However, this also increases the risk of samples deviating from the data manifold during the reverse process.
+•
+We select the BNR by analyzing the spectra of images and Gaussian white noise. The difference in their power spectral densities guides us to find a suitable BNR that balances two key factors: preserving the integrity of the data manifold and simplifying neural network learning.
+•
+Extensive experiments across various datasets show that our approach outperforms state-of-the-art diffusion methods in terms of image generation quality.
+Figure 2: Workflow of the proposed diffusion process. The forward process progressively applies blurring and noise, controlled by the Blur-to-Noise Ratio (BNR), to degrade the sample from high quality to low quality. During this phase, training pairs are collected to train the prediction model (e.g., U-Net) for use in the reverse process. For sample generation, the reverse process works as follows: (a) The prediction model simultaneously performs denoising and deblurring. (b) With the prediction results, the reverse step transitions the sample from step tt to t−1t-1. Specifically, the denoiser gradually guides the sample toward a blurry prediction, while the deblurring prediction helps return the sample to a higher-quality state.
+2 Proposed Method
+To enhance image generation, we introduce a blur-noise mixture diffusion model (BNMD). BNMD extends the state space of the diffusion process to two dimensions, controlled by the corruption factors α\alpha and β\beta, which represent the blur and noise levels, respectively. In the forward process, the schedules of α\alpha and β\beta determine a blend of blurring and noising operations. Consequently, the reverse process iteratively recovers a high-quality image by deblurring and denoising a sampled image drawn from a prior distribution (i.e., a standard normal distribution). As shown in 2, mixing deblurring and denoising throughout the iterative image generation process distinguishes our approach from most existing diffusion models, which typically generate images through denoising alone. Moreover, our forward and generative processes are defined similarly to DDIM [16], but with a focus on incorporating blur-noise operations into both stages. For brevity, we primarily address the key terms from DDIM [16] that require adaptation for our model.
+2.1 Blur-Noise Forward Diffusion Processes
+Our blur-noise forward process has the marginal distributions for t∈{1,…,T}t\in\{1,\dots,T\} as:
+q⁡(𝒙αt,βt|𝒙0)=𝒩⁡(𝑽​𝑴αt​𝑽T​𝒙0,βt2​𝑰),\displaystyle q(\boldsymbol{x}_{\alpha_{t},\beta_{t}}|\boldsymbol{x}_{0})=\mathcal{N}(\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0},\beta_{t}^{2}\boldsymbol{I}),
+(1)
+where 𝑽T\boldsymbol{V}^{T} and 𝑽\boldsymbol{V} denote the forward and inverse Discrete Cosine Transform (DCT), respectively. 𝑴αt\boldsymbol{M}_{\alpha_{t}}, a diagonal matrix, specifies the Gaussian blurring mask in the DCT domain, which varies according to the Gaussian blur level αt\alpha_{t}. The parameter βt{\beta_{t}} controls the level of Gaussian noise. The corruption sequences α1,…,αT{\alpha_{1},\dots,\alpha_{T}} and β1,…,βT{\beta_{1},\dots,\beta_{T}} are defined as monotonically increasing sequences. As with DDIM [16], Eq. 1 requires the inference transition distributions (i.e., those used in the reverse process) qσ(.)q_{\sigma}(.) for all t>1t>1 to be:
+qσ​(𝒙αt−1,βt−1∣𝒙αt,βt,𝒙0)=𝒩⁡(𝑽​𝑴αt−1​𝑽T​𝒙0CLOSE\displaystyle q_{\sigma}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}\mid\boldsymbol{x}_{\alpha_{t},\beta_{t}},\boldsymbol{x}_{0})=\mathcal{N}(\boldsymbol{V}\boldsymbol{M}_{\alpha_{t-1}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}
+(2)
++βt−12−σt2⋅𝒙αt,βt−𝑽​𝑴αt​𝑽T​𝒙0βt,σt2𝑰)\displaystyle+\sqrt{\beta_{t-1}^{2}-\sigma_{t}^{2}}\cdot\frac{\boldsymbol{x}_{\alpha_{t},\beta_{t}}-\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}}{\beta_{t}},\sigma_{t}^{2}\boldsymbol{I})
+2.2 Generative Process in a Divide-and-Conquer Manner
+Our generative process is a Markovian process specified by learnable transition distributions pθ​(𝒙αt−1,βt−1|𝒙αt,βt)p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}}) for t>1t>1. The training of these distributions involves maximizing a variational lower bound that requires minimizing among others the sum of the KL-divergence terms KL(qσ(𝒙αt−1,βt−1|𝒙αt,βt,𝒙0)||pθ(𝒙αt−1,βt−1|𝒙αt,βt)KL(q_{\sigma}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}},\boldsymbol{x}_{0})||p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}}) for t>1t>1.
+Notably, parameterizing pθ​(𝒙αt−1,βt−1|𝒙αt,βt)p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}}) is to leverage the knowledge about qσ​(𝒙αt−1,βt−1|𝒙αt,βt,𝒙0)q_{\sigma}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}},\boldsymbol{x}_{0}) and learn a mean function to predict the mean in Eq. 2 based on the blurry-noisy observation 𝒙αt,βt\boldsymbol{x}_{\alpha_{t},\beta_{t}}. At the inference time, we do not have access to the input 𝒙0\boldsymbol{x}_{0}; as such, one straightforward approach to parameterizing pθ​(𝒙αt−1,βt−1|𝒙αt,βt)p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}}) is to learn a network 𝒙^0=Fθ​(𝒙αt,βt,t)\hat{\boldsymbol{x}}_{0}=F_{\theta}(\boldsymbol{x}_{\alpha_{t},\beta_{t}},t) that makes a prediction of 𝒙0\boldsymbol{x}_{0} from 𝒙αt,βt\boldsymbol{x}_{\alpha_{t},\beta_{t}}, and have pθ​(𝒙αt−1,βt−1|𝒙αt,βt)=qσ​(𝒙αt−1,βt−1|𝒙αt,βt,𝒙^0)p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}})=q_{\sigma}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}},\hat{\boldsymbol{x}}_{0}).
+Instead of predicting 𝒙0\boldsymbol{x}_{0} from 𝒙αt,βt\boldsymbol{x}_{\alpha_{t},\beta_{t}} directly with a single network, this work introduces a novel divide-and-conquer approach to parameterizing pθ​(𝒙αt−1,βt−1|𝒙αt,βt)p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}}). This is motivated by the observation that the mean in Eq. 2 can be expressed alternatively as:
+𝒙αt,βt+𝑽⁡(𝑴αt−1−𝑴αt)​𝑽T​𝒙0⏟add missing high-frequency detail+(βt−βt−12−σt2)⋅𝑽​𝑴αt​𝑽T​𝒙0−𝒙αt,βtβt⏟direction pointing to blurry 𝒙0,\begin{split}&\boldsymbol{x}_{\alpha_{t},\beta_{t}}+\underbrace{\boldsymbol{V}(\boldsymbol{M}_{{\alpha}_{t-1}}-\boldsymbol{M}_{\alpha_{t}})\boldsymbol{V}^{T}\boldsymbol{x}_{0}}_{\text{add missing high-frequency detail}}\\
+&+(\beta_{t}-\sqrt{{\beta_{t-1}^{2}}-\sigma_{t}^{2}})\cdot\underbrace{\frac{\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}-\boldsymbol{x}_{\alpha_{t},\beta_{t}}}{\beta_{t}}}_{\text{direction pointing to blurry $\boldsymbol{x}_{0}$}},\end{split}
+(3)
+where we have additionally added and subtracted the same term 𝒙αt,βt−𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{x}_{\alpha_{t},\beta_{t}}-\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}. This alternative expression suggests that the task of parameterizing pθ​(𝒙αt−1,βt−1|𝒙αt,βt)p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}}) by learning a mean function to predict that of Eq. 2 can be decomposed into two sub-tasks: deblurring and denoising. The former aims to reconstruct the high-frequency detail of 𝒙0\boldsymbol{x}_{0} via the iterative generation process, while the latter is to recover a blurry version (i.e., 𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}) of 𝒙0\boldsymbol{x}_{0} from its noisy observation (i.e., 𝒙αt,βt\boldsymbol{x}_{\alpha_{t},\beta_{t}}) by focusing on the reconstruction of the low-frequency components of 𝒙0\boldsymbol{x}_{0}. This interpretation allows us to learn two specialized networks for addressing these separate sub-tasks, leading to the more efficient and accurate generation of output images.
+Specifically, we learn a network DθD_{\theta} that takes the blurry-noisy observation 𝒙αt,βt=𝑽​𝑴αt​𝑽T​𝒙0+βt​ϵ,ϵ∼𝒩⁡(𝟎,𝑰)\boldsymbol{x}_{\alpha_{t},\beta_{t}}=\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}+\beta_{t}\boldsymbol{\epsilon},\boldsymbol{\epsilon}\sim\mathcal{N}(\boldsymbol{0},\boldsymbol{I}) as input to predict the noise-free yet blurry representation 𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0} of 𝒙0\boldsymbol{x}_{0}. When learned successfully, DθD_{\theta} is able to denoise 𝒙αt,βt\boldsymbol{x}_{\alpha_{t},\beta_{t}}. For deblurring, a separate network RθR_{\theta}, which takes the same 𝒙αt,βt\boldsymbol{x}_{\alpha_{t},\beta_{t}} as input, is learned to update 𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0} as 𝒙0\boldsymbol{x}_{0}. That is, RθR_{\theta} aims to recover the missing high-frequency detail in 𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}, in order to reconstruct 𝒙0\boldsymbol{x}_{0}. In symbols, RθR_{\theta} is meant to predict 𝒙r​e​st=𝒙0−𝑽​𝑴αt​𝑽T​𝒙0=𝑽⁡(𝑰−𝑴αt)​𝑽T​𝒙0\boldsymbol{x}_{res_{t}}=\boldsymbol{x}_{0}-\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}=\boldsymbol{V}(\boldsymbol{I}-\boldsymbol{M}_{\alpha_{t}})\boldsymbol{V}^{T}\boldsymbol{x}_{0}. With our proposed parameterization, and given that 𝑴αt\boldsymbol{M}_{\alpha_{t}} is a diagonal matrix, the mean function of pθ​(𝒙αt−1,βt−1|𝒙αt,βt)p_{\theta}(\boldsymbol{x}_{\alpha_{t-1},\beta_{t-1}}|\boldsymbol{x}_{\alpha_{t},\beta_{t}}) is:
+𝑽⁡(𝑴αt−1−𝑴αt)​(𝑰−𝑴αt)−1​𝑽T​Rθ​(𝒙αt,βt,αt,βt)\displaystyle\boldsymbol{V}(\boldsymbol{M}_{{\alpha}_{t-1}}-\boldsymbol{M}_{\alpha_{t}}){(\boldsymbol{I}-\boldsymbol{M}_{\alpha_{t}})}^{-1}\boldsymbol{V}^{T}R_{\theta}(\boldsymbol{x}_{\alpha_{t},\beta_{t}},\alpha_{t},\beta_{t})
+(4)
++(βt−βt−12−σt2)⋅Dθ​(𝒙αt,βt,αt,βt)−𝒙αt,βtβt\displaystyle+(\beta_{t}-\sqrt{{\beta_{t-1}^{2}}-\sigma_{t}^{2}})\cdot\frac{D_{\theta}(\boldsymbol{x}_{\alpha_{t},\beta_{t}},\alpha_{t},\beta_{t})-\boldsymbol{x}_{\alpha_{t},\beta_{t}}}{\beta_{t}}
++𝒙αt,βt.\displaystyle+\boldsymbol{x}_{\alpha_{t},\beta_{t}}.
+Considering the equation 𝒙r​e​st=𝑽⁡(𝑰−𝑴αt)​𝑽T​𝒙0\boldsymbol{x}_{res_{t}}=\boldsymbol{V}(\boldsymbol{I}-\boldsymbol{M}_{\alpha_{t}})\boldsymbol{V}^{T}\boldsymbol{x}_{0}, the second term 𝑽⁡(𝑴αt−1−𝑴αt)​𝑽T​𝒙0\boldsymbol{V}(\boldsymbol{M}_{\alpha_{t-1}}-\boldsymbol{M}_{\alpha_{t}})\boldsymbol{V}^{T}\boldsymbol{x}_{0} in Eq. 3 can be rewritten as 𝑽⁡(𝑴αt−1−𝑴αt)​(𝑰−𝑴αt)−1​𝑽T​𝒙r​e​st\boldsymbol{V}(\boldsymbol{M}_{\alpha_{t-1}}-\boldsymbol{M}_{\alpha_{t}}){(\boldsymbol{I}-\boldsymbol{M}_{\alpha_{t}})}^{-1}\boldsymbol{V}^{T}\boldsymbol{x}_{res_{t}} to match the form of its counterpart in Eq. 4. To approximate Eq. 3 using Eq. 4, we then train DθD_{\theta} and RθR_{\theta} by minimizing the following mean square error (MSE) losses
+L⁡(Dθ)=∥Dθ​(𝒙αt,βt,αt,βt)−(𝑽​𝑴αt​𝑽T​𝒙0)∥22,L(D_{\theta})=\lVert D_{\theta}(\boldsymbol{x}_{\alpha_{t},\beta_{t}},\alpha_{t},\beta_{t})-(\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0})\rVert_{2}^{2},
+(5)
+L⁡(Rθ)=∥Rθ​(𝒙αt,βt,αt,βt)−𝒙r​e​st∥22.L(R_{\theta})=\lVert R_{\theta}(\boldsymbol{x}_{\alpha_{t},\beta_{t}},\alpha_{t},\beta_{t})-\boldsymbol{x}_{res_{t}}\rVert_{2}^{2}.
+(6)
+Here, given a noisy and blurry observation 𝒙αt,βt=𝑽​𝑴αt​𝑽T​𝒙0+βt​ϵ\boldsymbol{x}_{\alpha_{t},\beta_{t}}=\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}+{\beta_{t}\boldsymbol{\epsilon}} at time tt, along with the corresponding corruption factors, αt\alpha_{t} and βt\beta_{t}, DθD_{\theta} (Denoiser) is trained to recover the pure blurry image by removing the noise component, while RθR_{\theta} (Deblurrer) extracts the high-frequency detail 𝒙r​e​st\boldsymbol{x}_{res_{t}}. Finally, at time tt, the prediction of the clean image is given by 𝒙^0=Fθ=Dθ+Rθ\hat{\boldsymbol{x}}_{0}=F_{\theta}=D_{\theta}+R_{\theta}.
+Figure 3:
+Impact of Varying BNRs on Model Behavior. We illustrate the observed signal, denoising target, and deblurring target, along with their respective signal spectrum analyses, across different BNR values. From left to right, the noise level remains constant while the BNR value increases. As the BNR rises, the denoising task (red arrow) becomes progressively easier, shifting more responsibility to the deblurring task (blue arrow) and effectively utilizing the spectral dependency of images. In contrast, when BNR = 0, the model requires a stronger denoiser to directly generate the image, without leveraging the spectral dependency assistance from the deblurrer.
+2.3 The Impact of Blur-to-noise Ratio on Model Behavior and Data Manifold
+We have demonstrated how to combine two degradation factors—blurring and noising—into a unified diffusion process and introduced training objectives that simultaneously address deblurring and denoising for image generation. However, the relationship between the blur and noise levels remains unclear. To explore this connection, we define a factor called the Blur-to-Noise Ratio (BNR):
+B​N​R=B​l​u​r​L​e​v​e​lN​o​i​s​e​L​e​v​e​l=αβ,BNR=\frac{Blur\ Level}{Noise\ Level}=\frac{\alpha}{\beta},
+(7)
+which represents the ratio of the blur level to the noise level. As illustrated in Fig. 1, increasing the BNR value from 0 to ∞\infty transitions the diffusion path from hot to cold diffusion. To further investigate the model behavior with varying BNR values, we examine the learning objectives introduced in Sec. 2.2, which consist of two distinct branches targeting denoising and deblurring, respectively. Fig. 3 shows the signal spectra of images and the corresponding training objectives for different BNR values. With a constant noise level, an increase in BNR would raise the blur level, thereby simplifying the denoising task. This shift occurs because the denoiser no longer needs to restore high-frequency detail, transferring that responsibility to the deblurring task. Additionally, by effectively utilizing spectral dependency, the deblurrer can efficiently learn a mapping function from the low-frequency observation to its high-frequency counterpart.
+In addition to affecting model behavior, varying BNR values also lead to shifts in data manifolds during forward iterations. To explore this in greater detail, we compare the data manifolds under low and high BNR scenarios with the same blur level in Fig. 4. At each forward or reverse step, low BNR cases exhibit a larger noise-covering space due to higher randomness compared to high BNR cases. Consequently, a high BNR results in reduced data diversity, making generated samples more likely to fall out of the data manifold, particularly during the early forward steps. When encountering out-of-manifold cases in sample generation, the diffusion network must handle degraded samples that were not seen during training, leading to less predictable outcomes and lower generation quality.
+The analyses above reveal an inherent trade-off between model learning dynamics and data manifold shifts, where the choice of BNR value plays a crucial role in generation quality. As the diffusion process transitions from hot to cold, the model increasingly depends on leveraging the spectral dependency of images for learning. However, this shift also introduces the risk of divergence from the data manifold during generation, potentially resulting in degraded performance.
+Figure 4:
+Illustration of the connection between BNR and the data manifold. When comparing two different BNRs at the same blur level, a higher BNR corresponds to a smaller noise scale, resulting in a narrower noise-covering space, as shown on the right. In the deblurring (reverse) step, a sample is guided toward the deblurring target, representing the mean image of all possible paired outputs. It is important to note that during the forward process, a single low-quality (LQ) sample is typically paired with multiple high-quality (HQ) samples for training. Due to this ill-posed nature of the deblurring task, samples with higher BNR values are more likely to deviate from the data manifold during the transition. Once samples fall out of the manifold, the neural network struggles to produce accurate predictions, leading to a decline in generation quality.
+2.4 Selecting BNR
+We’ve discussed how BNR influences model behavior and the data manifold. A higher BNR allows the model to better exploit spectral dependency, simplifying learning by shifting the focus to deblurring. However, it also heightens the risk of samples deviating from the data manifold. Striking the right balance is crucial, as one must weigh the benefits of more straightforward neural network training against the risk of such deviations. This raises the question of whether a better BNR value exists that preserves the data manifold’s integrity while enhancing model training.
+An interesting observation from previous studies ([17, 14]) is that the power spectral density of natural images follows an approximate power law, 1/fα{1}/{f^{\alpha}}, where α≈2\alpha\approx 2. In contrast, Gaussian white noise exhibits a flat frequency response across all frequency bands. This discrepancy results in a much lower signal-to-noise ratio (SNR) in high-frequency bands compared to low-frequency ones. When the SNR in these bands is sufficiently low, the observed signal becomes dominated by noise, helping to maintain the integrity of the data manifold while attenuating the image signal in these bands.
+As shown in Fig. 3(b), our empirical findings indicate that selecting BNR=0.5 causes the image signal to begin attenuating when noise intensity exceeds the signal in these frequency bands, keeping the blurry-noisy signal comparable to the noisy signal in hot diffusion. Beyond this threshold, Fig. 3(c) illustrates that for a higher BNR value, the observed signal diverges from that in hot diffusion, as the image signal attenuates significantly before noise dominates those frequency bands.
+3 Experiments
+3.1 Image Generation
+Datasets.
+We evaluate our method on CIFAR-10 [8] 32×3232\times 32, FFHQ [7] 64×6464\times 64, and LSUN-church 128×128128\times 128, covering a range of semantics and resolutions. CIFAR-10 [8] is used for both unconditional and class-conditional generation. FFHQ [7] offers face images with a higher degree of shared structure compared to general scenes. LSUN-church contains complex layouts, enabling validation at higher resolutions.
+Implementation Details.
+We adopt DDPM++/NCSN++ architectures, training strategies, and hyperparameters from EDM. To support blur and noise conditioning, we modify the network to take two inputs and double its output channels for deblurring and denoising, respectively. Most components are shared between the two branches, so varying BNR does not change model capacity. Sampling follows EDM’s Heun’s 2nd-order solver.
+Table 1: Quantitative results and comparison for 32×3232\times 32 and 64×6464\times 64 image generation tasks on CIFAR-10 [8] and FFHQ [7] datasets correspondingly. Lower FID and higher IS scores indicate better sample quality. NFE denotes the “Number of Function Evaluations”. The best results are highlighted in bold; the second-best results are underlined.
+Methods
+NFE ↓\downarrow
+FID ↓\downarrow
+IS ↑\uparrow
+Unconditional CIFAR-10
+Cold Diffusion (Blur) [1]
+50
+80.08
+-
+IHDM [14]
+200
+18.96
+-
+Blurring Diffusion [5]
+1000
+3.17
+9.51
+EDM [6]
+35
+1.97
+9.78
+EDM-ES [13]
+35
+1.95
+-
+STF [19]
+35
+1.92
+9.79
+PFGM++ [18]
+35
+1.91
+-
+Ours
+35
+1.85
+10.02
+Class-conditional CIFAR-10
+EDM [6]
+35
+1.79
+-
+EDM-ES [13]
+35
+1.80
+-
+PFGM++ [18]
+35
+1.74
+-
+Ours
+35
+1.68
+10.19
+FFHQ 64×6464\times 64
+EDM [6]
+79
+2.53
+-
+PFGM++ [18]
+79
+2.43
+-
+Ours
+79
+2.29
+3.41
+Table 2: Quantitative results and comparisons for 128×128128\times 128 image generation tasks on the unconditional LSUN-church [20] dataset. For a fair comparison, we evaluate sample quality using the same number of samples as in previous studies.
+Methods
+NFE ↓\downarrow
+FID ↓\downarrow
+Number of samples = 10k
+Denoising Diffusion [5]
+1000
+4.68
+Blurring Diffusion [5]
+1000
+3.88
+Ours
+511
+3.47
+Number of samples = 50k
+IHDM [14]
+400
+45.06
+Ours
+511
+2.56
+Table 3: Ablation study on the impact of different BNR values for CIFAR-10, with a fixed number of sampling steps (NFE=35).
+BNR
+FID ↓\downarrow
+IS ↑\uparrow
+0 (EDM [6])
+1.97
+9.78
+0.1
+1.97
+9.96
+0.3
+1.90
+10.02
+0.5
+1.85
+10.02
+0.65
+1.91
+10.00
+1
+2.01
+9.96
+2
+2.57
+9.89
+10
+11.97
+8.51
+Performance Comparison.
+We evaluate generation quality using Fréchet Inception Distance (FID) and Inception Score (IS). Following standard practice, we sample 50K images over three rounds and report the best scores. As shown in Tab. 1 and Tab. 2, our method consistently improves over EDM on CIFAR-10 [8] (both conditional and unconditional) and FFHQ [7], with better FID, IS, and fewer sampling steps. We also outperform Cold Diffusion, IHDM, and Blurring Diffusion on LSUN-church 128×128128\times 128, demonstrating stronger performance on complex high-resolution data. To ensure fairness, we fix the number of samples for FID evaluation.
+Figure 5: Illustration of sample quality corresponding to different BNR and NFE. Each curve represents a specific BNR value. As shown in the chart, higher BNR values require more sampling steps to achieve better sample quality.
+Figure 6: Comparison of blur and noise schedules with previous methods. Most related studies, except the hot diffusion, selected higher BNR values in their schedules, leading to out-of-manifold issues.
+3.2 Analysis of Different BNRs and Scheduling
+Relation between BNRs and Data Manifolds.
+We validate our assumptions by testing BNR values from 0 to 10. As shown in Tab. 3, sample quality improves with increasing BNR up to 0.5 using the same sampling steps as EDM [6], but drops sharply beyond that, eventually underperforming the baseline. This supports our hypothesis in Sec. 2.4 that BNR = 0.5 achieves a balance between limiting manifold shifts and enhancing learning. As discussed in Sec. 2.4, larger BNR values cause greater manifold shifts, making samples more likely to fall outside and degrade quality. Fig. 6 further shows that higher BNR values require more sampling steps to recover generation quality, aligning with our analysis.
+Table 4:
+We re-implement Blurring Diffusion using our parameterization and training scheme on CIFAR-10. Results marked with ∗ are those reported by [5].
+BNR Schedule
+NFE ↓\downarrow
+FID ↓\downarrow
+IS ↑\uparrow
+Blurring Diffusion [5]
+35
+12.97
+8.57
+79
+4.13
+9.27
+159
+2.91
+9.46
+239
+2.77
+9.52
+319
+2.73
+9.54
+399
+2.71
+9.54
+999
+2.68
+9.56
+Blurring Diffusion∗ [5]
+1000
+3.17
+9.51
+Table 5: An ablation study on different parameterization of 𝒙0\boldsymbol{x}_{0} and 𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0} in Eq. 3. We fix a constant number of sampling steps (NFE=35) to investigate various parameterizations for the generation task using CIFAR-10.
+Training Objectives
+Parameterization of
+RθR_{\theta}
+DθD_{\theta}
+𝒙0\boldsymbol{x}_{0}
+𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}
+FID ↓\downarrow
+(a)
+𝒙0\boldsymbol{x}_{0}
+-
+RθR_{\theta}
+𝑽​𝑴αt​𝑽T​Rθ\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}R_{\theta}
+13.19
+(b)
+-
+𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}
+𝑽​(𝑴αt)−1​𝑽T​Dθ\boldsymbol{V}{(\boldsymbol{M}_{\alpha_{t}})}^{-1}\boldsymbol{V}^{T}D_{\theta}
+DθD_{\theta}
+9.09
+(c)
+𝒙0\boldsymbol{x}_{0}
+𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}
+RθR_{\theta}
+DθD_{\theta}
+1.98
+(d)
+𝒙r​e​st\boldsymbol{x}_{res_{t}}
+𝑽​𝑴αt​𝑽T​𝒙0\boldsymbol{V}\boldsymbol{M}_{\alpha_{t}}\boldsymbol{V}^{T}\boldsymbol{x}_{0}
+𝑽​(𝑰−𝑴αt)−1​𝑽T​Rθ\boldsymbol{V}{({\boldsymbol{I}-\boldsymbol{M}_{\alpha_{t}}})}^{-1}\boldsymbol{V}^{T}R_{\theta}
+DθD_{\theta}
+1.85
+Revisiting the BNR Scheduling in Prior Studies.
+We conduct experiments to compare the BNR schedules from prior studies with our proposed method. Specifically, we re-implement the BNR schedule from Blurring Diffusion [5] under the same experimental conditions to eliminate the effects of differing parameterization techniques. The results, presented in Tab. 4, indicate that Blurring Diffusion’s BNR schedule results in poor generation quality when using fewer sampling steps, although quality improves significantly with more steps. This highlights a limitation in Blurring Diffusion’s BNR scheduling, as depicted in Fig. 6, where higher BNR values necessitate additional sampling steps to prevent the reverse process from deviating from the data manifold. Consequently, fewer steps result in poorer sample quality. These findings help explain why previous approaches, such as cool diffusion, have struggled to generate high-quality samples, particularly under limited sampling budgets.
+3.3 Ablation Studies on Training Objectives and Variations of Parameterizations
+In Sec. 2.2, we reformulate the reverse function, Eq. 3, to simplify the neural network’s training objectives through a divide-and-conquer approach. This method separates the task of predicting the clean signal 𝒙0\boldsymbol{x}_{0} into two sub-tasks: denoising to a blurry signal and predicting the residual signal for deblurring. In this subsection, we explore various parameterization strategies derived from Eq. 3 and evaluate their performances, demonstrating the advantages of our divide-and-conquer strategy for model learning.
+As shown in Tab. 5(a), using a single branch to directly predict the entire clean signal results in significantly poorer generation quality, as this task proves too challenging. In Tab. 5(b), shifting the target to learn a blurry signal yields a slight improvement in sample quality since this target is easier to model; however, it still faces issues with inaccuracies in high-frequency components, which may be exacerbated during sampling, occasionally resulting to noisy patterns in the generated samples. In Tab. 5(c), employing two branches to predict both clean and blurry signals effectively addresses these challenges, leading to substantially better results, though they remain comparable to those of hot diffusion models as EDM [6]. Finally, in Tab. 5(d), the proposed divide-and-conquer strategy further improves performance, benefiting especially from the BNR schedule and the parameterization.
+4 Conclusions
+In this paper, we introduce a unified Warm Diffusion framework that effectively bridges the gap between hot and cold diffusion models while addressing their inherent limitations. Our analysis reveals that hot diffusion models underutilize the spectral dependency of images, whereas cold diffusion models risk reverse sampling steps that deviate from the data manifolds. By examining the Blur-to-Noise Ratio (BNR), we uncover its significant influence on model behavior and data manifolds. This insight enables us to propose a strategy for balancing the trade-off between hot and cold diffusion, ultimately enhancing diffusion models for image generation. Experimental results across various benchmarks validate the effectiveness of our approach, demonstrating improvements in sample quality over state-of-the-art diffusion models.
+References
+[1]
+A. Bansal, E. Borgnia, H. Chu, J. S. Li, H. Kazemi, F. Huang, M. Goldblum, J. Geiping, and T. Goldstein (2022)
+Cold diffusion: inverting arbitrary image transforms without noise.
+External Links: 2208.09392,
+Link
+Cited by: §1,
+Table 1.
+[2]
+G. Daras, M. Delbracio, H. Talebi, A. G. Dimakis, and P. Milanfar (2022)
+Soft diffusion: score matching for general corruptions.
+External Links: 2209.05442,
+Link
+Cited by: §1.
+[3]
+M. Delbracio and P. Milanfar (2024)
+Inversion by direct iteration: an alternative to denoising diffusion for image restoration.
+External Links: 2303.11435,
+Link
+Cited by: §1.
+[4]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+External Links: 2006.11239,
+Link
+Cited by: §1.
+[5]
+E. Hoogeboom and T. Salimans (2024)
+Blurring diffusion models.
+External Links: 2209.05557,
+Link
+Cited by: §1,
+§3.2,
+Table 1,
+Table 2,
+Table 2,
+Table 4,
+Table 4,
+Table 4.
+[6]
+T. Karras, M. Aittala, T. Aila, and S. Laine (2022)
+Elucidating the design space of diffusion-based generative models.
+External Links: 2206.00364,
+Link
+Cited by: §3.2,
+§3.3,
+Table 1,
+Table 1,
+Table 1,
+Table 3.
+[7]
+T. Karras, S. Laine, and T. Aila (2019)
+A style-based generator architecture for generative adversarial networks.
+In 2019 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+Vol. , pp. 4396–4405.
+External Links: Document
+Cited by: §3.1,
+§3.1,
+Table 1.
+[8]
+A. Krizhevsky (2009)
+Learning multiple layers of features from tiny images.
+External Links: Link
+Cited by: §3.1,
+§3.1,
+Table 1.
+[9]
+G. Liu, A. Vahdat, D. Huang, E. A. Theodorou, W. Nie, and A. Anandkumar (2023)
+I2{}^{2}sb: image-to-image schrödinger bridge.
+External Links: 2302.05872,
+Link
+Cited by: §1.
+[10]
+J. Liu, Q. Wang, H. Fan, Y. Wang, Y. Tang, and L. Qu (2024)
+Residual denoising diffusion models.
+External Links: 2308.13712,
+Link
+Cited by: §1.
+[11]
+Z. Luo, F. K. Gustafsson, Z. Zhao, J. Sjölund, and T. B. Schön (2023)
+Image restoration with mean-reverting stochastic differential equations.
+External Links: 2301.11699,
+Link
+Cited by: §1.
+[12]
+A. Nichol and P. Dhariwal (2021)
+Improved denoising diffusion probabilistic models.
+External Links: 2102.09672,
+Link
+Cited by: §1.
+[13]
+M. Ning, M. Li, J. Su, A. A. Salah, and I. O. Ertugrul (2024)
+Elucidating the exposure bias in diffusion models.
+External Links: 2308.15321,
+Link
+Cited by: Table 1,
+Table 1.
+[14]
+S. Rissanen, M. Heinonen, and A. Solin (2023)
+Generative modelling with inverse heat dissipation.
+External Links: 2206.13397,
+Link
+Cited by: §1,
+§2.4,
+Table 1,
+Table 2.
+[15]
+J. Sohl-Dickstein, E. A. Weiss, N. Maheswaranathan, and S. Ganguli (2015)
+Deep unsupervised learning using nonequilibrium thermodynamics.
+External Links: 1503.03585,
+Link
+Cited by: §1.
+[16]
+J. Song, C. Meng, and S. Ermon (2022)
+Denoising diffusion implicit models.
+External Links: 2010.02502,
+Link
+Cited by: §1,
+§2.1,
+§2.
+[17]
+A. van der Schaaf and J.H. van Hateren (1996)
+Modelling the power spectra of natural images: statistics and information.
+Vision Research 36 (17), pp. 2759–2770.
+External Links: ISSN 0042-6989,
+Document,
+Link
+Cited by: §2.4.
+[18]
+Y. Xu, Z. Liu, Y. Tian, S. Tong, M. Tegmark, and T. Jaakkola (2023)
+PFGM++: unlocking the potential of physics-inspired generative models.
+External Links: 2302.04265,
+Link
+Cited by: Table 1,
+Table 1,
+Table 1.
+[19]
+Y. Xu, S. Tong, and T. Jaakkola (2023)
+Stable target field for reduced variance score estimation in diffusion models.
+External Links: 2302.00670,
+Link
+Cited by: Table 1.
+[20]
+F. Yu, A. Seff, Y. Zhang, S. Song, T. Funkhouser, and J. Xiao (2016)
+LSUN: construction of a large-scale image dataset using deep learning with humans in the loop.
+External Links: 1506.03365,
+Link
+Cited by: Table 2.
+[21]
+Z. Yue, J. Wang, and C. C. Loy (2023)
+ResShift: efficient diffusion model for image super-resolution by residual shifting.
+External Links: 2307.12348,
+Link
+Cited by: §1.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

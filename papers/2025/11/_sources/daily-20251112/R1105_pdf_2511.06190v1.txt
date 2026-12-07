@@ -1,0 +1,967 @@
+PAGE 1
+Confidence-Guided Stepwise Model Routing for Cost-Efficient Reasoning
+Sangmook Lee*, Dohyung Kim*, Hyukhun Koh, Nakyeong Yang, Kyomin Jung
+Seoul National University
+{helmsman, kimdohyung, hyukhunkoh-ai, yny0506, kjung}@snu.ac.kr
+Abstract
+Recent advances in Large Language Models (LLMs) - partic-
+ularly model scaling and test-time techniques - have greatly
+enhanced the reasoning capabilities of language models at
+the expense of higher inference costs. To lower inference
+costs, prior works train router models or deferral mechanisms
+that allocate easy queries to a small, efficient model, while
+forwarding harder queries to larger, more expensive mod-
+els. However, these trained router models often lack robust-
+ness under domain shifts and require expensive data synthesis
+techniques such as Monte Carlo rollouts to obtain sufficient
+ground-truth routing labels for training. In this work, we pro-
+pose Confidence-GuidedStepwise Model Routing for Cost-
+EfficientReasoning (STEER), a domain-agnostic framework
+that performs fine-grained, step-level routing between smaller
+and larger LLMswithoututilizing external models. STEER
+leverages confidence scores from the smaller model’s log-
+its prior to generating a reasoning step, so that the large
+model is invoked only when necessary. Extensive evalua-
+tions using different LLMs on a diverse set of challenging
+benchmarks across multiple domains such as Mathematical
+Reasoning, Multi-Hop QA, and Planning tasks indicate that
+STEER achieves competitive or enhanced accuracy while re-
+ducing inference costs (up to+20%accuracy with48%less
+FLOPs compared to solely using the larger model on AIME),
+outperforming baselines that rely on trained external mod-
+ules. Our results establish model-internal confidence as a ro-
+bust, domain-agnostic signal for model routing, offering a
+scalable pathway for efficient LLM deployment.
+1 Introduction
+Recent LLMs demonstrate remarkable abilities in complex,
+non-trivial tasks such as mathematical reasoning, multi-hop
+reasoning, and code generation. Their rapid progress can be
+largely attributed to scaling laws (Kaplan et al. 2020; Sar-
+dana et al. 2024), in which language models obtain power-
+law improvements with increased model parameters and
+data. Exploiting such phenomena has pushed current LLMs
+into the billion-parameter regime (Jaech et al. 2024; Team
+et al. 2025; Qwen et al. 2025; Abdin et al. 2025).
+However, such exploitation of scaling laws also led to
+expensive inference costs, as FLOPs per inference token
+*These authors contributed equally.
+Copyright © 2026, Association for the Advancement of Artificial
+Intelligence (www.aaai.org). All rights reserved.
+scale with parameter count (Kaplan et al. 2020; Sardana
+et al. 2024). Furthermore, in the context of LLM reason-
+ing, the problem of expensive deployment is exacerbated by
+test-time techniques such as Self-Consistency (Wang et al.
+2023), Tree Search (Zhao, Lee, and Hsu 2023; Yao et al.
+2023), and more recently, extended test-time computation
+using Reinforcement Learning techniques (Jaech et al. 2024;
+Guo et al. 2025) - all of which substantially increase the
+number of tokens generated per reasoning query. For sus-
+tainability and scalability of LLM deployment, addressing
+the escalating cost of LLM inference has become a timely
+and pressing challenge (Faiz et al. 2024; Poddar et al. 2025).
+To mitigate such issues, a promising research direction in
+the domain of cost-efficient inference is adaptive inference
+using multiple models, where simple questions are allocated
+to small, cheaper models, and complex questions are allo-
+cated to larger, more expensive models. Previous works (Lu
+et al. 2024; Chen, Zaharia, and Zou 2023; Gupta et al. 2024;
+Ong et al. 2024; Ding et al. 2024; Damani et al. 2025) train
+router models or deferral mechanisms that adaptively allo-
+cate an appropriate model at the question-level. While such
+methods are effective in providing a good quality-cost bal-
+ance, the routers, being lightweight transformers trained on a
+specific dataset, show limited performance in out-of-domain
+inputs (Ong et al. 2024; Ding et al. 2024). Furthermore,
+generating the data to train the router typically requires ex-
+pensive Monte Carlo rollouts to obtain golden router labels
+(Damani et al. 2025; Ding et al. 2024), or large-scale data-
+augmentation methods using LLMs (Ong et al. 2024). We
+argue that, although the router may be lightweight, the com-
+putational cost of data collection required to train the router
+is substantial and should not be dismissed as a sunk cost.
+In the narrower domain of cost-efficient LLM reasoning,
+recent works utilize a more fine-grained, step-level signal:
+RSD (Liao et al. 2025) leverages Process Reward Models
+(PRMs) to guide step-level routing through rejection sam-
+pling. Although such works offer fine-grained signals that
+are well-aligned with the step-by-step reasoning paradigm
+of LLMs, the reliance on trained PRMs limits applicabil-
+ity predominantly to the domain of mathematical reasoning
+(Zeng et al. 2025) and to the LLMs that the PRM is trained
+on (Zhu et al. 2025). Such drawbacks of previous works that
+rely on trained external models motivate an external model-
+free framework that is robust to domain shifts.
+arXiv:2511.06190v1  [cs.CL]  9 Nov 2025
+
+PAGE 2
+Question: Evaluate sin𝑥, where 𝑥=135°Step 1Step 2 Step NStep 3
+We can use the angleaddition identitysin(a+b) = sin(a)cos(b) + cos(a)sin(b) sin(90°+45°) = sin(90°)cos(45) + cos(90°)sin(45°) Thus, we get sin(x) = sqrt(2)/2Unconfident StepConfident Step
+Larger LLMSmaller LLM Smaller LLMSmaller LLM
+: Model is confident; Route to the smaller LLM: Model is unconfident; Route to the larger LLMMore Confident TokenLess Confident Token
+Confident StepConfident Step
+Figure 1:STEERuses model confidence to route between the smaller LLM and the larger LLM in a step-wise fashion to achieve
+a good balance between performance and inference costs. More specifically, the larger LLM is invoked for the generation of
+the next step only if the smaller model is unconfident in generating the next step.
+In this paper, we propose Confidence-GuidedStepwise
+Model Routing for Cost-EfficientReasoning (STEER),
+a novel domain-agnostic, external model-free framework.
+STEER leverages logit-based confidence scores to dynam-
+ically route between smaller and larger models at the step
+level, reducing inference costs while preserving the reason-
+ing performance of the larger model. This is motivated by
+the observation that model confidence is strongly correlated
+with output correctness (Wang and Zhou 2024; Ma et al.
+2025c,a). To assess each model’s reliability throughout the
+reasoning process, we calibrate these confidence scores us-
+ing a Gaussian Mixture Model (GMM). As illustrated in Fig-
+ure 1, STEER evaluates model confidence at every step to
+determine whether the smaller model is sufficiently capable
+of handling the current reasoning step, or whether the com-
+plexity of the task necessitates invoking the larger model.
+Notably, in contrast to prior works, STEER provides fine-
+grained, step-level routing signalswithoutrelying on exter-
+nal supervision or the training of auxiliary models such as
+PRMs. This enables broad applicability across diverse rea-
+soning tasks, without the need for additional data collection
+or fine-tuning.
+Through extensive experiments, we demonstrate that
+STEER achieves significantly reduced inference cost with
+minimal performance degradation across diverse domains.
+Furthermore, STEER is robust to changes in the backbone
+LLM family, allowing it to generalize effectively across dif-
+ferent architectures, substantially broadening its practical
+utility compared to prior works.
+ContributionsOur contributions are as follows:
+• We propose STEER, a domain-agnostic, external model-
+free framework for cost-efficient reasoning. Our novel
+framework leverages logit-based confidence estimation
+to adaptively route between a larger model and a smaller
+model at each reasoning step, at test time.
+• We propose a posterior-based routing strategy leveraging
+mixture models further to enhance the effectiveness of
+confidence estimation for routing.
+• We conduct extensive experiments across a diverse set
+of benchmarks, including MATH500, AIME, Omni-
+Math, ACPBench, MuSiQue, and KOR-Bench. Across
+the benchmarks, compared to the larger model, STEER
+reduces inference costs by 10% to 48%, and on AIME,
+STEER achieves+20%accuracy with48%less FLOPs.
+2 Preliminaries
+2.1 Step-Level Model Switching Formulation
+In the context of reasoning, an LLM is fed an input question
+xand iteratively generates a sequence of reasoning steps
+s1, . . . , sn, which we denote ass 1:n. Each steps i is com-
+posed ofk i tokens. Formally, the step-by-step generation of
+the reasoning steps using autoregressive models can be de-
+scribed by the following equation:
+si ∼p θ(· |x, s 1:i−1),(1)
+wherep θ represents the probability distribution from an
+LLM with parameterθ.
+For computational efficiency, works such as RSD (Liao
+et al. 2025) and SpecReason (Pan et al. 2025) utilize a
+step-level model switching formulation. These works in-
+volve adaptively assigning an larger, more capable model
+or a smaller, less capable model for the generation of each
+step. Formally, under this formulation, the generation of the
+reasoning steps can be described by:
+si ∼p θi(· |x, s 1:i−1),(2)
+whereθ i ∈ {θ M , θm}defines the model chosen for the gen-
+eration of stepi, andθ M andθ m represents the larger model
+and the smaller model, respectively. In this work, we make
+use of a GMM that take in as input model confidence scores
+to choose betweenθ M andθ m at every step, invoking the
+larger model only when necessary in a step-wise fashion.
+2.2 Gaussian Mixture Models
+A two-component Gaussian mixture for a scalar variabler
+has density
+P(r|Θ) =π 1 N
+ 
+r;µ 1, σ2
+1
+
++π 2 N
+ 
+r;µ 2, σ2
+2
+
+,
+π1 +π 2 = 1,
+(3)
+whereΘ={π 1, π2, µ1, µ2, σ2
+1, σ2
+2}, withπ 1, π2 ≥0and
+σ2
+1, σ2
+2 >0. The parameters of the GMM can be obtained
+using the EM Algorithm (Dempster, Laird, and Rubin 1977).
+Further details on the EM algorithm are in Appendix E.
+
+PAGE 3
+60 80 100
+Step 1 confidence scores, r1
+all
+correct
+wrong
+83.3571.32
+60 80 100
+Step 2 confidence scores, r2
+79.0665.53
+60 80 100
+Step 3 confidence scores, r3
+76.3062.74
+60 80 100
+Step 4 confidence scores, r4
+73.4161.88
+50 60 70 80 90 100
+Step 5 confidence scores, r5
+73.5559.84
+Figure 2: Distributions of the confidence scores on correct and wrong reasoning trajectories for MATH500 on Gemma-3-Instruct
+4B. The means of correct and wrong cases are shown with respective colors.
+Posterior assignmentLetz∈ {1,2}denote the latent
+membership indicator variable. For a new observationr, the
+posterior probability of membership in component1is:
+P
+ 
+z= 1|r,Θ
+
+= π1 N
+ 
+r;µ 1, σ2
+1
+
+π1 N
+ 
+r;µ 1, σ2
+1
+
++π 2 N
+ 
+r;µ 2, σ2
+2
+
+(4)
+The posterior for component2is obtained similarly.
+3 STEER
+We propose a step-level routing framework that adaptively
+distributes computation between the smaller and larger mod-
+els. Letθ M andθ m be parameters of the smaller and the
+larger models, respectively, andr(x, s 1:i)denote the reward
+of a sequence of stepss 1:i, given a questionx. Following
+previous works (Liao et al. 2025), we assume that the larger
+model outperforms the small model in expected reward:
+Esi∼pθM
+[r(x,[s <i;s i])]≥E si∼pθm [r(x,[s <i;s i])](5)
+Under this assumption, routing to the larger model at any
+given step increases the expected reward. However, under
+the setting of cost-efficient reasoning, such a routing deci-
+sion incurs additional computational costs that may be un-
+necessary. Therefore, an effective routing algorithm must
+selectively invoke the larger model only when the small
+model’s expected reward is low, aiming to optimize the
+trade-off between performance and inference cost.
+3.1 Logit-based Confidence Estimation
+Following previous works demonstrating that the correct-
+ness of a model is closely related to its confidence (Xie et al.
+2023; Wang and Zhou 2024; Wang et al. 2023), we introduce
+a confidence-based method to estimate whether a model pos-
+sesses sufficient capability to generate a correct next step.
+Specifically, we leverage logit values as a measure of confi-
+dence (Wang and Zhou 2024; Ma et al. 2025a). To quantify
+the confidence of a reasoning step, we first define the token-
+level confidence score for a single token, and then define the
+step-level confidence by aggregating token-level scores.
+Token-Level Confidence.Lett ij be thej-th token of the
+i-th reasoning step. Letz ij ∈R V denote the vector of vo-
+cabulary logits output by a language model when it gener-
+ates the tokent ij, whereVis the dimension of the vocab-
+ulary space of the model. We define the token-level confi-
+dence scoreϕ ij ∈R 1 of the tokent ij under the language
+model as follows:
+ϕij := max(zij)(6)
+Step-Level Confidence.The stepwise confidence score
+for stepi, denoted asΦ i ∈R 1, is then computed by apply-
+ing an aggregation functiongover the sequence of tokens
+and their confidence scores associated with stepi:
+Φi :=g(ϕ i1, ϕi2, . . . , ϕiLi),(7)
+whereL i denotes the token length of thei-th reasoning step.
+The choice of the aggregation functiongdepends on the
+reasoning domain. We evaluate STEER on two domains:
+mathematical reasoning and broader reasoning tasks, such
+as multi-hop QA and planning. In the mathematical domain,
+we definegas taking the average of the token-level con-
+fidence scores over tokens corresponding to mathematical
+expressions, as mathematical symbols are more critical for
+solution correctness (Lin et al. 2025) in mathematical rea-
+soning. For broader reasoning tasks, we definegas taking
+the average token-level confidence over all tokens in a step.
+3.2 Adaptive Routing via Mixture Models
+Having defined stepwise confidence scores, we now present
+our method for adaptive routing between smaller and larger
+models. Interestingly, distributions of step-level confidence
+scores for stepifor a group of problems,P Φi (we omit the
+step indexihereafter in this section for notational simplic-
+ity), exhibit a bi-modal distribution, implying that the overall
+distribution can be decomposed into a mixture two simpler
+distributions (See Figure 2). Following this observation, we
+model the distribution of confidence scores as a mixture of
+two distributions, namely the confident distributionP c and
+the unconfident distributionP u.
+More formally, given a group of ongoing responses, at
+each step, we model the distribution of stepwise confidence
+scoresP Φ as a mixture of two underlying distributions:
+PΦ =π cPc +π uPu (8)
+whereπ c andπ u are the corresponding mixture weights sat-
+isfyingπ c +π u = 1. We also assume thatPc andP u follow
+Gaussian distribution, parametrized byµ c, σc andµ u, σu,
+respectively. The formulation separates the reasoning steps
+into two categories: those that the model can handle confi-
+dently, and those that require routing to the larger model to
+solve it correctly. The parametersπ u, πc, µc, σc, µu, andσ u
+can be estimated by applying the EM algorithm to a group
+of step-level confidence scores at each step.
+Using the fittedP u andP c, we can calculate the poste-
+rior probability that an observed step-level confidence score
+Φoriginates from the confident distributionP c over the un-
+confident distributionP u. In this work, following the obser-
+vations on the confidence distribution exemplified by Figure
+
+PAGE 4
+2, we assume thatµ u < µ c. We can then obtain a closed-
+form expression for the posterior probability as follows:
+Pr(c|Φ) = πcPc(Φ;µ c, σc)
+πcPc(Φ;µ c, σc) +π uPu(Φ;µ u, σu) (9)
+3.3 The STEER Algorithm
+After estimating the underlying distributionsP c andP u,
+STEER routes the ongoing reasoning traces based on the
+posterior probability of each confidence score. To be pre-
+cise, we adopt a posterior thresholdγas a hyperparameter
+for making routing decisions. Given a confidence score of
+stepi,Φ i, the model parameterθ i+1 to be used for generat-
+ing the next step is determined as follows:
+θi+1 =
+θm if Pr(c|Φ i)≥γ
+θM otherwise (10)
+As such, a reasoning trace is routed to a small model if the
+current step is expected to originate from confident genera-
+tions. Otherwise, it is routed to the larger model.
+The overall procedure distinguishes between the initial
+step and all subsequent steps, as no prior confidence score
+is available for the first step:
+1. Initial Generation: At the first step (i= 0), the small
+modelθ m generates an output for all questions.
+2. First-Step Refinement: Any initial output flagged as
+unconfident is re-generated with the larger modelθ M .
+3. Iterative Routing: For stepsi >1, each reasoning
+trace is dynamically routed following the thresholding
+rule in Equation(10).
+4. Generation & Update Confidence: The selected
+model generates the current step. Update the step-level
+confidence scoresΦ i for the current generation.
+5. Iteration: Repeat steps 3-4 until all questions are
+solved or reach the maximum iteration limit.
+More detailed and formal description of STEER and routing
+mechanism can be found in Algorithm 1 and in Appendix B.
+4 Experiments
+4.1 Experimental Setup
+Benchmarks.To evaluate our method on the mathe-
+matical reasoning task, we employ the widely-used (1)
+MATH500 (Hendrycks et al. 2021; Lightman et al. 2023),
+(2) Omnimath (Gao et al. 2025), and (3) AIME ques-
+tions collected from 2022 through 2025 (Veeraboina 2023).
+MATH500 and OmniMath provide human-annotated diffi-
+culty labels, enabling deeper analysis.
+Additionally, to evaluate our approach on broader reason-
+ing tasks, we utilize (1) MuSiQue (Trivedi et al. 2022), a
+multi-hop QA benchmark, and (2) the MCQ split of ACP-
+Bench (Kokel et al. 2025), a benchmark to evaluate LLMs’
+ability to reason about action and planning. We also use
+(3) KOR-Bench (Ma et al. 2025b), and evaluate onCipher,
+Counterfactual, andLogicreasoning subsets 1. More details
+on benchmarks and evaluation are in Appendix A.
+1We excludeOperationdue to its similarity to math reasoning,
+andPuzzlesdue to low performance (<8%) across all models.
+Algorithm 1: STEER
+Input: smaller modelmand larger modelM, their parame-
+tersθ m andθ M , questionsX, max stepsN, thresholdγ
+Output: final solutionsS
+1:Generate step and its confidences 0,m,Φ 0,m ∼p θm(X)
+2:Classify promptsQ M to refine with larger model
+(Qm,Q M)←classify(X,Φ 0,m, γ)
+3:for eachquestionx∈ Xdo
+4:ifx∈ Q M then
+5:Refine with larger models 0,M ,Φ 0,M ∼p θM (QM)
+6:Add generated steps to promptQ M ← Q M ⊕s0,M
+7:else
+8:Use the step by smaller modelQ m ← Q m ⊕s 0,m
+9:end if
+10:end for
+11:fori= 1toN−1do
+12:Route prompts based on confidence
+(Qm,Q M)←route(Q m,Q M ,Φ i,m,Φ i,M , γ)
+13:Generate step and step confidence
+si,m,Φ i,m ∼p θm(Qm);s i,M ,Φ i,M ∼p θM (QM)
+14:Q m ← Q m ⊕s i,m;Q M ← Q M ⊕s i,M
+15:ifQ m andQ M is all completethen
+16:break
+17:end if
+18:end for
+19:S←[Q m;Q M ]
+20:returnS
+Unless otherwise stated, STEER uses all questions in a
+benchmark to modelP Φi. Specifically, STEER models the
+distribution from all ongoing reasoning traces across all
+questions, excluding traces that have already terminated.
+Models.We perform experiments on both general-purpose
+and math-tuned models. Specifically, we evaluate on the
+general-purpose Gemma3-Instruct (Team et al. 2025) and
+Qwen2.5-Instruct (Qwen et al. 2025) models, and the math-
+tuned Qwen2.5-Math-Instruct model (Yang et al. 2024),
+which was tuned for mathematical reasoning with GRPO
+(Shao et al. 2024). For mathematical reasoning benchmarks,
+we exclude the general-purpose Qwen2.5-Instruct models,
+as their performance on the AIME benchmark is lacking for
+meaningful evaluation(<1%accuracy). For broader reason-
+ing benchmarks, we exclude Qwen2.5-Math-Instruct mod-
+els, as we observed text degradation when applied to non-
+math tasks. All experiments were performed using vLLM
+(Kwon et al. 2023), and we usedtemperature=0.7
+across all settings.
+Baselines.We adopt two groups of baseline frameworks:
+External models, andNo external models.
+For theExternal modelsbaselines, we adopt (1) RSD
+(Liao et al. 2025) and the question-level model allocation
+framework by Damani et al. (2025). In RSD, each reason-
+ing step is first generated usingθ m, after which a PRM as-
+signs a scalar reward to the step.θ M is called to regenerate
+the step only if the reward is below a pre-defined thresh-
+old. We use Skywork-o1-PRM 7B(o1 Team 2024), which
+
+PAGE 5
+Method Requires Trained Allocation MATH500 OmniMath AIME Average
+Ext. Models GranularityAcc↑FLOPs↓A/F↑Acc↑FLOPs↓A/F↑Acc↑FLOPs↓A/F↑ Acc↑ FLOPs↓ A/F↑
+Gemma3-Instruct
+4B Only – – 73.4 8.12 9.05 24.5 12.3 1.98 10.8 11.9 0.907 36.2 10.8 3.35
+12B Only – – 84.4 19.4 4.35 33.0 35.4 0.93 17.5 33.8 0.517 44.9 29.4 1.53
+SpecReason✗Step 79.8 12.3 6.45 29.6 27.0 1.10 15.0 33.6 0.447 41.4 24.2 1.71
+Damani et al. (2025)✓Query 85.8 17.3 4.96 32.5 29.3 1.11 15.8 34.8 0.45 44.7 27.1 1.65
+RSD✓Step 82.8 15.1 5.50 32.9 38.6 0.85 15.8 34.4 0.460 43.8 29.2 1.50
+STEER✗Step 85.8 15.0 5.70 33.2 26.6 1.25 15.8 30.6 0.515 44.9 24.0 1.87
+Qwen2.5-Math-Instruct
+1.5B Only – – 73.0 1.82 40.1 26.4 2.72 9.7 6.67 2.94 2.28 35.3 2.50 14.1
+7B Only – – 79.6 9.10 8.75 28.2 13.56 2.08 8.33 16.6 0.500 38.7 13.10 2.96
+SpecReason✗Step 77.4 7.74 10.0 28.0 12.8 2.18 10.0 15.5 0.645 38.5 12.0 3.21
+Damani et al. (2025)✓Query 74.8 3.08 24.3 26.8 3.33 8.05 8.33 3.10 2.69 36.3 3.17 11.5
+RSD✓Step 79.8 4.56 17.5 30.0 8.54 3.51 11.7 16.9 0.692 40.5 10.0 4.05
+STEER✗Step 79.6 6.38 12.4 28.3 9.16 3.09 10.0 8.64 1.16 39.3 8.06 4.88
+Table 1: Results on mathematial reasoning benchmarks.Accdenotes accuracy.Requires Trained Ext. Modelsdenote if the
+method involves employing an external trained model. Best measures are inbold, and the second best underlined .
+is the best-performing PRM in the RSD setting. Note that
+Skywork-o1-PRM models are trained on Qwen2.5-Math-
+Instruct models. To the best of our knowledge, there are
+no PRMs trained on Gemma3-Instruct. (2) Damani et al.
+(2025) train a lightweight difficulty estimation model to al-
+locate models to input questions efficiently. The router takes
+in the question as input and allocates eitherθ m orθ M to
+generate the entire reasoning trajectory for the query us-
+ing a thresholding rule. For theNo-External Modelsbase-
+lines, we adopt the (1) SpecReason (Pan et al. 2025) de-
+sign. SpecReason works similarly to RSD, by thresholding
+step-level reward, but with the reward assignment done by
+prompting the larger LLM, i.e. by an LLM-Judge. For all
+baseline methods and STEER, we perform a grid search over
+threshold values, selecting the best-performaning value for a
+fair comparison. Additional details are in Appendix C.
+Efficiency MetricsFollowing previous works (Liao et al.
+2025; Sardana et al. 2024; Kaplan et al. 2020), as a mea-
+sure of inference cost, the standard FLOPs estimation for
+transformers withNparameters - 2Nper inference token -
+is used, and we report the average FLOPs spent per query.
+We report FLOPs in units of10 12 for readability. We also
+report Accuracy-per-FLOPs (denoted as A/F for brevity)
+adapted from Ma et al. (2025c) to better convey the perfor-
+mance–inference cost balance.
+4.2 Results
+The results for mathematical reasoning and broader reason-
+ing benchmarks are presented in Tables 1 and 2, respectively.
+STEER exhibits strong performance across task domains
+and models. In the mathematical reasoning task, STEER ef-
+fectively preserves or improves upon the reasoning ability of
+the larger model, while reducing up to 48% of the inference
+cost. Our method remains effective in broader reasoning
+domains, achieving the best accuracy-cost trade-off across
+benchmarks. When applied to Gemma3-Instruct models,
+STEER achieves the highest accuracy with the least FLOPs.
+With Qwen2.5-Instruct models, our method attains compet-
+itive accuracy (within 1% of the highest-scoring baseline)
+while using the least (18% less) computation, further vali-
+dating the effectiveness of our framework.
+External models have limited robustnessWith Qwen2.5
+-Math-Instruct models, RSD attains the highest accuracy
+in the mathematical reasoning domain. However, with
+Gemma3-Instruct models, RSD yields lower accuracy on
+mathematical reasoning benchmarks compared to the larger
+model, with minimal reduced inference costs. As Skywork-
+o1-PRM is trained on Qwen2.5-Math-Instruct, the reasoning
+traces from Gemma3-Instruct present an out-of-distribution
+problem to the PRM (Zhu et al. 2025), thus limiting its
+ability. Moreover, RSD exhibits sub-optimal performance
+on broader reasoning tasks, highlighting the limitations of
+PRMs (Zeng et al. 2025) when applied to out-of-domain
+tasks. We also note that in some cases, RSD incurs more
+FLOPs than solely querying the larger model. The root cause
+is the low acceptance rate for the smaller model’s draft steps
+and the post-hoc evaluation nature of the RSD framework.
+As the step reward is evaluated post-hoc, rejecting a step
+leads to invokingboththe smaller and the larger model. If
+the acceptance rate is significantly low, both models are in-
+voked for most steps, resulting in FLOPs that match or ex-
+ceed the sum of FLOPs by the smaller and larger models.
+The query-level router Damani et al. (2025) effectively re-
+duces inference costs on Qwen2.5-Math-Instruct, albeit with
+visible performance degradation. The performance is sub-
+optimal with Gemma3-Instruct models across domains, and
+when run on Qwen2.5-Instruct for broader reasoning tasks,
+the router routes most queries to the larger model, leading
+to good accuracy at the cost of heavier inference costs com-
+pared to STEER.
+
+PAGE 6
+Method Requires Trained Allocation ACPBench MuSiQue KOR-Bench Average
+Ext. Models GranularityAcc↑FLOPs↓A/F↑Acc↑FLOPs↓A/F↑Acc↑FLOPs↓A/F↑ Acc↑ FLOPs↓ A/F↑
+Gemma3-Instruct
+4B Only – – 53.5 5.48 9.75 43.2 0.80 54.0 46.8 2.98 15.7 47.8 3.08 15.5
+12B Only – – 70.7 13.5 5.20 62.6 3.80 16.4 57.0 8.96 6.35 63.4 8.78 7.20
+SpecReason✗Step 62.3 12.5 4.96 55.2 2.98 18.5 52.2 8.80 5.95 56.6 8.10 7.00
+Damani et al. (2024)✓Query 67.5 11.8 5.70 47.6 1.90 25.0 52.5 6.64 7.90 55.9 6.80 8.20
+RSD✓Step 58.7 9.68 6.05 55.8 2.54 22.0 52.6 8.78 6.00 55.7 7.00 7.95
+STEER✗Step 64.5 9.10 7.10 54.8 2.38 23.0 54.6 6.72 8.15 58.0 6.06 9.55
+Qwen2.5-Instruct
+1.5B Only – – 33.1 1.20 27.6 20.0 0.76 26.3 30.5 1.06 28.7 27.9 1.00 27.9
+7B Only – – 58.4 5.92 9.85 50.6 3.88 13.0 53.2 5.80 10.5 54.0 5.20 10.9
+SpecReason✗Step 50.3 4.36 11.5 37.8 3.22 11.7 41.4 4.62 8.95 43.2 4.06 10.6
+Damani et al. (2024)✓Query 57.8 5.98 9.65 37.4 2.52 14.8 43.7 4.64 9.40 46.3 4.38 10.5
+RSD✓Step 55.3 5.08 10.9 38.4 2.90 13.2 42.6 5.20 8.20 45.4 4.40 10.3
+STEER✗Step 52.6 4.16 12.6 38.6 2.72 14.2 45.2 4.02 11.2 45.5 3.64 12.5
+Table 2: Results on broader reasoning benchmarks.Accdenotes accuracy.Requires Trained Ext. Modelsdenote if the method
+involves employing an external trained model. Best measures are inbold, and the second best underlined .
+Comparison with LLM-JudgeSTEER outperforms
+SpecReason across most benchmarks, achieving higher av-
+erage accuracy while requiring less computation costs. This
+result demonstrates that prompting is sub-optimal com-
+pared to logit-based confidence in providing a performance-
+inference cost trade-off.
+4.3 Analysis
+Confidence Measure Selection.We validate our ap-
+proach against other widely used confidence metrics, such
+as entropy and maximum probability. Specifically, we aim to
+evaluate how effectively each confidence signal identifies in-
+correct reasoning traces. To this end, we adopt a percentile-
+based routing strategy. At each reasoning step, we compute
+the confidence using each metric, and route the traces falling
+below thep-th percentile to the larger model for subsequent
+step generation. This percentile-based scheme also ensures
+comparable FLOPs, enabling a fair comparison across met-
+rics. As shown in Figure 3, maximum logit emerges as the
+most effective signal, yielding the highest accuracy overall.
+Notably, whenpis small, all confidence metrics perform
+similarly, suggesting they are equally effective at detecting
+clearly uncertain cases. However, the superiority of logit-
+based confidence becomes more apparent at higher values
+ofp, indicating its strength in estimating uncertainty even in
+ambiguous or borderline scenarios.
+GMM Routing Latency Advantage.As shown in Fig-
+ure 4, the routing latency of GMM employed by STEER is
+over a magnitude lower than that of the baseline approaches.
+This can be attributed to the fact that RSD and SpecReason
+require a full forward pass through an LLM to obtain the
+routing signals, while STEER utilizes a lightweight GMM.
+Robustness to Group Size Variations.We conduct an ab-
+lation study where we vary the number of samples used
+to fit the GMM. In this experiment, a benchmark withD
+10% 30% 50%
+Percentile used for Routing
+70
+75
+80
+85Accuracy
+QwenMath · MaxProb
+Gemma · MaxProb
+QwenMath · Entropy
+Gemma · Entropy
+QwenMath · MaxLogits
+Gemma · MaxLogits
+Figure 3: MATH500 accuracy for percentile routing with
+other measures of token confidence.QwenMathdenotes
+Qwen2.5-Math-Instruct.Gemmadenotes Gemma3-Instruct.
+0 200 400 600 800
+Latency (s)
+STEER
+RSD
+Spec
+Reason
+13.9
+269.5
+877.5
+Figure 4: Overall latency induced by different methods,
+measured on the MATH500 benchmark.
+questions is decomposed intoKequally sized groups, each
+with sizeD/K. We solve each group independently using
+STEER, each usingD/Kquestions to modelP Φi. We re-
+port the accuracy and FLOPs aggregated across the groups.
+Table 3 shows the variation in performance with respect to
+changes in the group size. Results show that STEER re-
+mains effective even when applied to a small-sized group
+of questions, demonstrating its robustness under limited-
+sample conditions for confidence distribution estimation.
+Larger Model Usage Pattern.We also analyze larger
+model usage rates by step position and difficulty on the Om-
+
+PAGE 7
+0.2 0.4 0.6 0.8 1.0
+Relative Step Position
+0.2
+0.4
+0.6
+0.8
+1.0Large Model Usage Rate
+Gemma, Correct
+0.2 0.4 0.6 0.8 1.0
+Relative Step Position
+Gemma, Incorrect
+0.2 0.4 0.6 0.8 1.0
+Relative Step Position
+Qwen-Math, Correct
+0.2 0.4 0.6 0.8 1.0
+Relative Step Position
+Qwen-Math, Incorrect
+Difficulty: 1.0 - 3.0 Difficulty: 3.0 - 5.0 Difficulty: 5.0 - 8.0 Difficulty: 8.0 - 10.0
+Figure 5: Ratio of steps using large models, by relative step position and difficulty in OmniMath using Gemma3-Instruct and
+Qwen2.5-Math-Instruct models. Relative step 0.1 denotes the first step, and 1.0 denotes the final step. Difficulty of 1.0 denotes
+the easiest cases, and 10.0 the hardest.
+Number of GroupsK
+10 5 2 1
+MATH500
+Acc 83.9 83.5 83.5 85.8
+FLOPs 7.42 7.33 7.25 7.51
+A/F 11.3 11.4 11.5 11.4
+ACPBench
+Acc 63.6 64.3 64.5 64.5
+FLOPs 5.04 4.80 4.53 4.55
+A/F 12.6 13.4 14.2 14.2
+Table 3: Results on MATH500 and ACPBench using STEER
+when divided in to K equally sized groups.
+niMath benchmark, which has human-annotated difficulty
+labels ranging from 1 to 10. Figure 5 shows that for both
+model families, the larger model usage increases with ques-
+tion difficulty incorrectsolutions, implying that STEER
+correctly leverages more computation when needed. More-
+over, large model usage rates are higher inincorrectsolu-
+tions, suggesting that STEER recognizes inability to solve
+problems correctly and routes more steps to the large model
+in an effort to solve them. We also note that the usage pattern
+differs between model families, particularly for correct solu-
+tions. Gemma3-Instruct models exhibit relatively consistent
+usage rates across reasoning steps, while Qwen2.5-Math-
+Instruct models show divergent usage patterns in later rea-
+soning steps, depending on question difficulty. Still, STEER
+effectively leverages confidence signals for both model fam-
+ilies, validating its robustness across backbone models.
+5 Related Works
+5.1 Cost-Efficient Adaptive Inference using
+Multiple Models
+To reduce inference costs of LLMs, a body of work involves
+training an external model that allocates models of different
+sizes at test time. Works on Model Cascading (Dohan et al.
+2022; Chen, Zaharia, and Zou 2023; Chuang et al. 2025;
+Narasimhan et al. 2025) and Model Routing (Wang et al.
+2025; Damani et al. 2025; Ong et al. 2024) utilize trained
+models that allocate simple queries to the smaller model and
+complex queries to the larger model. In the domain of cost-
+efficient reasoning (Sui et al. 2025), Liao et al. (2025) pro-
+pose RSD, which leverages step-level reward values from a
+trained PRM to perform step-level Model Cascading. How-
+ever, trained on task-specific and model-specific data, the
+external models used in these frameworks are not robust to
+changes in task domains and base models (Zeng et al. 2025;
+Zhu et al. 2025; Ong et al. 2024; Ding et al. 2024).
+Other works focus on reducing latency rather than infer-
+ence costs. Speculative decoding (Leviathan, Kalman, and
+Matias 2023; Cai et al. 2024; Li et al. 2025) involves first
+drafting a set of consecutive inference tokens using the
+smaller model, and then verifying them in parallel by as-
+sessing the likelihoods of the draft tokens under the larger
+model. Although such pipelines can reduce end-to-end la-
+tency, they offer no savings in inference compute (FLOPs),
+as every draft token still undergoes a full forward pass
+through the larger model during the verification process.
+5.2 Measuring Confidence in Language Models
+Prior works introduce probability-based approaches to mea-
+sure confidence in generations of a language model, suggest-
+ing measures such as maximum probability (Arora, Huang,
+and He 2021), entropy (Kadavath et al. 2022), and semantic
+entropy (Farquhar et al. 2024). Recently, Ma et al. (2025a)
+argues that probability-based measures fail to capture model
+confidence when equally likely responses exist, and pro-
+poses modeling logit-based uncertainty with the Dirich-
+let distribution for uncertainty quantification. Other works
+focus on assessing response-level confidence. Duan et al.
+(2024) argues that not all tokens contribute equally to the
+semantics of the generated outputs, and suggests taking the
+tokens with the lowest scores for uncertainty quantification.
+Similarly, Lin et al. (2025) find that certain tokens play more
+critical roles than others in math reasoning tasks.
+6 Conclusion
+We propose STEER, a novel domain-agnostic, external
+model-free framework that performs step-level routing for
+cost-efficient reasoning. STEER leverages logit-based confi-
+dence estimation together with GMMs for step-level routing,
+striking a balance between performance and inference cost.
+Extensive evaluation across reasoning domains and mod-
+els validate the effectiveness of STEER. By eliminating the
+need for trained external modules, STEER achieves supe-
+rior robustness over existing baselines, presenting a practical
+solution to the pressing challenge of efficient LLM deploy-
+ment.
+
+PAGE 8
+References
+Abdin, M.; Agarwal, S.; Awadallah, A.; Balachandran, V .;
+Behl, H.; Chen, L.; de Rosa, G.; Gunasekar, S.; Javaheripi,
+M.; Joshi, N.; et al. 2025. Phi-4-reasoning technical report.
+arXiv preprint arXiv:2504.21318.
+Arora, U.; Huang, W.; and He, H. 2021. Types of Out-of-
+Distribution Texts and How to Detect Them. InProceedings
+of the 2021 Conference on Empirical Methods in Natural
+Language Processing, 10687–10701. Association for Com-
+putational Linguistics.
+Cai, T.; Li, Y .; Geng, Z.; Peng, H.; Lee, J. D.; Chen, D.; and
+Dao, T. 2024. Medusa: Simple LLM Inference Acceleration
+Framework with Multiple Decoding Heads. InProceedings
+of the 41st International Conference on Machine Learning,
+volume 235 ofProceedings of Machine Learning Research,
+5209–5235. PMLR.
+Chen, L.; Zaharia, M.; and Zou, J. 2023. FrugalGPT: How
+to Use Large Language Models While Reducing Cost and
+Improving Performance.Transactions on Machine Learning
+Research.
+Chuang, Y .-N.; Sarma, P. K.; Gopalan, P.; Boccio, J.;
+Bolouki, S.; Hu, X.; and Zhou, H. 2025. Learning to Route
+LLMs with Confidence Tokens. InForty-second Interna-
+tional Conference on Machine Learning.
+Damani, M.; Shenfeld, I.; Peng, A.; Bobu, A.; and Andreas,
+J. 2025. Learning How Hard to Think: Input-Adaptive Allo-
+cation of LM Computation. InThe Thirteenth International
+Conference on Learning Representations.
+Dempster, A. P.; Laird, N. M.; and Rubin, D. B. 1977. Maxi-
+mum likelihood from incomplete data via the EM algorithm.
+Journal of the royal statistical society: series B (method-
+ological), 39(1): 1–22.
+Ding, D.; Mallick, A.; Wang, C.; Sim, R.; Mukherjee,
+S.; R ¨uhle, V .; Lakshmanan, L. V .; and Awadallah, A. H.
+2024. Hybrid LLM: Cost-Efficient and Quality-Aware
+Query Routing. InThe Twelfth International Conference on
+Learning Representations.
+Dohan, D.; Xu, W.; Lewkowycz, A.; Austin, J.; Bieber, D.;
+Lopes, R. G.; Wu, Y .; Michalewski, H.; Saurous, R. A.;
+Sohl-Dickstein, J.; et al. 2022. Language model cascades.
+International Conference on Machine Learning.
+Duan, J.; Cheng, H.; Wang, S.; Zavalny, A.; Wang, C.; Xu,
+R.; Kailkhura, B.; and Xu, K. 2024. Shifting Attention to
+Relevance: Towards the Predictive Uncertainty Quantifica-
+tion of Free-Form Large Language Models. InProceedings
+of the 62nd Annual Meeting of the Association for Compu-
+tational Linguistics (Volume 1: Long Papers), 5050–5063.
+Faiz, A.; Kaneda, S.; Wang, R.; Osi, R. C.; Sharma, P.; Chen,
+F.; and Jiang, L. 2024. LLMCarbon: Modeling the End-to-
+End Carbon Footprint of Large Language Models. InThe
+Twelfth International Conference on Learning Representa-
+tions.
+Farquhar, S.; Kossen, J.; Kuhn, L.; and Gal, Y . 2024. Detect-
+ing hallucinations in large language models using semantic
+entropy.Nature, 630(8017): 625–630.
+Gao, B.; Song, F.; Yang, Z.; Cai, Z.; Miao, Y .; Dong, Q.; Li,
+L.; Ma, C.; Chen, L.; Xu, R.; et al. 2025. Omni-MATH:
+A Universal Olympiad Level Mathematic Benchmark for
+Large Language Models. InThe Thirteenth International
+Conference on Learning Representations.
+Guo, D.; Yang, D.; Zhang, H.; Song, J.; Zhang, R.; Xu, R.;
+Zhu, Q.; Ma, S.; Wang, P.; Bi, X.; et al. 2025. Deepseek-r1:
+Incentivizing reasoning capability in llms via reinforcement
+learning.arXiv preprint arXiv:2501.12948.
+Gupta, N.; Narasimhan, H.; Jitkrittum, W.; Rawat, A. S.;
+Menon, A. K.; and Kumar, S. 2024. Language Model
+Cascades: Token-Level Uncertainty And Beyond. InThe
+Twelfth International Conference on Learning Representa-
+tions.
+Hendrycks, D.; Burns, C.; Kadavath, S.; Arora, A.; Basart,
+S.; Tang, E.; Song, D.; and Steinhardt, J. 2021. Measur-
+ing Mathematical Problem Solving With the MATH Dataset.
+InThirty-fifth Conference on Neural Information Processing
+Systems Datasets and Benchmarks Track (Round 2).
+Jaech, A.; Kalai, A.; Lerer, A.; Richardson, A.; El-Kishky,
+A.; Low, A.; Helyar, A.; Madry, A.; Beutel, A.; Carney,
+A.; et al. 2024. Openai o1 system card.arXiv preprint
+arXiv:2412.16720.
+Kadavath, S.; Conerly, T.; Askell, A.; Henighan, T.; Drain,
+D.; Perez, E.; Schiefer, N.; Hatfield-Dodds, Z.; DasSarma,
+N.; Tran-Johnson, E.; et al. 2022. Language Models
+(Mostly) Know What They Know.CoRR.
+Kaplan, J.; McCandlish, S.; Henighan, T.; Brown, T. B.;
+Chess, B.; Child, R.; Gray, S.; Radford, A.; Wu, J.; and
+Amodei, D. 2020. Scaling laws for neural language mod-
+els.arXiv preprint arXiv:2001.08361.
+Kokel, H.; Katz, M.; Srinivas, K.; and Sohrabi, S. 2025.
+Acpbench: Reasoning about action, change, and planning.
+InProceedings of the AAAI Conference on Artificial Intelli-
+gence, volume 39, 26559–26568.
+Kwon, W.; Li, Z.; Zhuang, S.; Sheng, Y .; Zheng, L.; Yu,
+C. H.; Gonzalez, J. E.; Zhang, H.; and Stoica, I. 2023. Ef-
+ficient Memory Management for Large Language Model
+Serving with PagedAttention. InProceedings of the ACM
+SIGOPS 29th Symposium on Operating Systems Principles.
+Leviathan, Y .; Kalman, M.; and Matias, Y . 2023. Fast infer-
+ence from transformers via speculative decoding. InInter-
+national Conference on Machine Learning, 19274–19286.
+PMLR.
+Li, Y .; Wei, F.; Zhang, C.; and Zhang, H. 2025. Eagle-3:
+Scaling up inference acceleration of large language models
+via training-time test.arXiv preprint arXiv:2503.01840.
+Liao, B.; Xu, Y .; Dong, H.; Li, J.; Monz, C.; Savarese, S.;
+Sahoo, D.; and Xiong, C. 2025. Reward-Guided Speculative
+Decoding for Efficient LLM Reasoning. InForty-second
+International Conference on Machine Learning.
+Lightman, H.; Kosaraju, V .; Burda, Y .; Edwards, H.; Baker,
+B.; Lee, T.; Leike, J.; Schulman, J.; Sutskever, I.; and Cobbe,
+K. 2023. Let’s verify step by step. InThe Twelfth Interna-
+tional Conference on Learning Representations.
+
+PAGE 9
+Lin, Z.; Liang, T.; Xu, J.; Liu, Q.; Wang, X.; Luo, R.; Shi,
+C.; Li, S.; Yang, Y .; and Tu, Z. 2025. Critical Tokens Matter:
+Token-Level Contrastive Estimation Enhances LLM’s Rea-
+soning Capability. InForty-second International Conference
+on Machine Learning.
+Lu, K.; Yuan, H.; Lin, R.; Lin, J.; Yuan, Z.; Zhou, C.; and
+Zhou, J. 2024. Routing to the Expert: Efficient Reward-
+guided Ensemble of Large Language Models. InProceed-
+ings of the 2024 Conference of the North American Chapter
+of the Association for Computational Linguistics: Human
+Language Technologies (Volume 1: Long Papers), 1964–
+1974.
+Ma, H.; Chen, J.; Zhou, J. T.; Wang, G.; and Zhang,
+C. 2025a. Estimating LLM Uncertainty with Evidence.
+arXiv:2502.00290.
+Ma, K.; Du, X.; Wang, Y .; Zhang, H.; ZhoufutuWen; Qu,
+X.; Yang, J.; Liu, J.; minghao liu; Yue, X.; Huang, W.; and
+Zhang, G. 2025b. KOR-Bench: Benchmarking Language
+Models on Knowledge-Orthogonal Reasoning Tasks. InThe
+Thirteenth International Conference on Learning Represen-
+tations.
+Ma, X.; Wan, G.; Yu, R.; Fang, G.; and Wang, X. 2025c.
+CoT-Valve: Length-Compressible Chain-of-Thought Tun-
+ing. In Che, W.; Nabende, J.; Shutova, E.; and Pilehvar,
+M. T., eds.,Proceedings of the 63rd Annual Meeting of the
+Association for Computational Linguistics (Volume 1: Long
+Papers), 6025–6035. Vienna, Austria: Association for Com-
+putational Linguistics. ISBN 979-8-89176-251-0.
+Narasimhan, H.; Jitkrittum, W.; Rawat, A. S.; Kim, S.;
+Gupta, N.; Menon, A. K.; and Kumar, S. 2025. Faster Cas-
+cades via Speculative Decoding. InThe Thirteenth Interna-
+tional Conference on Learning Representations.
+o1 Team. 2024. Skywork-o1 Open Series. https://
+huggingface.co/Skywork.
+Ong, I.; Almahairi, A.; Wu, V .; Chiang, W.-L.; Wu, T.; Gon-
+zalez, J. E.; Kadous, M. W.; and Stoica, I. 2024. RouteLLM:
+Learning to Route LLMs from Preference Data. InThe
+Thirteenth International Conference on Learning Represen-
+tations.
+Pan, R.; Dai, Y .; Zhang, Z.; Oliaro, G.; Jia, Z.; and Ne-
+travali, R. 2025. Specreason: Fast and accurate inference-
+time compute via speculative reasoning.arXiv preprint
+arXiv:2504.07891.
+Poddar, S.; Koley, P.; Misra, J.; Ganguly, N.; and Ghosh,
+S. 2025. Towards Sustainable NLP: Insights from Bench-
+marking Inference Energy in Large Language Models. In
+Chiruzzo, L.; Ritter, A.; and Wang, L., eds.,Proceedings of
+the 2025 Conference of the Nations of the Americas Chapter
+of the Association for Computational Linguistics: Human
+Language Technologies (Volume 1: Long Papers), 12688–
+12704. Albuquerque, New Mexico: Association for Compu-
+tational Linguistics. ISBN 979-8-89176-189-6.
+Qwen; :; Yang, A.; Yang, B.; Zhang, B.; Hui, B.; Zheng, B.;
+Yu, B.; Li, C.; Liu, D.; Huang, F.; Wei, H.; Lin, H.; Yang,
+J.; Tu, J.; Zhang, J.; Yang, J.; Yang, J.; Zhou, J.; Lin, J.;
+Dang, K.; Lu, K.; Bao, K.; Yang, K.; Yu, L.; Li, M.; Xue,
+M.; Zhang, P.; Zhu, Q.; Men, R.; Lin, R.; Li, T.; Tang, T.;
+Xia, T.; Ren, X.; Ren, X.; Fan, Y .; Su, Y .; Zhang, Y .; Wan,
+Y .; Liu, Y .; Cui, Z.; Zhang, Z.; and Qiu, Z. 2025. Qwen2.5
+Technical Report. arXiv:2412.15115.
+Sardana, N.; Portes, J.; Doubov, S.; and Frankle, J. 2024. Be-
+yond Chinchilla-Optimal: Accounting for Inference in Lan-
+guage Model Scaling Laws. InICML.
+Shao, Z.; Wang, P.; Zhu, Q.; Xu, R.; Song, J.; Bi, X.; Zhang,
+H.; Zhang, M.; Li, Y .; Wu, Y .; et al. 2024. Deepseekmath:
+Pushing the limits of mathematical reasoning in open lan-
+guage models.arXiv preprint arXiv:2402.03300.
+Sui, Y .; Chuang, Y .-N.; Wang, G.; Zhang, J.; Zhang, T.;
+Yuan, J.; Liu, H.; Wen, A.; Zhong, S.; Chen, H.; et al. 2025.
+Stop overthinking: A survey on efficient reasoning for large
+language models.arXiv preprint arXiv:2503.16419.
+Team, G.; Kamath, A.; Ferret, J.; Pathak, S.; Vieillard, N.;
+Merhej, R.; Perrin, S.; Matejovicova, T.; Ram´e, A.; Rivi`ere,
+M.; et al. 2025. Gemma 3 technical report.arXiv preprint
+arXiv:2503.19786.
+Trivedi, H.; Balasubramanian, N.; Khot, T.; and Sabharwal,
+A. 2022. MuSiQue: Multihop Questions via Single-hop
+Question Composition.Transactions of the Association for
+Computational Linguistics, 10: 539–554.
+Veeraboina, H. 2023. AIME Problem Set 1983–
+2024. https://www.kaggle.com/datasets/hemishveeraboina/
+aime-problem-set-1983-2024. Accessed: 2025-06-26.
+Wang, X.; Liu, Y .; Cheng, W.; Zhao, X.; Chen, Z.; Yu, W.;
+Fu, Y .; and Chen, H. 2025. MixLLM: Dynamic Routing
+in Mixed Large Language Models. InProceedings of the
+2025 Conference of the Nations of the Americas Chapter
+of the Association for Computational Linguistics: Human
+Language Technologies (Volume 1: Long Papers), 10912–
+10922.
+Wang, X.; Wei, J.; Schuurmans, D.; Le, Q. V .; Chi, E. H.;
+Narang, S.; Chowdhery, A.; and Zhou, D. 2023. Self-
+Consistency Improves Chain of Thought Reasoning in Lan-
+guage Models. InThe Eleventh International Conference on
+Learning Representations.
+Wang, X.; and Zhou, D. 2024. Chain-of-thought reasoning
+without prompting.Advances in Neural Information Pro-
+cessing Systems, 37: 66383–66409.
+Xie, Y .; Kawaguchi, K.; Zhao, Y .; Zhao, J. X.; Kan, M.-
+Y .; He, J.; and Xie, M. 2023. Self-evaluation guided beam
+search for reasoning.Advances in Neural Information Pro-
+cessing Systems, 36: 41618–41650.
+Yang, A.; Zhang, B.; Hui, B.; Gao, B.; Yu, B.; Li, C.; Liu,
+D.; Tu, J.; Zhou, J.; Lin, J.; Lu, K.; Xue, M.; Lin, R.; Liu,
+T.; Ren, X.; and Zhang, Z. 2024. Qwen2.5-Math Techni-
+cal Report: Toward Mathematical Expert Model via Self-
+Improvement. arXiv:2409.12122.
+Yao, S.; Yu, D.; Zhao, J.; Shafran, I.; Griffiths, T.; Cao,
+Y .; and Narasimhan, K. 2023. Tree of thoughts: Deliber-
+ate problem solving with large language models.Advances
+in neural information processing systems, 36: 11809–11822.
+Zeng, T.; Zhang, S.; Wu, S.; Classen, C.; Chae, D.; Ewer,
+E.; Lee, M.; Kim, H.; Kang, W.; Kunde, J.; Fan, Y .; Kim, J.;
+Koo, H. I.; Ramchandran, K.; Papailiopoulos, D.; and Lee,
+
+PAGE 10
+K. 2025. VersaPRM: Multi-Domain Process Reward Model
+via Synthetic Reasoning Data. InForty-second International
+Conference on Machine Learning.
+Zhao, Z.; Lee, W. S.; and Hsu, D. 2023. Large language
+models as commonsense knowledge for large-scale task
+planning.Advances in Neural Information Processing Sys-
+tems, 36: 31967–31987.
+Zhu, J.; Zheng, C.; Lin, J.; Du, K.; Wen, Y .; Yu, Y .; Wang, J.;
+and Zhang, W. 2025. Retrieval-Augmented Process Reward
+Model for Generalizable Mathematical Reasoning. In Che,
+W.; Nabende, J.; Shutova, E.; and Pilehvar, M. T., eds.,Find-
+ings of the Association for Computational Linguistics: ACL
+2025, 8453–8468. Vienna, Austria: Association for Compu-
+tational Linguistics. ISBN 979-8-89176-256-5.

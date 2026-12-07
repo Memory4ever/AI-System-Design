@@ -1,0 +1,990 @@
+EvDiff: High Quality Video with an Event Camera
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Event-Based Video Reconstruction
+2.2 One-Step Diffusion Models
+3 EvDiff
+3.1 Motivation
+3.2 General Architecture of EvDiff
+3.3 Surrogate Training Pipeline
+Stage 1: DiT Training.
+Stage 2: Surrogate Distillation.
+Stage 3: Joint Fine-Tuning.
+3.4 E2VID-Style Degradation Model
+4 Experiment
+4.1 Experimental Settings
+4.2 Comparisons with State-of-the-Art Methods
+4.3 Comparisons with the ControlNet-Based Counterpart
+4.4 Ablation Study
+5 Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2511.17492v1 [cs.CV] 21 Nov 2025
+EvDiff: High Quality Video with an Event Camera
+Weilun Li Lei Sun Ruixi Gao Qi Jiang Yuqin Ma Kaiwei Wang Ming-Hsuan Yang
+Affiliation: Zhejiang University INSAIT UC Merced Google DeepMind
+Luc Van Gool Danda Pani Paudel
+Abstract
+As neuromorphic sensors, event cameras asynchronously record changes in brightness as streams of sparse events with the advantages of high temporal resolution and high dynamic range.
+Reconstructing intensity images from events is a highly ill-posed task due to the inherent ambiguity of absolute brightness.
+Early methods generally follow an end-to-end regression paradigm, directly mapping events to intensity frames in a deterministic manner. While effective to some extent, these approaches often yield perceptually inferior results and struggle to scale up in model capacity and training data.
+In this work, we propose EvDiff, an event-based diffusion model that follows a surrogate training framework to produce high-quality videos.
+To reduce the heavy computational cost of high-frame-rate video generation, we design an event-based diffusion model that performs only a single forward diffusion step, equipped with a temporally consistent EvEncoder.
+Furthermore, our novel Surrogate Training Framework eliminates the dependence on paired event–image datasets, allowing the model to leverage large-scale image datasets for higher capacity.
+The proposed EvDiff is capable of generating high-quality colorful videos solely from monochromatic event streams.
+Experiments on real-world datasets demonstrate that our method strikes a sweet spot between fidelity and realism, outperforming existing approaches on both pixel-level and perceptual metrics. The code will be released publicly upon acceptance.
+Figure 1: Our EvDiff can reconstruct real high-quality video streams from monochrome event streams, while maintaining both fidelity and realism. Compared with Ground-Truth (GT), our result shows a higher dynamic range.
+††footnotetext: Work done during Weilun Li’s internship at INSAIT.††footnotetext: *Equal contribution. †\daggerCorresponding authors.
+1 Introduction
+Inspired by the human visual system, the Silicon Retina [31] introduced the foundation of perceptual sensing with neuromorphic cameras, commonly referred to as Dynamic Vision Sensors (DVS) or event cameras. Unlike conventional frame-based sensors, event cameras asynchronously record local changes in light intensity as streams of discrete events. Owing to the sparse nature, they provide unique advantages over their frame-based counterparts, including low power consumption, low latency, microsecond-level temporal resolution, and an ultra-high dynamic range (HDR) of up to 140140 dB [12, 38].
+However, due to their sparse and asynchronous nature, raw event streams cannot be directly processed by modern computer vision architectures unless specialized models such as spiking neural networks (SNNs) [63] are employed. To mitigate this gap, researchers often convert event streams into middle representations, such as voxel grids [83] or time surfaces [32]. A more direct and intuitive approach is to reconstruct video frames from events, which not only enables the visualization of high-speed and HDR videos but also bridges event cameras to the vast ecosystem of frame-based computer vision methods [42, 41].
+While early works [2, 33, 46] incorporated handcrafted smoothness priors into video reconstruction, a major breakthrough was achieved by E2VID [41], which introduced a data-driven learning approach to event-to-video conversion. Subsequent studies have refined this paradigm by simplifying the network architecture [48], adding self-supervised constraints [37], and explicitly modeling the sparsity of events [5], among others. Nevertheless, most existing approaches remain constrained by the paradigm introduced by E2VID, which relies on relatively small event–image paired datasets and compact network architectures. Owing to the scarcity of large-scale training data and the inherently ill-posed nature of the reconstruction problem, these methods typically yield low-quality grayscale outputs that fall short of perceptual satisfaction for human observers.
+Meanwhile, recent advances in generative models have been largely driven by the success of diffusion models [44, 16, 75]. One of the key factors behind their effectiveness lies in their scaling ability, which allows them to fully exploit large model capacities and massive high-quality datasets [49, 81].
+Motivated by this trend, bringing the power of large diffusion models to event-based vision naturally becomes an appealing goal. However, two major obstacles stand in the way:
+1 Scaling up the model size to diffusion-based video generation frameworks is challenging due to the prohibitively high computational costs, as event data are inherently high-speed and the corresponding videos must be rendered at high frame rates to preserve this temporal fidelity.
+2 Compared to contemporary large-scale image datasets, event–image paired datasets are orders of magnitude smaller, and their large-scale collection is nearly impossible due to the fact that event cameras are not yet widely adopted. Simulators [40, 19] also require high-frame-rate videos as inputs, which are similarly limited in availability.
+In this work, aiming to bring the powerful large foundational model to event-to-video reconstruction, we introduce EvDiff. At the model level, we adopt the Stable Diffusion 3 (SD3) model as our base model. To address the problem of overwhelming computation burden to produce high-framerate video from events, we propose EvEncoder to encode events and temporal information into latent presentations, following a one-step diffusion model with SD3 as base model.
+At the data level, to leverage the large-scale data to feed the model, we design a Surrogate Training Pipeline to use the low-quality coarse reconstruction results to bridge the event data and image data.
+To be more specific, first, we design an E2VID-style Degradation Model to synthesize E2VID results from high-quality images, and we train our one-step EvDiff with the synthesized E2VID results (coarse results) and their high-quality counterparts in Place 365 [81], a large-scale image dataset with 1.81.8 million images. Next, we distill the E2VID and VAE encoder to our EvEncoder and then we finetune the whole model. By utilizing the Surrogate Training Pipeline, we extend the training data from the event-image-paired dataset to a much broader scale. Experiments on real-world datasets are conducted, and our EvDiff produces higher-quality chromatic videos than regression-based methods. As shown in Fig. 1, compared with ControlNet-based counterparts [79], our method is more efficient, exhibits stronger temporal consistency, and produces higher-fidelity results without relying on prompts derived from ground-truth images. Moreover, even when compared directly with the ground-truth images, our reconstructed videos often display a higher dynamic range, owing to the inherent sensing characteristics of event cameras.
+The main contributions of this work are:
+•
+We revisit the event-based video reconstruction, and present the first approach to transfer the capabilities of large-scale diffusion models to event-based video reconstruction, achieving high reconstruction fidelity and realism while maintaining efficient inference.
+•
+We design a novel Surrogate Training Pipeline along with the E2VID-style Degradation Model that serves as a bridge between scarce event-video paired data and large-scale natural image datasets, enabling effective model training at scale.
+•
+Experiments show that our method reconstructs faithful and chromatic videos from monochromatic events only, competing favorably against state-of-the-art methods and the ControlNet-based counterpart.
+2 Related Work
+2.1 Event-Based Video Reconstruction
+Due to their unique advantages, such as high temporal resolution, low latency, and robustness under challenging illumination, event cameras have found applications across a wide range of vision tasks, including SLAM, feature tracking, image deblurring [66, 61, 23, 22, 73, 58, 60], and video interpolation [65, 15, 64, 80, 26, 62, 35, 6, 59]. In addition to these tasks, we investigate the use of event cameras for video reconstruction [2, 46, 33, 41, 42, 68, 48, 37, 14, 5, 1], i.e., recovering intensity frames from event streams, in this work.
+Early approaches [2, 46, 33] relied on carefully designed physical models with integration or filtering techniques, often requiring additional prior information. With the advent of deep learning, reconstruction quality improved significantly. A milestone was E2VID [41, 42], which combined a U-Net with temporal modules and achieved strong results at moderate computational cost. Later works such as FireNet [47] explored lightweight architectures, while E2VID+ and FireNet+ [56] addressed the shortage of training data by introducing synthetic events generated with ESIM [40], a strategy widely adopted in subsequent research. Following E2VID-style variants (e.g., SPADE-E2VID [4], Hyper-E2VID [10], SCSE-E2VID [30], Sparse-E2VID [5]) introduced different architectural modules, typically yielding incremental improvements. Other works have explored event-based methods in resource-constrained scenarios, either using spiking neural networks or self-supervised learning [37] paradigms. The aforementioned works follow the same end-to-end training paradigm as E2VID, which typically results in relatively low-quality grayscale reconstructions with visually noticeable artifacts.
+More recently, endeavors have sought to move beyond this paradigm. For example, E2VIDiff [24] introduces a diffusion-based approach that conditions Stable Diffusion [43] on events for the first time, producing chromatic reconstructions but with limited fidelity, leading to substantial deviations from the ground truth (GT).
+2.2 One-Step Diffusion Models
+Diffusion models [16, 52, 54, 55], which generate data by iteratively denoising random noise through a learned stochastic process, have recently achieved remarkable success as state-of-the-art deep generative models [74]. When scaled up with billions of parameters and trained on massive natural image datasets [49, 69], they demonstrate impressive realism and strong generative priors, enabling high-quality image and video synthesis [43, 3, 39, 45, 67]. However, these benefits come at the cost of heavy computational requirements, as classical diffusion processes involve hundreds of iterative denoising steps [16, 53], which limit their practicality in time-sensitive and high frame-rate video applications.
+To address this inefficiency, recent works have proposed one-step diffusion approaches that distill the multi-step denoising trajectory into a single forward pass [76, 77, 25]. Originally introduced in the context of image generation, these models preserve much of the fidelity and realism of full diffusion while drastically reducing inference latency. More importantly, one-step diffusion has proven particularly effective in restoration-oriented tasks such as image super-resolution [71, 8], image deblurring [28], etc., where the goal is to transform degraded inputs into high-quality outputs.
+Compared with multi-step diffusion, one-step diffusion offers inference efficiency that aligns well with the demands of event-to-video reconstruction, which necessitates generating high-frame-rate videos with both accuracy and speed.
+3 EvDiff
+Before detailing our EvDiff for event-based video reconstruction (§ 3.2), we first formulate the problem and discuss the motivation that drives our design (§ 3.1).
+3.1 Motivation
+Instead of capturing full frames at a fixed frame rate, event cameras only asynchronously record per-pixel brightness changes. For each pixel, an event e=(x,y,t,p)e=(x,y,t,p) is triggered when the intensity (ℐ\mathcal{I}) variation in log domain exceeds a preset contrast threshold CC:
+|log⁡ℐ⁡(x,y,t)−log⁡ℐ⁡(x,y,t−δ​t)|≥C,\left|\log\mathcal{I}(x,y,t)-\log\mathcal{I}(x,y,t-\delta t)\right|\geq C,
+(1)
+where xx, yy, tt, and p∈{+1,−1}p\in\{+1,-1\} denote the coordinate, timestamp, and polarity, respectively. This unique mechanism yields high temporal resolution and dynamic range but produces sparse, non-intensity data, i.e., “events”.
+Following the seminal event-based video reconstruction work E2VID [41, 42], existing SOTA methods typically adopt an end-to-end training paradigm, where a single model f⁡(⋅)f(\cdot) directly maps a sequence of events to a sequence of images with a UNet-like model.
+Although this pipeline delivers substantial advances over earlier optimization-based methods [33, 46], it now encounters a critical methodological bottleneck, as outlined in the aforementioned 1
+and 2.
+As a result, E2VID-style models exhibit limited ability to recover fine spatial structures and realistic textures, leading to blur, ghosting, and artifacts.
+By looking deeper into the “degradation pattern” of these results, we observe that E2VID-style models tend to produce relatively stable artifacts: characteristic combinations of blur, edge disruption, and block-like distortions.
+This stems from the inherent initial condition ambiguities.
+Therefore, if we can construct a degradation space that simulates these artifacts on images and leverage a powerful diffusion prior for reconstruction, it would bridge the event-to-video conversion task with large-scale datasets and enable large-parameter model training.
+Motivated by this, we reformulate the task as
+{𝐈i′}i=1N=f1​({eΔ​t},Θ1),{𝐈^i}i=1N=f2​({𝐈i′},Θ2),\{\mathbf{I}_{i}^{\prime}\}_{i=1}^{N}=f_{1}(\{e_{\Delta t}\};\Theta_{1}),\quad\{\hat{\mathbf{I}}_{i}\}_{i=1}^{N}=f_{2}(\{\mathbf{I}_{i}^{\prime}\};\Theta_{2}),
+(2)
+where {𝐈i′}i=1N\{\mathbf{I}_{i}^{\prime}\}_{i=1}^{N} are the degraded frames reconstructed from events, and f2​(⋅,Θ2)f_{2}(\cdot;\Theta_{2}) is a high-capacity generative model pretrained on large-scale image data. This decomposition provides two key advantages: it 1) removes the reliance on scarce paired event–image datasets, and 2) enables the use of large diffusion models with strong visual priors to achieve high-quality and perceptually consistent reconstructions.
+This reformulation establishes the foundation of our framework and training strategy, described in §3.2 and § 3.3, respectively.
+Figure 2: The proposed Surrogate Training Pipeline. Stage 1: We train a DiT model and Surrogate VAE Encoder with LQ-HQ pairs; Stage 2: The Surrogate VAE Encoder is distilled into EvEncoder; Stage 3: We finetune the whole EvDiff model.
+3.2 General Architecture of EvDiff
+Following the generic form from Eq. 2, we propose EvDiff to bring the powerful diffusion prior for high-quality event-based video reconstruction.
+EvDiff consists mainly of two parts: a EvEncoder ℰe​v​e​n​t\mathcal{E}_{event} and a one-step diffusion model OSDiff:
+{𝒛i}i=1N=ℰe​v​e​n​t​({eΔ​t}),\{\boldsymbol{z}_{i}\}_{i=1}^{N}=\mathcal{E}_{event}(\{e_{\Delta t}\}),
+(3)
+{𝐈i}i=1N=𝒟⁡(OSDiff⁡({𝒛v​i​d})).\{\mathbf{I}_{i}\}_{i=1}^{N}=\mathcal{D}(\mathrm{OSDiff}(\{\boldsymbol{z}_{vid}\})).
+(4)
+where 𝒟\mathcal{D} is the VAE decoder, and {𝒛i}i=1N\{\boldsymbol{z}_{i}\}_{i=1}^{N} represents the latent representation.
+The training strategy will be detailed in §3.3.
+During inference, however, EvDiff operates in a single-stage, end-to-end manner, as shown in Fig. 1.
+EvEncoder.
+Given an input event stream {eΔ​t}\{e_{\Delta t}\}, where {eΔ​t}={ei∣ti∈[t,t+Δt)}\{e_{\Delta t}\}=\{e_{i}\mid t_{i}\in[t,t+\Delta t)\} denotes all events occurring within the temporal window Δ​t\Delta t, we first encode them into latent representation.
+To be specific, asynchronous event streams are first converted to synchronous voxel grids [83]
+V∈ℝH×W×T\textbf{V}\in\mathbb{R}^{H\times W\times T}
+which contain temporal information in cc channel.
+The resulting voxels are encoded by the EvEncoder to obtain latent representation for further processing.
+The most intuitive idea to reconstruct the videos with TT frames with a diffusion model is to send all events into the diffusion model with ControlNet [79] for self-attention, similar to SVD [3], with a computational complexity of 𝒪⁡((T​H​W)2⋅C)\mathcal{O}\left((THW)^{2}\cdot C\right). However, one of the most significant advantages of event cameras is the high temporal resolution. Thus, event-based video reconstruction methods typically focus on generating high-speed and high-frame-rate videos that conventional cameras cannot capture [42], which substantially increases the temporal length TT and consequently leads to unacceptable computational overhead.
+Therefore, we design a recurrent architecture [17, 51] in EvEncoder to efficiently keep the temporal information flow.
+To maintain efficiency, we propose the Efficient Temporal Fusion (ETF) module in EvEncoder, which employs a lightweight gated fusion mechanism [50], as illustrated in Fig. 2 (b). Each ETF module incorporates three convolutional blocks to extract features from both historical and current data, generating a gate weight that adaptively balances their contributions:
+𝐲i=𝐠i⊙𝐱i+(1−𝐠i)⊙𝐡i-1,\mathbf{y}_{i}=\mathbf{g}_{\text{i}}\odot\mathbf{x}_{\text{i}}+(1-\mathbf{g}_{\text{i}})\odot\mathbf{h}_{\text{i-1}},
+(5)
+where 𝐱i\mathbf{x}_{\text{i}} and 𝐡i-1\mathbf{h}_{\text{i-1}} denote the current and previous feature maps, and 𝐠i\mathbf{g}_{\text{i}} represents the learned fusion gate controlling temporal blending. With ETF module, we reduce the computaiontation from 𝒪⁡((T​H​W)2⋅C)\mathcal{O}\left((THW)^{2}\cdot C\right) to 𝒪⁡((H​W)2⋅T⋅C)\mathcal{O}\left((HW)^{2}\cdot T\cdot C\right) and strike a balance between temporal information flow and computational cost.
+Figure 3: Overview of the proposed E2VID-Style Degradation Model.
+HQ images sampled from the Places365 [81] dataset are cropped to 512×512512\times 512 and then processed by our degradation model to generate corresponding LQ images. For comparison, E2VID-style results from the BS-ERGB dataset are shown on the right.
+One-Step Diffusion Model.
+Existing SD-based methods usually take random Gaussian noise as the starting point and require multiple diffusion steps. Like aforementioned reasons, this expensive computational cost is not compatible with event cameras. Recent works [71, 8] prove that a low-quality image can be taken as a starting point for one-step diffusion. Inspired by this, we utilize Stable Diffusion 3 (SD3) [11] with powerful natural image priors as foundation model. By aligning 𝒛i\boldsymbol{z}_{i} with latent representation from E2VID-style degradated images (see §3.3), we conduct one-step diffusion for reconstruction:
+𝒛^i=OSDiff⁡(𝒛i)≜𝒛i−βt∗​ϵ​(𝒛i,t∗)αt∗,\hat{\boldsymbol{z}}_{i}=\mathrm{OSDiff}(\boldsymbol{z}_{i})\triangleq\frac{\boldsymbol{z}_{i}-\beta_{t^{*}}\,\boldsymbol{\epsilon}(\boldsymbol{z}_{i};t^{*})}{\alpha_{t^{*}}},
+(6)
+where ϵ\boldsymbol{\epsilon} denotes a denoising network, αt∗\alpha_{t^{*}} and βt∗\beta_{t^{*}} are scalar coefficients determined by the fixed diffusion timestep t∗t^{*}. We simplify 𝒛i\boldsymbol{z}_{i} as 𝒛\boldsymbol{z} as we discuss only single frame case in the rest part.
+Then, we have the final prediction by:
+𝐈^=𝒟⁡(𝒛^).\hat{\mathbf{I}}=\mathcal{D}(\hat{\boldsymbol{z}}).
+(7)
+So far, we have split the typical E2VID-style paradigm into two parts and introduced large diffusion models into the event-based video reconstruction task, which answers 1. In the following sections, we describe how to address the scarcity of event–image paired data when training EvDiff.
+3.3 Surrogate Training Pipeline
+As illustrated in §3.1, there is a highly fixed degradation pattern in results from regression-based event-to-video converting methods. Hence, we use synthetic E2VID-style degradation images as a “surrogate” and propose our Surrogate Training Pipeline that enables large-scale data training, as shown in Fig. 2.
+Stage 1: DiT Training.
+Given large-scale image dataset, we first synthesize the E2VID-style degraded images with the degradation model in §3.4. The paired images are feed into a Diffusion Transformer (DiT) for one-step diffusion training. Following the practices of diffusion-based image restoration methods [7, 78], we also make the VAE encoder (Surrogate VAE encoder) trainable to better align the latent representations with the distribution of degraded inputs.
+The training objective combines latent reconstruction and perceptual consistency:
+ℒDiT=λ1​‖𝒛pred−𝒛gt‖22+λ2​LPIPS​(𝐈^,𝐈gt).\mathcal{L}_{\text{DiT}}=\lambda_{1}\|\boldsymbol{z}_{\text{pred}}-\boldsymbol{z}_{\text{gt}}\|_{2}^{2}+\lambda_{2}\text{LPIPS}(\mathbf{\hat{I}},\mathbf{I}_{\text{gt}}).
+(8)
+Stage 2: Surrogate Distillation.
+We then replace the current Surrogate VAE encoder with our EvEncoder, which is specifically designed to adapt to event data. As shown in Fig. 2(b), during the distillation, the event data is first converted to E2VID-style degradation images with an off-the-shelf E2VID model, and consequently encoded to 𝒛v​a​e\boldsymbol{z}_{vae}. As student model, EvEncoder encodes event data to 𝒛\boldsymbol{z} directly. Training follows the distillation loss:
+ℒdistill=KL​(qϕ​(𝒛|E))+‖𝒛−𝒛vae‖22.\mathcal{L}_{\text{distill}}=\text{KL}(q_{\phi}(\boldsymbol{z}|E))+\|\boldsymbol{z}-\boldsymbol{z}_{\text{vae}}\|_{2}^{2}.
+(9)
+Table 1: Quantitative comparison on BS-ERGB [64] and DSEC [13], with the best results highlighted in red and the second best in blue.
+Method
+MSE↓\downarrow
+SSIM↑\uparrow
+LPIPS↓\downarrow
+FID↓\downarrow
+FVD↓\downarrow
+MSE↓\downarrow
+SSIM↑\uparrow
+LPIPS↓\downarrow
+FID↓\downarrow
+FVD↓\downarrow
+BS-ERGB
+DSEC
+E2VID[CVPR2019]​ [41, 42]
+0.1175
+0.3313
+0.5518
+276
+1688
+0.1042
+0.3393
+0.5427
+239
+1541
+FireNet[WACV2020]​ [47]
+0.0857
+0.3302
+0.5328
+271
+1909
+0.0927
+0.3478
+0.5670
+262
+1492
+E2VID+[ECCV2020]​ [56]
+0.0717
+0.3710
+0.4397
+238
+1652
+0.0881
+0.2812
+0.5138
+248
+1397
+FireNet+[ECCV2020]​ [56]
+0.0827
+0.3080
+0.4903
+313
+1562
+0.0913
+0.2268
+0.5655
+291
+1592
+SPADE-E2VID[TIP2021]​ [4]
+0.0891
+0.3235
+0.6715
+347
+2343
+0.0601
+0.4578
+0.4911
+234
+1277
+SSL-E2VID[CVPR2021]​ [36]
+0.0798
+0.3448
+0.6169
+312
+1907
+0.1055
+0.3303
+0.5565
+326
+1521
+ET-Net[ICCV2021]​ [70]
+0.0683
+0.3557
+0.4566
+270
+1569
+0.0737
+0.2953
+0.5232
+259
+1496
+HyperE2VID[TIP2024]​ [10]
+0.0756
+0.3489
+0.4598
+275
+1673
+0.0691
+0.2977
+0.5297
+272
+1445
+EvDiff (Ours)
+0.0463
+0.3394
+0.4023
+148
+984
+0.0476
+0.3677
+0.4226
+129
+1491
+Stage 3: Joint Fine-Tuning.
+With two main parts ready, we jointly fine-tune the whole model using small-scale event–RGB paired dataset.
+This stage adapts the model to genuine event distributions and enforces temporal coherence under realistic motion patterns. The joint loss integrates perceptual, flow-based temporal, and latent consistency terms:
+ℒjoint=λ1​ℒLPIPS+λ2​ℒflow+λ3​‖𝒛pred−𝒛gt‖22.\mathcal{L}_{\text{joint}}=\lambda_{1}\mathcal{L}_{\text{LPIPS}}+\lambda_{2}\mathcal{L}_{\text{flow}}+\lambda_{3}\|\boldsymbol{z}_{\text{pred}}-\boldsymbol{z}_{\text{gt}}\|_{2}^{2}.
+(10)
+Although our training strategy follows a multi-stage paradigm, during inference, EvDiff predicts the reconstruction results from the event stream in a single step.
+Our sophisticated designed Surrogate Training Pipeline shifts the need for large-scale event–image paired data (which are unavailable) to widely accessible large-scale image datasets.
+This design enables the training of large diffusion-based foundation models for event reconstruction.
+The key lies in the notion of the “surrogate” — the E2VID-style degraded images, which we will introduce next.
+3.4 E2VID-Style Degradation Model
+Since the results from E2VID-style regression-based methods demonstrate similar degradation patterns (Fig. 3 (b)), by analyzing the factors leading to these degradations, we can synthesize low-quality (LQ) images with E2VID-style degradation from high-quality (HQ) images.
+Through the whole pipeline from event to the final images, We identify three primary degradation factors in the designed E2VID-style model: event generation mechanism, sensor-inherent imperfections, and algorithmic degradation.
+Event Generation Mechanism.
+Indicated by the first princinple of event camera (Eq. 1), events only contain brightness change information, without initial condition, or absolute intensity values. This ambiguity leads to blotchy and uneven textures. To synthesize it, we first identify low-detail regions according to local variance and gradient magnitude, selecting smooth areas via percentile-based thresholding. Within these regions, irregular dark patches are stochastically generated by blending elliptical and polygonal bases with layered noise, while multi-scale granularity enhances perceptual roughness and local contrast.
+Sensor-Inherent Imperfections.
+Due to the inherent finite pixel temporal bandwidth, trailing events persist after the actual brightness change [27]. Furthermore, random fluctuations in photon arrival and circuit leakage induce spurious events that degrade the signal-to-noise ratio of the event stream [21]. These two lead to edge degradation and noise. We synthesize them by applying soft blurring and stochastic discontinuities to locally displace boundary pixels, and adding Gaussian noise.
+Algorithmic Degradation.
+When the motion in the scene is too fast, or the accumulation time interval for events is too long, there is also motion blur when we convert events to voxel grids. Besides, the Unet-like architecture in E2VID-style methods also introduces losses in the spatial information. Therefore, we add motion blur and resize (Down- and up-sampling) operation in our degradation model.
+To summarize, given the HQ image, we first convert it to a gray image and apply all the degradation factors with random shuffling to model the E2VID-style degradation. So far, enabling training on large-scale datasets addresses 2.
+Events
+E2VID [41, 42]
+ET-NET [70]
+HyperE2VID [10]
+EvDiff (Ours)
+GT
+Figure 4: Visual comparison on BS-ERGB [64] and DSEC [13] datasets. Our EvDiff produces higher-quality chromatic frames.
+Table 2: Comparison of parameters and FLOPs between our EvDiff and ControlNet at different resolutions.
+Methods
+Ours
+ControlNet
+in 10 steps
+ControlNet
+in 20 steps
+ControlNet
+in 40 steps
+#Params
+2.19G
+8.23G
+8.23G
+8.23G
+Flops
+512×\times512
+2.18T
+26.62T
+49.93T
+96.56T
+Flops
+1024×\times1024
+9.56T
+87.15T
+163.55T
+316.36T
+GT Prompt
+in 10 Steps
+GT Prompt
+in 40 Steps
+Fixed Prompt
+in 10 Steps
+Fixed Prompt
+in 40 Steps
+Fixed Prompt
+Ours in 1 step
+GT
+Figure 5: Visual comparison agains multi-steps ControlNet-based counterparts. Left four columns: Results from ControlNet-based methods. “GT Prompt”: Prompts are produced from GT images with RAM [72]. Our EvDiff produces more faithful results.
+Table 3: Ablation study on different variants of our method, with the best results highlighted in red and the second best in blue.
+Method
+MSE↓\downarrow
+SSIM↑\uparrow
+LPIPS↓\downarrow
+FID↓\downarrow
+FVD↓\downarrow
+MSE↓\downarrow
+SSIM↑\uparrow
+LPIPS↓\downarrow
+FID↓\downarrow
+FVD↓\downarrow
+BSERGB
+DSEC
+w./o. Stage 1 training
+0.0726
+0.2255
+0.4906
+374
+2254
+0.0630
+0.3141
+0.4817
+256
+2063
+w./o. E2VID-Style Degradation Model
+0.0525
+0.3224
+0.4193
+148
+1006
+0.0671
+0.3148
+0.4585
+138
+1413
+w./o. Surrogate Distilling
+0.0660
+0.2822
+0.4373
+162
+957
+0.0778
+0.2818
+0.4750
+164
+1539
+w./o. ETF
+0.0586
+0.2966
+0.4234
+159
+1299
+0.0605
+0.3265
+0.4482
+152
+1449
+w. E2VID + VAE-Encoder
+0.0729
+0.3322
+0.4827
+231
+1551
+0.0580
+0.3849
+0.4691
+184
+1368
+Final Model
+0.0463
+0.3394
+0.4023
+148
+984
+0.0476
+0.3677
+0.4226
+129
+1491
+4 Experiment
+4.1 Experimental Settings
+Training Set.
+We adopt the Place365 dataset [81] as our training set for stage 1, which contains 1,800,000 HQ images.
+For stage 2 & 3, we use the high-frame-rate videos from the REDS dataset [34], which contains 240 seq and 500 images each sequence. v2e [19] simulator is used to produce synthetic events.
+Implementation Details.
+Our EvDiff follows a 3-stage Surrogate Training Pipeline.
+All models are fine-tuned using LoRA [18] with a rank of 64, optimized by AdamW [29]
+with an initial learning rate of 5×10−65\times 10^{-6}, β1=0.9\beta_{1}=0.9, and β2=0.999\beta_{2}=0.999. All training is conducted on a single NVIDIA H200 GPU.
+For stage 1, we train the diffusion model for 180,000 iterations with a batch size of 10. In stage 2, the Surrogate Distillation is then trained for 12,000 iterations with a batch size of 1 and a sequence length of 40.
+For stage 3, the whole model is fine-tuned for 12,000 iterations using a batch size of 1 and a sequence length of 30. For the training in both Stage 2 & 3, we applied online degradation to dynamically corrupt the simulated event streams, including random merging of adjacent events, probabilistic event dropping, and localized polarity removal. which dynamic corruption better reflects real sensor behavior. For more details, kindly refer to supp.
+Evaluation.
+We evaluate our method on two real-world datasets: BS-ERGB [64] and DSEC [13] datasets. Both of them contain chromatic RGB frames and monochromatic events. We follow the official test split for DSEC and the split proposed in EVReal [9] for BS-ERGB, respectively. HQF [57] and MVSEC [82] are excluded due to their suboptimal quality and the lack of color information.
+We report both standard fidelity metrics (MSE, SSIM) and perceptual metrics (LPIPS, FID, FVD).
+For fair comparison with existing methods (e.g., ETNet [70], HyperE2VID [10]), the results from our method are converted to grayscale images before computing MSE, SSIM and LPIPS metrics.
+4.2 Comparisons with State-of-the-Art Methods
+We compare our method with representative event-based video reconstruction approaches, including E2VID [41], FireNet [47], E2VID+ [56], FireNet+ [56], SPADE-E2VID [4], ETNet [70], SSL-E2VID [36], and HyperE2VID [10]. For all methods official weights are used.
+The numerical results on reference metrics are shown in Table 1. Considering an improvement of 32.2%/8.5%/37.8%32.2\%/8.5\%/37.8\% and 20.8%/14.0%/44.9%20.8\%/14.0\%/44.9\% (MSE/LPIPS/FID) compared to second best method on BS-ERGB and DSEC, respectively, the proposed EvDiff delivers overall state-of-the-art performance, showing advantages in perceptual (LPIPS) and visual realism (FID, FVD), while preserving solid fidelity (MSE, SSIM).
+Specifically, traditional E2VID and its variants aim to improve robustness to complex event inputs for enhancing fidelity, but their generated videos still show poor perceptual and generative quality due to the lack of priors from large dataset pretraining.
+This is also evident from the qualitative results in Figure 4, where the E2VID family exhibits severe visually unpleasant artifacts across the entire image, and the generated details lack realism.
+In contrast, benefiting from DiT training, which converts large-scale high-quality datasets into diffusion priors that can handle E2VID-style degradation artifacts, and the temporal-based EvEncoder designed for events characteristics in surrogate distillation, our EvDiff achieves significant advantages in perceptual and generative quality evaluations.
+Furthermore, our EvDiff is the only method that generates chromatic video from monochromatic events. In Fig. 4, our results retain the cloud shape, while the GT image is over-exposed. This shows that EvDiff offers higher effective dynamic range thanks to the HDR properties of event cameras.
+4.3 Comparisons with the ControlNet-Based Counterpart
+As described in §3.2, a more intuitive idea for using diffusion models for event-based video reconstruction is a ControlNet-based multi-step diffusion method. We use implementation from HuggingFace [20] and keep the SD3 base model since there is no open-sourced diffusion-based E2VID method.
+As shown in Fig. 5, our EvDiff produces results that are more temporally consistent and more faithful to the real scene, i.e., with higher fidelity.
+Moreover, when provided with the same scene-agnostic prompts (“Fixed Prompt”) used in our model, ControlNet largely fails to achieve effective reconstruction. This is crucial for video reconstruction, where events are the only input and human prior knowledge is typically unavailable.
+Finally, in the single-frame case, as shown in Table 2, our EvDiff contains fewer parameters and lower computational cost, not to mention that in the multi-frame setting, the computational complexity only scales linearly with the frame number TT.
+4.4 Ablation Study
+We conduct ablation studies on both the BS-ERGB and DSEC datasets to verify the contribution of each key component, as shown in Table 3. For the proposed Surrogate Training Pipeline, removing Stage 1 leads to a 56% performance drop, even when initialized with pretrained SD3 weights, highlighting the necessity of large-scale dataset training. Excluding our E2VID-Style Degradation Model still results in a 39% performance decrease, demonstrating its importance in bridging the domain gap. Finally, Surrogate Distillation boosts performance by 29.8%, as it aligns the EvEncoder with the VAE latent space and ensures a clean, stable input for the diffusion refiner.
+Regarding the model architecture, the ETF module improves MSE and FVD by 20.9% and 24.2%, resp., indicating better reconstruction fidelity and temporal consistency. Moreover, replacing our EvEncoder with the “E2VID + VAE-Encoder” baseline leads to degraded perceptual performance while making the model 2.5×\times larger and much slower (84 ms vs. 63 ms), which shows that our EvEncoder achieves a balance between efficiency and performance.
+5 Conclusion
+Event-to-video reconstruction has long been constrained by limited training data, weak generalization, and low restoration quality. By dividing the task into two parts and using the Surrogate Training Pipeline, our EvDiff effectively transfers the representational power of large pretrained models and leverages large-scale image data for training. The efficient one-step EvDiff enables high-quality, photorealistic, and faithful video reconstruction, competing favorably against the ControlNet counterpart. We hope this work sheds light on event-based video reconstruction and, more broadly, contributes to the event-based vision community.
+References
+[1]
+Y. Bao, L. Sun, Y. Ma, and K. Wang (2024)
+Temporal-mapping photography for event cameras.
+arXiv preprint arXiv:2403.06443.
+Cited by: §2.1.
+[2]
+P. Bardow, A. J. Davison, and S. Leutenegger (2016)
+Simultaneous optical flow and intensity estimation from an event camera.
+In Proc. CVPR,
+Cited by: §1,
+§2.1,
+§2.1.
+[3]
+A. Blattmann, T. Dockhorn, S. Kulal, D. Mendelevitch, M. Kilian, D. Lorenz, Y. Levi, Z. English, V. Voleti, A. Letts, et al. (2023)
+Stable video diffusion: scaling latent video diffusion models to large datasets.
+arXiv preprint arXiv:2311.15127.
+Cited by: §2.2,
+§3.2.
+[4]
+P. R. G. Cadena, Y. Qian, C. Wang, and M. Yang (2021)
+SPADE-e2vid: spatially-adaptive denormalization for event-based video reconstruction.
+IEEE Transactions on Image Processing 30 (), pp. 2488–2500.
+External Links: Document
+Cited by: §2.1,
+Table 1,
+§4.2.
+[5]
+P. R. G. Cadena, Y. Qian, C. Wang, and M. Yang (2023)
+Sparse-e2vid: a sparse convolutional model for event-based video reconstruction trained with real event noise.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 4150–4158.
+Cited by: §1,
+§2.1,
+§2.1.
+[6]
+H. Chen, M. Teng, B. Shi, Y. Wang, and T. Huang (2020)
+Learning to deblur and generate high frame rate video with an event camera.
+arXiv preprint arXiv:2003.00847.
+Cited by: §2.1.
+[7]
+J. Chen, J. Pan, and J. Dong (2025)
+FaithDiff: unleashing diffusion priors for faithful image super-resolution.
+In CVPR,
+Cited by: §3.3.
+[8]
+L. Dong, Q. Fan, Y. Guo, Z. Wang, Q. Zhang, J. Chen, Y. Luo, and C. Zou (2025)
+Tsd-sr: one-step diffusion with target score distillation for real-world image super-resolution.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 23174–23184.
+Cited by: §2.2,
+§3.2.
+[9]
+B. Ercan, O. Eker, A. Erdem, and E. Erdem (2023)
+EVREAL: towards a comprehensive benchmark and analysis suite for event-based video reconstruction.
+In 2023 IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops (CVPRW),
+Vol. , pp. 3943–3952.
+External Links: Document
+Cited by: §4.1.
+[10]
+B. Ercan, O. Eker, C. Saglam, A. Erdem, and E. Erdem (2024)
+HyperE2VID: improving event-based video reconstruction via hypernetworks.
+IEEE Transactions on Image Processing 33, pp. 1826–1837.
+External Links: Document
+Cited by: §2.1,
+Figure 4,
+Table 1,
+§4.1,
+§4.2.
+[11]
+P. Esser, S. Kulal, A. Blattmann, et al. (2024)
+Scaling rectified flow transformers for high-resolution image synthesis.
+In Proceedings of the 41st International Conference on Machine Learning,
+Cited by: §3.2.
+[12]
+G. Gallego, T. Delbrück, G. Orchard, C. Bartolozzi, B. Taba, A. Censi, S. Leutenegger, A. J. Davison, J. Conradt, K. Daniilidis, et al. (2020)
+Event-based vision: a survey.
+IEEE Transactions on Pattern Analysis and Machine Intelligence 44 (1), pp. 154–180.
+Cited by: §1.
+[13]
+M. Gehrig, W. Aarents, D. Gehrig, and D. Scaramuzza (2021)
+DSEC: a stereo event camera dataset for driving scenarios.
+IEEE Robotics and Automation Letters.
+External Links: Document
+Cited by: Figure 4,
+Figure 4,
+Table 1,
+§4.1.
+[14]
+J. Han, Y. Yang, C. Zhou, C. Xu, and B. Shi (2021)
+EvIntSR-net: Event guided multiple latent frames reconstruction and super-resolution.
+In Proc. ICCV,
+Cited by: §2.1.
+[15]
+W. He, K. You, Z. Qiao, X. Jia, Z. Zhang, W. Wang, H. Lu, Y. Wang, and J. Liao (2022)
+TimeReplayer: unlocking the potential of event cameras for video interpolation.
+In Proc. CVPR,
+pp. 17804–17813.
+Cited by: §2.1.
+[16]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems 33, pp. 6840–6851.
+Cited by: §1,
+§2.2.
+[17]
+S. Hochreiter and J. Schmidhuber (1997)
+Long short-term memory.
+Neural computation 9 (8), pp. 1735–1780.
+Cited by: §3.2.
+[18]
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen, et al. (2022)
+Lora: low-rank adaptation of large language models..
+ICLR 1 (2), pp. 3.
+Cited by: §4.1.
+[19]
+Y. Hu, S. Liu, and T. Delbruck (2021)
+V2e: from video frames to realistic dvs events.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 1312–1321.
+Cited by: §1,
+§4.1.
+[20]
+Hugging Face, Inc. (2024)
+ControlNet with stable diffusion 3 — diffusers documentation.
+Note: https://huggingface.co/docs/diffusers/main/en/api/pipelines/controlnet_sd3Accessed: 2025-11-13
+Cited by: §4.3.
+[21]
+iniVation A G. (2020)
+Understanding the performance of neuromorphic event-based vision sensors.
+Tech. Rep..
+Cited by: §3.4.
+[22]
+Z. Jiang, Y. Zhang, D. Zou, J. Ren, J. Lv, and Y. Liu (2020)
+Learning event-based motion deblurring.
+In Proc. CVPR,
+pp. 3320–3329.
+Cited by: §2.1.
+[23]
+T. Kim, J. Lee, L. Wang, and K. Yoon (2021)
+Event-guided deblurring of unknown exposure time videos.
+arXiv preprint arXiv:2112.06988.
+Cited by: §2.1.
+[24]
+J. Liang, B. Yu, Y. Yang, Y. Han, and B. Shi (2024)
+E2VIDiff: perceptual events-to-video reconstruction using diffusion priors.
+arXiv preprint arXiv:2407.08231.
+Cited by: §2.1.
+[25]
+S. Lin, X. Xia, Y. Ren, C. Yang, X. Xiao, and L. Jiang (2025)
+Diffusion adversarial post-training for one-step video generation.
+arXiv preprint arXiv:2501.08316.
+Cited by: §2.2.
+[26]
+S. Lin, J. Zhang, J. Pan, Z. Jiang, D. Zou, Y. Wang, J. Chen, and J. Ren (2020)
+Learning event-driven video deblurring and interpolation.
+In Proc. ECCV,
+pp. 695–710.
+Cited by: §2.1.
+[27]
+H. Liu, S. Peng, L. Zhu, Y. Chang, H. Zhou, and L. Yan (2024)
+Seeing motion at nighttime with an event camera.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 25648–25658.
+Cited by: §3.4.
+[28]
+X. Liu, Y. Wang, Z. Chen, J. Cao, H. Zhang, Y. Zhang, and X. Yang (2025)
+One-step diffusion model for image motion-deblurring.
+arXiv preprint arXiv:2503.06537.
+Cited by: §2.2.
+[29]
+I. Loshchilov and F. Hutter (2017)
+Decoupled weight decay regularization.
+arXiv preprint arXiv:1711.05101.
+Cited by: §4.1.
+[30]
+Y. Lu, D. Shi, R. Li, Y. Zhang, L. Jing, and S. Yang (2022)
+SCSE-e2vid: improved event-based video reconstruction with an event camera.
+In 2022 IEEE International Conference on Systems, Man, and Cybernetics (SMC),
+Vol. , pp. 3249–3254.
+External Links: Document
+Cited by: §2.1.
+[31]
+M. Mahowald (1994)
+The silicon retina.
+In An Analog VLSI System for Stereoscopic Vision,
+pp. 4–65.
+Cited by: §1.
+[32]
+J. Manderscheid, A. Sironi, N. Bourdis, D. Migliore, and V. Lepetit (2019)
+Speed invariant time surface for learning to detect corner points with event-based cameras.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 10245–10254.
+Cited by: §1.
+[33]
+G. Munda, C. Reinbacher, and T. Pock (2018)
+Real-time intensity-image reconstruction for event cameras using manifold regularisation.
+International Journal of Computer Vision 126 (12), pp. 1381–1393.
+Cited by: §1,
+§2.1,
+§2.1,
+§3.1.
+[34]
+S. Nah, S. Baik, S. Hong, G. Moon, S. Son, R. Timofte, and K. Mu Lee (2019)
+Ntire 2019 challenge on video deblurring and super-resolution: dataset and study.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition workshops,
+pp. 0–0.
+Cited by: §4.1.
+[35]
+L. Pan, C. Scheerlinck, X. Yu, R. Hartley, M. Liu, and Y. Dai (2019)
+Bringing a blurry frame alive at high frame-rate with an event camera.
+In Proc. CVPR,
+pp. 6820–6829.
+Cited by: §2.1.
+[36]
+F. Paredes-Vallés and G. C. H. E. de Croon (2021)
+Back to event basics: self-supervised learning of image reconstruction for event cameras via photometric constancy.
+In 2021 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+Vol. , pp. 3445–3454.
+External Links: Document
+Cited by: Table 1,
+§4.2.
+[37]
+F. Paredes-Vallés and G. C. de Croon (2021)
+Back to event basics: self-supervised learning of image reconstruction for event cameras via photometric constancy.
+In Proc. CVPR,
+pp. 3446–3455.
+Cited by: §1,
+§2.1,
+§2.1.
+[38]
+L. Patrick, C. Posch, and T. Delbruck (2008)
+A 128×128 120 dB 15μ\mu s latency asynchronous temporal contrast vision sensor.
+IEEE Journal of Solid-State Circuits.
+Cited by: §1.
+[39]
+A. Ramesh, M. Pavlov, G. Goh, S. Gray, C. Voss, A. Radford, M. Chen, and I. Sutskever (2021)
+Zero-shot text-to-image generation.
+In International conference on machine learning,
+pp. 8821–8831.
+Cited by: §2.2.
+[40]
+H. Rebecq, D. Gehrig, and D. Scaramuzza (2018)
+ESIM: an open event camera simulator.
+In Conference on robot learning,
+pp. 969–982.
+Cited by: §1,
+§2.1.
+[41]
+H. Rebecq, R. Ranftl, V. Koltun, and D. Scaramuzza (2019)
+Events-to-video: bringing modern computer vision to event cameras.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 3857–3866.
+Cited by: §1,
+§1,
+§2.1,
+§2.1,
+Figure 4,
+§3.1,
+Table 1,
+§4.2.
+[42]
+H. Rebecq, R. Ranftl, V. Koltun, and D. Scaramuzza (2019)
+High speed and high dynamic range video with an event camera.
+IEEE transactions on pattern analysis and machine intelligence 43 (6), pp. 1964–1980.
+Cited by: §1,
+§2.1,
+§2.1,
+Figure 4,
+§3.1,
+§3.2,
+Table 1.
+[43]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10684–10695.
+Cited by: §2.1,
+§2.2.
+[44]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10684–10695.
+Cited by: §1.
+[45]
+C. Saharia, W. Chan, S. Saxena, L. Li, J. Whang, E. L. Denton, K. Ghasemipour, R. Gontijo Lopes, B. Karagol Ayan, T. Salimans, et al. (2022)
+Photorealistic text-to-image diffusion models with deep language understanding.
+Advances in neural information processing systems 35, pp. 36479–36494.
+Cited by: §2.2.
+[46]
+C. Scheerlinck, N. Barnes, and R. Mahony (2018)
+Continuous-time intensity estimation using event cameras.
+In Asian Conference on Computer Vision,
+pp. 308–324.
+Cited by: §1,
+§2.1,
+§2.1,
+§3.1.
+[47]
+C. Scheerlinck, H. Rebecq, D. Gehrig, N. Barnes, R. E. Mahony, and D. Scaramuzza (2020)
+Fast image reconstruction with an event camera.
+In 2020 IEEE Winter Conference on Applications of Computer Vision (WACV),
+Vol. , pp. 156–163.
+External Links: Document
+Cited by: §2.1,
+Table 1,
+§4.2.
+[48]
+C. Scheerlinck, H. Rebecq, D. Gehrig, N. Barnes, R. Mahony, and D. Scaramuzza (2020)
+Fast image reconstruction with an event camera.
+In IEEE Winter Conf. Appl. Comput. Vis. (WACV),
+pp. 156–163.
+Cited by: §1,
+§2.1.
+[49]
+C. Schuhmann, R. Beaumont, R. Vencu, C. Gordon, R. Wightman, M. Cherti, T. Coombes, A. Katta, C. Mullis, M. Wortsman, et al. (2022)
+Laion-5b: an open large-scale dataset for training next generation image-text models.
+Advances in neural information processing systems 35, pp. 25278–25294.
+Cited by: §1,
+§2.2.
+[50]
+X. Shi, Z. Chen, H. Wang, D. Yeung, W. K. Wong, and W. WOO (2015)
+Convolutional lstm network: a machine learning approach for precipitation nowcasting.
+pp. .
+Cited by: §3.2.
+[51]
+X. Shi, Z. Chen, H. Wang, D. Yeung, W. Wong, and W. Woo (2015)
+Convolutional lstm network: a machine learning approach for precipitation nowcasting.
+Advances in neural information processing systems 28.
+Cited by: §3.2.
+[52]
+J. Sohl-Dickstein, E. Weiss, N. Maheswaranathan, and S. Ganguli (2015)
+Deep unsupervised learning using nonequilibrium thermodynamics.
+In International conference on machine learning,
+pp. 2256–2265.
+Cited by: §2.2.
+[53]
+J. Song, C. Meng, and S. Ermon (2020)
+Denoising diffusion implicit models.
+arXiv preprint arXiv:2010.02502.
+Cited by: §2.2.
+[54]
+Y. Song and S. Ermon (2019)
+Generative modeling by estimating gradients of the data distribution.
+Advances in neural information processing systems 32.
+Cited by: §2.2.
+[55]
+Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole (2020)
+Score-based generative modeling through stochastic differential equations.
+arXiv preprint arXiv:2011.13456.
+Cited by: §2.2.
+[56]
+T. Stoffregen, C. Scheerlinck, D. Scaramuzza, T. Drummond, N. Barnes, L. Kleeman, and R. Mahony (2020)
+Reducing the sim-to-real gap for event cameras.
+In European Conference on Computer Vision,
+pp. 534–549.
+Cited by: §2.1,
+Table 1,
+Table 1,
+§4.2.
+[57]
+T. Stoffregen, C. Scheerlinck, D. Scaramuzza, T. Drummond, N. Barnes, L. Kleeman, and R. Mahony (2020)
+Reducing the sim-to-real gap for event cameras.
+In European Conference on Computer Vision,
+pp. 534–549.
+Cited by: §4.1.
+[58]
+L. Sun, A. Alfarano, P. Duan, S. Su, K. Wang, B. Shi, R. Timofte, D. P. Paudel, L. Van Gool, Q. Liu, et al. (2025)
+NTIRE 2025 challenge on event-based image deblurring: methods and results.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 1324–1341.
+Cited by: §2.1.
+[59]
+L. Sun, D. Gehrig, C. Sakaridis, M. Gehrig, J. Liang, P. Sun, Z. Xu, K. Wang, L. Van Gool, and D. Scaramuzza (2024)
+A unified framework for event-based frame interpolation with ad-hoc deblurring in the wild.
+IEEE Transactions on Pattern Analysis and Machine Intelligence.
+Cited by: §2.1.
+[60]
+L. Sun, C. Sakaridis, J. Liang, Q. Jiang, K. Yang, P. Sun, Y. Ye, K. Wang, and L. V. Gool (2022)
+Event-based fusion for motion deblurring with cross-modal attention.
+In Proc. ECCV,
+pp. 412–428.
+Cited by: §2.1.
+[61]
+L. Sun, C. Sakaridis, J. Liang, Q. Jiang, K. Yang, P. Sun, Y. Ye, K. Wang, and L. Van Gool (2021)
+Mefnet: multi-scale event fusion network for motion deblurring.
+arXiv preprint arXiv:2112.00167.
+Cited by: §2.1.
+[62]
+L. Sun, C. Sakaridis, J. Liang, P. Sun, J. Cao, K. Zhang, Q. Jiang, K. Wang, and L. Van Gool (2023)
+Event-based frame interpolation with ad-hoc deblurring.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+pp. 22871.
+Cited by: §2.1.
+[63]
+A. Tavanaei, M. Ghodrati, S. R. Kheradpisheh, T. Masquelier, and A. Maida (2019)
+Deep learning in spiking neural networks.
+Neural networks 111, pp. 47–63.
+Cited by: §1.
+[64]
+S. Tulyakov, A. Bochicchio, D. Gehrig, S. Georgoulis, Y. Li, and D. Scaramuzza (2022)
+Time lens++: event-based frame interpolation with parametric non-linear flow and multi-scale fusion.
+In Proc. CVPR,
+pp. 17755–17764.
+Cited by: §2.1,
+Figure 4,
+Figure 4,
+Table 1,
+§4.1.
+[65]
+S. Tulyakov, D. Gehrig, S. Georgoulis, J. Erbach, M. Gehrig, Y. Li, and D. Scaramuzza (2021)
+Time lens: event-based video frame interpolation.
+In Proc. CVPR,
+pp. 16155–16164.
+Cited by: §2.1.
+[66]
+P. Vitoria, S. Georgoulis, S. Tulyakov, A. Bochicchio, J. Erbach, and Y. Li (2022)
+Event-based image deblurring with dynamic motion awareness.
+arXiv preprint arXiv:2208.11398.
+Cited by: §2.1.
+[67]
+T. Wan, A. Wang, B. Ai, B. Wen, C. Mao, C. Xie, D. Chen, F. Yu, H. Zhao, J. Yang, et al. (2025)
+Wan: open and advanced large-scale video generative models.
+arXiv preprint arXiv:2503.20314.
+Cited by: §2.2.
+[68]
+L. Wang, Y. Ho, K. Yoon, et al. (2019)
+Event-based high dynamic range image and very high frame rate video generation using conditional generative adversarial networks.
+In Proc. CVPR,
+pp. 10081–10090.
+Cited by: §2.1.
+[69]
+Y. Wang, X. Chen, X. Ma, S. Zhou, Z. Huang, Y. Wang, C. Yang, Y. He, J. Yu, P. Yang, et al. (2025)
+Lavie: high-quality video generation with cascaded latent diffusion models.
+International Journal of Computer Vision 133 (5), pp. 3059–3078.
+Cited by: §2.2.
+[70]
+W. Weng, Y. Zhang, and Z. Xiong (2021)
+Event-based video reconstruction using transformer.
+In 2021 IEEE/CVF International Conference on Computer Vision (ICCV),
+Vol. , pp. 2543–2552.
+External Links: Document
+Cited by: Figure 4,
+Table 1,
+§4.1,
+§4.2.
+[71]
+R. Wu, L. Sun, Z. Ma, and L. Zhang (2024)
+One-step effective diffusion network for real-world image super-resolution.
+Advances in Neural Information Processing Systems 37, pp. 92529–92553.
+Cited by: §2.2,
+§3.2.
+[72]
+R. Wu, T. Yang, L. Sun, Z. Zhang, S. Li, and L. Zhang (2024)
+SeeSR: towards semantics-aware real-world image super-resolution.
+In 2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+Vol. , pp. 25456–25467.
+External Links: Document
+Cited by: Figure 5,
+Figure 5.
+[73]
+F. Xu, L. Yu, B. Wang, W. Yang, G. Xia, X. Jia, Z. Qiao, and J. Liu (2021)
+Motion deblurring with real events.
+In Proc. ICCV,
+Cited by: §2.1.
+[74]
+L. Yang, Z. Zhang, Y. Song, S. Hong, R. Xu, Y. Zhao, W. Zhang, B. Cui, and M. Yang (2023)
+Diffusion models: a comprehensive survey of methods and applications.
+ACM computing surveys 56 (4), pp. 1–39.
+Cited by: §2.2.
+[75]
+L. Yang, Z. Zhang, Y. Song, S. Hong, R. Xu, Y. Zhao, W. Zhang, B. Cui, and M. Yang (2023)
+Diffusion models: a comprehensive survey of methods and applications.
+ACM computing surveys 56 (4), pp. 1–39.
+Cited by: §1.
+[76]
+T. Yin, M. Gharbi, T. Park, R. Zhang, E. Shechtman, F. Durand, and B. Freeman (2024)
+Improved distribution matching distillation for fast image synthesis.
+Advances in neural information processing systems 37, pp. 47455–47487.
+Cited by: §2.2.
+[77]
+T. Yin, M. Gharbi, R. Zhang, E. Shechtman, F. Durand, W. T. Freeman, and T. Park (2024)
+One-step diffusion with distribution matching distillation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 6613–6623.
+Cited by: §2.2.
+[78]
+F. Yu, J. Gu, Z. Li, J. Hu, X. Kong, X. Wang, J. He, Y. Qiao, and C. Dong (2024)
+Scaling up to excellence: practicing model scaling for photo-realistic image restoration in the wild.
+External Links: 2401.13627
+Cited by: §3.3.
+[79]
+L. Zhang, A. Rao, and M. Agrawala (2023)
+Adding conditional control to text-to-image diffusion models.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 3836–3847.
+Cited by: §1,
+§3.2.
+[80]
+X. Zhang and L. Yu (2022)
+Unifying motion deblurring and frame interpolation with events.
+In Proc. CVPR,
+pp. 17765–17774.
+Cited by: §2.1.
+[81]
+B. Zhou, A. Lapedriza, A. Khosla, A. Oliva, and A. Torralba (2017)
+Places: a 10 million image database for scene recognition.
+IEEE Transactions on Pattern Analysis and Machine Intelligence.
+Cited by: §1,
+§1,
+Figure 3,
+Figure 3,
+§4.1.
+[82]
+A. Z. Zhu, D. Thakur, T. Özaslan, B. Pfrommer, V. Kumar, and K. Daniilidis (2018)
+The multivehicle stereo event camera dataset: an event camera dataset for 3d perception.
+IEEE Robotics and Automation Letters 3 (3), pp. 2032–2039.
+Cited by: §4.1.
+[83]
+A. Z. Zhu, L. Yuan, K. Chaney, and K. Daniilidis (2018)
+EV-flownet: self-supervised optical flow estimation for event-based cameras.
+arXiv preprint arXiv:1802.06898.
+Cited by: §1,
+§3.2.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

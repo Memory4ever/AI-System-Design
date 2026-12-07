@@ -1,0 +1,561 @@
+Deep Improvement Supervision
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+2.1 Hierarchical Reasoning Models
+2.2 Tiny Recursive Models
+2.3 Diffusion Guidance as Policy Improvement
+3 Different Faces of Latent Reasoning
+3.1 Latent Reasoning as Classifier‑Free Guidance
+3.2 Latent Reasoning as Implicit Policy Improvement
+4 Deep Improvement Supervision
+4.1 The Mechanics of Improvement
+4.2 From Implicit Discovery to Explicit Supervision
+4.3 Algorithm
+5 Experiments
+5.1 N-Queens
+5.2 ARC Evaluation Protocol
+5.3 ARC Model Settings
+5.4 ARC Results
+6 Discussion
+7 Conclusion
+References
+A Analysis
+A.1 Global Convergence
+License: CC BY 4.0
+arXiv:2511.16886v1 [cs.CL] 21 Nov 2025
+Deep Improvement Supervision
+Arip Asadulaev
+Affiliation: MBZUAI
+Correspondence to: arip.asadulaev@mbzuai.ac.ae
+Rayan Banerjee
+Affiliation: MBZUAI
+Fakhri Karray
+Affiliation: MBZUAI
+Martin Takac
+Affiliation: MBZUAI
+Abstract
+Recently, it was shown that small, looped architectures, such as Tiny Recursive Models (TRMs), can outperform Large Language Models (LLMs) on complex reasoning tasks, including the Abstraction and Reasoning Corpus (ARC). In this work, we investigate a core question: how can we further improve the efficiency of these methods with minimal changes? To address this, we frame the latent reasoning of TRMs as a form of classifier-free guidance and implicit policy improvement algorithm. Building on these insights, we propose a novel training scheme that provides a target for each loop during training. We demonstrate that our approach significantly enhances training efficiency. Our method reduces the total number of forward passes by 18× and eliminates halting mechanisms, while maintaining quality comparable to standard TRMs. Notably, we achieve 24%\% accuracy on ARC-1 with only 0.8M parameters, outperforming most LLMs.
+Keywords: Machine Learning, ICML
+1 Introduction
+The goal of reasoning models is to start from a set of specific examples or observations and infer a general rule or pattern. Such models systematically manipulate and connect pieces of information to infer new conclusions and solve problems not explicitly stated in the training data. Building such models is a key challenge for current machine learning approaches. The use of iterative refinement loops on a model’s outputs has become a major driver of progress in deep learning reasoning, a trend evident in both small and large-scale architectures.
+At a high level, the reasoning process in large language models (LLMs) can be viewed as a product of this same principle: a recursive, loop-like refinement of the model’s own outputs (Hurst et al., 2024; Jaech et al., 2024). Their primary reasoning mechanism, Chain-of-Thought (CoT) prompting (Wei et al., 2022), relies on externalizing reasoning into a sequence of generated text steps. However, this process in LLMs demands extensive computational infrastructure, making it highly expensive.
+Figure 1: Blueprint of the discrete diffusion process on the ARC. Starting from the input x, following timestep tt, we generate diffusion steps to the target y (Chollet, 2019).
+For smaller models, this idea is also proved itself, looped transformers (Giannou et al., 2023; Yang et al., 2023) repeatedly apply the same transformer block with input injection at each step and achieve better performance than a standard one forward pass transformer on reasoning and meta learning tasks, why using 10x less number of parameters (Yang et al., 2023).
+Recently, models like Hierarchical Reasoning Models (HRM) (Wang et al., 2025) and Tiny Recursive Models (TRM) (Jolicoeur-Martineau, 2025), was built on the similar idea of reusing model output repeatedly in both the input and latent spaces. These models have demonstrated very impressive performance and even outperformed multi-billion parameter LLM models on complicated ARC-AGI (Chollet, 2019) tasks.
+However, a path of building reasoning models based on looped inference introduces a profound question. When a reasoning model executes a refinement step, what guaranties that it is on a path to a better answer? How can we guide the model to ensure that each step is verifiably closer to the right conclusion?
+In this paper, we propose a learning algorithm that makes the reasoning process more task-oriented. Our main finding is that guiding the model to predict intermediate steps via discrete diffusion (see Fig. 1) during iterative reasoning significantly reduces training complexity and improves generalization. We demonstrate that, with a target for each supervision step, the no-grad cycles proposed for TRM and HRM can be avoided. Additionally, by performing a fixed number of refinement steps, we simplify training because the need to halt is eliminated.
+To formalize our approach and hypotheses regarding the efficacy of TRMs, we first model the latent reasoning process through distinct theoretical lenses, establishing a tractable and well-defined formulation. Specifically, we show that a TRM can be interpreted as a form of classifier-free diffusion guidance (Sec. 3.1). Furthermore, we demonstrate how asymmetric latent reasoning facilitates policy improvement that exceeds the policy inherent in the training data (Frans et al., 2025) (Sec. 3.2). Finally, based on this formulation, we theoretically justify the benefits of step-wise guidance.
+Our method achieves state-of-the-art performance on complex reasoning benchmarks, including ARC-AGI 1, ARC-AGI 2, using a much simpler architecture than the TRM. We avoid training the halting step module, use 3x fewer supervision steps and 8x fewer latent reasoning steps. As a highlight of our method, our model achieves a 24%\% accuracy on ARC-AGI-1 outperform most of the existing open source LLM models without any external knowledge.
+2 Background
+2.1 Hierarchical Reasoning Models
+A looped (Giannou et al., 2023) and universal (Dehghani et al., 2018) transformers repeatedly applies the same transformer block, with input injection each time, and is trained to make its intermediate loop output correct. This model was applied for the various tasks, showing the improvement over the single step models (Yang et al., 2023). Based on this idea, Hierarchical Reasoning Models (HRMs) (Wang et al., 2025) are supervised sequence-to-sequence models that perform recursive refinement of a prediction by interleaving two small recurrent networks that operate at different update frequencies. Let 𝐱~∈𝒱L\tilde{\mathbf{x}}\in\mathcal{V}^{L} denote an input sequence of length LL on a vocabulary 𝒱\mathcal{V}, and let 𝐲∈𝒱L\mathbf{y}\in\mathcal{V}^{L} be the desired output. HRM uses an input embedding fIf_{I}, two recurrent reasoning modules a low-level module fLf_{L} and a high-level module fHf_{H} and an output head fOf_{O}. After embedding 𝐱=fI​(𝐱~)∈ℝL×D\mathbf{x}=f_{I}(\tilde{\mathbf{x}})\in\mathbb{R}^{L\times D}, HRM carries two latent states 𝐳L,𝐳H∈ℝL×D\mathbf{z}_{L},\mathbf{z}_{H}\in\mathbb{R}^{L\times D} through the supervision steps. Within a forward pass, it performs nn updates of fLϕf^{\phi}_{L} for every update of fHψf^{\psi}_{H} and repeats this TT times before decoding with fOf_{O}. A typical schedule used in previous work is n=2n=2 and T=2T=2. The final prediction is 𝐲^=arg​max⁡fO​(𝐳H)\hat{\mathbf{y}}=\operatorname*{arg\,max}f_{O}(\mathbf{z}_{H}). During a forward pass, HRM evaluates the following updates:
+𝐳Ln+1\displaystyle\mathbf{z}^{n+1}_{L}
+←fLϕ​((𝐳Ln+𝐱)+𝐳Hn),(repeated n times)\displaystyle\leftarrow f^{\phi}_{L}((\mathbf{z}^{n}_{L}+\mathbf{x})+\mathbf{z}^{n}_{H}),\quad\text{(repeated $n$ times)}
+(1)
+𝐳Hn+1\displaystyle\mathbf{z}^{n+1}_{H}
+←fHψ​(𝐳Ln+1+𝐳Hn),\displaystyle\leftarrow f^{\psi}_{H}(\mathbf{z}^{n+1}_{L}+\mathbf{z}^{n}_{H}),
+𝐲^\displaystyle\hat{\mathbf{y}}
+=arg​max⁡fO​(𝐳H).\displaystyle=\operatorname*{arg\,max}f_{O}(\mathbf{z}_{H}).
+Most evaluations in the early part of the schedule are executed without gradient tracking, while the final evaluations are backpropagated through. This design aims to amortize compute while allowing the model to refine internal states before a gradient-bearing step.
+Deep supervision. To emulate very deep computation without prohibitive memory, HRM reuses (𝐳L,𝐳H)(\mathbf{z}_{L},\mathbf{z}_{H}) across NsupN_{\text{sup}} supervision steps up to 16, detaching the states between steps. This deep supervision improves the answer iteratively and yields hundreds of effective layers, while avoiding full backpropagation over time.
+Adaptive Computational Time. Training-time efficiency is improved by a learned halting mechanism (ACT). A small head predicts whether to stop iterating on the current example or continue; the published implementation trains this with a halting loss and an additional continue loss that requires an extra forward pass, effectively doubling forward compute per optimization step (Graves, 2016). The test-time evaluation runs a fixed maximum number of supervision steps to maximize accuracy.
+2.2 Tiny Recursive Models
+Tiny Recursive Models (Jolicoeur-Martineau, 2025) retain the core idea of iterative refinement but collapse HRM’s complexity into a single tiny network and a simpler recursion scheme. In the TRM setup, 𝐳H\mathbf{z}_{H} is the state that the model reads out to produce the answer (the output head is applied to 𝐳H\mathbf{z}_{H}: 𝐲^=arg⁡max​fO​(𝐳H)\hat{\mathbf{y}}=\arg\max f_{O}(\mathbf{z}_{H})). 𝐳L\mathbf{z}_{L} is a working memory state that’s updated using the input 𝐱\mathbf{x} and the current answer, and is then used to update 𝐳H\mathbf{z}_{H}. Because the loss is applied on the prediction from 𝐳H\mathbf{z}_{H}, optimization pressure makes 𝐳H\mathbf{z}_{H} look like (encode) the current solution. On the other hand, 𝐳L\mathbf{z}_{L} is only supervised indirectly through its effect on 𝐳H\mathbf{z}_{H}, so it is free to be an internal reasoning representation rather than a decodable solution. Within same fϕf^{\phi} network for LL and HH module, TRM repeats each recursion equal to HRM Eq. 1.
+The prediction is made from 𝐳H\mathbf{z}_{H} through the output head and trained with cross-entropy. This asymmetry (only 𝐳H\mathbf{z}_{H} sees final 𝐳Ln+1\mathbf{z}^{n+1}_{L}; and only 𝐳H\mathbf{z}_{H} is decoded and penalized) naturally pushes 𝐳H\mathbf{z}_{H} towards the space of valid answers, while 𝐳L\mathbf{z}_{L} becomes the latent reasoning scratchpad that helps improve the next 𝐳H\mathbf{z}_{H}. The TRM paper explicitly reframes this: ”𝐳H\mathbf{z}_{H} is simply the current (embedded) solution… 𝐳L\mathbf{z}_{L} is a latent feature that does not directly correspond to a solution but can be transformed into one by fHf_{H}. It was show on the Sudoku example that when you reverse-embed + argmax, the tokenized 𝐳H\mathbf{z}_{H} looks like the solved grid, while tokenized 𝐳L\mathbf{z}_{L} is not realted to the solution.
+From the notation perspective, we want to note that TRM renames 𝐳H\mathbf{z}_{H} to 𝐲\mathbf{y} (the running answer) and 𝐳L\mathbf{z}_{L} to 𝐳\mathbf{z} (latent reasoning). The loop becomes: update 𝐳\mathbf{z} using (𝐱,𝐲,𝐳)(\mathbf{x},\mathbf{y},\mathbf{z}); then update 𝐲\mathbf{y} using (𝐲,𝐳)(\mathbf{y},\mathbf{z}). Carrying both across deep-supervision steps lets the model iterate: 𝐳\mathbf{z} remembers how it got to the current guess (like a chain-of-thought), and 𝐲\mathbf{y} stores the current guess itself. TRM trains a single halting probability via binary cross-entropy against correctness. Let ℒtask=CE⁡(fO​(𝐲),𝐲true)\mathcal{L}_{\text{task}}=\mathrm{CE}(f_{O}(\mathbf{y}),\mathbf{y}_{\text{true}}) be the prediction cross-entropy loss and ℒhalt=BCE⁡(q⁡(𝐲),𝐲^=𝐲true)\mathcal{L}_{\text{halt}}=\mathrm{BCE}(q(\mathbf{y}),\hat{\mathbf{y}}=\mathbf{y}_{\text{true}}) the halting loss with q⁡(⋅)q(\cdot) a scalar head. An optimization step iterates up to NsupN_{\text{sup}} supervision steps, performing T−1T-1 no-grad recursion cycles, then one with gradients, detaching (𝐲,𝐳)(\mathbf{y},\mathbf{z}) between supervision steps. Early stopping within a minibatch is permitted by using the halting signal.
+2.3 Diffusion Guidance as Policy Improvement
+We use the policy improvement point of view to describe the latent reasoning process of TRM. For clarity, we provide a short background section below.
+Recent work formalizes a tight connection between classifier-free guidance (CFG) in diffusion/flow models and policy improvement in reinforcement learning (RL) (Frans et al., 2025). This work provides a framework for the analysis of diffusion models as RL methods. For a state 𝐬\mathbf{s} and an action/output 𝐲\mathbf{y}, the core construction, termed classifier-free guidance RL (CFGRL), parameterizes a target policy as:
+π⁡(y∣𝐬)∝π^​(y∣𝐬)​f​(Aπ^​(𝐬,𝐲)),\pi(y\mid\mathbf{s})\;\propto\;\hat{\pi}(y\mid\mathbf{s})\;f\!\big(A_{\hat{\pi}}(\mathbf{s},\mathbf{y})\big),
+(2)
+where f:ℝ→ℝ≥0f:\mathbb{R}\!\to\!\mathbb{R}_{\geq 0} is a nonnegative monotonically increasing function of the advantage Aπ​(𝐬,𝐲)=Qπ​(𝐬,𝐲)−Vπ​(𝐬)A^{\pi}(\mathbf{s},\mathbf{y})=Q^{\pi}(\mathbf{s},\mathbf{y})-V^{\pi}(\mathbf{s}) (Sutton et al., 1998), and π^\hat{\pi} is a reference policy. According to the formal proof of the authors in the appendix (Theorem 1) (Frans et al., 2025), a new policy generated from a carefully weighted combination of previous policies is guaranteed to achieve a higher expected return than the original reference policy. This result generalizes earlier findings in bandits and provides a pathway for improving policies.
+We can say that the reference policy is learned from given data, or we can say that this is any non-optimal policy that we want to improve. Following (2) π\pi provably improves over π^\hat{\pi}; moreover, attenuating the optimality factor with an exponent w{w} yields a family πw∝π^​f​(A)w\pi_{w}\propto\hat{\pi}f(A)^{w} whose expected return increases with w{w} (up to the distribution-shift limits). This recovers KL-regularized policy improvement as a special case, where the optimal solution has the same product form with f⁡(A)=exp⁡(A/β)f(A)=\exp(A/\beta), tying w{w} to the trust-region strength β\beta without retraining.
+Crucially, CFGRL shows that diffusion guidance composes these factors at the score level. Let 𝐨∈{∅,1}\mathbf{o}\in\{\emptyset,1\} indicate optimality, defined by ff as
+p⁡(𝐨|𝐬,𝐲)=f⁡(A⁡(s,𝐲))p(\mathbf{o}|\mathbf{s},\mathbf{y})=f(A(s,\mathbf{y})), then the product policy of Eq. (2) can now be equivalently defined as: π⁡(y∣𝐬)∝π^​(y∣𝐬)​p​(𝐨|𝐬,𝐲)\pi(y\mid\mathbf{s})\;\propto\;\hat{\pi}(y\mid\mathbf{s})p(\mathbf{o}|\mathbf{s},\mathbf{y}).
+As such, the score of the product policy above can be represented as the sum of two factors ∇a​log​π​(y|𝐬)=∇a​log​π^​(y|𝐬)+∇a​log​p​(𝐨|𝐬,y)\nabla_{a}\log\pi(y|\mathbf{s})=\nabla_{a}\log\hat{\pi}(y|\mathbf{s})+\nabla_{a}\log p(\mathbf{o}|\mathbf{s},y).
+Then, using Bayes rule and w{w}, CFG produces an score:
+∇y​log​πw​(y∣𝐬)=∇y​log​π^​(y∣𝐬)+\nabla_{y}\log\pi_{w}(y\mid\mathbf{s})\;=\;\nabla_{y}\log\hat{\pi}(y\mid\mathbf{s})+\;
+w⁡(∇y​log​π^​(y∣𝐬,𝐨=1)−∇y​log​π^​(y∣𝐬)),{w}\Big(\nabla_{y}\log\hat{\pi}(y\mid\mathbf{s},\mathbf{o}{=}1)-\nabla_{y}\log\hat{\pi}(y\mid\mathbf{s})\Big),
+(3)
+which corresponds to sampling from πw∝π^​(y∣𝐬)​p​(𝐨=1∣s,𝐲)w\pi_{w}\!\propto\!\hat{\pi}(y\mid\mathbf{s})\,p(\mathbf{o}{=}1\mid s,\mathbf{y})^{w}. Please see (Frans et al., 2025) for other derivation details. This realizes controllable policy improvement at test time by tuning w{w}, while training remains a simple supervised diffusion/flow objective with classifier-free dropout of 𝐨\mathbf{o}. Overall, CFGRL preserves the stability and simplicity of generative supervised training while providing a principled, test-time knob for step-size in policy improvement. Empirically, CFGRL shows policy improvement and yields consistently better returns than the reference policy π^\hat{\pi}
+3 Different Faces of Latent Reasoning
+In this section, we decompose the architectural elements of the TRM to demonstrate its relationship with well‑established frameworks in generative modeling and reinforcement learning. The goal is to provide a formal hypothesis for why TRM works by connecting the model’s asymmetric latent updates to Classifier‑Free Guidance (CFG) and to Implicit Policy Improvement.
+Notation.
+Let the state be 𝐬=(𝐱,𝐳L,𝐳H)\mathbf{s}=(\mathbf{x},\mathbf{z}_{L},\mathbf{z}_{H}) at recursion step tt, where 𝐱\mathbf{x} is the input, 𝐳L\mathbf{z}_{L} is the latent reasoning scratchpad, and 𝐳H\mathbf{z}_{H} is the current solution embedding. TRM applies a (parameter‑shared) update operator in two roles:
+𝐳Ln+1=fϕ(L)​(𝐳Ln,𝐳Hn,𝐱),𝐳Hn+1=fϕ(H)​(𝐳Hn,𝐳Ln+1),\mathbf{z}_{L}^{n+1}=f_{\phi}^{(L)}(\mathbf{z}_{L}^{n},\mathbf{z}_{H}^{n},\mathbf{x}),\qquad\mathbf{z}_{H}^{n+1}=f_{\phi}^{(H)}(\mathbf{z}_{H}^{n},\mathbf{z}_{L}^{n+1}),
+(4)
+where fϕ(L)f_{\phi}^{(L)} and fϕ(H)f_{\phi}^{(H)} are two instantiations that share parameters ϕ\phi but differ in inputs.
+An output head fOf_{O} maps 𝐳H\mathbf{z}_{H} to a vector of logits. As established in §2.2, only 𝐳H\mathbf{z}_{H} is decoded and trained (with cross‑entropy).
+We introduce a binary indicator o∈{0,1}o\in\{0,1\} to distinguish two readout modes:
+•
+Reference (o=0o=0): pre‑reasoning readout from 𝐳Hn\mathbf{z}_{H}^{n}, with ℓu:=fO​(𝐳Hn)\ell_{u}:=f_{O}(\mathbf{z}_{H}^{n}) is reference logits.
+•
+Conditional (o=1o=1): post‑reasoning readout from 𝐳Hn+1\mathbf{z}_{H}^{n+1} after attending to 𝐳Ln+1\mathbf{z}_{L}^{n+1}, with ℓc:=fO​(𝐳Hn+1)\ell_{c}:=f_{O}(\mathbf{z}_{H}^{n+1}) is conditional logits).
+Throughout, we write πu=softmax⁡(ℓu)\pi_{u}=\mathrm{softmax}(\ell_{u}), πc=softmax⁡(ℓc)\pi_{c}=\mathrm{softmax}(\ell_{c}). Logits are understood as unnormalized log‑probabilities whose softmax defines the corresponding policy over actions/classes.
+3.1 Latent Reasoning as Classifier‑Free Guidance
+The Hierarchical Reasoning Model and the Tiny Recursive Model are based on iterative latent updates. As discussed in §2.1 and §2.2, the process is asymmetric: the reasoning state 𝐳L\mathbf{z}_{L} is updated using 𝐱\mathbf{x} and 𝐳H\mathbf{z}_{H}, and this updated reasoning conditions the subsequent update of 𝐳H\mathbf{z}_{H}. At any recursion step tt, this asymmetry yields two readouts:
+ℓu=fO​(𝐳Hn)​(reference),ℓc=fO​(𝐳Hn+1)​(conditional).\ell_{u}=f_{O}(\mathbf{z}_{H}^{n})\text{(reference)},\qquad\ell_{c}=f_{O}(\mathbf{z}_{H}^{n+1})\text{(conditional)}.
+By interpolating in logit space we obtain guided logits and the corresponding guided policy:
+ℓw=(1−w)ℓu+wℓc,πw(⋅∣𝐬)=softmax(ℓw).\ell_{w}\;=\;(1-w)\,\ell_{\mathrm{u}}\;+\;w\,\ell_{\mathrm{c}},\qquad\pi_{w}(\cdot\mid\mathbf{s})\;=\;\mathrm{softmax}(\ell_{w}).
+(5)
+Equivalently, πw\pi_{w} is a product of the two policies:
+πw​(a∣𝐬)∝πu​(a∣𝐬) 1−w​πc​(a∣𝐬)w.\pi_{w}(a\mid\mathbf{s})\;\propto\;\pi_{u}(a\mid\mathbf{s})^{\,1-w}\;\pi_{c}(a\mid\mathbf{s})^{\,w}.
+Here, the residual Δ​ℓ:=ℓc−ℓu\Delta\ell:=\ell_{c}-\ell_{u} captures the direction of improvement suggested by latent reasoning, while ww acts as a guidance scale (or reasoning depth).
+Practical note. In standard TRM inference, decoding uses the conditional path 𝐳Hn+1\mathbf{z}_{H}^{n+1} (i.e., w=1w=1). Eq. (5) exposes ww as a controllable knob at test time, allowing amplification or attenuation of the reasoning signal.11
+1
+Classifier‑Free Guidance in diffusion mixes scores (gradients of log density). Here we mix logits. The algebraic product‑of‑experts identity above holds because logits exponentiate to probabilities under softmax.
+3.2 Latent Reasoning as Implicit Policy Improvement
+Section 3.1 shows that TRM’s two readouts can be mixed as in CFG. We now show that the same mechanism implements a controllable policy improvement operator. Consider sampling from a product policy:
+πnew​(y∣𝐬)∝π^​(y∣𝐬)⏟Reference policy⋅p⁡(o=1∣𝐬,y)⏟Optimality likelihood,\pi_{\text{new}}(y\mid\mathbf{s})\;\propto\;\underbrace{\hat{\pi}(y\mid\mathbf{s})}_{\text{Reference policy}}\cdot\underbrace{p(o=1\mid\mathbf{s},y)}_{\text{Optimality likelihood}},
+(6)
+where p⁡(o=1∣𝐬,y)p(o=1\mid\mathbf{s},y) measures how likely action yy leads to an optimal outcome (or, in our approximation below, to an improved conditional distribution).
+Guidance‑based RL (Frans et al., 2025) shows that such product policies improve performance under mild conditions: if p⁡(o=1∣𝐬,y)p(o=1\mid\mathbf{s},y) increases monotonically with the advantage Aπ^​(𝐬,y)A_{\hat{\pi}}(\mathbf{s},y), then the product policy has higher expected return than π^\hat{\pi}.
+Introducing a guidance scale w≥0w\geq 0 and applying Bayes’ rule,
+log⁡p⁡(o∣𝐬,y)=log⁡π^​(y∣𝐬,o)−log⁡π^​(y∣𝐬)+log⁡p⁡(o∣𝐬),\log p(o\mid\mathbf{s},y)=\log\hat{\pi}(y\mid\mathbf{s},o)-\log\hat{\pi}(y\mid\mathbf{s})+\log p(o\mid\mathbf{s}),
+where log⁡p⁡(o∣𝐬)\log p(o\mid\mathbf{s}) is independent of yy, we obtain
+log⁡πnew​(y∣𝐬)\displaystyle\log\pi_{\text{new}}(y\mid\mathbf{s})
+∝log⁡π^​(y∣𝐬)+\displaystyle\propto\log\hat{\pi}(y\mid\mathbf{s})+
+w⁡(log⁡π^​(y∣𝐬,o)−log⁡π^​(y∣𝐬))\displaystyle\;w\big(\log\hat{\pi}(y\mid\mathbf{s},o)-\log\hat{\pi}(y\mid\mathbf{s})\big)
+≡(1−w)​log⁡π^​(y∣𝐬)⏟“old”+w​log⁡π^​(y∣𝐬,o)⏟“new”.\displaystyle\;\equiv\;(1-w)\,\underbrace{\log\hat{\pi}(y\mid\mathbf{s})}_{\text{``old''}}+w\,\underbrace{\log\hat{\pi}(y\mid\mathbf{s},o)}_{\text{``new''}}.
+Exponentiating and normalizing yields the exact identity
+πw​(y∣𝐬)∝π^​(y∣𝐬)⋅(π^​(y∣𝐬,o=1)π^​(y∣𝐬))w\boxed{\;\pi_{w}(y\mid\mathbf{s})\;\propto\;\hat{\pi}(y\mid\mathbf{s})\cdot\left(\frac{\hat{\pi}(y\mid\mathbf{s},o=1)}{\hat{\pi}(y\mid\mathbf{s})}\right)^{\!w}\;}
+(7)
+which matches the logit interpolation in Eq. (5) when ℓu\ell_{u} and ℓc\ell_{c} are the (unnormalized) log‑probabilities of π^(⋅∣𝐬)\hat{\pi}(\cdot\mid\mathbf{s}) and π^(⋅∣𝐬,o=1)\hat{\pi}(\cdot\mid\mathbf{s},o=1), respectively.
+By training the conditional path (𝐳Hn+1\mathbf{z}_{H}^{n+1}, hence ℓc\ell_{c}) toward the correct answer while the reference path (𝐳Hn\mathbf{z}_{H}^{n}, hence ℓu\ell_{u}) encodes the pre‑reasoning baseline, the residual Δ​ℓ=ℓc−ℓu\Delta\ell=\ell_{c}-\ell_{u} functions as a log‑likelihood ratio—an advantage‑like update that reweights actions the reasoning step deems better. Thus TRM performs a step of policy iteration at each forward pass without explicitly estimating a value function.
+4 Deep Improvement Supervision
+While §3.2 establishes that TRMs implicitly perform policy improvement, relying solely on terminal supervision creates a difficult optimization landscape: the model must discover a sequence of latent updates that yields a correct final answer, inferring the direction of improvement from a sparse, high‑variance terminal signal. To address this, we introduce Deep Improvement Supervision (DIS). We first formalize the condition under which the asymmetric readouts improve predictions—Advantage Margin—and then show how DIS directly optimizes this condition by turning “reasoning” into a concrete, step‑wise supervised objective.
+4.1 The Mechanics of Improvement
+At recursion step tt, the TRM produces two sets of logits:
+•
+Reference logits ℓu\ell_{u}: from 𝐳Hn\mathbf{z}_{H}^{n}, representing the policy before the reasoning step.
+•
+Conditional logits ℓc\ell_{c}: from 𝐳Hn+1\mathbf{z}_{H}^{n+1}, after attending to 𝐳Ln+1\mathbf{z}_{L}^{n+1}.
+Define the residual Δ​ℓ​(a)=ℓc​(a)−ℓu​(a)\Delta\ell(a)=\ell_{c}(a)-\ell_{u}(a). With guidance weight ww, πw=softmax⁡(ℓu+w​Δ​ℓ)\pi_{w}=\mathrm{softmax}(\ell_{u}+w\Delta\ell). Let y⋆y^{\star} denote the correct class at the current decoding position. We ask: under what condition does increasing ww improve πw​(y⋆)\pi_{w}(y^{\star})?
+Proposition 4.1 (Advantage Margin Condition).
+Let ℒ⁡(w)=−log⁡πw​(y⋆)\mathcal{L}(w)=-\log\pi_{w}(y^{\star}) be the cross‑entropy loss for the correct class. Then dd​w​ℒ​(w)<0\frac{d}{dw}\mathcal{L}(w)<0 (i.e., the loss strictly decreases as ww increases) if and only if
+Δ​ℓ​[y⋆]⏟Boost to correct class>𝔼a∼πw​[Δ​ℓ​[a]]⏟Policy‑weighted average boost.\underbrace{\Delta\ell[y^{\star}]}_{\text{Boost to correct class}}\;>\;\underbrace{\mathbb{E}_{a\sim\pi_{w}}\big[\Delta\ell[a]\big]}_{\text{Policy‑weighted average boost}}.
+(8)
+Moreover, dd​w​ℒ​(w)=𝔼a∼πw​[Δ​ℓ​[a]]−Δ​ℓ​[y⋆]\frac{d}{dw}\mathcal{L}(w)=\mathbb{E}_{a\sim\pi_{w}}[\Delta\ell[a]]-\Delta\ell[y^{\star}] and d2d​w2​ℒ​(w)=Vara∼πw​[Δ​ℓ​[a]]≥0\frac{d^{2}}{dw^{2}}\mathcal{L}(w)=\mathrm{Var}_{a\sim\pi_{w}}[\Delta\ell[a]]\geq 0.
+See Appendix A for details. Intuitively, reasoning helps when the residual gives the correct prediction a larger boost than it gives a typical alternative, in other words, when Advantage Margin is positive.
+4.2 From Implicit Discovery to Explicit Supervision
+In standard TRM training, the model attempts to satisfy Proposition 4.1 implicitly. DIS explicitly enforces a positive Advantage Margin at every recursive step by constructing intermediate targets that contract toward the solution.
+Let 𝐱\mathbf{x} be the input and 𝐲⋆\mathbf{y}^{\star} the ground‑truth output sequence. Let Φ\Phi be a target generator (e.g., a discrete diffusion‑style schedule) that produces a sequence {𝐲s†}s=0Nsup\{\mathbf{y}^{\dagger}_{s}\}_{s=0}^{N_{\text{sup}}} with 𝐲Nsup†=𝐲⋆\mathbf{y}^{\dagger}_{N_{\text{sup}}}=\mathbf{y}^{\star} and each 𝐲s†\mathbf{y}^{\dagger}_{s} strictly closer to 𝐲⋆\mathbf{y}^{\star} than 𝐲s−1†\mathbf{y}^{\dagger}_{s-1} under a fixed metric, for example Hamming distance.
+Ideally, we want the reference logits at step ss to match the previous target 𝐲s−1†\mathbf{y}^{\dagger}_{s-1} and the conditional logits to match the improved target 𝐲s†\mathbf{y}^{\dagger}_{s}, leading to a double‑loss objective:
+ℒDual=∑s=1Nsup[CE⁡(ℓus,𝐲s−1†)⏟Anchor previous+CE⁡(ℓcs,𝐲s†)⏟Predict current].\mathcal{L}_{\text{Dual}}=\sum_{s=1}^{N_{\text{sup}}}\Big[\underbrace{\mathrm{CE}(\ell_{u}^{s},\mathbf{y}^{\dagger}_{s-1})}_{\text{Anchor previous}}\;+\;\underbrace{\mathrm{CE}(\ell_{c}^{s},\mathbf{y}^{\dagger}_{s})}_{\text{Predict current}}\Big].
+(9)
+However, in a recursive architecture, this is redundant: the input to step ss (which produces ℓus\ell_{u}^{s}) is a deterministic function of the output of step s−1s-1 (which produced ℓcs−1\ell_{c}^{s-1}). Since step s−1s-1 is trained toward 𝐲s−1†\mathbf{y}^{\dagger}_{s-1}, ℓus\ell_{u}^{s} is implicitly anchored. We therefore use the single‑loss objective
+ℒDIS=∑s=1NsupCE⁡(ℓcs,𝐲s†).\mathcal{L}_{\text{DIS}}=\sum_{s=1}^{N_{\text{sup}}}\mathrm{CE}(\ell_{c}^{s},\mathbf{y}^{\dagger}_{s}).
+(10)
+Because optimization is sequential, minimizing Eq. (10) is (under teacher‑forced recursion) inductively equivalent to minimizing Eq. (9): forcing ℓcs−1→𝐲s−1†\ell_{c}^{s-1}\!\to\!\mathbf{y}^{\dagger}_{s-1} ensures ℓus\ell_{u}^{s} starts near 𝐲s−1†\mathbf{y}^{\dagger}_{s-1}.
+Training ℓc\ell_{c} on 𝐲s†\mathbf{y}^{\dagger}_{s} while ℓu\ell_{u} is anchored to 𝐲s−1†\mathbf{y}^{\dagger}_{s-1} forces the residual Δ​ℓ=ℓc−ℓu\Delta\ell=\ell_{c}-\ell_{u} to encode the transition from 𝐲s−1†\mathbf{y}^{\dagger}_{s-1} to 𝐲s†\mathbf{y}^{\dagger}_{s}. This yields our second formal result.
+Proposition 4.2 (Guaranteed Improvement).
+Assume the target generator Φ\Phi provides strictly improving targets with respect to a fixed scoring distribution PP, i.e.,
+log⁡P⁡(𝐲s†)P⁡(𝐲s−1†)>0\log\tfrac{P(\mathbf{y}^{\dagger}_{s})}{P(\mathbf{y}^{\dagger}_{s-1})}>0 for all ss.
+Then minimizing the sequential loss ℒDIS\mathcal{L}_{\text{DIS}} drives the expected Advantage Margin to be positive:
+𝔼⁡[Δ​ℓ​[y⋆]−𝔼a∼πw​Δ​ℓ​[a]]> 0,\mathbb{E}\Big[\Delta\ell[y^{\star}]-\mathbb{E}_{a\sim\pi_{w}}\Delta\ell[a]\Big]\;>\;0,
+where the outer expectation is over data (and model stochasticity) and the inner expectation is with respect to πw\pi_{w} for any fixed w≥0w\geq 0.
+See Appendix A for details. Standard training hopes the model learns to improve; DIS forces each residual vector Δ​ℓ\Delta\ell to point toward the solution. Consequently, DIS turns TRM from a black‑box recurrent model into a verifiable iterative refinement procedure in which every forward pass is supervised to act as a precise policy‑improvement step.
+4.3 Algorithm
+Figure 2: DIS model architecture. Algorithm starts with the embedded input question 𝐱\mathbf{x}, initial embedded answer 𝐲\mathbf{y}, and latent state zz. For up to nn improvement steps, it tries to improve its answer 𝐲\mathbf{y} by simulating a discrete diffusion process, addressing any errors from its previous answer in an parameter-efficient manner.
+⬇
+1
+def latent_reasoning(x, y, z, n=2):
+2
+with torch.no_grad():
+3
+for j in range(T-1):
+4
+for i in range(n):
+5
+z = net(x, y, z)
+6
+y = net(y, z)
+7
+for i in range(n):
+8
+z = net(x, y, z)
+9
+y = net(y, z)
+10
+return (y.detach(), z.detach()), output_head(y)
+11
+12
+# Deep Improvement Supervision
+13
+for x_input, y_true in train_dataloader:
+14
+y, z = y.init, z.init
+15
+for step in range(N_supervision):
+16
+y_step = f(x_true, y_true, step)
+17
+x = input_embedding(x_input, step)
+18
+(y, z), y_hat = latent_reasoning(x, y, z)
+19
+loss = softmax_cross_entropy(y_hat, y_step)
+20
+loss.backward()
+21
+opt.step()
+22
+opt.zero_grad()
+Figure 3: Pseudocode for reasoning with deep improvement supervision. With T=1T=1 (as in our medium settings), we avoid the large (no-grad) cycle and significantly reduce computational time.
+In standard TRM training, the model attempts to satisfy Theorem 4.1 implicitly. It tries to find a latent configuration 𝐳L\mathbf{z}_{L} such that the final margin is positive. This is often unstable because the gradient signal must traverse the entire recursive chain.
+DIS solves this by explicitly enforcing a positive Advantage Margin at every recursive step. We achieve this by constructing a sequence of intermediate targets that strictly contract towards the solution. Let {𝐲s†}s=1Nsup\{\mathbf{y}_{s}^{\dagger}\}_{s=1}^{N_{\text{sup}}}—constructed so that the expected discrepancy to 𝐲⋆\mathbf{y}^{\star} strictly decreases with ss.
+Let 𝐱∈𝒳\mathbf{x}\!\in\!\mathcal{X} be the input, 𝐲⋆∈𝒴\mathbf{y}^{\star}\!\in\!\mathcal{Y} the final target, and (𝐲,𝐳)(\mathbf{y},\mathbf{z}) the TRM state passed across supervision steps. A target generator Φ\Phi produces a sequence of stepwise targets
+𝐲1†,𝐲2†,…,𝐲Nsup†=Φ(𝐱,𝐲⋆; 1:Nsup),\mathbf{y}^{\dagger}_{1},\;\mathbf{y}^{\dagger}_{2},\;\ldots,\;\mathbf{y}^{\dagger}_{N_{\text{sup}}}\;=\;\Phi(\mathbf{x},\mathbf{y}^{\star};\;1{:}N_{\text{sup}}),
+(11)
+with 𝐲Nsup†=𝐲⋆\mathbf{y}^{\dagger}_{N_{\text{sup}}}=\mathbf{y}^{\star}, such that the distance to the final solution decreases monotonically along the schedule, e.g.
+where dd is a task-appropriate discrepancy (e.g., Hamming distance over tokens). Each supervision step s∈{1,…,Nsup}s\in\{1,\ldots,N_{\text{sup}}\} is indexed and receives a puzzle embedding E⁡(p)E(p). Our algorithm admits diverse sources of intermediate targets Φ\Phi:
+1.
+Programmable edits. Deterministic code-based generator creates path from input to output, for example puzzle solvers that reveal NN constraint-consistent move per step, yielding 𝐲s+1†=Edit⁡(𝐲s†)\mathbf{y}^{\dagger}_{s+1}=\mathrm{Edit}(\mathbf{y}^{\dagger}_{s}).
+2.
+LLM-generated plans. A teacher LLM proposes a sequence of intermediate solutions or sketches; these are projected onto the task’s discrete output space to form {𝐲s†}\{\mathbf{y}^{\dagger}_{s}\}.
+3.
+Discrete diffusion schedules. Define a corruption process qβ​(𝐲~|𝐲⋆)q_{\beta}(\tilde{\mathbf{y}}\,|\,\mathbf{y}^{\star}) (e.g., token masking or random replacement with rate β\beta). Choose a decreasing noise schedule and sample 𝐲s†∼qβs(⋅|𝐲⋆)\mathbf{y}^{\dagger}_{s}\sim q_{\beta_{s}}(\cdot\,|\,\mathbf{y}^{\star}) so that the targets become progressively less corrupted, approximating a reverse-diffusion path over discrete outputs22
+2
+We do not position our method as diffusion models. It does not employ diffusion-based schedulers, nor does it explicitly compute concrete scores or distributional ratios (Lou et al., 2023). We propose a general framework for guiding the reasoning steps..
+These constructions guarantee by design (or in expectation) that the improvement direction is explicit. In our paper, we choose the simplest version with stepwise targets via discrete corruption.
+Let 𝐱\mathbf{x} be the input and 𝐲⋆\mathbf{y}^{\star} the ground-truth output.
+Choose a decreasing noise schedule 0=βNsup<⋯<β2<β1≤10=\beta_{N_{\text{sup}}}<\cdots<\beta_{2}<\beta_{1}\leq 1 and a token-level corruption kernel qβq_{\beta} (e.g., masking at rate β\beta). Define a sequence of intermediate targets
+𝐲s†∼qβs(⋅∣𝐲⋆),s=1,…,Nsup,\mathbf{y}^{\dagger}_{s}\;\sim\;q_{\beta_{s}}(\cdot\mid\mathbf{y}^{\star}),\qquad s=1,\ldots,N_{\text{sup}},
+(12)
+so that 𝐲Nsup†=𝐲⋆\mathbf{y}^{\dagger}_{N_{\text{sup}}}=\mathbf{y}^{\star} and, in expectation, the discrepancy with 𝐲⋆\mathbf{y}^{\star} (e.g., the Hamming distance) decreases with ss. We pass (𝐲s+1,𝐳s+1)(\mathbf{y}_{s+1},\mathbf{z}_{s+1}) to the next deep supervision step:
+During training, the model receives step-by-step supervision targets and computes losses at each improvement step, allowing it to learn how to sequentially enhance its answers through backpropagation across the reasoning chain.
+In this framework, a diffusion corruption process is merely one option for supervising the reasoning process. As demonstrated above, any other sampler for improvement guidance may be used. Crucially, we incorporate the time step t into the model input and observe that an integer-based time index (0,1​…,Ns​u​p)(0,1\dots,N_{sup}) yields superior results compared to standard continuous diffusion time conditioning OPENt∈[0,1])t\in[0,1]). Simplification vs. TRM are:
+•
+Recursion budget: DIS: T=1,n=2T{=}1,n{=}2 vs. TRM: T=3,n=6T{=}3,n{=}6 on ARC—DIS backpropagates through one cycle with two internal latent/answer updates; TRM runs no-grad cycles before a grad cycle. The total step formula is Ns​u​p​×​[T​×​(n+1)]N_{sup}×[T×(n+1)], so TRM does 16∗[3∗(6+1)]=33616*[3*(6+1)]=336, while we have 6​×​(2+1)=186×(2+1)=\textbf{18}
+•
+Supervision: DIS trains each step toward a step-specific target 𝐲s†\mathbf{y}_{s}^{\dagger} that provably induces monotone improvement; TRM supervises every step directly on the final label 𝐲⋆\mathbf{y}^{\star}.
+•
+Halting/ACT: DIS uses a fixed Nsup=6N_{\text{sup}}{=}6 with no halting head and no extra forward pass; TRM/HRM use halting (HRM’s ACT requires a second forward pass for the continue loss).
+•
+Backbone & pipeline: We keep TRM’s attention backbone and augmentation/evaluation pipeline for a fair comparison on ARC, as self-attention generalizes better on 30×3030{\times}30 puzzles.
+Our DIS experiments adopt a minimal-compute design: we retain TRM’s tiny 2-layer attention backbone and ARC protocol but use only six supervised improvement steps with a single external cycle (comprising two internal updates) and no halting head. This streamlined setup isolates the contribution of guided, monotonic improvement.
+5 Experiments
+In this section, we provide a detailed explanation and results on the complex N-Queens, Sudoku-Extreme and ARC-AGI problems.
+Backbone. Our DIS model reuses the tiny single-network TRM backbone but eliminates TRM’s extra recursion and halting heads. We use a 2-layer Transformer block with RMSNorm, SwiGLU MLPs, and rotary position embeddings; weights are shared for both the latent-update and answer-update calls, exactly as in TRM’s attention variant (“TRM-Att”), to isolate the contribution of DIS from capacity and architecture differences (Jolicoeur-Martineau, 2025). The task specific hyperparameters as the hidden layers size and reasoning steps are presented below, per task protocol.
+5.1 N-Queens
+Figure 4: N-Queens reasoning problem example. Left is input and right is target solution.
+Task Format. The N-Queens problem is a combinatorial reasoning task that involves placing QQ queens on a 8×88\times 8 chessboard (Oarga and Du, 2025). The fundamental objective is to arrange the queens such that no two queens threaten each other, which imposes the strict constraint that no two queens can share the same row, column, or diagonal.
+This problem serves as a benchmark for evaluating a model’s ability to generate valid configurations under complex constraints. The complexity of the task is directly determined by the parameter QQ, which dictates the total number of queens that must be accommodated on the board. Complexity levels corresponding to problem instances ranging from Q=1Q=1 to Q=7Q=7 queens that are already on board, with lower values of QQ representing increasingly difficult reasoning challenges. In our experiments, we randomly sampled train and test experience with different complexity.
+Only the classic 8×88\times 8 board and no augmentation was used, an example of input and target is represented in 4. We generated 7,200 train and 200 test examples with a sequence length of 64 and a vocabulary size of 3.
+Figure 5: Accuracy curves on N-Queens problem.
+Results. The purpose of this experiment was to assess the impact of DIS training. As mentioned in §4, we used T = 1 and n = 2 for DIS, while the regular TRM of T = 3 and n = 6 was applied, with a halting head and 16 supervision steps. We achieved the same 0.69 accuracy while using much fewer inference steps. The architectures of the 0.8 mill parameters were used for both methods.
+5.2 ARC Evaluation Protocol
+Task format. ARC puzzles are sets of colored grids with 2–3 input–output demonstrations and 1–2 test inputs per task; the maximum grid size is 30×3030{\times}30. Accuracy is scored over all test grids with two attempts permitted per task (standard ARC scoring). We evaluate on the public evaluation sets of ARC-AGI-1 (800 tasks) and ARC-AGI-2 (1,120 tasks), following TRM.
+Data augmentation. We adopt the augmentation pipeline of TRM to mitigate small-data overfitting: 1000 augmentations per puzzle via color permutations, dihedral-group transforms (90° rotations, flips/reflections) and translations. As in TRM, we also include the 160 ConceptARC tasks as additional training puzzles (Moskvichev et al., 2023). We attach a puzzle-specific embedding token per instance.
+Pre-/post-processing. Inputs and outputs are tokenized as discrete color IDs; we concatenate demonstrations and the target input in the same sequence layout used by TRM, our positional scheme match theirs.
+For evaluation purposes, we apply the majority vote of the TRM to 1,000 augmented inferences per puzzle. Different number of passes are used and we report pass@2 as it is the most common setting.
+5.3 ARC Model Settings
+Objective. Each supervision step s∈{1,…,6}s\in\{1,\dots,6\} is trained toward a step-specific intermediate target 𝐲s†\mathbf{y}^{\dagger}_{s} produced by a discrete corruption schedule of ground truth 𝐲⋆\mathbf{y}^{\star} with monotonically decreasing noise. We use token-masking/replacement with a linearly decreasing mask rate over the 6 steps so that 𝔼⁡[d⁡(𝐲s†,𝐲⋆)]\mathbb{E}[d(\mathbf{y}^{\dagger}_{s},\mathbf{y}^{\star})] decreases with ss. The loss is standard token-level cross-entropy on fO​(𝐲)f_{O}(\mathbf{y}) against 𝐲s†\mathbf{y}_{s}^{\dagger}, with linearly increasing step weights wsw_{s} to emphasize late-step fidelity.
+Optimization. We follow TRM’s stable training recipe wherever applicable: Adam-Atan with β1=0.9,β2=0.95\beta_{1}{=}0.9,\ \beta_{2}{=}0.95, a 2k-step warm-up, and the stable-max cross-entropy variant for stability. For ARC experiments, we use weight decay 0.1 and we did not find EMA important.
+We match the hidden size of the TRM D=512D{=}512 and call it the medium model in Table 1. When we use D=256D{=}256 and the single decoder layer model, which results in 0.8 mil. parameters, we call it compact. Also, we match batch sizing; embedding LR warm-up and an elevated embedding LR (as in TRM) are retained.
+Deep improvement supervision loop. For each mini-batch we run Nsup=6N_{\text{sup}}{=}6 DIS steps. At each step, we execute a single external cycle (since T=1T{=}1) comprising two internal latent/answer updates (n=2n{=}2), backpropagating through the full cycle; we then detach (𝐲,𝐳)(\mathbf{y},\mathbf{z}) before the next step. We do not train a halting/ACT head.
+Importantly, when using a discrete diffusion model, the supervision trajectories are generated/sampled on the fly, as in a regular diffusion process. Therefore, for the same task, we can have various diffusion steps towards the target.
+Test-time compute. We run the same Nsup=6N_{\text{sup}}{=}6 steps at evaluation. To compare fairly with prior ARC protocols, we keep TRM’s test-time augmentation vote: run the model across 1000 geometric/color augmentations of a puzzle and return the most common prediction.
+5.4 ARC Results
+For our experiments, we replicated the TRM experiments and achieved slightly lower results than those reported in the original paper. We also re-implemented TRM with the same hyperparameter settings as in our medium model to compare the methods with identical resources, we set T=1T=1, n=2n=2, but still use Nsup=16N_{\text{sup}}{=}16 for TRM, because the halting mechanism remained active. In addition, we implemented a smaller network to reproduce a compact model consisting of only 0.8 million parameters.
+Table 1: Model Performance Comparison, pass@2
+Method
+Params
+ARC-1
+ARC-2
+Chain-of-thought, pretrained
+Deepseek R1
+671B
+15.8
+1.3
+Claude 3.7 16K
+?
+28.6
+0.7
+o3-mini-high
+?
+34.5
+3.0
+Gemini 2.5 Pro 32K
+?
+37.0
+4.9
+Grok-4-thinking
+1.7T
+66.7
+16.0
+Bespoke (Grok-4)
+1.7T
+79.6
+29.4
+Small-sample training
+TRM-compact
+0.8M
+12.0
+0.0
+DIS-compact (Ours)
+0.8M
+24.0
+0.0
+TRM-medium
+7M
+27.1
+0.0
+DIS-medium (Ours)
+7M
+40.0
+3.0
+TRM
+7M
+40.4
+3.0
+DIS
+7M
+40.0
+3.0
+Figure 6: The DIS and TRM models pass@2 scores under the compact (left) and medium (right) setups.
+The results are presented in Table 1 and Figure 6. As shown, for the compact model we dramatically outperform the original TRM. This shows that for TRM, latent reasoning steps are important. We reduced the total number of latent steps nine times and achieved a significant improvement in performance. However, explicit supervision of each step can overcome this drawback by simplifying the task for the TRM, meaning that longer latent reasoning is unnecessary. Furthermore, our medium model outperforms the medium TRM and achieves results comparable to the original TRM.
+Shaped credit assignment across supervision steps.
+In baseline TRM, every step is trained directly against 𝐲⋆\mathbf{y}^{\star}, leaving it to the model to discover a self-improvement curriculum
+DIS supplies explicit intermediate targets {𝐲s†}\{\mathbf{y}^{\dagger}_{s}\}, aligning the step-ss gradients with a concrete improvement objective. This reduces the burden on the latent state 𝐳\mathbf{z} to implicitly encode a stepwise plan and can accelerate optimization in scarce-data regimes, where TRM has been shown to be the most effective. DIS retains TRM’s minimal two-feature interface (𝐲,𝐳)(\mathbf{y},\mathbf{z}), single tiny network reused for both updates, and the schedule of T−1T{-}1 no-grad cycles followed by one grad cycle. It inherits the simplicity advantages of TRM while changing only the supervision signal.
+Compute and stability.
+With a monotone schedule, DIS turns each supervision step into a measurable sub-goal. We preserves TRM’s compute profile per step (one gradient-bearing recursion cycle) and and avoid HRM/TRM-style ACT. If targets are generated offline, the runtime overhead is negligible; if produced online (e.g., by a teacher model), they can be cached or amortized across epochs. For training we used the same 4 GPU H100 setting as TRM, but learning takes ≈40\approx 40 hours against 7272 in TRM.
+6 Discussion
+Potential algorithmic improvements.
+A key limitation of the current implementation is the use of a fixed number of supervision steps for every ARC task. However, task complexity varies significantly; some tasks may benefit from a higher number of denoising steps, while others require fewer. This observation aligns with findings from the original TRM paper, which highlighted the significant contribution of the halting mechanism to final performance. Therefore, explicitly predicting the necessary number of denoising steps for each task could potentially enhance overall model efficiency and accuracy.
+Another promising direction for technical improvement involves adopting a discrete latent space. This approach has been successfully utilized in deep learning architectures such as the Dreamer model (Hafner et al., 2019) and VQ-VAE (Razavi et al., 2019), where latent spaces have proven to be robust and scalable for generative tasks.
+Alternative Improvement Generators.
+As outlined in §4.3, there are several viable methods for generating intermediate steps. While the discrete diffusion prior (Figure 7) serves as the primary source in this work, our framework is designed to support various step-generation approaches.
+We also investigated the use of LLM-generated trajectories between transition samples and their targets, specifically utilizing the Gemini 2.5 Pro model. We trained a compact network (0.8 million parameters) on these trajectories; however, this method underperformed compared to the diffusion prior.
+We hypothesize that LLM-generated trajectories fail to provide a monotonic improvement path, often introducing highly nonlinear ”jumps” between intermediate steps that are difficult for a small model to capture.
+Consequently, the model trained with LLM improvement supervision achieved only 10% accuracy, compared to the 24% achieved with the diffusion prior. Exploring code-based generation of intermediate steps remains a promising direction for future work to improve the algorithm’s performance.
+7 Conclusion
+We demonstrate that small, iterative reasoning models can achieve competitive performance on complex reasoning tasks such as the Abstraction and Reasoning Corpus, challenging the dominance of large-scale language models. By reinterpreting TRMs through the lens of reinforcement learning, we reveal that TRMs implicitly perform policy improvement, where a latent ”working memory” state guides the model toward better solutions over recursive steps.
+The key contribution is Deep Improvement Supervision, builds on this insight by introducing a structured, stepwise training regime. DIS provides intermediate targets through a discrete diffusion process, transforming the challenging problem of long-term credit assignment into a more tractable supervised learning task (Ho and Salimans, 2022; Frans et al., 2025). This approach not only simplifies training by eliminating the need for learned halting mechanisms but also enhances efficiency, reducing the number of forward passes by 18x with high accuracy.
+References
+Chollet (2019)
+F. Chollet
+On the measure of intelligence.
+arXiv preprint arXiv:1911.01547.
+Cited by: Figure 1,
+Figure 1,
+§1.
+Dehghani et al. (2018)
+M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and Ł. Kaiser
+Universal transformers.
+arXiv preprint arXiv:1807.03819.
+Cited by: §2.1.
+Frans et al. (2025)
+K. Frans, S. Park, P. Abbeel, and S. Levine
+Diffusion guidance is a controllable policy improvement operator.
+arXiv preprint arXiv:2505.23458.
+Cited by: §1,
+§2.3,
+§2.3,
+§2.3,
+§3.2,
+§7.
+Giannou et al. (2023)
+A. Giannou, S. Rajput, J. Sohn, K. Lee, J. D. Lee, and D. Papailiopoulos
+Looped transformers as programmable computers.
+In International Conference on Machine Learning,
+pp. 11398–11442.
+Cited by: §1,
+§2.1.
+Graves (2016)
+A. Graves
+Adaptive computation time for recurrent neural networks.
+arXiv preprint arXiv:1603.08983.
+Cited by: §2.1.
+Hafner et al. (2019)
+D. Hafner, T. Lillicrap, J. Ba, and M. Norouzi
+Dream to control: learning behaviors by latent imagination.
+arXiv preprint arXiv:1912.01603.
+Cited by: §6.
+Ho and Salimans (2022)
+J. Ho and T. Salimans
+Classifier-free diffusion guidance.
+arXiv preprint arXiv:2207.12598.
+Cited by: §7.
+Hurst et al. (2024)
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al.
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: §1.
+Jaech et al. (2024)
+A. Jaech, A. Kalai, A. Lerer, A. Richardson, A. El-Kishky, A. Low, A. Helyar, A. Madry, A. Beutel, A. Carney, et al.
+Openai o1 system card.
+arXiv preprint arXiv:2412.16720.
+Cited by: §1.
+Jolicoeur-Martineau (2025)
+A. Jolicoeur-Martineau
+Less is more: recursive reasoning with tiny networks.
+arXiv preprint arXiv:2510.04871.
+Cited by: §1,
+§2.2,
+§5.
+Lou et al. (2023)
+A. Lou, C. Meng, and S. Ermon
+Discrete diffusion modeling by estimating the ratios of the data distribution.
+arXiv preprint arXiv:2310.16834.
+Cited by: footnote 2.
+Moskvichev et al. (2023)
+A. Moskvichev, V. V. Odouard, and M. Mitchell
+The conceptarc benchmark: evaluating understanding and generalization in the arc domain.
+Transactions on Machine Learning Research.
+Note: arXiv:2305.07141
+Cited by: §5.2.
+Oarga and Du (2025)
+A. Oarga and Y. Du
+Generalizable reasoning through compositional energy minimization.
+arXiv preprint arXiv:2510.20607.
+Cited by: §5.1.
+Razavi et al. (2019)
+A. Razavi, A. Van den Oord, and O. Vinyals
+Generating diverse high-fidelity images with vq-vae-2.
+Advances in neural information processing systems 32.
+Cited by: §6.
+Sutton et al. (1998)
+R. S. Sutton A. G. Barto et al.
+Reinforcement learning: an introduction.
+Vol. 1, MIT press Cambridge.
+Cited by: §2.3.
+Wang et al. (2025)
+G. Wang, J. Li, Y. Sun, X. Chen, C. Liu, Y. Wu, M. Lu, S. Song, and Y. A. Yadkori
+Hierarchical reasoning model.
+arXiv preprint arXiv:2506.21734.
+Cited by: §1,
+§2.1.
+Wei et al. (2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al.
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §1.
+Yang et al. (2023)
+L. Yang, K. Lee, R. Nowak, and D. Papailiopoulos
+Looped transformers are better at learning learning algorithms.
+arXiv preprint arXiv:2311.12424.
+Cited by: §1,
+§2.1.
+Appendix A Analysis
+Figure 7: The linear corruption process is shown over six steps, from the initial input at time t=0t=0 to the target at time t=6t=6. A single training sample is illustrated per task.
+Notation and Definitions.
+Let 𝐱\mathbf{x} be the input context. At any reasoning step nn, the TRM produces two logit vectors over the vocabulary 𝒱\mathcal{V}:
+•
+ℓun∈ℝ|𝒱|\ell_{u}^{n}\in\mathbb{R}^{|\mathcal{V}|}: the reference logits (the state before the current reasoning step),
+•
+ℓcn∈ℝ|𝒱|\ell_{c}^{n}\in\mathbb{R}^{|\mathcal{V}|}: the conditional logits (the state after the current reasoning step).
+We define the Reasoning Residual as
+Δ​ℓn=ℓcn−ℓun.\Delta\ell^{n}\;=\;\ell_{c}^{n}-\ell_{u}^{n}.
+For a guidance scale w≥0w\geq 0, define the guided logits ℓwn:=ℓun+w​Δ​ℓn\ell_{w}^{n}:=\ell_{u}^{n}+w\,\Delta\ell^{n} and the corresponding policy
+πw​(a)=exp⁡(ℓun​[a]+w​Δ​ℓn​[a])Z⁡(w),Z⁡(w)=∑k∈𝒱exp⁡(ℓun​[k]+w​Δ​ℓn​[k]).\pi_{w}(a)\;=\;\frac{\exp\!\big(\ell_{u}^{n}[a]+w\,\Delta\ell^{n}[a]\big)}{Z(w)},\qquad Z(w)\;=\;\sum_{k\in\mathcal{V}}\exp\!\big(\ell_{u}^{n}[k]+w\,\Delta\ell^{n}[k]\big).
+Let y⋆y^{\star} denote the index of the ground‑truth correct token at the current position. In the proofs below, we fix a step nn and drop the superscript nn when unambiguous.
+We first show the condition under which increasing ww strictly reduces the loss.
+Proposition A.1 (Advantage Margin Condition).
+Let ℒ⁡(w)=−log⁡πw​(y⋆)\mathcal{L}(w)=-\log\pi_{w}(y^{\star}) be the cross‑entropy loss of the correct token y⋆y^{\star}.
+Then dd​w​ℒ​(w)<0\frac{d}{dw}\mathcal{L}(w)<0 if and only if
+Δ​ℓ​[y⋆]>𝔼a∼πw​[Δ​ℓ​[a]].\Delta\ell[y^{\star}]\;>\;\mathbb{E}_{a\sim\pi_{w}}\big[\Delta\ell[a]\big].
+Moreover,
+dd​w​ℒ​(w)=𝔼a∼πw​[Δ​ℓ​[a]]−Δ​ℓ​[y⋆],d2d​w2​ℒ​(w)=Vara∼πw​[Δ​ℓ​[a]]≥0.\frac{d}{dw}\mathcal{L}(w)=\mathbb{E}_{a\sim\pi_{w}}[\Delta\ell[a]]-\Delta\ell[y^{\star}],\qquad\frac{d^{2}}{dw^{2}}\mathcal{L}(w)=\mathrm{Var}_{a\sim\pi_{w}}\!\big[\Delta\ell[a]\big]\geq 0.
+Proof.
+Write ℓw=ℓu+w​Δ​ℓ\ell_{w}=\ell_{u}+w\,\Delta\ell.
+ℒ⁡(w)\displaystyle\mathcal{L}(w)
+=−log⁡(exp⁡(ℓw​[y⋆])Z⁡(w))=−ℓw​[y⋆]+log⁡Z⁡(w)\displaystyle=-\log\left(\frac{\exp(\ell_{w}[y^{\star}])}{Z(w)}\right)\;=\;-\ell_{w}[y^{\star}]+\log Z(w)
+=−(ℓu[y⋆]+wΔℓ[y⋆])+log∑k∈𝒱exp(ℓu[k]+wΔℓ[k]).\displaystyle=-\big(\ell_{u}[y^{\star}]+w\,\Delta\ell[y^{\star}]\big)+\log\sum_{k\in\mathcal{V}}\exp\big(\ell_{u}[k]+w\,\Delta\ell[k]\big).
+The derivative of the linear term is −Δ​ℓ​[y⋆]-\Delta\ell[y^{\star}].
+Let Ek=exp⁡(ℓu​[k]+w​Δ​ℓ​[k])E_{k}=\exp(\ell_{u}[k]+w\,\Delta\ell[k]), so Z⁡(w)=∑kEkZ(w)=\sum_{k}E_{k}. Then
+dd​w​log⁡Z⁡(w)=1Z⁡(w)​∑kEk​Δ​ℓ​[k]=∑kEkZ⁡(w)​Δ​ℓ​[k]=𝔼a∼πw​[Δ​ℓ​[a]].\frac{d}{dw}\log Z(w)=\frac{1}{Z(w)}\sum_{k}E_{k}\,\Delta\ell[k]=\sum_{k}\frac{E_{k}}{Z(w)}\,\Delta\ell[k]=\mathbb{E}_{a\sim\pi_{w}}\!\big[\Delta\ell[a]\big].
+Combining the two derivatives yields
+dd​w​ℒ​(w)=−Δ​ℓ​[y⋆]+𝔼a∼πw​[Δ​ℓ​[a]],\frac{d}{dw}\mathcal{L}(w)\;=\;-\Delta\ell[y^{\star}]+\mathbb{E}_{a\sim\pi_{w}}\!\big[\Delta\ell[a]\big],
+which is negative exactly when the stated inequality holds. Differentiating once gives
+d2d​w2​ℒ​(w)=Vara∼πw​[Δ​ℓ​[a]]≥0\frac{d^{2}}{dw^{2}}\mathcal{L}(w)=\mathrm{Var}_{a\sim\pi_{w}}[\Delta\ell[a]]\geq 0.
+∎
+Thus, reasoning (the residual Δ​ℓ\Delta\ell) helps iff it boosts the correct class y⋆y^{\star} more than it boosts a typical alternative (the policy‑weighted average).
+A.1 Global Convergence
+While Proposition A.1 guarantees a local improvement as ww increases, we also analyze the sequential process with a Lyapunov‑style argument.
+Proposition A.2 (Discrete Lyapunov Contraction).
+Let d⁡(y^,y⋆)d(\hat{y},y^{\star}) be a bounded distance metric (e.g., Hamming distance) between a predicted sequence y^\hat{y} and the ground truth y⋆y^{\star}.
+Define the potential at step nn as Vn:=d⁡(argmax⁡(ℓcn),y⋆)V_{n}:=d(\mathrm{argmax}(\ell_{c}^{n}),y^{\star}).
+Assume:
+1.
+Strictly Improving Targets. A generator Φ\Phi yields 𝐲0†,…,𝐲N†\mathbf{y}^{\dagger}_{0},\dots,\mathbf{y}^{\dagger}_{N} with
+d⁡(𝐲n†,y⋆)≤d⁡(𝐲n−1†,y⋆)−δfor some ​δ>0.d(\mathbf{y}^{\dagger}_{n},y^{\star})\;\leq\;d(\mathbf{y}^{\dagger}_{n-1},y^{\star})-\delta\quad\text{for some }\delta>0.
+2.
+Training Minimization. The model minimizes ℒn=CE⁡(ℓcn,𝐲n†)\mathcal{L}_{n}=\mathrm{CE}(\ell_{c}^{n},\mathbf{y}^{\dagger}_{n}) so that
+argmax⁡(ℓcn)=𝐲n†\mathrm{argmax}(\ell_{c}^{n})=\mathbf{y}^{\dagger}_{n} with high probability.
+Then Vn−Vn−1≤−δ<0V_{n}-V_{n-1}\leq-\delta<0. Consequently, VnV_{n} decreases monotonically and hits 00 in at most ⌈V0/δ⌉\lceil V_{0}/\delta\rceil steps.
+Proof.
+By Assumption 2, argmax⁡(ℓcn)≈𝐲n†\mathrm{argmax}(\ell_{c}^{n})\approx\mathbf{y}^{\dagger}_{n}, hence
+Vn≈d⁡(𝐲n†,y⋆)V_{n}\approx d(\mathbf{y}^{\dagger}_{n},y^{\star}) and Vn−1≈d⁡(𝐲n−1†,y⋆)V_{n-1}\approx d(\mathbf{y}^{\dagger}_{n-1},y^{\star}).
+Assumption 1 gives d⁡(𝐲n†,y⋆)≤d⁡(𝐲n−1†,y⋆)−δd(\mathbf{y}^{\dagger}_{n},y^{\star})\leq d(\mathbf{y}^{\dagger}_{n-1},y^{\star})-\delta, therefore
+Vn≤Vn−1−δV_{n}\leq V_{n-1}-\delta. Since Vn≥0V_{n}\geq 0, the bound on the hitting time follows.
+∎
+Proposition A.3 (Guaranteed Improvement).
+Assume the target generator Φ\Phi provides strictly improving targets such that the likelihood ratio
+log⁡P⁡(𝐲n†)P⁡(𝐲n−1†)>0\log\frac{P(\mathbf{y}^{\dagger}_{n})}{P(\mathbf{y}^{\dagger}_{n-1})}>0 (with respect to a fixed scoring distribution PP over sequences).
+Then minimizing the sequential loss ℒDIS\mathcal{L}_{\text{DIS}} drives the expected Advantage Margin to be positive:
+𝔼⁡[Δ​ℓ​[y⋆]−𝔼a∼πw​Δ​ℓ​[a]]> 0,for any fixed ​w≥0.\mathbb{E}\!\left[\;\Delta\ell[y^{\star}]\;-\;\mathbb{E}_{a\sim\pi_{w}}\Delta\ell[a]\;\right]\;>\;0,\qquad\text{for any fixed }w\geq 0.
+Proof.
+1. Optimal‑logit approximation.
+Assume sufficient capacity and that ℒDIS\mathcal{L}_{\text{DIS}} is minimized. Then for some constants C1,C2C_{1},C_{2} (independent of aa),
+ℓcn≈logP(⋅∣𝐲n†)+C1,ℓun≈logP(⋅∣𝐲n−1†)+C2.\ell_{c}^{n}\;\approx\;\log P(\cdot\mid\mathbf{y}^{\dagger}_{n})+C_{1},\qquad\ell_{u}^{n}\;\approx\;\log P(\cdot\mid\mathbf{y}^{\dagger}_{n-1})+C_{2}.
+2. Residual as a likelihood ratio.
+Taking the difference eliminates constants:
+Δ​ℓ=ℓcn−ℓun≈log⁡P(⋅∣𝐲†n)P(⋅∣𝐲†n−1).\Delta\ell\;=\;\ell_{c}^{n}-\ell_{u}^{n}\;\approx\;\log\frac{P(\cdot\mid\mathbf{y}^{\dagger}_{n})}{P(\cdot\mid\mathbf{y}^{\dagger}_{n-1})}.
+3. Margin at the ground‑truth class.
+For the correct token y⋆y^{\star},
+Δ​ℓ​[y⋆]≈log⁡P⁡(y⋆∣𝐲n†)P⁡(y⋆∣𝐲n−1†)> 0\Delta\ell[y^{\star}]\;\approx\;\log\frac{P(y^{\star}\mid\mathbf{y}^{\dagger}_{n})}{P(y^{\star}\mid\mathbf{y}^{\dagger}_{n-1})}\;>\;0
+by the “strictly improving targets” premise.
+4. Policy‑weighted average.
+As the targets sharpen toward y⋆y^{\star}, probability mass shifts into y⋆y^{\star} and away from incorrect tokens. Consequently, under any fixed πw\pi_{w} (with w≥0w\geq 0),
+𝔼a∼πw​Δ​ℓ​[a]<Δ​ℓ​[y⋆]\mathbb{E}_{a\sim\pi_{w}}\Delta\ell[a]<\Delta\ell[y^{\star}].
+Taking expectation over data (and model stochasticity) yields the stated inequality.
+∎
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

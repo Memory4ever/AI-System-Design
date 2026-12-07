@@ -1,0 +1,2029 @@
+
+
+
+Simulating Environments with Reasoning Models for Agent Training
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+    
+    arXiv is now an independent nonprofit!
+    Learn more
+    ×
+  
+
+
+  
+    
+      Back to arXiv
+    
+  
+  
+  
+    Why HTML?
+    
+      
+        
+      
+      Report Issue
+    
+    
+      
+        
+        
+      
+      Back to Abstract
+    
+    
+    
+      
+        
+      
+      Download PDF
+    
+    
+      
+        
+        
+      
+    
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+    
+  
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 LLM Simulator for Agent Training
+
+
+2.1 LLMs Can Reason to Simulate Agent Environments
+
+2.2 Simia-SFT: SFT with LLM simulated Traj
+
+
+2.2.1 End-to-end Agent Trajectory Synthesis Pipeline
+
+
+LLM-Based Pre-Filtering.
+
+Prompt Design.
+
+LLM Trajectory Simulation.
+
+Rule-Based Post-Process.
+
+
+
+2.3 Simia-RL: RL on LLM Simulated Env
+
+
+3 Experiments
+
+
+3.1 Setup
+
+
+SFT Setup.
+
+Benchmarks.
+
+Baselines.
+
+RL Setup.
+
+
+3.2 Results
+
+
+τ2\tau^{2}-bench.
+
+OfficeBench.
+
+AgentBench.
+
+Trajectory by Real Env V.S. Simulated Env.
+
+
+3.3 RL Results
+
+
+Results of RL on Simulated Env.
+
+Case Study of RL on Simulated Env for OfficeBench.
+
+
+3.4 More Ablations
+
+
+Ablation on Different Trajectory Simulators.
+
+Training on Combined Datasets.
+
+
+
+4 Conclusion
+
+References
+
+A Related Work
+
+
+Tool-using LLMs.
+
+Synthetic agentic datasets.
+
+
+B Experiment Setup
+
+
+B.1 Supervised Fine-tuning
+
+B.2 GRPO
+
+
+C Full Prompt for Synthetic Trajectory Generation
+
+D Full Prompt for RL on the simulated environment
+
+E More Results of Synthetic Data
+
+F More Results of RL on Simulated Environment
+
+
+
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2511.01824v1 [cs.AI] 03 Nov 2025
+
+
+
+Simulating Environments with Reasoning Models for Agent Training
+
+
+Yuetai Li    
+Huseyin A Inan    
+Xiang Yue    
+Wei-Ning Chen    
+Lukas Wutschitz
+††thanks: Work done during an internship at Microsoft.
+Email: {huinan,weiningchen,luwutsch,jakul,rsim,saravar}@microsoft.com,
+
+Affiliation: University of Washington  
+
+Affiliation: Microsoft  
+
+Affiliation: Carnegie Mellon University  
+
+Email: yuetaili@uw.edu
+
+  
+Janardhan Kulkarni    
+Radha Poovendran
+Robert Sim    
+Saravan Rajmohan
+
+Email: xyue2@andrew.cmu.edu
+˜Huggingface: https://huggingface.co/Simia-AgentGithub: https://github.com/microsoft/Simia-Agent-Training˜˜
+
+Affiliation: University of Washington  
+
+Affiliation: Microsoft  
+
+Email: rp3@uw.edu
+
+
+Abstract
+    
+
+LLM agents excel in compact environments requiring deep reasoning but remain brittle when operating in broader, more complex contexts that demand robustness across diverse tools and schemas. Building bespoke environments for training is heavy, brittle, and limits progress. In this paper, we demonstrate that LLMs can simulate realistic environment feedback without access to actual testbed data or APIs. Inspired by this capability, we propose two frameworks: Simia-SFT, a pipeline that synthesizes SFT data by amplifying small seed sets into diverse trajectories in an environment-agnostic manner, and Simia-RL, a framework that enables RL training without real environment implementations through LLM-simulated feedback. Fine-tuning open models yields consistent improvements across multiple benchmarks, surpassing GPT-4o and approaching o4-mini on τ2\tau^{2}-Bench. Together, Simia-SFT and Simia-RL enable scalable agent training without environment engineering, replacing heavy and brittle implementations with flexible LLM-based simulation.
+  
+
+
+
+
+
+
+
+
+1 Introduction
+
+
+
+Large language model (LLM) agents are becoming increasingly capable and autonomous.
+Advances in reasoning mechanisms have enabled them to perform multi-step planning, tool use, and problem solving, to the point of surpassing human experts in narrow but cognitively demanding domains such as mathematics competitions (e.g. the International Mathematical Olympiad (Luong and Lockhart, 2025)) or programming contests (e.g. the ICPC (Lin and Cheng, 2025)).
+We refer to these as complex-task/simple-environment settings: the core challenge lies in solving a difficult reasoning problem, while the environment itself is well-specified, compact, and easily set up.
+
+
+
+In contrast, LLM agents continue to struggle with tasks that are individually simple but situated in broad, messy, or dynamic contexts.
+Examples include operating vending machines, office workflows, or household tasks (Backlund and Petersson, 2025).
+We call these simple-task/complex-environment settings.
+The reasoning required for each step may be minimal, yet success depends on robustness across a wide distribution of environments, tools, and edge cases.
+
+
+Figure 1: Performance of models fine-tuned on our synthetic simulated trajectories without real environment implementations. Our 32B model (based on Qwen2.5-32B-Instruct) surpasses GPT-4o and xLAM-2-70B model and our 8B model (based on Qwen3-8B) outperforms Qwen2.5-32B-Instruct on τ2\tau^{2}-Airline and Retail.
+
+
+
+We argue that training agents on diverse trajectories spanning a broad range of environments is essential for tackling simple-task/complex-environment challenges (Team et al., 2025). Yet building such data at scale is non-trivial.
+Synthetic data generation offers a promising alternative for scalable trajectory creation (Patil et al., 2023; Tang et al., 2023; Qin et al., 2023; Zeng et al., 2023a). However, existing synthesis pipelines are heavily environment-dependent. Traditional approaches construct agent trajectories by implementing environments with explicit tool interfaces and APIs (Patil et al., 2023; Zeng et al., 2023a). While this yields realistic interactions, it tightly couples data generation to environment-specific details, limiting transferability and scalability. Each new environment demands substantial engineering to set up and define tool specifications, making broad coverage impractical.
+
+
+
+In this paper, we show that LLMs can act as environment simulators, generating coherent state transitions and tool interactions without access to real environments. This reveals LLMs’ capability as environment simulators, exploiting their world modeling abilities to generate coherent environment dynamics, state transitions, and tool interactions without access to the real agent environments.
+
+
+
+Building on this observation, we propose: Simia-SFT, a pipeline that synthesizes SFT data by amplifying small seed sets into diverse trajectories in an environment-agnostic manner, and Simia-RL, a framework that enables RL training without real environment implementations by generating LLM simulated feedback. Together, Simia-SFT and Simia-RL enable scalable agent training across diverse tasks without the burden of agentic environment engineering, replacing heavy and brittle environment implementations with flexible LLM-based simulation.
+
+
+
+Fine-tuning open models such as Qwen3-8B and Qwen2.5-32B-Instruct on simulated trajectories delivers substantial gains across multiple benchmarks (Wang et al., 2024; Barres et al., 2025; Liu et al., 2023). Figure 1 shows that
+on τ2\tau^{2}-Bench, our 32B model surpasses GPT-4o and xLAM-2-70B Prabhakar et al. (2025) and our 8B model outperforms Qwen2.5-32B-Instruct on Airline and Retail.
+
+
+
+In summary, this paper makes the following contributions:
+
+
+• 
+
+
+Simia-SFT Pipeline. We propose an environment-agnostic trajectory synthesis pipeline that generates complete agent trajectories from small seed sets without executing real environments.
+
+
+• 
+
+
+Simia-SFT Dataset. The open-source tool-agent training dataset covers multi-turn dialogues and tool use, contributing agentic training and improving agent performance.
+
+
+• 
+
+
+Simia-RL Framework. We propose RL on LLM-simulated environments that circumvents agent environment engineering.
+
+
+• 
+
+
+Empirical gains. Across diverse benchmarks, open models fine-tuned on simulated trajectories and RL on simulated environment yield consistent improvements, surpassing closed-source counterparts on the different benchmarks.
+
+
+
+
+
+These results suggest a practical recipe for agent training: replace environment-specific code with LLM simulators.
+This reframes environment engineering as an amortized prompt-and-schema design question, enabling broader progress in agentic LLM training.
+
+
+Figure 2: LLM can reason to simulate plausible environment feedback without requiring access to all actual testbed data or system information.
+
+
+Figure 3: Simia-SFT pipeline to synthesize agent trajectory data without real environment executions. The diagram shows the flow from seed trajectory through pre-filtering, prompt design, LLM simulation and final sanity check.
+
+
+
+
+
+2 LLM Simulator for Agent Training
+
+
+
+In this section, we demonstrate that LLMs can reason to simulate agent environments even without the actual testbed data. By leveraging this capability, we propose: (1) Simia-SFT, a pipeline that synthesizes agent SFT trajectories in an environment-agnostic manner, and (2) Simia-RL, a framework that enables RL on simulated environment.
+
+
+
+
+2.1 LLMs Can Reason to Simulate Agent Environments
+
+
+
+Figure 2 shows one example that LLMs can simulate realistic environment feedback when provided with interaction history, tool usage specifications, reference trajectory and environment response formats, even without access to actual testbed data. This demonstrates LLMs’ capability as environment simulators, exploiting their world modeling abilities to generate coherent environment dynamics, state transitions, and tool interactions without access to the real agent environments.
+
+
+
+Building on this observation, we develop LLM trajectory simulator for SFT in Section 2.2 and LLM environment simulator for RL in Section 2.3.
+
+
+
+
+
+2.2 Simia-SFT: SFT with LLM simulated Traj
+
+
+
+Traditional approaches construct agent SFT trajectories by implementing real environments with explicit tool interfaces and APIs. While this yields realistic interactions, it tightly couples the trajectory generation process to environment-specific details, limiting transferability and scalability.
+
+
+
+We address the problem of generating synthetic trajectories in a manner that is independent of agent environments. We proposed an End-to-end Agent Trajectory Synthesis pipeline called Simia-SFT, where complete trajectories are simulated directly from seed data without requiring real environment implementations.
+
+
+
+
+2.2.1 End-to-end Agent Trajectory Synthesis Pipeline
+
+
+
+Figure 3 illustrates our pipeline for agent SFT data synthesis. Given a set of seed trajectory, our framework generates agent trajectories through a four-stage process: (1) LLM-based Pre-filtering to validate seed quality, (2) Prompt Design to anchor generation to valid action spaces, (3) LLM Trajectory Simulation to synthesize diverse multi-round interactions, and (4) Rule-based Checks to ensure structural correctness. Each component is described in detail below.
+
+
+
+LLM-Based Pre-Filtering.
+
+
+
+Before trajectory synthesis, we validate seed trajectories through LLM-based evaluation across three dimensions: (i) Completeness Check verifies that tasks are successfully completed, with all necessary components including task descriptions, reasoning steps, tool invocations, and environment responses; (ii) Logic Check assesses the consistency of reasoning chains and action sequences; (iii) Format Check validates structural adherence, including proper role round and correct JSON formatting. Seeds passing all checks form a curated set for trajectory simulation, while those with inconsistencies are discarded.
+
+
+
+
+Prompt Design.
+
+
+
+To ensure generated trajectories remain valid without accessing to real environments, we incorporate the formal specification of the environment’s tool and API interfaces directly into the prompt. This anchors generation to the correct action space. The prompt contains: (i) available tool specifications, (ii) policy rules and constraints, (iii) expected input and output format, and (iv) one seed reference trajectory as an exemplar.
+The complete prompt templates are provided in Appendix C.
+
+
+
+
+LLM Trajectory Simulation.
+
+
+
+The LLM simulator is prompted to synthesize novel agent trajectories inspired by seed examples. In a single generation call, the model simulates a complete agent trajectory, producing alternating user queries, agent reasoning, tool invocations, and simulated environment observations until task completion.
+We employ temperature adjustment and multiple generation passes to promote diversity, amplifying small seed sets into diverse trajectories that vary in task formulation, reasoning strategies, and action sequences. This enables scalable training data creation without real environment execution.
+
+
+
+
+Rule-Based Post-Process.
+
+
+
+We apply rule-based post-processing to ensure structural validity. First, we repair malformed function arguments by fixing common JSON syntax errors (e.g., unescaped quotes, missing brackets). Second, we validate that tool calls reference available tools and filter out invalid trajectories. We also normalize tool calling by using Hermes XML style (e.g., <tool_call>) or JSON objects, discarding trajectories that cannot be reliably parsed. Finally, we modify system prompts to match the target deployment environment. This post-processing ensures training-ready data with the necessary structural fidelity.
+
+
+
+Our approach differs from traditional distillation by expanding task distributions and enforcing structural fidelity absent from raw synthesizer outputs, while remaining bounded by the synthesizer’s semantic correctness.
+
+
+Figure 4: Simia-RL framework, which enables RL through multi-turn interactions within simulated environments. An LLM-based simulator provides both environment feedback and reward signals to support iterative policy optimization.
+
+
+
+
+
+
+
+2.3 Simia-RL: RL on LLM Simulated Env
+
+
+
+RL for agent training requires models to interact with environments, computing rewards from these interactions to guide policy optimization. However, existing agent RL are typically environment-specific, heavily dependent on custom implementations where each scenario demands dedicated environment setup, tool interfaces, and reward functions. This necessitates deploying and maintaining separate setups for each agent environment, preventing agent RL across diverse scenarios within a unified framework and limiting scalability.
+
+
+
+Inspired by LLMs’ capability to simulate environment feedback, we propose Simia-RL, an agentic RL framework for RL on LLM-simulated environments that circumvents per-task environment engineering. Figure 4 illustrates our RL framework with multi-turn interactions. We incorporate tool usage specifications, environment feedback formats, reference trajectory samples, and interaction history into the LLM prompt. The simulator comprises two key components: (1) Environment Feedback Simulation processes agent actions to produce simulated tool outputs and error messages; (2) Reward Computation assesses trajectory completion and assigns reward based on predefined success criteria and task objectives.
+
+
+Table 1: 
+Performance on τ2\tau^{2}-Bench (Airline, Retail) across proprietary models, open baselines, and our fine-tuned models. Our SFT models (Simia-Tau) consistently outperform baselines and narrow the gap to or even surpass much larger proprietary models. Sequential SFT followed by RL on simulated environments (Simia-Tau-RL) yields slightly additional gains over SFT alone.
+
+
+
+
+
+Model
+Airline
+Retail
+Average
+
+
+GPT Models
+
+
+GPT-5
+58.0
+77.2
+67.6
+
+
+o4-mini
+57.0
+69.3
+63.2
+
+
+GPT-4.1
+53.0
+65.2
+59.1
+
+
+GPT-4o
+48.0
+60.4
+54.2
+
+
+GPT-4
+36.3
+54.4
+45.4
+
+
+≥\geq 32B Models
+
+
+Simia-Tau (Qwen2.5-32B)
+56.0
+61.7
+58.9
+
+
+xLAM-2-70B
+49.3
+63.2
+56.3
+
+
+xLAM-2-32B
+46.0
+57.3
+51.7
+
+
+Qwen2.5-32B-Instruct
+25.0
+48.7
+36.9
+
+
+7B/8B Models
+
+
+Simia-Tau-RL (Qwen3-8B)
+49.0
+52.9
+51.0
+
+
+Simia-Tau (Qwen3-8B)
+46.7
+51.9
+49.3
+
+
+xLAM-2-8B
+37.3
+52.1
+44.7
+
+
+Simia-Tau-RL (Qwen2.5-7B)
+41.5
+44.0
+42.8
+
+
+Simia-Tau (Qwen2.5-Coder-7B)
+41.3
+43.4
+42.4
+
+
+Simia-Tau (Qwen2.5-7B)
+39.3
+40.9
+40.1
+
+
+Simia-Tau (Llama-3.1-8B)
+36.0
+36.3
+36.2
+
+
+Qwen3-8B-APIGen-MT-5k
+22.7
+48.7
+35.7
+
+
+Qwen2.5-7B-Instruct-APIGen-MT-5k
+22.0
+38.7
+30.4
+
+
+Qwen3-8B
+16.0
+31.6
+23.8
+
+
+Qwen2.5-7B-Instruct
+18.0
+11.4
+14.7
+
+
+Qwen2.5-Coder-7B-Instruct
+24.0
+5.3
+14.7
+
+
+Llama-3.1-8B-Instruct
+22.0
+5.3
+13.7
+
+
+3B Models
+
+
+Simia-Tau (Llama-3.2-3B)
+36.0
+32.0
+34.0
+
+
+Simia-Tau (Qwen2.5-3B)
+32.3
+31.1
+31.7
+
+
+xLAM-2-3B
+19.3
+18.7
+19.0
+
+
+Llama-3.2-3B-Instruct
+30.0
+6.1
+18.1
+
+
+Qwen2.5-3B-Instruct
+12.7
+6.2
+9.5
+
+
+1.5B Models
+
+
+Simia-Tau (Qwen2.5-1.5B)
+24.0
+17.6
+20.8
+
+
+xLAM-2-1.5B
+30.7
+6.7
+18.7
+
+
+Qwen2.5-1.5B-Instruct
+22.0
+5.3
+13.7
+
+
+
+
+
+
+
+
+3 Experiments
+
+
+
+
+3.1 Setup
+
+
+
+SFT Setup.
+
+
+
+We synthesize data from three seed datasets: (i) APIGen-MT (Prabhakar et al., 2025), which contains ∼\sim1.5k training trajectories in distribution with τ\tau-bench Airline and ∼\sim3.5k in distribution with τ\tau-bench Retail (Yao et al., 2024)); from this seed we generate 90k trajectories. (ii) AgentTuning (Zeng et al., 2023b), which provides 195 samples for Operating System (Liu et al., 2023), 351 for WebShop (Yao et al., 2022), and 122 for Mind2Web (Deng et al., 2023); we expand these into 15k trajectories spanning the three domains. (iii) OfficeBench (Wang et al., 2024), where we take 76 1-app tasks with o4-mini trajectories as the seed and synthesize 30k samples targeting multi-app settings. Trajectory simulation is performed using GPT-5 and o4-mini as synthesizers with temperature 1.0.
+
+
+
+We fine-tune the synthesized trajectories on the Qwen2.5/3 and Llama 3.1/3.2 model families across multiple sizes. Each trajectory is segmented at assistant turns, and training is performed to predict only assistant tokens while masking prompts and other messages. Fine-tuning is conducted with LLaMA-Factory (Zheng et al., 2024) under a full-parameter setting, with hyperparameter details provided in Appendix B.1.
+
+
+Figure 5:  Passˆk performance comparison on the τ2\tau^{2}-Bench across Airline and Retail domains for Simia-Tau and xLAM-2 models, with kk values of 1, 2, and 3. Passˆk requires that each task should be successful for all the k retries, highlighting the robustness.
+
+
+
+
+Benchmarks.
+
+
+
+To assess the generality of our approach, we evaluate on three complementary agentic suites that span distinct domains and interaction types: (1) τ2\tau^{2}-Bench (Airline, Retail) (Barres et al., 2025), a realistic tool-use benchmark emphasizing multi-turn API invocation, error recovery, and state tracking. Compared with τ\tau-Bench (Yao et al., 2024), τ2\tau^{2}-Bench (Barres et al., 2025) corrects potential erroneous tasks and enhances system implementation. Following (Barres et al., 2025), we use GPT-4.1 as the user simulator (temperature set to 0) to generate user behaviors.
+(2) OfficeBench (Wang et al., 2024) (2-apps, 3-apps), which evaluates cross-application workflows, compositional tool use, and coordination across office utilities.
+(3) AgentBench (Liu et al., 2023) (Operating System, WebShop, Mind2Web), which spans software manipulation, e-commerce goal completion, and open-web browsing.
+Together, these suites comprehensively stress multi-step reasoning and tool-use competency across distinct domains.
+
+
+
+
+Baselines.
+
+
+
+For reference, we report results from proprietary models including GPT-4, GPT-4o, GPT-4.1, o4-mini, and GPT-5. For open-source baselines, we fine-tune Qwen2.5-7B-Instruct and Qwen3-8B on the seed datasets of each suite; APIGen-MT (5k), AgentTuning (668), and OfficeBench 1-app tasks with o4-mini trajectories (76) using the same training recipe as our method. We further include the xLAM-2 model family (Prabhakar et al., 2025) and AgentLM family (Zeng et al., 2023a), spanning model sizes from 1B to 70B.
+
+
+
+
+RL Setup.
+
+
+
+We implement RL experiments using RAGEN (Wang et al., 2025b) built on VeRL (Sheng et al., 2024).
+We conduct GRPO (Shao et al., 2024) training followed by SFT under two configurations: (1) training on OfficeBench 1-app tasks and evaluating on OfficeBench 2-apps and 3-apps tasks, and (2) training on APIGen-MT-5k and evaluating on τ2\tau^{2}-Bench airline and retail. We run GRPO training for 64 steps in both configurations. Detailed RL training hyperparameters are provided in Appendix B.2.
+
+
+
+We utilize o4-mini to simulate the environment, which interacts with the model in each round, and computes the final reward. o4-mini is configured with a temperature of 1.0 and a maximum context length of 60,000 tokens. The complete tool usage specification, environment feedback format, the interaction history, and one reference sample trajectory are converted into text and incorporated into the o4-mini’s prompt.
+Upon task completion or reaching the maximum number of interaction rounds, o4-mini will assess whether the task was successfully completed based on the trajectory. We assign a reward of 1 for successful task completion and 0 for failure. Detailed prompt are shown in Appendix D.
+
+
+
+
+
+
+3.2 Results
+
+
+
+τ2\tau^{2}-bench.
+
+
+
+Table 1 shows that our Simia-Tau models demonstrate substantial performance gains across the Airline and Retail domains of the τ2\tau^{2}-Bench. Notably, Simia-Tau (Qwen2.5-32B) achieves an average score of 58.9 (56.0 on Airline, 61.7 on Retail), outperforming GPT-4o by 4.7 points while trailing GPT-4.1 by only 0.2 points and o4-mini by 4.3 points. It also surpasses the baseline xLAM-2-32B (average 51.7) by 7.2 points and even exceeds xLAM-2-70B (average 56.3) by 2.6 points.
+
+
+Table 2: 
+Performance on OfficeBench (Wang et al., 2024) across proprietary models, open baselines, and models fine-tuned on simulated trajectories. SFT followed by RL on simulated environments (Simia-OB-RL) also yields slight gains over SFT-only models (Simia-OB).
+
+
+
+
+
+Model
+2-apps
+3-apps
+Average
+
+
+GPT Models
+
+
+GPT-5
+84.3
+76.4
+80.4
+
+
+o4-mini
+86.3
+70.9
+78.6
+
+
+GPT-4.1
+78.4
+63.6
+71
+
+
+GPT-4o
+74.5
+50.9
+62.7
+
+
+GPT-4
+50.6
+11.6
+31.1
+
+
+7B/8B Models
+
+
+Simia-OB-RL (Qwen2.5-7B)
+64.7
+34.5
+49.6
+
+
+Simia-OB (Qwen3-8B)
+58.8
+29.1
+44.0
+
+
+Simia-OB (Qwen2.5-7B)
+57.8
+27.3
+42.6
+
+
+Simia-OB (Qwen2.5-Coder-7B)
+64.7
+14.6
+39.7
+
+
+Simia-OB (Llama-3.1-8B)
+64.9
+12.7
+33.8
+
+
+Qwen3-8B-1apps-seed
+39.2
+20
+29.6
+
+
+Qwen2.5-7B-Instruct-1apps-seed
+35.3
+16.4
+25.9
+
+
+Qwen2.5-Coder-7B-Instruct
+31.4
+10.7
+21.1
+
+
+Qwen2.5-7B-Instruct
+27.5
+10.9
+19.2
+
+
+Llama-3.1-8B-Instruct
+7.8
+3.6
+5.7
+
+
+Qwen3-8​B8B
+3.9
+0
+2.0
+
+
+3B Models
+
+
+Simia-OB (Qwen2.5-3B)
+43.1
+9.1
+26.1
+
+
+Simia-OB (Llama-3.2-3B)
+43.1
+7.3
+25.2
+
+
+Qwen2.5-3B-Instruct
+15.7
+1.8
+8.8
+
+
+Llama-3.2-3B-Instruct
+7.6
+0
+3.8
+
+
+1.5B Models
+
+
+Simia-OB (Qwen2.5-1.5B)
+33.3
+5.5
+19.4
+
+
+Qwen2.5-1.5B-Instruct
+5.9
+0
+3.0
+
+
+
+
+
+For 7B/8B-scale models, Simia-Tau (Qwen3-8B) attains an average score of 49.3 (46.7 on Airline, 51.9 on Retail), outperforming GPT-4 by 3.9 points and xLAM-2-8B (average 44.7) by 4.6 points. Furthermore, our Qwen3-8B substantially outperform models fine-tuned on APIGen-MT-5k, exceeding Qwen3-8B-APIGen-MT-5k (average 35.7) by 13.6 points. Additionally, after SFT and RL, Simia-tau-RL (Qwen-8B) achieves 49.0 and 52.9 on Ailine and Retail.
+
+
+
+Figure 5 illustrates the Pass^k (Barres et al., 2025) performance of Simia-Tau and xLAM-2 models, evaluating the effect of varying kk values (1, 2, and 3) on task success rates. Pass^k (Barres et al., 2025) requires that each task should be successful for all the k retries to measure the robustness. Our Simia-Tau (Qwen2.5-32B) consistently achieves higher pass rates, with scores of 56.0, 48.0, and 46.0 for Airline, and 61.7, 47.7, and 38.6 for Retail, outperforming xLAM-2-70B Airline (49.3, 40.0, 34.0) and slightly less for Retail (63.2, 51.5, 46.5) as kk increases.
+
+
+Table 3: 
+Performance on Webshop, Mind2Web and Operating System (Liu et al., 2023) across proprietary models, open baselines, and models fine-tuned on simulated trajectories.
+*GPT-4 results are reported from (Liu et al., 2023) and GPT-4o results are reported from leaderboard of SuperBench (Superbench, 2025).
+
+
+
+
+
+Model
+Mind2Web
+OS
+Webshop
+Average
+
+
+GPT Models
+
+
+GPT-4*
+29
+42.4
+61.1
+44.2
+
+
+GPT-4o*
+32
+33.3
+48.9
+38.1
+
+
+≥\geq7B Models
+
+
+Simia-AB (Qwen3-8B)
+25
+34.5
+67.3
+42.6
+
+
+Simia-AB (Qwen2.5-Coder-7B)
+29
+33
+66
+42.6
+
+
+Simia-AB (Qwen2.5-7B)
+23
+32.6
+69.2
+41.6
+
+
+Qwen3-8B-seed
+22
+31.3
+68.6
+40.6
+
+
+Qwen2.5-7B-Instruct-seed
+12
+29.1
+68.2
+36.4
+
+
+AgentLM-70B
+13.5
+21.5
+64.9
+33.3
+
+
+Qwen3-8B
+21
+27.8
+49.5
+32.8
+
+
+AgentLM-13B
+8.4
+18.1
+70.8
+32.4
+
+
+Qwen2.5-7B-Instruct
+7
+27.8
+58.8
+31.2
+
+
+Llama-3.1-8B-Instruct
+18
+19.4
+54.9
+30.8
+
+
+Qwen2.5-Coder-7B-Instruct
+17
+22
+53
+30.5
+
+
+AgentLM-7B
+6.4
+17.4
+63.6
+29.1
+
+
+3B Models
+
+
+Simia-AB (Llama-3.2-3B)
+26
+28
+69
+40.9
+
+
+Simia-AB (Qwen2.5-3B)
+23
+31
+65
+39.9
+
+
+Qwen2.5-3B-Instruct
+16
+24
+49
+29.5
+
+
+Llama-3.2-3B-Instruct
+15
+17
+49
+27.0
+
+
+1.5B Models
+
+
+Simia-AB (Qwen2.5-1.5B)
+17
+15
+54
+28.5
+
+
+Qwen2.5-1.5B-Instruct
+20
+13
+40
+24.0
+
+
+
+
+
+
+OfficeBench.
+
+
+
+Table 2 shows that our Simia-OB models demonstrate substantial improvements in office automation tasks on the OfficeBench, which evaluates language agents’ ability to handle complex workflows involving multiple applications such as Word, Excel, calendars, and emails. Notably, Simia-OB (Qwen3-8B) achieves an average score of 44.0 (58.8 on 2-apps, 29.1 on 3-apps), outperforming GPT-4 (average 31.1) by 12.9 points. Other variants, such as Simia-OB (Qwen2.5-7B) with 42.6 average and Simia-OB (Qwen2.5-Coder-7B) with 39.7, further highlight the efficacy of our approach in bridging the gap between small models and proprietary giants. For the Qwen3-8B model, the thinking behavior leads to excessively long CoT sequences and repetitive patterns, which results in performance scores approaching zero.
+
+
+
+Compared with the model fine-tuned on the seed data with real environments, Simia-OB (Qwen3-8B) outperforms baselines Qwen3-8B-1apps-seed (average 29.6) by 14.4 points. Similarly, Simia-OB (Qwen2.5-7B) exceeds Qwen2.5-7B-Instruct-1apps-seed (average 25.9) by 16.7 points.
+
+
+Figure 6: Ablation study on dataset generated by real environment and simulated environment. When the dataset size is identical, we show that simulated trajectories achieve performance comparable to real-environment-based trajectories on OfficeBench and AgentBench, and even better on τ2\tau^{2}-bench. As dataset size scales, simulated trajectories significantly improve model performance. This highlights the potential of simulated environments to support larger, more diverse datasets, addressing the limitations of real-world seed data constrained by collection efforts. 
+
+
+
+
+AgentBench.
+
+
+
+Our models exhibit competitive performance across Mind2Web, Operating System (OS), and Webshop, as presented in Table 3. Our Simia-AB (Qwen3-8B) achieves an average score of 42.6, with a standout 34.5 on OS and 67.3 on Webshop, closely matching GPT-4’s 44.2 average and surpassing GPT-4o’s 38.1. The Simia-AB (Qwen2.5-Coder-7B) model ties with Qwen3-8B at 42.6 average, excelling with 29 on Mind2Web and 66 on Webshop, though it lags slightly on OS (33). The Qwen2.5-7B model leads with a Webshop score of 69.2, outperforming GPT-4 (61.1) and GPT-4o (48.9), with an overall average of 41.6. Both of our fine-tuned Qwen3-8B and Qwen2.5-7B-instruct models are better than their variants finetuned on the seed dataset generated from real environment.
+
+
+Figure 7: RL on simulated environment followed by SFT for Qwen2.5-7B-Instruct model.
+
+
+
+
+Trajectory by Real Env V.S. Simulated Env.
+
+
+
+Figure 6 shows the performance of Qwen2.5-7B-Instruct fine-tuned on trajectories generated from real environment (seed dataset) and simulated environments (our synthesized dataset). When trained on datasets of identical size (e.g., for τ2\tau^{2}-bench we compare the model fine-tuned on 5k seed data and 5k synthesized data), we find that synthesized trajectories achieve performance comparable to real-environment-based trajectories on OfficeBench and AgentBench, even better on τ2\tau^{2}-bench. As dataset size expands, synthesized trajectories significantly outperform seed-based ones, demonstrating the scalability advantage of synthesized data with simulated environments. This highlights the potential of simulated environments to support larger, more diverse datasets, addressing the limitations of real-world seed data constrained by collection efforts.
+
+
+Figure 8: Case study comparing RL on real and simulated environments.
+In the real setting (left), the system displays only the fixed failure messages inherently provided by the original environment Wang et al. (2024). In contrast, the simulated environment (right) generates more flexible and detailed feedback, explaining conflicts (e.g., overlapping with a lunch break) and enabling the model to adjust and eventually get the reward.
+
+
+
+
+
+
+3.3 RL Results
+
+
+
+Results of RL on Simulated Env.
+
+
+
+Figure 7 demonstrates the results of RL on simulated environments for Qwen2.5-7B-Instruct. For OfficeBench, We observe that the simulated environment (64.7, 34.5) outperforms the real environment (60.8 28.6) on OfficeBench 2-apps and 3-apps, yielding total improvements of 6.9 and 7.2 points over the model after SFT. On τ2\tau^{2}-Bench, SFT followed by RL yields slight additional gains. Note that τ2\tau^{2}-Bench real environment requires simulated users for dynamic agent interaction, we do not directly compare simulated and real environments for τ2\tau^{2}-Bench.
+
+
+
+In the real setting (left), the system displays only the fixed and concise failure messages inherently provided by the original environment.
+
+
+
+
+Case Study of RL on Simulated Env for OfficeBench.
+
+
+
+We present in Figure 8 a case study highlighting how RL surprisingly benefits more from the simulated environment than from the real one. In the real setting (left), the system displays only the fixed and concise failure messages inherently provided by the original environment Wang et al. (2024). By contrast, the simulated environment (right) offers richer and more adaptive feedback, e.g., pointing out conflicts such as overlapping with a lunch break, which helps the model adjust its behavior and ultimately achieve the reward.
+
+
+
+
+
+
+3.4 More Ablations
+
+
+
+Ablation on Different Trajectory Simulators.
+
+
+
+We compare performances of different trajectory simulators in Appendix E.
+
+
+
+
+Training on Combined Datasets.
+
+
+
+We train Qwen3-8B on combined three datasets jointly. See more details in Appendix E.
+
+
+
+
+
+
+
+4 Conclusion
+
+
+
+In this work, we observed that LLMs can reason to simulate agent environments even without the actual testbed data. By leveraging this capability, we propose Simia-SFT, an LLM trajectory simulator framework to synthesize agentic SFT data. By combining LLm-based pre-filtering, LLM simulation and rule-based sanity check, our pipeline produces high-quality trajectories across heterogeneous agent environments without requiring laborious environment engineering. We further proposed Simia-RL, an LLM environment simulator framework to enable RL without real agent environment implementations. Our experiments show that smaller open models surpass much larger proprietary models. Together, these results establish environment simulation as a practical pathway for advancing LLM agent training, opening opportunities for scalable research and deployment across diverse real-world tasks.
+
+
+
+
+Limitations
+
+
+
+While our pipeline targets broad, environment-agnostic trajectory synthesis, our current study still has several limitations. Experiments focus on a finite set of agent domains such as airline, retail, web navigation, and office scenarios. Extending to more domains with different tool schemas is important. Additionally, our data generation and RL environments rely on LLM simulators. Although prompts constrain the action space by anchoring formal tool specifications, the simulation may still introduce distributional bias that differ from real deployments.
+
+
+
+
+
+Ethical Considerations
+
+
+
+This work investigates synthetic data and simulated environments for agentic training.
+It does not involve human subjects, user studies, or the collection of personally identifiable information.
+The dataset and benchmarks used in our experiments are publicly available. We do not introduce or endorse any applications that could cause harm or be misused.
+This paper does not present any ethical concerns.
+
+
+
+
+
+
+References
+
+
+      
+
+Backlund and Petersson (2025)
+
+Axel Backlund and Lukas Petersson. 2025.
+
+
+Vending-bench: A benchmark for long-term coherence of autonomous agents.
+
+
+Preprint, arXiv:2502.15840.
+
+
+      
+
+Barres et al. (2025)
+
+Victor Barres, Honghua Dong, Soham Ray, Xujie Si, and Karthik Narasimhan. 2025.
+
+
+τ2\tau^{2}-bench: Evaluating conversational agents in a dual-control environment.
+
+
+arXiv preprint arXiv:2506.07982.
+
+
+      
+
+Chen et al. (2025)
+
+Mingyang Chen, Haoze Sun, Tianpeng Li, Fan Yang, Hao Liang, Keer Lu, Bin Cui, Wentao Zhang, Zenan Zhou, and Weipeng Chen. 2025.
+
+
+Facilitating multi-turn function calling for llms via compositional instruction tuning.
+
+
+arXiv:2410.12952.
+
+
+      
+
+Deng et al. (2023)
+
+Xiang Deng, Yu Gu, Boyuan Zheng, Shijie Chen, Sam Stevens, Boshi Wang, Huan Sun, and Yu Su. 2023.
+
+
+Mind2web: Towards a generalist agent for the web.
+
+
+Advances in Neural Information Processing Systems, 36:28091–28114.
+
+
+      
+
+Gao et al. (2023)
+
+Luyu Gao, Aman Madaan, Shuyan Zhou, Uri Alon, Pengfei Liu, Yiming Yang, Jamie Callan, and Graham Neubig. 2023.
+
+
+Pal: Program-aided language models.
+
+
+arXiv:2211.10435.
+
+
+      
+
+Jin et al. (2024)
+
+Zhenchao Jin, Mengchen Liu, Dongdong Chen, Lingting Zhu, Yunsheng Li, and Lequan Yu. 2024.
+
+
+Toolbridge: An open-source dataset to equip llms with external tool capabilities.
+
+
+arXiv:2410.10872.
+
+
+      
+
+Li et al. (2023a)
+
+Minghao Li, Yingxiu Zhao, Bowen Yu, Feifan Song, Hangyu Li, Haiyang Yu, Zhoujun Li, Fei Huang, and Yongbin Li. 2023a.
+
+
+API-bank: A comprehensive benchmark for tool-augmented LLMs.
+
+
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, pages 3102–3116, Singapore. Association for Computational Linguistics.
+
+
+      
+
+Li et al. (2023b)
+
+Minghao Li, Yingxiu Zhao, Bowen Yu, Feifan Song, Hangyu Li, Haiyang Yu, Zhoujun Li, Fei Huang, and Yongbin Li. 2023b.
+
+
+Api-bank: A comprehensive benchmark for tool-augmented llms.
+
+
+arXiv:2304.08244.
+
+
+      
+
+Lin and Cheng (2025)
+
+Hanzhao (Maggie) Lin and Heng-Tze Cheng. 2025.
+
+
+Gemini achieves gold-level performance at the international collegiate programming contest world finals.
+
+
+DeepMind Blog.
+
+
+Https://deepmind.google/discover/blog/gemini-achieves-gold-level-performance-at-the-international-collegiate-programming-contest-world-finals (accessed 2025-10-06).
+
+
+      
+
+Liu et al. (2025)
+
+Weiwen Liu, Xu Huang, Xingshan Zeng, Xinlong Hao, Shuai Yu, Dexun Li, Shuai Wang, Weinan Gan, Zhengying Liu, Yuanqing Yu, Zezhong Wang, Yuxian Wang, Wu Ning, Yutai Hou, Bin Wang, Chuhan Wu, Xinzhi Wang, Yong Liu, Yasheng Wang, and 8 others. 2025.
+
+
+Toolace: Winning the points of llm function calling.
+
+
+arXiv:2409.00920.
+
+
+      
+
+Liu et al. (2023)
+
+Xiao Liu, Hao Yu, Hanchen Zhang, Yifan Xu, Xuanyu Lei, Hanyu Lai, Yu Gu, Hangliang Ding, Kaiwen Men, Kejuan Yang, and 1 others. 2023.
+
+
+Agentbench: Evaluating llms as agents.
+
+
+arXiv preprint arXiv:2308.03688.
+
+
+      
+
+Liu et al. (2024)
+
+Zuxin Liu, Thai Hoang, Jianguo Zhang, and et al. 2024.
+
+
+Apigen: Automated pipeline for generating verifiable and diverse function-calling datasets.
+
+
+arXiv:2406.18518.
+
+
+      
+
+Luong and Lockhart (2025)
+
+Thang Luong and Edward Lockhart. 2025.
+
+
+Advanced version of gemini with deep think officially achieves gold-medal standard at the international mathematical olympiad.
+
+
+https://deepmind.google/discover/blog/advanced-version-of-gemini-with-deep-think-officially-achieves-gold-medal-standard-at-the-international-mathematical-olympiad.
+
+
+      
+
+Nakano et al. (2022)
+
+Reiichiro Nakano, Jacob Hilton, Suchir Balaji, Jeff Wu, Long Ouyang, Christina Kim, Christopher Hesse, Shantanu Jain, Vineet Kosaraju, William Saunders, Xu Jiang, Karl Cobbe, Tyna Eloundou, Gretchen Krueger, Kevin Button, Matthew Knight, Benjamin Chess, and John Schulman. 2022.
+
+
+Webgpt: Browser-assisted question-answering with human feedback.
+
+
+arXiv:2112.09332.
+
+
+      
+
+Patil et al. (2023)
+
+Shishir G. Patil, Tianjun Zhang, Xin Wang, and Joseph E. Gonzalez. 2023.
+
+
+Gorilla: Large language model connected with massive apis.
+
+
+arXiv:2305.15334.
+
+
+      
+
+Prabhakar et al. (2025)
+
+Akshara Prabhakar, Zuxin Liu, Ming Zhu, Jianguo Zhang, Tulika Awalgaonkar, Shiyu Wang, Zhiwei Liu, Haolin Chen, Thai Hoang, Juan Carlos Niebles, and 1 others. 2025.
+
+
+Apigen-mt: Agentic pipeline for multi-turn data generation via simulated agent-human interplay.
+
+
+arXiv preprint arXiv:2504.03601.
+
+
+      
+
+Qin et al. (2023)
+
+Yujia Qin, Shihao Liang, Yining Ye, Kunlun Zhu, Lan Yan, Yaxi Lu, Yankai Lin, Xin Cong, Xiangru Tang, Bill Qian, Sihan Zhao, Lauren Hong, Runchu Tian, Ruobing Xie, Jie Zhou, Mark Gerstein, Dahai Li, Zhiyuan Liu, and Maosong Sun. 2023.
+
+
+Toolllm: Facilitating large language models to master 16000+ real-world apis.
+
+
+arXiv:2307.16789.
+
+
+      
+
+Qu et al. (2025)
+
+Changle Qu, Sunhao Dai, Xiaochi Wei, Hengyi Cai, Shuaiqiang Wang, Dawei Yin, Jun Xu, and Ji-rong Wen. 2025.
+
+
+Tool learning with large language models: a survey.
+
+
+Frontiers of Computer Science, 19(8).
+
+
+      
+
+Shao et al. (2024)
+
+Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang, YK Li, Yang Wu, and 1 others. 2024.
+
+
+Deepseekmath: Pushing the limits of mathematical reasoning in open language models.
+
+
+arXiv preprint arXiv:2402.03300.
+
+
+      
+
+Sheng et al. (2024)
+
+Guangming Sheng, Chi Zhang, Zilingfeng Ye, Xibin Wu, Wang Zhang, Ru Zhang, Yanghua Peng, Haibin Lin, and Chuan Wu. 2024.
+
+
+Hybridflow: A flexible and efficient rlhf framework.
+
+
+arXiv preprint arXiv: 2409.19256.
+
+
+      
+
+Superbench (2025)
+
+Superbench. 2025.
+
+
+Superbench leaderboard – model detail.
+
+
+https://fm.ai.tsinghua.edu.cn/superbench/leaderboard/modelDetail.
+
+
+Tsinghua University Fundamental Model Research Center. Accessed: 2025-09-24.
+
+
+      
+
+Tang et al. (2023)
+
+Qiaoyu Tang, Ziliang Deng, Hongyu Lin, Xianpei Han, Qiao Liang, Boxi Cao, and Le Sun. 2023.
+
+
+Toolalpaca: Generalized tool learning for language models with 3000 simulated cases.
+
+
+arXiv:2306.05301.
+
+
+      
+
+Team et al. (2025)
+
+Kimi Team, Yifan Bai, Yiping Bao, Guanduo Chen, Jiahao Chen, Ningxin Chen, Ruijue Chen, Yanru Chen, Yuankun Chen, Yutian Chen, Zhuofu Chen, Jialei Cui, Hao Ding, Mengnan Dong, Angang Du, Chenzhuang Du, Dikang Du, Yulun Du, Yu Fan, and 150 others. 2025.
+
+
+Kimi k2: Open agentic intelligence.
+
+
+Preprint, arXiv:2507.20534.
+
+
+      
+
+Thoppilan et al. (2022)
+
+Romal Thoppilan, Daniel De Freitas, Jamie Hall, and et al. 2022.
+
+
+Lamda: Language models for dialog applications.
+
+
+arXiv:2201.08239.
+
+
+      
+
+Wang et al. (2025a)
+
+Zihan Wang, Kangrui Wang, Qineng Wang, Pingyue Zhang, Linjie Li, Zhengyuan Yang, Xing Jin, Kefan Yu, Minh Nhat Nguyen, Licheng Liu, Eli Gottlieb, Yiping Lu, Kyunghyun Cho, Jiajun Wu, Li Fei-Fei, Lijuan Wang, Yejin Choi, and Manling Li. 2025a.
+
+
+Ragen: Understanding self-evolution in llm agents via multi-turn reinforcement learning.
+
+
+Preprint, arXiv:2504.20073.
+
+
+      
+
+Wang et al. (2025b)
+
+Zihan Wang, Kangrui Wang, Qineng Wang, Pingyue Zhang, Linjie Li, Zhengyuan Yang, Xing Jin, Kefan Yu, Minh Nhat Nguyen, Licheng Liu, and 1 others. 2025b.
+
+
+Ragen: Understanding self-evolution in llm agents via multi-turn reinforcement learning.
+
+
+arXiv preprint arXiv:2504.20073.
+
+
+      
+
+Wang et al. (2024)
+
+Zilong Wang, Yuedong Cui, Li Zhong, Zimin Zhang, Da Yin, Bill Yuchen Lin, and Jingbo Shang. 2024.
+
+
+Officebench: Benchmarking language agents across multiple applications for office automation.
+
+
+arXiv preprint arXiv:2407.19056.
+
+
+      
+
+Xu et al. (2025)
+
+Zhangchen Xu, Adriana Meza Soria, Shawn Tan, Anurag Roy, Ashish Sunil Agrawal, Radha Poovendran, and Rameswar Panda. 2025.
+
+
+Toucan: Synthesizing 1.5 m tool-agentic data from real-world mcp environments.
+
+
+arXiv preprint arXiv:2510.01179.
+
+
+      
+
+Yao et al. (2022)
+
+Shunyu Yao, Howard Chen, John Yang, and Karthik Narasimhan. 2022.
+
+
+Webshop: Towards scalable real-world web interaction with grounded language agents.
+
+
+Advances in Neural Information Processing Systems, 35:20744–20757.
+
+
+      
+
+Yao et al. (2024)
+
+Shunyu Yao, Noah Shinn, Pedram Razavi, and Karthik Narasimhan. 2024.
+
+
+t​a​utau-bench: A benchmark for tool-agent-user interaction in real-world domains.
+
+
+arXiv preprint arXiv:2406.12045.
+
+
+      
+
+Zeng et al. (2023a)
+
+Aohan Zeng, Mingdao Liu, Rui Lu, Bowen Wang, Xiao Liu, Yuxiao Dong, and Jie Tang. 2023a.
+
+
+Agenttuning: Enabling generalized agent abilities for llms.
+
+
+arXiv:2310.12823.
+
+
+      
+
+Zeng et al. (2023b)
+
+Aohan Zeng, Mingdao Liu, Rui Lu, Bowen Wang, Xiao Liu, Yuxiao Dong, and Jie Tang. 2023b.
+
+
+Agenttuning: Enabling generalized agent abilities for llms.
+
+
+arXiv preprint arXiv:2310.12823.
+
+
+      
+
+Zheng et al. (2024)
+
+Yaowei Zheng, Richong Zhang, Junhao Zhang, Yanhan Ye, Zheyan Luo, Zhangchi Feng, and Yongqiang Ma. 2024.
+
+
+Llamafactory: Unified efficient fine-tuning of 100+ language models.
+
+
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 3: System Demonstrations), Bangkok, Thailand. Association for Computational Linguistics.
+
+
+    
+
+
+
+
+
+
+Appendix A Related Work
+
+
+
+Tool-using LLMs.
+
+
+
+Despite strong reasoning and generation abilities, LLMs fall short on tasks requiring real-time access, accurate computation, or environment interaction, motivating the development of LLM-based agents that leverage external tools.
+Representative examples include LLMs that use a web-browsing environment for question answering (Nakano et al., 2022), a Python interpreter for arithmetic and symbolic reasoning (Gao et al., 2023), and information retrieval for grounding in dialogue (Thoppilan et al., 2022).
+The range of tools explored in the literature is far broader, and we refer readers to the comprehensive survey in Qu et al. (2025) for full coverage.
+
+
+
+
+Synthetic agentic datasets.
+
+
+
+While tool-using LLMs demonstrate the promise of agents, scaling their development requires large volumes of training data. To this end, recent efforts have introduced synthetic agentic datasets that emulate queries, tools, and environment feedback at scale (Patil et al., 2023; Tang et al., 2023; Qin et al., 2023; Zeng et al., 2023a; Xu et al., 2025; Li et al., 2023a). Gorilla (Patil et al., 2023) uses a self-instruct approach to generate instruction–API pairs. ToolAlpaca (Tang et al., 2023) leverages a multi-agent simulation environment to build a diverse tool-use corpus, while ToolLLM (Qin et al., 2023) employs ChatGPT to synthesize instruction–solution pairs involving real-world RESTful APIs. AgentTuning (Zeng et al., 2023a) adopts GPT-4 as an agent to generate trajectories across six task domains. API-Bank (Li et al., 2023b) uses a multi-agent pipeline to generate domains, simulate APIs, construct queries, and validate responses. APIGen (Liu et al., 2024), built on ToolBench (Qin et al., 2023), applies multi-stage verification with diverse prompt templates to ensure accuracy and coverage. ToolBridge (Jin et al., 2024) curates a dataset of Python-based tool invocations via selection, conversion, and filtering of public corpora. BUTTON (Chen et al., 2025) generates multi-turn function-calling data with GPT-4o, combining bottom-up task evolution with top-down decomposition of complex tasks. Finally, ToolACE (Liu et al., 2025) introduces a pipeline for synthesizing diverse, complex, and accurate function-calling data through iterative tool evolution, complexity-guided dialog synthesis, and dual-layer verification.
+
+
+
+Existing synthetic datasets have made significant progress in enabling tool-augmented LLMs, introducing diverse APIs, generation pipelines, and verification strategies. Our work takes a complementary direction: we simulate complete end-to-end trajectories that integrate reasoning steps, tool use, and environment feedback. This benchmark-agnostic design allows synthetic data to be extended across diverse domains and tasks, providing a flexible way to augment existing datasets with richer, trajectory-level supervision. In this sense, our method does not replace prior efforts but instead offers a means of extending their coverage and contributes agentic training.
+
+
+
+
+
+
+Appendix B Experiment Setup
+
+
+
+
+B.1 Supervised Fine-tuning
+
+
+
+Our model SFT is conducted using LLaMA-Factory (Zheng et al., 2024), on a server with eight NVIDIA A100-SXM4-80GB GPUs. We follow Prabhakar et al. (2025) for the training parameters.
+Table 4 lists hyper-parameters for full parameter supervised fine-tuning.
+
+
+Table 4: Hyper-parameters used for full parameter supervised fine-tuning.
+
+
+
+
+Hyper-parameter
+Value
+
+
+Learning Rate
+5×10−65\times 10^{-6}
+
+
+Number of Epochs
+22
+
+
+Number of Devices
+88
+
+
+Per-device Batch Size
+22
+
+
+Optimizer
+Adamw
+
+
+Learning Rate Scheduler
+cosine
+
+
+Max Sequence Length
+1638416384
+
+
+
+
+
+
+
+B.2 GRPO
+
+
+
+We use the following hyper-parameters detailed in Table 5 for RL training on the simulated environment. We perform experiments on eight A100 GPUs. The model is trained using RAGEN (Wang et al., 2025a)and VeRL (Sheng et al., 2024). The RL training is configured with a rollout of 16, 64 training steps, a maximum context length of 12,000 tokens, and up to 40 interaction rounds per task, with a temperature setting of 0.7.
+
+
+Table 5: Hyper-parameters for RL training.
+
+
+
+Hyper-parameter
+Value
+
+
+Learning Rate
+1×10−61\times 10^{-6}
+
+
+Number of Steps
+6464
+
+
+Number of Devices
+88
+
+
+Temperature
+0.7
+
+
+Top P
+1.0
+
+
+PPO Mini Batch Size
+32
+
+
+Max Response Length
+1638416384
+
+
+KL Coefficient
+0.0010.001
+
+
+Rollout Engine
+vllm (v0.8.2)
+
+
+Optimizer
+Adamw
+
+
+Learning Rate Scheduler
+cosine
+
+
+Warmup Ratio
+0.10.1
+
+
+Agent Max Turn
+25
+
+
+Agent Max Action Per Turn
+1
+
+
+Clip Ratio High
+0.28
+
+
+
+
+
+
+
+Appendix C Full Prompt for Synthetic Trajectory Generation
+
+
+
+See figure 9 for synthesize APIGen-MT and Agenttuning, and see figure 10 for OfficeBench.
+
+
+
+Prompt to synthesize APIGen-MT and Agenttunig
+
+
+
+
+
+Figure 9: Prompt to synthesize APIGen-MT and Agenttunig
+
+
+
+Prompt to synthesize OfficeBench
+
+
+
+
+
+Figure 10: Prompt to synthesize OfficeBench
+
+
+
+
+
+Appendix D Full Prompt for RL on the simulated environment
+
+
+
+Please see Figure 11 for prompt to simulated RL environment feedback and Figure 12 for the prompt to compute the reward.
+
+
+
+Prompt to simulated OfficeBench Environment Feedback
+
+
+
+
+
+Figure 11: Prompt to simulate OfficeBench Environment Feedback
+
+
+
+Prompt to compute OfficeBench RL Reward
+
+
+
+
+
+Figure 12: Prompt to compute OfficeBench RL Reward
+
+
+
+Prompt to simulate APIGen-MT Environment Feedback
+
+
+
+
+
+Figure 13: Prompt to simulate APIGen-MT Environment Feedback
+
+
+
+Prompt to compute APIGen-MT RL Reward
+
+
+
+
+
+Figure 14: Prompt to compute APIGen-MT RL Reward
+
+
+
+
+
+Appendix E More Results of Synthetic Data
+
+
+Figure 15: Ablation on different trajectory simulators. Performance comparison of 15k synthetic simulated trajectories generated by GPT-5 and o4-mini across OfficeBench, τ2\tau^{2}-Bench, and AgentBench, showing comparable results for both of them as synthesizers across most tasks.
+
+
+
+We compare the performance of 15k synthetic trajectories generated by GPT-5 and o4-mini across OfficeBench, τ2\tau^{2}-bench, and AgentBench, as shown in Figure 15. We fine-tune their simulated trajectories on Qwen2.5-7B-Instruct model. As the simulated trajectory synthesizer, the performance results of o4-mini and GPT-5 are similar across most tasks, with o4-mini slightly outperforming GPT-5 on OfficeBench 2-apps (55.9 vs. 54.9), 3-apps (24.7 vs. 23.6), and Webshop (69.2 vs. 65.9), while GPT-5 excels on AgentBench mind2web (28 vs. 23). Notably, GPT-5 achieves higher scores on τ2\tau^{2}-bench, particularly in Retail (40.2 vs. 28.7) and airline (30 vs. 20) domains.
+
+
+Figure 16: Performance of Qwen3-8B fine-tuned on combined three datasets generated by our pipeline jointly. Averaged across all benchmarks, our SFT models achieve higher scores than GPT-4, highlighting the effectiveness of simulation-based synthetic data for improving agent performance.
+
+
+
+We train Qwen3-8B on all three datasets jointly and compare its performance against baselines, including Qwen3-8B and GPT-4. Fine-tuning on simulated trajectories yields substantial gains over the base model on several benchmarks, e.g., τ2\tau^{2}-Bench and OfficeBench. On τ2\tau^{2}-Bench, Airline improves from 16.0 to 47.7, exceeding GPT-4 (36.3). Averaged across all benchmarks, our SFT models achieve higher scores than GPT-4, highlighting the effectiveness of simulation-based synthetic data for improving agent performance.
+
+
+
+
+
+Appendix F More Results of RL on Simulated Environment
+
+
+Figure 17: Performance of RL on simulated environment and real environment across different training steps for OfficeBench.
+
+
+Figure 18: Performance of RL on simulated environment across different training steps for APIGen-MT.
+
+
+
+We present the experimental results for the RL performance on the simulated environment for OfficeBench and APIGen-MT across training steps, as depicted in Figure 17 and 18. The evaluation performance on the OfficeBench 2-apps and 3-apps tasks demonstrates improvement, with 2-apps scores rising steadily from around 57.8 to approximately 64.7, and 3-apps scores increasing from 27.3 to 34.5. We can find that for the 3-apps performance RL on simulated environment is always better than real environment. RL on APIGen-MT also slightly improves performance on τ2\tau^{2}-Bench.
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from
+        our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About
+        ·
+        Help
+        ·
+        Contact
+        ·
+        Subscribe
+        ·
+        Copyright
+        ·
+        Privacy
+        ·
+        Accessibility
+        ·
+        Operational Status (opens in new tab)
+      
+    
+
+    
+      Major funding support from
+      
+        
+          
+        
+        
+          
+        
+        
+          
+        
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

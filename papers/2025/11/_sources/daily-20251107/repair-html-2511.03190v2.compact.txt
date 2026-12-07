@@ -1,0 +1,985 @@
+0001 Efficient Linear Attention for Multivariate Time Series Modeling via Entropy Calibration Skip to main content
+
+0002 Report GitHub Issue
+
+0003 × Title:
+
+0004 Content selection saved. Describe the issue below:
+
+0005 Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+
+0006 Abstract
+
+0007 I Introduction
+
+0008 II Related Work
+
+0009 III Problem Formulation
+
+0010 IV Methodology
+
+0011 IV-A KL Proxy Definition
+
+0012 IV-B Query-Specific Temperature
+
+0013 IV-C Linear Aggregation from Shared Products
+
+0014 IV-D Query-wise Calibration and Operator Sensitivity
+
+0015 IV-E Complexity and Implementation
+
+0016 V Experiments
+
+0017 V-A Experimental Settings
+
+0018 V-B Comparison with Forecasting Baselines
+
+0019 V-C Controlled Accuracy and Efficiency Comparison
+
+0020 V-D Temperature-Rule Analysis on PEMS08
+
+0021 V-E Score-Energy Diagnostic on PEMS08
+
+0022 VI Discussion and Limitations
+
+0023 VII Conclusion
+
+0024 References
+
+0025 Technical and Reproducibility Supplement Efficient Linear Attention for Multivariate Time Series Modeling via Entropy Calibration
+
+0026 S1 Scope of the Supplement
+
+0027 S2 Computing Environment
+
+0028 S3 Datasets and Preprocessing
+
+0029 S4 Final Configurations
+
+0030 S5 Randomness and Number of Runs
+
+0031 S6 Code Organization
+
+0032 S7 Reproduction Commands
+
+0033 S7.1 Preprocess a dataset
+
+0034 S7.2 Train and evaluate ELinFormer
+
+0035 S7.3 Run the PEMS08 linear temperature-map ablation
+
+0036 S7.4 Generate analysis figures
+
+0037 S8 Additional Temperature Analysis
+
+0038 S8.1 Exact Function-Sensitivity Values
+
+0039 S8.2 Additional Softmax-Temperature Experiment
+
+0040 S8.3 PEMS08 Score-Energy and Coefficient-Deviation Diagnostic
+
+0041 S8.4 Correspondence to Entropy and Selectivity Designs
+
+0042 S9 Generative AI Usage
+
+0043 S10 Checkpoints, Release, and Third-Party Code
+
+0044 S11 Operator Sensitivity and Conditional Row Conditioning
+
+0045 S11.1 Conditional Gram-Matrix Bound
+
+0046 S11.2 Local Quadratic Interpretation
+
+0047 S12 Local Entropy Interpretation and High-Energy Scores
+
+0048 S12.1 Normalized contrasts and the Taylor expansion
+
+0049 S12.2 Entropy bound from a maximum probability
+
+0050 S12.3 Energy and concentration measure different properties
+
+0051 References
+
+0052 License: CC BY 4.0 arXiv:2511.03190v2 [cs.LG] 24 Oct 2026
+
+0053 Efficient Linear Attention for Multivariate Time Series Modeling via Entropy Calibration
+
+0054 Mingtao Zhang1, Guoli Yang1, Zhanxing Zhu2, Mengzhu Wang1, Xiaoying Bai1 Affiliation: 1Advanced Institute of Big Data, Beijing 2University of Southampton Abstract
+
+0055 Attention mechanisms are effective for multivariate time series modeling because they adaptively aggregate information across timestamps and variables. Their quadratic cost, however, limits their use in multivariate and spatio-temporal systems. Linear attention reduces this cost by replacing nonlinear attention mappings with forms that support associative computation. Replacing exponential weighting may weaken the amplification of high-score positions and further bias weakly selective distributions toward uniform aggregation. We propose an entropy-calibrated linear attention module and instantiate it as the ELinFormer forecaster. Our operator decomposes aggregation into a uniform component and a query-dependent correction, whose magnitude is calibrated by a query-specific temperature. We derive a second-order KL proxy from centered query-key scores. The Taylor expansion reduces the proxy to the squared-score energy divided by the squared temperature. This score energy can be computed from shared products of the centered keys without forming the full pairwise score matrix, and the same products support the linear attention output. We design a smooth temperature rule to calibrate the KL proxy: it keeps low-energy residuals vanishing, approximately calibrates moderate-energy queries to a shared KL level, and allows the proxy to continue growing for high-energy queries. Experiments on five PEMS benchmarks show competitive forecasting accuracy. Controlled comparisons with vanilla attention and Linformer demonstrate a favorable accuracy–memory trade-off, while analysis on PEMS08 shows that the proposed rational temperature rule and query-specific calibration achieve lower MAE than a linear rule or shared-temperature alternatives. These results support entropy calibration as an effective mechanism for preserving selective deviations in linear attention.
+
+0056 Index Terms: Linear attention, entropy calibration, multivariate time series, traffic forecasting.
+
+0057 I Introduction
+
+0058 Attention mechanisms have become a central component of modern sequence modeling [1] and multivariate time series forecasting [2, 3]. In spatio-temporal settings, attention can model dynamic dependencies among variables and timestamps without relying only on a fixed graph. This flexibility is useful for traffic forecasting [4, 5], where temporal and cross-variable correlations can vary with time.
+
+0059 The main drawback of standard attention is its quadratic complexity in the number of tokens or nodes. For an attention axis of length $M$ , each head constructs an $M\times M$ score matrix for every sample. When the attention axis is large, this matrix can dominate GPU memory and runtime. Existing efficient attention methods reduce this cost through low-rank projections [1], sparse patterns [7], or task-oriented structured sparsity [8]. Linear attention is especially attractive because associative computation can replace pairwise aggregation with shared matrix products. However, directly replacing exponential weighting with a linear form can weaken the contrast between high- and low-score positions. When the original attention is already broad, as in the diagnostic below, this change may further bias aggregation toward uniformity. An effective linear replacement should therefore preserve both efficient computation and useful query-dependent deviations from uniform attention.
+
+0060 Fig. 1: Motivation and overview. (a) Illustrative diagnostic: a representative PEMS08 histogram of $\operatorname{KL}(a_{i}\|u)$ from the vanilla STAEformer backbone is concentrated in the low-value region, where $a_{i}$ is a softmax attention vector over $M$ positions and $u=M^{-1}\mathbf{1}$ is the uniform attention. The result indicates high entropy and weak selectivity for many sampled queries. (b) Backbone integration: the embedding, feed-forward, normalization, and prediction components of STAEformer are retained, while its temporal and spatial attention modules are replaced by the proposed operator. (c) Proposed module: centered query-key scores yield the squared-score energy $x_{i}$ . The normalized energy $z_{i}$ is mapped to a query-specific temperature $\tau_{i}$ , and $b(z_{i})=z_{i}/\tau_{i}^{2}$ is proportional to the KL proxy used for entropy calibration. Shared products of the centered keys then produce the large-axis linear attention output without forming the $M\times M$ pairwise attention matrix. The curve is smooth, and its labels describe the approximate behavior in low-, moderate-, and high-energy ranges.
+
+0061 Weakly selective or nearly uniform attention has been observed in several settings. Informer [2], for example, uses divergence from uniform to distinguish active queries from nearly uniform ones, while studies of attention entropy relate an excessive loss of entropy to training instability [9]. Figure 1(a) provides an additional task-specific example: many STAEformer [10] attention vectors sampled on PEMS08 [11] have small KL divergence from uniform attention. For a softmax attention vector $a_{i}$ over $M$ positions, this divergence equals $\log M-H(a_{i})$ , so a small value indicates high entropy and weak selectivity. While this does not imply that all attention vectors are uniform, it suggests that many queries use attention as a limited correction to a broad global context.
+
+0062 This perspective changes the approximation target. Instead of reconstructing every entry of a dense softmax matrix, we represent linear attention as uniform aggregation plus a query-dependent correction and control how far each query moves away from uniform attention. After centering the query-key scores, a second-order Taylor expansion gives a KL proxy determined by the squared-score energy and the squared temperature. The same proxy is proportional to the exact squared deviation of the linear coefficients from uniform mixing, linking entropy calibration to the strength of the query-dependent correction.
+
+0063 The squared-score energy can be evaluated from shared centered-key products in $O(Md^{2})$ time, matching the complexity of the linear attention output. Since KL divergence from uniform attention is directly determined by attention entropy, controlling this proxy through the temperature also controls the estimated entropy. This relation motivates the term entropy calibration.
+
+0064 A single fixed KL target can be too restrictive, especially for a linearized operator with weaker score contrast. For example, a clipped RMS rule assigns the same KL proxy to every query above a score-energy threshold and therefore removes differences among strong query–key patterns. We instead design a smooth temperature policy for three score-energy ranges. Low-energy residuals should vanish without unbounded gain, moderate-energy queries should remain near a shared KL level, and high-energy queries should not be forced to the same fixed level. A positive temperature floor and a bounded one-parameter transition satisfy these requirements without a hard threshold.
+
+0065 Based on this design, we propose an Entropy-Calibrated Linear Attention (ECLA) module and refer to the resulting forecaster as ELinFormer, as illustrated in Figure 1. Centering the keys shifts all scores for a query by the same constant and leaves its softmax attention unchanged, while removing the first-order term in the expansion. More importantly, the resulting squared-score energy can be computed from a shared key product, which makes the KL proxy available without materializing the full pairwise score matrix. This score-energy view may also be useful for other efficient methods that need a low-cost estimate of attention selectivity. The final output combines a global context term with a calibrated query-dependent residual, and both terms can be computed from shared matrix products.
+
+0066 The contributions of this paper are threefold. First, motivated by the weak selectivity observed in prior work and illustrated in Figure 1, we derive a second-order KL proxy that connects centered score energy, temperature, and estimated attention entropy. We further show how this proxy can be computed in $O(Md^{2})$ time from shared products of centered keys, making the efficient computation reusable beyond the specific operator studied here. Second, we derive a smooth query-specific temperature rule from explicit requirements on low-, moderate-, and high-energy score patterns, and connect its calibration to exact residual value sensitivity and conditional row conditioning. Third, we demonstrate that the resulting forecaster, ELinFormer, achieves competitive accuracy on five public PEMS datasets and provides a favorable accuracy–efficiency trade-off relative to vanilla attention and Linformer.
+
+0067 II Related Work
+
+0068 Multivariate time series forecasting. Multivariate forecasting models aggregate information across temporal and variable dimensions. Representative approaches include recurrent graph models [5], spatio-temporal graph convolutional models [4], and Transformer-based architectures [2, 3]. Our work focuses on making attention-based aggregation more efficient while retaining query-dependent interactions.
+
+0069 Spatio-temporal graph forecasting. Spatio-temporal graph models use predefined graphs [4, 5] or learn graph structures [12, 13, 14, 15]. Dynamic dependency modeling is also explored by PDFormer [16]. When pairwise dependency weights are computed from feature similarities, this modeling approach is closely related to self-attention. Our method follows this dynamic dependency view but replaces dense pairwise attention with a linear operator.
+
+0070 Efficient attention. The quadratic cost of attention limits its scalability. Linformer [1] uses low-rank projections, while sparse Transformer variants [8] evaluate only selected attention scores. Graph sparsification and spectral filtering can also reduce spatial computation [17, 18], and Informer [2] reduces temporal attention cost by focusing on non-uniform queries. Associative linear attention replaces the pairwise matrix with feature-space products [19]. These efficient methods introduce priors such as low rank, sparsity, or spectral locality. In contrast, our method retains centered dot-product scores and controls their effect through a query-specific temperature that can be computed without the full pairwise score matrix.
+
+0071 Attention entropy and selectivity. Entropy measures whether an attention vector is broad or concentrated, while KL divergence from uniform attention measures its selectivity. Informer [2] uses this criterion to distinguish active queries from nearly uniform ones, and other work relates attention entropy to training stability [9]. NaLaFormer restores query-norm-dependent spikiness through norm-direction decomposition and query-norm-aware feature maps [2]. PolaFormer models same- and opposite-signed interactions and uses a learnable power function to reduce the entropy of nonnegative linear attention [3]. We estimate KL divergence from centered score energy and use it to determine the temperature of a signed linear attention operator. Its statistic $q_{i}Gq_{i}^{\top}/d$ depends jointly on the current query and key geometry. The operator analysis connects this query-wise calibration with partial row equilibration, following the matrix-scaling perspective [22].
+
+0072 III Problem Formulation
+
+0073 We consider multivariate spatio-temporal forecasting. Let $X_{t}\in\mathbb{R}^{N\times F}$ denote observations at time $t$ , where $N$ is the number of variables or sensors and $F$ is the number of features per variable. Given a historical window $\mathcal{X}_{t-L+1:t}=(X_{t-L+1},\ldots,X_{t})$ of length $L$ , the goal is to predict a future window $\mathcal{Y}_{t+1:t+H}=(X_{t+1},\ldots,X_{t+H})$ of horizon $H$ . A forecasting model learns
+
+0074 $f_{\Theta}:\mathbb{R}^{L\times N\times F}\rightarrow\mathbb{R}^{H\times N\times F^{\prime}},$ (1)
+
+0075 where $F^{\prime}$ is the number of predicted target channels.
+
+0076 Attention-based forecasters embed the input into hidden states $Z\in\mathbb{R}^{L\times N\times C}$ and alternately aggregate information along the temporal and variable dimensions. Temporal attention operates over the $L$ historical timestamps for each node, while spatial attention operates over the $N$ nodes for each timestamp. Since $L$ is usually short and $N$ can be large, spatial attention is often the main computational bottleneck.
+
+0077 For one attention head and one attention axis of length $M$ , let $Q,K,V\in\mathbb{R}^{M\times d}$ be the query, key, and value matrices. Here, $M=N$ for spatial attention and $M=L$ for temporal attention. Standard attention computes $\operatorname{softmax}(QK^{\top}/\sqrt{d})V$ . Our goal is to retain query-dependent score ranking and entropy control while avoiding the dense $M\times M$ attention matrix.
+
+0078 IV Methodology
+
+0079 For one attention head, standard attention computes
+
+0080 $a_{ij}=\frac{\exp(q_{i}k_{j}^{\top}/\sqrt{d})}{\sum_{\ell=1}^{M}\exp(q_{i}k_{\ell}^{\top}/\sqrt{d})},\qquad o_{i}=\sum_{j=1}^{M}a_{ij}v_{j}.$ (2)
+
+0081 This operation costs $O(M^{2}d)$ time and $O(M^{2})$ attention memory per head.
+
+0082 IV-A KL Proxy Definition
+
+0083 We first center the keys along the attention axis,
+
+0084 $\widehat{k}_{j}=k_{j}-\bar{k},\qquad\bar{k}=\frac{1}{M}\sum_{\ell=1}^{M}k_{\ell},$ (3)
+
+0085 and define scaled centered scores
+
+0086 $s_{ij}=\frac{q_{i}\widehat{k}_{j}^{\top}}{\sqrt{d}},\qquad\sum_{j=1}^{M}s_{ij}=0.$ (4)
+
+0087 Centering subtracts the same value $q_{i}\bar{k}^{\top}/\sqrt{d}$ from every score associated with query $i$ . It therefore leaves the corresponding softmax attention vector unchanged.
+
+0088 To connect temperature with entropy, we apply softmax to the same centered scores with a query-specific temperature,
+
+0089 $p_{ij}(\tau_{i})=\frac{\exp(s_{ij}/\tau_{i})}{\sum_{\ell=1}^{M}\exp(s_{i\ell}/\tau_{i})}.$ (5)
+
+0090 This softmax vector is used only for the following analysis and is not computed by the deployed linear module. Let $u=M^{-1}\mathbf{1}$ . Its KL divergence from uniform attention satisfies
+
+0091 $\operatorname{KL}(p_{i}(\tau_{i})\|u)=\log M-H(p_{i}(\tau_{i})).$ (6)
+
+0092 Using the zero-sum property in Eq. (4), a second-order Taylor expansion around uniform attention gives
+
+0093 $\operatorname{KL}(p_{i}(\tau_{i})\|u)=\frac{x_{i}}{2M\tau_{i}^{2}}+O\!\left(\left\|s_{i}/\tau_{i}\right\|^{3}\right),\quad x_{i}=\sum_{j=1}^{M}s_{ij}^{2}.$ (7)
+
+0094 We call
+
+0095 $\widehat{\mathrm{KL}}_{i}=\frac{x_{i}}{2M\tau_{i}^{2}}$ (8)
+
+0096 the KL proxy. The corresponding entropy estimate is $\widehat{H}_{i}=\log M-\widehat{\mathrm{KL}}_{i}$ . Thus, choosing $\tau_{i}$ to control the KL proxy directly controls the estimated attention entropy. The quantity $x_{i}$ is the exact squared-score energy, and we take it as an approximation to KL divergence only when applying the second-order expansion.
+
+0097 IV-B Query-Specific Temperature
+
+0098 Building on the KL proxy in Eq. (8), we normalize the score energy as
+
+0099 $z_{i}=\frac{x_{i}}{M\log M}.$ (9)
+
+0100 The factor $\log M$ follows the scale of the KL proxy and makes the statistic easier to compare across attention lengths.
+
+0101 Motivated by the use of temperature to control attention entropy [9], we design the temperature policy from three requirements. First, a positive lower bound prevents unbounded amplification as score energy tends to zero. Second, it should change smoothly and remain bounded as the score energy grows. Third, a single parameter should control the transition from the low-energy range to stronger query-specific aggregation. Let $r(z)$ denote the bounded part of the temperature rule. We require $r(0)=0$ , $r(z)\rightarrow 1$ as $z\rightarrow\infty$ , and $r(\alpha)=1/2$ , where $\alpha>0$ sets the transition scale. The simplest first-order rational function satisfying these conditions is
+
+0102 $r(z)=\frac{1}{1+\alpha/z}=\frac{z}{z+\alpha},$ (10)
+
+0103 where the latter form is numerically more stable. The resulting temperature is
+
+0104 $\tau_{i}=\beta\operatorname{sg}\!\left(\sqrt{\lambda+\frac{z_{i}}{z_{i}+\alpha}}\right),\qquad\beta>0,$ (11)
+
+0105 where $\lambda>0$ is the temperature floor, $\alpha$ controls the transition scale, $\beta$ is a global temperature scale, and $\operatorname{sg}$ denotes stop-gradient. The scale adapts to the current query in the forward pass, while the gradient is not propagated through the query-dependent temperature computation.
+
+0106 At the level of the normalized attention scores, $\beta$ is scale-redundant with the query projection and $\alpha$ . For any $c>0$ , replacing $(q_{i},\alpha,\beta)$ with $(cq_{i},c^{2}\alpha,c\beta)$ leaves both $z_{i}/(z_{i}+\alpha)$ and the normalized score $s_{ij}/\tau_{i}$ unchanged. Equivalently, any setting with $\beta>0$ can be represented with $\beta=1$ by rescaling the query projection and $\alpha$ . We therefore fix $\beta=1$ in all experiments, while retaining it in Eq. (11) to make the global scale explicit.
+
+0107 To describe how the temperature controls the KL proxy, define
+
+0108 $b(z)=\frac{z}{\tau^{2}(z)}=\frac{z}{\beta^{2}\left(\lambda+z/(z+\alpha)\right)}.$ (12)
+
+0109 For $z>0$ , its derivative is
+
+0110 $b^{\prime}(z)=\frac{(1+\lambda)z^{2}+2\lambda\alpha z+\lambda\alpha^{2}}{\beta^{2}\big((1+\lambda)z+\lambda\alpha\big)^{2}}>0.$ (13)
+
+0111 Equation (8) can then be written as $\widehat{\mathrm{KL}}_{i}=(\log M/2)b(z_{i})$ , which is a smooth function. When $\lambda$ is small, it has three useful score-energy ranges:
+
+0112 $b(z)\approx\frac{1}{\beta^{2}}\begin{cases}z/\lambda,&z\ll\dfrac{\lambda\alpha}{1+\lambda},\\[5.69054pt] \alpha/(1+\lambda),&\dfrac{\lambda\alpha}{1+\lambda}\ll z\ll\alpha,\\[5.69054pt] z/(1+\lambda),&z\gg\alpha.\end{cases}$ (14)
+
+0113 In the low-energy range, the KL proxy approaches zero and the estimated entropy remains high. In the moderate-energy range, queries are approximately calibrated to a shared KL level. In the high-energy range, the temperature approaches a finite ceiling and the KL proxy can continue to grow, rather than being clipped to the same value for all strong queries. The temperature is bounded by
+
+0114 $\beta\sqrt{\lambda}\leq\tau_{i}<\beta\sqrt{1+\lambda}.$ (15)
+
+0115 Moreover, $b(z)$ is strictly increasing for $z>0$ , so stronger squared-score energy always permits at least as much deviation from uniform attention.
+
+0116 IV-C Linear Aggregation from Shared Products
+
+0117 Using the calibrated temperature, we define the linear attention coefficients
+
+0118 $\widetilde{a}_{ij}=\frac{1}{M}\left(1+\frac{s_{ij}}{\tau_{i}}\right).$ (16)
+
+0119 Since the centered scores sum to zero, $\sum_{j}\widetilde{a}_{ij}=1$ . The coefficients $\widetilde{a}_{ij}$ may be negative and are therefore signed mixing coefficients rather than probabilities. Their deviation from uniform attention has the exact form
+
+0120 $M\left\|\widetilde{a}_{i}-u\right\|_{2}^{2}=\frac{x_{i}}{M\tau_{i}^{2}}=2\widehat{\mathrm{KL}}_{i}.$ (17)
+
+0121 Thus, the same KL proxy that estimates softmax selectivity also controls the exact squared deviation of the linear coefficients from uniform mixing.
+
+0122 The output is
+
+0123 $\displaystyle o_{i}$ $\displaystyle=\sum_{j=1}^{M}\widetilde{a}_{ij}v_{j}$ (18)
+
+0124 $\displaystyle=\bar{v}+\frac{1}{M\tau_{i}}\sum_{j=1}^{M}s_{ij}v_{j},\qquad\bar{v}=\frac{1}{M}\sum_{j=1}^{M}v_{j}.$
+
+0125 The first term is the uniform value context, and the second is a query-dependent signed residual.
+
+0126 Both the score energy and the output can be computed from shared products of the centered keys. Let
+
+0127 $G=\widehat{K}^{\top}\widehat{K},\qquad B=\widehat{K}^{\top}V.$ (19)
+
+0128 Then
+
+0129 $x_{i}=\frac{1}{d}q_{i}Gq_{i}^{\top},\qquad o_{i}=\bar{v}+\frac{q_{i}B}{M\sqrt{d}\,\tau_{i}}.$ (20)
+
+0130 The same centered-key products therefore support both entropy calibration and linear aggregation without materializing the pairwise score matrix. Since the proxy computation does not depend on the specific linear output form, this observation may also be useful in other efficient attention methods that need a low-cost estimate of attention selectivity.
+
+0131 IV-D Query-wise Calibration and Operator Sensitivity
+
+0132 The bounded temperature in ECLA calibrates the signed residual scale while retaining variation among strong query–key patterns, addressing the weaker amplification of large positive scores by the affine response. The entropy-derived statistic also measures the sensitivity of the deployed linear operator. Fix $Q,K$ , $M>1$ , and positive $\alpha,\beta,\lambda$ . Write $S=Q\widehat{K}^{\top}/\sqrt{d}$ , $D_{\tau}=\operatorname{diag}(1/\tau_{i})$ , and $\mathcal{J}_{\tau}=D_{\tau}S/M$ . For one projected value channel $v\in\mathbb{R}^{M}$ , the signed residual is $r=\mathcal{J}_{\tau}v$ . Since $x_{i}=\lVert s_{i}\rVert_{2}^{2}$ , its row-wise value sensitivity is exactly
+
+0133 $\left\lVert\frac{\partial r_{i}}{\partial v}\right\rVert_{2}^{2}=[\mathcal{J}_{\tau}\mathcal{J}_{\tau}^{\top}]_{ii}=\frac{x_{i}}{M^{2}\tau_{i}^{2}}=\frac{2\widehat{\mathrm{KL}}_{i}}{M}.$ (21)
+
+0134 This identity concerns projected value activations with fixed queries and keys and holds independently of the near-uniform Taylor approximation. The approximation of the true softmax KL by $\widehat{\mathrm{KL}}_{i}$ uses the local expansion in Section IV-A; the value Jacobian here is distinct from the full $W_{Q},W_{K},W_{V}$ parameter Jacobian.
+
+0135 The identity also gives a conditional explanation for query-wise calibration. Let $I$ be any subset of at least two linearly independent rows of $S$ , let $C_{ij}=\langle s_{i},s_{j}\rangle/\sqrt{x_{i}x_{j}}$ for $i,j\in I$ , and define $J_{0}=S_{I,:}/M$ , $J_{\tau}=(D_{\tau}S)_{I,:}/M$ , and $\Gamma_{0}=J_{0}J_{0}^{\top}$ , $\Gamma_{\tau}=J_{\tau}J_{\tau}^{\top}$ . These are output-space Gram matrices of the residual value Jacobian. If $z_{\min}$ and $z_{\max}$ are the normalized-energy extrema in $I$ , then:
+
+0136 Proposition 1 (Conditional value-space conditioning).
+
+0137 For the above linearly independent row subset,
+
+0138 $\displaystyle\frac{\kappa(\Gamma_{\tau})}{\kappa(\Gamma_{0})}$ $\displaystyle\leq\kappa(C)\,\chi_{\tau},$ (22)
+
+0139 $\displaystyle\chi_{\tau}$ $\displaystyle=\frac{\lambda+z_{\min}/(z_{\min}+\alpha)}{\lambda+z_{\max}/(z_{\max}+\alpha)}.$
+
+0140 Consequently, $\kappa(C)\chi_{\tau}<1$ is a sufficient condition for strict improvement on this local subsystem.
+
+0141 Here $\kappa$ is the spectral condition number. Supplement Section S11 proves the bound using a diagonal factorization and Rayleigh quotients. The subset $I$ is an analysis device; the implementation processes every query, while $\operatorname{rank}(S)\leq\min(d,M-1)$ limits the full row Gram. Positive shared scaling only rescales the Gram and leaves its condition number unchanged. Query-wise scaling instead provides operator-level partial row equilibration under the stated sufficient condition.
+
+0142 Temperature scaling preserves each row’s direction, so $C$ isolates directional correlations from the energy span. Calibration compresses that span while retaining the interaction geometry. The proposition states a sufficient balance between these two factors, providing a conditioning interpretation of query-wise calibration.
+
+0143 The same statistic preserves the linear implementation. With $G=\widehat{K}^{\top}\widehat{K}$ , $B=\widehat{K}^{\top}V$ , and $D_{\tau}=\operatorname{diag}(1/\tau_{i})$ , the output is
+
+0144 $O=\mathbf{1}_{M}\bar{v}+\frac{(D_{\tau}Q)B}{M\sqrt{d}}.$ (23)
+
+0145 The score statistic supplies an entropy interpretation, exactly measures residual value sensitivity, and is computable through the feature-space products already used for aggregation. The matrices $G$ and $B$ are different products sharing centered keys; associativity is retained. This integration links entropy-derived calibration, current-key-dependent statistics, and residual sensitivity within one linear operator.
+
+0146 The conditioning argument explains query-wise scale calibration. For matched parameters and $0<z_{\min}<z_{\max}$ , the linear map gives $\chi_{\mathrm{lin}}=(\lambda+z_{\min}/\alpha)/(\lambda+z_{\max}/\alpha)<\chi_{\tau}$ , compressing the scale-span term in the bound more strongly. The rational rule balances calibration and amplitude preservation: its positive floor prevents unbounded gain and retains a vanishing residual as $x_{i}\to 0$ , its middle range partially calibrates scales, and its finite ceiling preserves variation among strong residuals. The mapping choice is supported by the ablations in Section V-D.
+
+0147 IV-E Complexity and Implementation
+
+0148 For the large-axis case $M>d$ , computing $G$ , $B$ , and the query-wise energies costs $O(Md^{2})$ time. The shared matrices occupy $O(d^{2})$ storage, token activations and intermediates occupy $O(Md)$ , and temperatures occupy $O(M)$ . Vanilla softmax attention requires $O(M^{2}d)$ time and $O(M^{2})$ attention memory. Table I focuses on this large-axis case, because it provides the main efficiency benefit.
+
+0149 For a short attention axis, the implementation evaluates the output directly as $(Q\widehat{K}^{\top})V$ . The squared-score energy is still computed from $\widehat{K}^{\top}\widehat{K}$ , which is algebraically identical to summing the squared entries of $Q\widehat{K}^{\top}$ . This choice does not change the method definition or the output. It only affects the order of intermediate multiplications for more efficient computation. In our setting, the temporal axis is short, so most of the measured saving comes from the spatial branch.
+
+0150 TABLE I: Large-axis complexity per head. Shared matrix state excludes $O(Md)$ token activations/intermediates and the proposed $O(M)$ temperatures; it is not total training memory.
+
+0151 Module Time Shared matrix state
+
+0152 Softmax attention $O(M^{2}d)$ $O(M^{2})$
+
+0153 Proposed ( $M>d$ ) $O(Md^{2})$ $O(d^{2})$
+
+0154 Algorithm 1 Entropy-Calibrated Linear Attention (ECLA, large-axis) 0: $Q,K,V\in\mathbb{R}^{M\times d}$ , $\lambda>0$ , $\alpha>0$ and $\beta>0$ 0: $O\in\mathbb{R}^{M\times d}$ 1: $\widehat{K}\leftarrow K-M^{-1}\mathbf{1}\mathbf{1}^{\top}K$ 2: $G\leftarrow\widehat{K}^{\top}\widehat{K}$ , $B\leftarrow\widehat{K}^{\top}V$ , and $\bar{v}\leftarrow M^{-1}\mathbf{1}^{\top}V$ 3: for $i=1$ to $M$ do 4: $x_{i}\leftarrow q_{i}Gq_{i}^{\top}/d$ 5: $z_{i}\leftarrow x_{i}/(M\log M)$ 6: $\tau_{i}\leftarrow\beta\operatorname{sg}\!\left(\sqrt{\lambda+z_{i}/(z_{i}+\alpha)}\right)$ 7: $o_{i}\leftarrow\bar{v}+(q_{i}B)/(M\sqrt{d}\,\tau_{i})$ 8: end for 9: return $O=[o_{1}^{\top},\ldots,o_{M}^{\top}]^{\top}$
+
+0155 ELinFormer follows the STAEformer [10] block design and replaces its temporal and spatial attention modules with the proposed operator. The embeddings, feed-forward networks, normalization layers, and prediction head are otherwise unchanged, enabling a controlled comparison of the attention module itself.
+
+0156 V Experiments
+
+0157 V-A Experimental Settings
+
+0158 Datasets. We evaluate the proposed method on five public multivariate benchmarks: PEMS-BAY, PEMS03, PEMS04, PEMS07, and PEMS08 [11, 5]. These datasets are collected from the Caltrans Performance Measurement System and are widely used to evaluate spatio-temporal forecasting models. Dataset statistics are summarized in Table II.
+
+0159 TABLE II: Dataset statistics.
+
+0160 Dataset #Nodes #Edges #Timesteps Interval
+
+0161 PEMS-BAY 325 2369 52128 5 min
+
+0162 PEMS03 358 – 26208 5 min
+
+0163 PEMS04 307 340 16992 5 min
+
+0164 PEMS07 883 866 28224 5 min
+
+0165 PEMS08 170 295 17856 5 min
+
+0166 TABLE III: Overall forecasting results on highway traffic datasets. Best results are in bold and second-best results are underlined. Some unavailable entries are omitted. † TSNN results are taken directly from the original paper and may not be fully comparable because they are not obtained from the common benchmark implementation.
+
+0167 Model PEMS-BAY PEMS03 PEMS04 PEMS07 PEMS08
+
+0168 MAE RMSE MAE RMSE MAE RMSE MAE RMSE MAE RMSE
+
+0169 STID [23] – – 15.37 25.10 18.68 30.61 20.07 33.39 14.55 23.85
+
+0170 M3-Net [24] – – 14.88 25.49 18.30 30.15 19.42 32.85 13.89 23.33
+
+0171 TSNN† [25] – – 15.21 24.44 19.28 31.69 20.37 34.56 14.57 24.80
+
+0172 AGCRN [14] 1.60 3.67 15.24 26.65 19.28 31.02 20.68 34.45 15.78 24.76
+
+0173 DCRNN [5] 1.59 3.69 15.54 27.18 19.66 31.18 21.16 34.15 15.23 24.17
+
+0174 GTS [12] 1.68 3.79 15.41 26.15 21.32 33.55 22.47 35.42 16.92 26.68
+
+0175 D2STGNN [26] 1.52 3.53 14.63 26.31 18.32 29.89 19.49 32.59 14.10 23.36
+
+0176 HimNet [27] – – 15.11 26.56 18.14 29.88 19.21 32.75 13.57 23.22
+
+0177 STGCN [4] 1.63 3.72 15.83 27.51 19.76 31.51 22.25 35.83 16.19 25.51
+
+0178 MTGNN [13] 1.60 3.71 14.85 25.23 19.13 31.03 21.01 34.14 15.25 24.22
+
+0179 GWNet [15] 1.59 3.68 14.59 25.24 18.53 29.92 20.44 33.38 14.67 23.55
+
+0180 PDFormer [16] 1.57 3.58 14.94 25.39 18.36 30.03 19.83 32.87 13.58 23.41
+
+0181 STWave [18] – – 14.93 26.50 18.50 30.39 19.94 33.88 13.42 23.40
+
+0182 RIPCN [28] – – 15.28 26.05 19.03 30.19 – – 15.14 23.76
+
+0183 STAEformer [10] 1.54 3.52 15.35 27.55 18.22 30.18 19.14 32.60 13.46 23.25
+
+0184 ELinFormer (Ours) 1.54 3.58 14.81 24.86 18.14 29.88 19.06 32.39 13.34 23.23
+
+0185 Baselines. We use STAEformer as the main vanilla-attention baseline because it is an attention-only model with strong performance in time series forecasting. It therefore enables a controlled comparison, where ELinFormer keeps the same backbone and replaces only the attention operator. We additionally compare with Linformer [1], a low-rank attention method, and NaLaFormer [2], a norm-aware linear attention method, in the same backbone. These comparisons evaluate efficient aggregation and norm-dependent selectivity alongside the proposed calibration. We also compare against representative recurrent, convolutional, graph-based, and Transformer-based forecasting models, including D2STGNN [26], HimNet [27], MTGNN [13], PDFormer [16], STWave [18] and other baselines listed in Table III. These broader baselines mainly provide a performance comparison, while the direct replacement target is STAEformer.
+
+0186 Implementation details. We follow the preprocessing pipeline and evaluation protocol of BasicTS [29]. Experiments use PyTorch 1.10.0, Python 3.8, and CUDA 11.3 on an NVIDIA RTX 3080 GPU. Detailed hardware specifications and software dependencies are provided in the supplementary material. The data split, model width, optimizer, and other training hyperparameters follow the vanilla STAEformer configuration unless otherwise stated. We set $\lambda=10^{-2}$ and $\beta=1$ . We evaluate $\alpha\in\{0.50,1.00,1.33,1.50,2.00\}$ on the PEMS08 validation split and select $\alpha=1.33$ based on validation MAE. To avoid dataset-specific tuning, the selected value is fixed for all remaining datasets, heads, and queries. The query-dependent temperature is detached as shown in Algorithm 1. The KL histogram in Figure 1(a) is computed offline from trained vanilla STAEformer attention on PEMS08 and does not enter the ELinFormer training path. Unless otherwise stated, results produced by our implementation are obtained from a single training run with the fixed data split and random seed, and peak GPU memory and average seconds per epoch are measured under the same implementation settings.
+
+0187 Evaluation metrics. We report Mean Absolute Error (MAE), Root Mean Squared Error (RMSE), and Mean Absolute Percentage Error (MAPE). MAE measures average absolute error, RMSE places greater weight on large errors, and MAPE reports relative error. Missing or invalid entries are masked before metric computation.
+
+0188 V-B Comparison with Forecasting Baselines
+
+0189 Table III compares ELinFormer with representative forecasting models, and ELinFormer achieves competitive performance across all benchmarks. It obtains the lowest reported MAE on PEMS07 and PEMS08, matches STAEformer in MAE on PEMS-BAY, and remains close to the strongest baselines on PEMS03 and PEMS04. These results indicate that replacing softmax attention with the linear operator may not require a substantial loss of forecasting accuracy.
+
+0190 The comparison also reflects differences among modeling assumptions. Several strong graph-based methods exploit a predefined topology, a learned adjacency matrix, or a sparse dependency structure. In contrast, ELinFormer models dynamic cross-variable dependencies without requiring a predefined graph, a learned sparse mask, or a task-specific selection threshold. It retains the embedding, feed-forward, normalization, and prediction components of the Transformer backbone and changes only the attention operator. The results therefore suggest that calibrated linear aggregation can preserve useful dynamic dependency modeling while avoiding the dense pairwise attention matrix.
+
+0191 Performance nevertheless depends on the dataset and metric. Graph-based models remain particularly strong on PEMS-BAY, where the road topology may provide an informative structural prior. On PEMS03, ELinFormer improves over the vanilla-attention backbone but does not achieve the lowest MAE among all methods, whereas on PEMS07 and PEMS08 it performs favorably despite using no explicit graph. The difference between MAE and RMSE rankings further suggests that models may behave differently on typical errors and larger deviations. Accordingly, ELinFormer should be viewed as an efficient and broadly applicable dynamic dependency module rather than a universally superior forecasting model. The controlled comparisons in Table IV further isolate the accuracy and efficiency effects of replacing the attention operator.
+
+0192 V-C Controlled Accuracy and Efficiency Comparison
+
+0193 TABLE IV: Controlled comparison in the same STAEformer backbone. Parenthesized values report relative changes from STAEformer. OOM denotes an out-of-memory failure, and “–” denotes an unavailable result.
+
+0194 Dataset Model MAE RMSE MAPE Memory (MiB) Time (s/epoch)
+
+0195 PEMS03 STAEformer 15.35 27.55 15.18% 8336 186
+
+0196 Linformer 15.12 26.06 15.60% 5611 140
+
+0197 NaLaFormer 14.75 26.13 15.00% 7155 157
+
+0198 ELinFormer 14.81 ( $\downarrow$ 3.5%) 24.86 ( $\downarrow$ 9.8%) 15.21% ( $\uparrow$ 0.2%) 5278 ( $\downarrow$ 36.7%) 151 ( $\downarrow$ 18.8%)
+
+0199 PEMS04 STAEformer 18.22 30.18 11.98% 7096 101
+
+0200 Linformer 18.39 30.15 12.10% 5217 79
+
+0201 NaLaFormer 18.24 29.97 12.03% 5981 89
+
+0202 ELinFormer 18.14 ( $\downarrow$ 0.4%) 29.88 ( $\downarrow$ 1.0%) 11.92% ( $\downarrow$ 0.5%) 5098 ( $\downarrow$ 28.2%) 86 ( $\downarrow$ 14.9%)
+
+0203 PEMS07 STAEformer – – – OOM –
+
+0204 Linformer – – – OOM –
+
+0205 NaLaFormer – – – OOM –
+
+0206 ELinFormer 19.06 32.39 8.04% 9948 375
+
+0207 PEMS08 STAEformer 13.46 23.25 8.88% 4470 59
+
+0208 Linformer 13.50 23.22 8.95% 3933 55
+
+0209 NaLaFormer 13.47 23.37 8.90% 4311 56
+
+0210 ELinFormer 13.34 ( $\downarrow$ 0.9%) 23.23 ( $\downarrow$ 0.1%) 8.78% ( $\downarrow$ 1.1%) 3834 ( $\downarrow$ 14.2%) 55 ( $\downarrow$ 6.8%)
+
+0211 Table IV compares the proposed module with vanilla STAEformer, Linformer [1], and NaLaFormer [2] in the same backbone. Linformer uses projection dimension $k=64$ across all datasets and layers. NaLaFormer adds a direct comparison with norm-aware linear attention. For STAEformer, PEMS07 accuracy in Table III is benchmark-reported, whereas its controlled run in this table reached OOM.
+
+0212 Relative to STAEformer, ELinFormer reduces MAE by $0.4$ – $3.5\%$ on the completed datasets, peak GPU memory by $14.2$ – $36.7\%$ , and per-epoch time by $6.8$ – $18.8\%$ . Relative to Linformer, it achieves lower MAE and peak memory on every completed dataset; Linformer is faster on PEMS03/04 and has marginally lower PEMS08 RMSE. Relative to NaLaFormer, ELinFormer has lower RMSE, memory, and epoch time on all three completed datasets, and lower MAE/MAPE on PEMS04/08. NaLaFormer obtains the lowest PEMS03 MAE ( $14.75$ ) and MAPE ( $15.00\%$ ), while ELinFormer uses $26.2\%$ less memory there.
+
+0213 The end-to-end memory and runtime reductions do not scale exactly with the theoretical attention complexity. The embedding layers, feed-forward or MLP blocks, normalization, prediction head, and data movement remain unchanged and account for a larger fraction of the total cost on smaller datasets. Consequently, the practical gain is less pronounced when the attention matrix is not the dominant computational or memory bottleneck. On PEMS07, both vanilla attention and Linformer reach the memory limit under the reported setting, whereas ELinFormer remains trainable. NaLaFormer also reaches OOM on PEMS07.
+
+0214 While Table III compares forecasting models broadly, Table IV isolates vanilla, low-rank, norm-aware, and entropy-calibrated attention within the same backbone.
+
+0215 V-D Temperature-Rule Analysis on PEMS08
+
+0216 Fig. 2: PEMS08 single-run temperature analyses (lower MAE is better). (a) Rational and matched linear mappings over the same five $\alpha$ candidates under a common shortened schedule. (b) Five aggregation/adaptation variants, including dense softmax with the proposed temperature. “Shared $\tau$ ” is a single global mean computed on the validation split at the best $\alpha$ . In the learnable- $\alpha$ ablation, gradients are stopped through $z_{i}$ and retained with respect to $\alpha$ . The MAE axes display restricted ranges; exact values are listed in Supplement Tables S4 and S5.
+
+0217 To better isolate the role of the temperature rule, we perform a focused analysis on PEMS08. Figure 2 reports two complementary observations. The left panel compares the proposed rational mapping $r(z;\alpha)=z/(z+\alpha)$ with the linear mapping $r(z;\alpha)=z/\alpha$ under several values of $\alpha$ . The rational mapping achieves lower MAE than the linear mapping for all matched values of $\alpha$ . The right panel compares five aggregation and temperature-adaptation variants, including dense softmax with the proposed temperature. Replacing the proposed query-specific rule with a learnable $\alpha$ , a shared temperature, or a fixed temperature $\tau=1$ yields higher MAE in this analysis.
+
+0218 These results provide evidence for two design choices. First, the function shape matters: a bounded rational mapping is more effective in these runs than a linear rule that asymptotically forces high-energy queries toward a shared KL level. Second, the gain does not come from merely tuning a global temperature scalar. The proposed improvement depends on combining the bounded mapping with the query-specific score-energy statistic.
+
+0219 The proposed linear operator obtains $13.34$ MAE, dense softmax with the same query-wise temperature $13.36$ , learnable $\alpha$ $13.44$ , shared global temperature $13.57$ , and fixed $\tau=1$ $13.51$ . The softmax variant evaluates the temperature policy with exponential aggregation, while the shared and fixed scales examine the role of query-wise adaptation. These controls connect the entropy and selectivity questions raised by NaLaFormer and PolaFormer to the calibration choices in ELinFormer.
+
+0220 V-E Score-Energy Diagnostic on PEMS08
+
+0221 Fig. 3: PEMS08 score-energy diagnostic. (a) Distributions of $z_{i}=x_{i}/(M\log M)$ from $10{,}000$ archived samples per layer: temporal $M=12$ , spatial $M=170$ . Thin spans indicate the 5th–95th percentiles, thick spans the interquartile range, and white circles the medians. (b) Analytical coefficient-deviation scale $b(z)=z/\tau^{2}(z)$ on logarithmic axes; colored circles repeat the six layer medians from (a), showing where the sampled density is centered on the calibration curve. Shading and dashed guides indicate descriptive ranges separated at $\lambda\alpha/(1+\lambda)$ and $\alpha$ . The diagnostic uses $\alpha=1$ , $\lambda=10^{-2}$ , and $\beta=1$ ; the selected forecasting configuration remains $\alpha=1.33$ .
+
+0222 Figure 3(a) shows both layer dependence and within-layer spread. Temporal medians rise from $1.33\!\times\!10^{-3}$ to $9.23\!\times\!10^{-2}$ , while spatial layer 3 combines a low-energy majority with a separated higher-energy component. This spread motivates a query-specific statistic rather than one scale per layer. At $\alpha=1$ , $49.10\%$ of samples are floor-dominated, $50.70\%$ lie in the calibration range, and $0.19\%$ are in the upper tail.
+
+0223 Figure 3(b) links these distributions to the operator through $M\|\widetilde{\mathbf{a}}_{i}-u\|_{2}^{2}=\log M\,b(z_{i})$ in Eq. (17). The curve gives small low-energy deviations, a slower-growth calibration range, and stronger high-energy growth. Supplement Section S8 provides the temperature curve, occupancy, and reproduction details.
+
+0224 VI Discussion and Limitations
+
+0225 The KL proxy is derived from a second-order expansion around uniform softmax attention and may be less accurate for highly concentrated score distributions. Its local entropy interpretation applies when the normalized score contrasts $s_{i}/\tau_{i}$ are small. For the deployed linear operator, the same proxy has the exact interpretation in Eq. (17), controlling the squared deviation of its signed coefficients from uniform mixing.
+
+0226 Interpretation of the high-energy regime. The normalized score energy also indicates when the local entropy interpretation should be examined more closely. Since
+
+0227 $\sum_{j=1}^{M}s_{ij}=0,\qquad\sum_{j=1}^{M}s_{ij}^{2}=M\log M\,z_{i},$ (24)
+
+0228 the normalized score vector satisfies
+
+0229 $\left\|\frac{s_{i}}{\tau_{i}}\right\|_{\infty}\geq\frac{\|s_{i}\|_{2}}{\sqrt{M}\tau_{i}}=\frac{\sqrt{z_{i}\log M}}{\tau_{i}}.$ (25)
+
+0230 In particular, in the upper-energy regime $z_{i}\geq z_{\mathrm{high}}=\alpha$ , the bounded temperature rule gives
+
+0231 $\left\|\frac{s_{i}}{\tau_{i}}\right\|_{\infty}\geq\frac{1}{\beta}\sqrt{\frac{\alpha\log M}{1+\lambda}},$ (26)
+
+0232 because $\tau_{i}^{2}<\beta^{2}(1+\lambda)$ . All experiments use $\beta=1$ . As $z_{i}$ grows, the lower bound in Eq. (25) also grows, so at least one normalized score must have substantial magnitude. The resulting softmax concentration additionally depends on the higher-order structure of the score vector.
+
+0233 For a realized score vector, concentration can be assessed directly using
+
+0234 $\displaystyle p_{ij}(\tau_{i})$ $\displaystyle=\frac{\exp(s_{ij}/\tau_{i})}{\sum_{\ell=1}^{M}\exp(s_{i\ell}/\tau_{i})},$ (27)
+
+0235 $\displaystyle H_{i}$ $\displaystyle=-\sum_{j=1}^{M}p_{ij}(\tau_{i})\log p_{ij}(\tau_{i}).$
+
+0236 If $p_{i,\max}\geq\rho$ for $\rho\in[1/M,1]$ , then
+
+0237 $H_{i}\leq h_{2}(\rho)+(1-\rho)\log(M-1),$ (28)
+
+0238 where $h_{2}(\rho)=-\rho\log\rho-(1-\rho)\log(1-\rho)$ is binary entropy. This bound quantifies entropy reduction for sufficiently concentrated queries. Supplement Section S12 gives its proof and relates the local Taylor condition to score contrast.
+
+0239 The analyzed score-energy sample predominantly occupies the low- and moderate-energy regions; at the diagnostic reference $\alpha=1$ , the upper tail accounts for $0.19\%$ of sampled values. Within these regions, the expansion provides a local entropy interpretation when the normalized contrasts are small. Energy alone does not determine $p_{i,\max}$ . In the upper-energy region, exact softmax entropy in Eq. (27) provides the direct concentration diagnostic. True softmax KL is bounded by $\log M$ and entropy lies in $[0,\log M]$ ; the continued growth of the second-order proxy describes the linear operator’s deviation scale beyond that local approximation.
+
+0240 The deployed signed operator retains a monotonic interpretation throughout this regime. From Eq. (17),
+
+0241 $M\left\|\widetilde{\mathbf{a}}_{i}-u\right\|_{2}^{2}=\frac{x_{i}}{M\tau_{i}^{2}}=2\widehat{\mathrm{KL}}_{i},$ (29)
+
+0242 which is strictly increasing with $z_{i}$ by Eq. (13). High-energy queries therefore retain a larger signed deviation from uniform aggregation, preserving their score-energy ordering and capacity for query-dependent correction. This is a correlation-based calibration of signed coefficients; the realized output also depends on the values being aggregated. The exact entropy calculation supplies the corresponding softmax concentration measure.
+
+0243 Scope and further evaluation. The operator analysis fixes queries and keys and concerns projected value activations on the stated row subsystem. Extending it to coupled query/key learning and full-network optimization is a further theoretical direction. The current evaluation focuses on PEMS forecasting benchmarks, with $\lambda$ fixed and $\alpha$ selected on PEMS08 validation data. Additional multivariate domains, repeated seeds, longer attention axes, and PolaFormer comparisons under the same backbone and training budget would broaden the assessment of robustness, selectivity, and scalability. Fused implementations of the shared products would also help evaluate the attainable runtime gains.
+
+0244 VII Conclusion
+
+0245 We proposed Entropy-Calibrated Linear Attention for efficient multivariate time series modeling. The method uses a second-order KL proxy to connect centered score energy, query-specific temperature, and estimated attention entropy. A smooth temperature rule retains vanishing low-energy residuals without unbounded gain, approximately aligns moderate-energy queries, and avoids a fixed KL ceiling for high-energy queries. Shared centered-key products compute both the proxy and the linear attention output without forming the large pairwise attention matrix. Experiments on five PEMS benchmarks show competitive accuracy together with lower memory usage and training time than vanilla attention, and a favorable accuracy–memory trade-off relative to Linformer.
+
+0246 References
+
+0247 [1] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin, “Attention is all you need,” in Advances in Neural Information Processing Systems, vol. 30, 2017.
+
+0248 [2] H. Zhou, S. Zhang, J. Peng, S. Zhang, J. Li, H. Xiong, and W. Zhang, “Informer: Beyond efficient transformer for long sequence time-series forecasting,” arXiv preprint arXiv:2012.07436, 2021. [Online]. Available: https://arxiv.org/abs/2012.07436
+
+0249 [3] Y. Zhang and J. Yan, “Crossformer: Transformer utilizing cross-dimension dependency for multivariate time series forecasting,” in International Conference on Learning Representations, 2023. [Online]. Available: https://api.semanticscholar.org/CorpusID:259298223
+
+0250 [4] B. Yu, H. Yin, and Z. Zhu, “Spatio-temporal graph convolutional networks: A deep learning framework for traffic forecasting,” in Proceedings of the Twenty-Seventh International Joint Conference on Artificial Intelligence, Jul 2018. [Online]. Available: http://dx.doi.org/10.24963/ijcai.2018/505
+
+0251 [5] Y. Li, R. Yu, C. Shahabi, and Y. Liu, “Diffusion convolutional recurrent neural network: Data-driven traffic forecasting,” in International Conference on Learning Representations (ICLR ’18), 2018.
+
+0252 [6] S. Wang, B. Z. Li, M. Khabsa, H. Fang, and H. Ma, “Linformer: Self-attention with linear complexity,” arXiv preprint arXiv:2006.04768, 2020.
+
+0253 [7] G. Zhao, J. Lin, Z. Zhang, X. Ren, Q. Su, and X. Sun, “Explicit sparse transformer: Concentrated attention through explicit selection,” arXiv preprint arXiv:1912.11637, 2019. [Online]. Available: https://arxiv.org/abs/1912.11637
+
+0254 [8] R. Child, S. Gray, A. Radford, and I. Sutskever, “Generating long sequences with sparse transformers,” arXiv preprint arXiv: 1904.10509, 2019. [Online]. Available: https://arxiv.org/abs/1904.10509
+
+0255 [9] S. Zhai, T. Likhomanenko, E. Littwin, D. Busbridge, J. Ramapuram, Y. Zhang, J. Gu, and J. Susskind, “Stabilizing transformer training by preventing attention entropy collapse,” 2023. [Online]. Available: https://arxiv.org/abs/2303.06296
+
+0256 [10] H. Liu, Z. Dong, J. Renhe, J. Deng, J. Deng, Q. Chen, and X. Song, “Spatio-temporal adaptive embedding makes vanilla transformer sota for traffic forecasting,” in Proceedings of the 32nd ACM International Conference on Information and Knowledge Management, 2023, pp. 4125–4129.
+
+0257 [11] S. Chao, Y. Lin, S. Guo, and H. Wan, “Spatial-temporal synchronous graph convolutional networks: A new framework for spatial-temporal network data forecasting,” Proceedings of the AAAI Conference on Artificial Intelligence, pp. 914–921, Jun 2020. [Online]. Available: http://dx.doi.org/10.1609/aaai.v34i01.5438
+
+0258 [12] C. Shang, J. Chen, and J. Bi, “Discrete graph structure learning for forecasting multiple time series,” arXiv preprint arXiv:2101.06861, 2021.
+
+0259 [13] Z. Wu, S. Pan, G. Long, J. Jiang, X. Chang, and C. Zhang, “Connecting the dots: Multivariate time series forecasting with graph neural networks,” in Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining, Aug 2020. [Online]. Available: http://dx.doi.org/10.1145/3394486.3403118
+
+0260 [14] L. Bai, L. Yao, C. Li, X. Wang, and C. Wang, “Adaptive graph convolutional recurrent network for traffic forecasting,” arXiv preprint arXiv:2007.02842, Jul 2020.
+
+0261 [15] Z. Wu, S. Pan, G. Long, J. Jiang, and C. Zhang, “Graph wavenet for deep spatial-temporal graph modeling,” in Proceedings of the Twenty-Eighth International Joint Conference on Artificial Intelligence, Aug 2019. [Online]. Available: http://dx.doi.org/10.24963/ijcai.2019/264
+
+0262 [16] J. Jiang, C. Han, W. X. Zhao, and J. Wang, “Pdformer: Propagation delay-aware dynamic long-range transformer for traffic flow prediction,” in AAAI. AAAI Press, 2023.
+
+0263 [17] A. Cini, D. Zambon, and C. Alippi, “Sparse graph learning from spatiotemporal time series,” Journal of Machine Learning Research, vol. 24, no. 1, Mar. 2024.
+
+0264 [18] Y. Fang, Y. Qin, H. Luo, F. Zhao, B. Xu, L. Zeng, and C. Wang, “When spatio-temporal meet wavelets: Disentangled traffic forecasting via efficient spectral graph attention networks,” in 2023 IEEE 39th International Conference on Data Engineering (ICDE). IEEE, 2023, pp. 517–529.
+
+0265 [19] A. Katharopoulos, A. Vyas, N. Pappas, and F. Fleuret, “Transformers are RNNs: Fast autoregressive transformers with linear attention,” in Proceedings of the 37th International Conference on Machine Learning, vol. 119. PMLR, 2020. [Online]. Available: https://proceedings.mlr.press/v119/katharopoulos20a.html
+
+0266 [20] W. Meng, Y. Luo, L. Huo, Y. Li, Y. Wang, X. Li, and Z. Zhang, “Norm $\times$ Direction: Restoring the missing query norm in vision linear attention,” in Proceedings of the 43rd International Conference on Machine Learning, 2026. [Online]. Available: https://openreview.net/forum?id=9wnNpCD8E9
+
+0267 [21] W. Meng, Y. Luo, X. Li, D. Jiang, and Z. Zhang, “PolaFormer: Polarity-aware linear attention for vision transformers,” in Proceedings of the 13th International Conference on Learning Representations, 2025. [Online]. Available: https://openreview.net/forum?id=kN6MFmKUSK
+
+0268 [22] S. Diamond and S. Boyd, “Stochastic matrix-free equilibration,” Journal of Optimization Theory and Applications, 2017. [Online]. Available: https://web.stanford.edu/~boyd/papers/mf_equil.html
+
+0269 [23] Z. Shao, Z. Zhang, F. Wang, W. Wei, and Y. Xu, “Spatial-temporal identity: A simple yet effective baseline for multivariate time series forecasting,” in Proceedings of the 31st ACM International Conference on Information and Knowledge Management, 2022, pp. 4454–4458.
+
+0270 [24] G. Jin, S. Lai, X. Hao, J. Zhang, and M. Zhang, “M3-Net: A cost-effective graph-free MLP-based model for traffic prediction,” in Proceedings of the 34th ACM International Conference on Information and Knowledge Management, 2025, pp. 4847–4851.
+
+0271 [25] B. Liu, H. Lai, C.-T. Lam, J. Dong, B. Ng, W. Ke, and S.-K. Im, “Tsnn: A non-parametric and interpretable framework for traffic time series forecasting,” arXiv preprint arXiv:2605.09208, 2026. [Online]. Available: https://arxiv.org/abs/2605.09208
+
+0272 [26] Z. Shao, Z. Zhang, W. Wei, F. Wang, Y. Xu, X. Cao, and C. S. Jensen, “Decoupled dynamic spatial-temporal graph neural network for traffic forecasting,” Proc. VLDB Endow., vol. 15, no. 11, pp. 2733–2746, Jul. 2022. [Online]. Available: https://doi.org/10.14778/3551793.3551827
+
+0273 [27] Z. Dong, R. Jiang, H. Gao, H. Liu, J. Deng, Q. Wen, and X. Song, “Heterogeneity-informed meta-parameter learning for spatiotemporal time series forecasting,” arXiv preprint arXiv:2405.10800, 2024. [Online]. Available: https://arxiv.org/abs/2405.10800
+
+0274 [28] H. Lv, Y. Lin, S. Guo, X. Mao, H. Nie, L. Gong, Y. Lin, and H. Wan, “Ripcn: A road impedance principal component network for probabilistic traffic flow forecasting,” arXiv preprint arXiv:2512.21685, 2025. [Online]. Available: https://arxiv.org/abs/2512.21685
+
+0275 [29] Z. Shao, F. Wang, Y. Xu, W. Wei, C. Yu, Z. Zhang, D. Yao, T. Sun, G. Jin, X. Cao, G. Cong, C. S. Jensen, and X. Cheng, “Exploring progress in multivariate time series forecasting: Comprehensive benchmarking and heterogeneity analysis,” IEEE Trans. on Knowl. and Data Eng., vol. 37, no. 1, pp. 291–305, Jan. 2025. [Online]. Available: https://doi.org/10.1109/TKDE.2024.3484454
+
+0276 Technical and Reproducibility Supplement Efficient Linear Attention for Multivariate Time Series Modeling via Entropy Calibration
+
+0277 Code completeness. The Code Supplement includes preprocessing, training, evaluation, controlled STAEformer comparisons, temperature ablations, and figure generation. Raw datasets and checkpoints are omitted owing to the file-size limit; reproduction requires the specified datasets, environment, and training configurations.
+
+0278 S1 Scope of the Supplement
+
+0279 This supplement records the environment, data preparation, configurations, commands, PEMS08 temperature analyses, and score-energy diagnostic. Section S11 proves the operator results, and Section S12 gives the entropy bound and high-energy interpretation used in the discussion. The implementation uses archived BasicTS code; the main paper’s broad comparison also includes literature or public-benchmark values.
+
+0280 S2 Computing Environment
+
+0281 The locally reported experiments were conducted in the environment summarized in Table S1. Dependency records are supplied in both requirements.txt and environment.yml.
+
+0282 TABLE S1: Computing environment used for the locally reported experiments.
+
+0283 Component Specification
+
+0284 Operating system Linux
+
+0285 CPU 12 vCPU Intel Xeon Platinum 8255C, 2.50 GHz
+
+0286 System memory 40 GB
+
+0287 GPU NVIDIA RTX 3080, 10 GB VRAM
+
+0288 Python 3.8
+
+0289 PyTorch 1.10.0
+
+0290 CUDA / cuDNN 11.3 / 8.2.0
+
+0291 S3 Datasets and Preprocessing
+
+0292 We use the five public PEMS benchmarks listed in Table S2. They contain multivariate sensor measurements sampled at five-minute intervals. The exact train/validation/test construction, normalization, sliding windows, and masking protocol follow the included BasicTS pipeline. No private dataset is used.
+
+0293 TABLE S2: Dataset statistics, matching the main paper. A dash denotes unavailable graph-edge information.
+
+0294 Dataset Nodes Edges Time steps Interval
+
+0295 PEMS-BAY 325 2369 52128 5 min
+
+0296 PEMS03 358 – 26208 5 min
+
+0297 PEMS04 307 340 16992 5 min
+
+0298 PEMS07 883 866 28224 5 min
+
+0299 PEMS08 170 295 17856 5 min
+
+0300 Place raw datasets under datasets/raw_data and run
+
+0301 pythonscripts/data_preparation/DATASET/generate_training_data.py
+
+0302 Some inherited utilities load Python pickle files because that is the format of several public benchmark artifacts. These files should be treated as trusted inputs.
+
+0303 S4 Final Configurations
+
+0304 All active model and training hyperparameters are stored under baselines/. Table S3 lists the method-specific settings that differ from or extend the STAEformer backbone.
+
+0305 TABLE S3: Method-specific final configurations.
+
+0306 Setting Final value or selection procedure
+
+0307 Temperature floor $\lambda=10^{-2}$ , fixed
+
+0308 Global scale $\beta=1$ , fixed
+
+0309 $\alpha$ candidates $\{0.50,1.00,1.33,1.50,2.00\}$
+
+0310 Selected $\alpha$ $1.33$ , selected by PEMS08 validation MAE
+
+0311 Cross-dataset use The selected $\alpha$ is reused for the remaining PEMS datasets, heads, and queries
+
+0312 Backbone settings Follow the corresponding STAEformer configurations unless explicitly changed
+
+0313 For raw centered squared-score energy $x_{i}$ , attention-axis length $M$ , and normalized energy $z_{i}=x_{i}/(M\log M)$ , the proposed implementation uses
+
+0314 $\displaystyle\tau_{i}$ $\displaystyle=\beta\operatorname{sg}\!\left(\sqrt{\lambda+\frac{x_{i}}{\alpha M\log M+x_{i}}}\right)$ (S1)
+
+0315 $\displaystyle=\beta\operatorname{sg}\!\left(\sqrt{\lambda+\frac{z_{i}}{z_{i}+\alpha}}\right),\qquad\lambda=10^{-2},\quad\beta=1.$
+
+0316 The query-dependent temperature computation is detached, and $\beta=1$ is fixed. The matched linear temperature-map ablation uses the same $\lambda=10^{-2}$ and $\beta=1$ :
+
+0317 $\tau_{i}^{\mathrm{lin}}=\sqrt{10^{-2}+\frac{x_{i}}{\alpha M\log M}}=\sqrt{10^{-2}+\frac{z_{i}}{\alpha}}.$ (S2)
+
+0318 Explicit PEMS08 candidate configurations cover all five reported values of $\alpha$ . The focused function comparison uses a common shortened schedule across mappings.
+
+0319 The controlled comparison in main-paper Table IV retains the STAEformer backbone for vanilla attention, Linformer [1], NaLaFormer [2], and ELinFormer. Linformer uses projection dimension $k=64$ across all datasets and layers; other backbone and training settings follow the corresponding STAEformer configuration. Peak GPU memory and average seconds per epoch are measured under the same implementation settings. On PEMS07, all three baseline runs reach OOM, so their accuracy and time entries are unavailable. The STAEformer PEMS07 accuracy in main-paper Table III is benchmark-reported and is distinct from its failed controlled run.
+
+0320 S5 Randomness and Number of Runs
+
+0321 All supplied experiment configurations use seed $1$ . The seed is applied to Python, NumPy, PyTorch, and CUDA where supported by the training pipeline. Each locally produced value is a single-run result. Deterministic CUDA execution is not enabled, so minor numerical or run-to-run differences may remain. Literature-reported baseline values in the broad comparison are not counted as locally executed runs.
+
+0322 S6 Code Organization
+
+0323 The relevant package structure is:
+
+0324 •
+
+0325 scripts/data_preparation/: dataset preprocessing;
+
+0326 •
+
+0327 baselines/STAEformEntro/: proposed rational temperature rule and ELinFormer configurations;
+
+0328 •
+
+0329 baselines/STAEformEntro2/: matched linear temperature-map ablations;
+
+0330 •
+
+0331 baselines/STAEformer/: controlled vanilla-attention comparison;
+
+0332 •
+
+0333 experiments/: training and inference entry points;
+
+0334 •
+
+0335 figures/plot.py: temperature-rule sensitivity and adaptation figure;
+
+0336 •
+
+0337 figures/plot_hist.py: PEMS08 score-energy diagnostic;
+
+0338 •
+
+0339 figures/sumx2.npy: six-layer numeric score-energy sample;
+
+0340 •
+
+0341 BasicTS_requirements/: archived BasicTS documentation, dependencies, and license.
+
+0342 S7 Reproduction Commands
+
+0343 S7.1 Preprocess a dataset
+
+0344 pythonscripts/data_preparation/DATASET/generate_training_data.py
+
+0345 S7.2 Train and evaluate ELinFormer
+
+0346 pythonexperiments/train.py-cbaselines/STAEformEntro/DATASET.py pythonexperiments/inference.py-cbaselines/STAEformEntro/DATASET.py
+
+0347 S7.3 Run the PEMS08 linear temperature-map ablation
+
+0348 pythonexperiments/train.py-cbaselines/STAEformEntro2/PEMS08.py pythonexperiments/inference.py-cbaselines/STAEformEntro2/PEMS08.py
+
+0349 S7.4 Generate analysis figures
+
+0350 pythonfigures/plot.py pythonfigures/plot_hist.py
+
+0351 The figure scripts resolve their default inputs and outputs relative to figures/. Configuration files remain the authoritative record of model and optimization settings.
+
+0352 S8 Additional Temperature Analysis
+
+0353 All values in this section are single-run PEMS08 MAE results and are not accompanied by statistical significance tests.
+
+0354 S8.1 Exact Function-Sensitivity Values
+
+0355 The proposed bounded rational rule is $r_{\mathrm{rat}}(z;\alpha)=z/(z+\alpha)$ , whereas the matched linear alternative is $r_{\mathrm{lin}}(z;\alpha)=z/\alpha$ . Table S4 reports the exact values visualized in main-paper Figure 2.
+
+0356 TABLE S4: PEMS08 MAE for the rational and linear temperature mappings. Lower is better.
+
+0357 $\alpha$ Rational $z/(z+\alpha)$ Linear $z/\alpha$
+
+0358 0.50 13.41 13.45
+
+0359 1.00 13.35 13.41
+
+0360 1.33 13.34 13.49
+
+0361 1.50 13.37 13.48
+
+0362 2.00 13.38 13.47
+
+0363 S8.2 Additional Softmax-Temperature Experiment
+
+0364 To separate the effect of the query-specific temperature from the linear aggregation rule, we additionally apply the same temperature directly to dense softmax attention,
+
+0365 $p_{ij}=\frac{\exp(s_{ij}/\tau_{i})}{\sum_{\ell=1}^{M}\exp(s_{i\ell}/\tau_{i})}.$ (S3)
+
+0366 This variant obtains PEMS08 MAE $13.36$ , close to the $13.34$ MAE of ELinFormer. It tests the proposed query-wise policy in the dense softmax setting used by entropy and selectivity methods, while holding the policy itself fixed. This complements the mapping and temperature-adaptation comparisons in Table S5.
+
+0367 TABLE S5: Temperature-related PEMS08 ablations.
+
+0368 Variant MAE
+
+0369 Proposed linear operator, rational temperature 13.34
+
+0370 Softmax attention with the proposed $\tau_{i}$ 13.36
+
+0371 Learnable $\alpha$ 13.44
+
+0372 Shared global $\tau$ 13.57
+
+0373 Fixed $\tau=1$ 13.51
+
+0374 “Shared global $\tau$ ” uses a single global mean temperature computed on the validation split at the best $\alpha$ . “Fixed $\tau=1$ ” removes adaptive temperature scaling. In the learnable- $\alpha$ ablation, gradients are stopped through $z_{i}$ but retained with respect to $\alpha$ ; this differs from the detached query-dependent temperature used by the final model.
+
+0375 S8.3 PEMS08 Score-Energy and Coefficient-Deviation Diagnostic
+
+0376 The Code Supplement includes a six-layer, 10,000-value-per-layer sample of the unnormalized centered squared-score energy
+
+0377 $x_{i}=\sum_{j=1}^{M}s_{ij}^{2}.$ (S4)
+
+0378 The first three layers are temporal attention with $M=12$ , and the final three are spatial attention with $M=170$ . The diagnostic normalizes $x_{i}$ as $z_{i}=x_{i}/(M\log M)$ and recomputes $\tau_{i}$ from the same sampled values. This avoids an invalid element-wise comparison with a separately and independently sampled temperature array.
+
+0379 The selected cross-dataset configuration remains $\alpha=1.33$ . Main-paper Figure 3 and Figure S1 use the searched candidate $\alpha=1$ as an analytical reference, placing $r(\alpha)=1/2$ at $z=1$ . Its PEMS08 MAE is $13.35$ , versus $13.34$ at $\alpha=1.33$ ; the diagnostic leaves the selected configuration unchanged.
+
+0380 Fig. S1: Additional PEMS08 diagnostic at $\lambda=10^{-2}$ , $\beta=1$ , and reference $\alpha=1$ . (a) Bounded analytical temperature rule. (b) Descriptive occupancy of the floor-dominated, calibration, and upper-tail ranges; the right column reports upper-tail percentages. Each layer contains $10{,}000$ archived samples. The boundaries $z_{\mathrm{floor}}=\lambda\alpha/(1+\lambda)$ and $z=\alpha$ are visualization guides rather than hard model gates. The selected forecasting configuration remains $\alpha=1.33$ .
+
+0381 Main-paper Figure 3(a) shows substantial layer dependence on a common normalized energy axis. Figure S1(a) supplies the corresponding bounded temperature rule. The layer-wise distributions span different parts of this curve, with within-layer variation inducing different query-specific temperatures.
+
+0382 Main-paper Figure 3(b) uses logarithmic axes for both $z$ and $b(z)$ so that multiplicative power laws appear as lines and the moderate-energy shoulder is visible. Its local log-log slope is
+
+0383 $\frac{d\log b(z)}{d\log z}=1-\frac{\alpha z}{(z+\alpha)^{2}[\lambda+z/(z+\alpha)]}.$ (S5)
+
+0384 For $\lambda=10^{-2}$ and $\alpha=1$ , the minimum is approximately $0.18$ near $z\simeq 0.10$ . This is a property of the analytical curve, not an experimental metric or threshold: the middle behavior is an approximate calibration shoulder rather than a hard flat plateau. The plotted quantity satisfies
+
+0385 $\displaystyle\widehat{\mathrm{KL}}_{i}$ $\displaystyle=\frac{\log M}{2}b(z_{i}),$ (S6)
+
+0386 $\displaystyle M\lVert\widetilde{\mathbf{a}}_{i}-\mathbf{u}\rVert_{2}^{2}$ $\displaystyle=\log M\,b(z_{i}).$
+
+0387 where the second identity is exact for the deployed signed linear coefficients.
+
+0388 Figure S1(b) uses $z_{\mathrm{floor}}=\lambda\alpha/(1+\lambda)\simeq 0.0099$ and $z=\alpha=1$ as descriptive boundaries. Table S6 reports the corresponding occupancy and median temperature.
+
+0389 TABLE S6: Descriptive occupancy of the PEMS08 diagnostic ranges. Each layer is a 10,000-value sample with replacement.
+
+0390 Layer Floor (%) Transition (%) Upper tail (%) Median $\tau$
+
+0391 Temporal 1 79.38 20.62 0.00 0.1064
+
+0392 Temporal 2 21.99 77.93 0.08 0.1977
+
+0393 Temporal 3 5.47 93.45 1.08 0.3074
+
+0394 Spatial 1 55.59 44.41 0.00 0.1364
+
+0395 Spatial 2 56.10 43.90 0.00 0.1236
+
+0396 Spatial 3 76.08 23.92 0.00 0.1038
+
+0397 Overall 49.10 50.70 0.19 –
+
+0398 Approximately half of the sampled values lie in the transition/calibration range, including $77.93\%$ and $93.45\%$ in temporal layers 2 and 3; $0.19\%$ lie in the empirical upper tail. The observed occupancy describes how the sampled layers use the bounded temperature curve. Predictive effectiveness is evaluated separately through the mapping and temperature-adaptation ablations.
+
+0399 S8.4 Correspondence to Entropy and Selectivity Designs
+
+0400 NaLaFormer couples the query norm with attention spikiness through norm-aware feature maps [2]; PolaFormer uses polarity-aware interactions and a learnable power map to reduce entropy [3]. These designs motivate examining how concentration is controlled within a linear operator. The rational-versus-linear comparison in Table S4 tests the tradeoff between partial calibration and amplitude preservation. Table S5 tests query-wise adaptation against shared or fixed scales, and evaluates the proposed temperature in dense softmax. Each control retains the recorded PEMS08 setting and result. Together they assess the calibration choices of ELinFormer within its forecasting backbone.
+
+0401 S9 Generative AI Usage
+
+0402 A large language model assisted with manuscript revisions, theoretical derivations, algebraic checks, and presentation of the existing PEMS08 sample. Forecasting results, raw samples, and model configurations were taken from the existing records. Model training and checkpoint selection were outside this assistance. The authors are responsible for checking the final text, equations, figures, and evidence.
+
+0403 S10 Checkpoints, Release, and Third-Party Code
+
+0404 Checkpoints are omitted owing to the file-size limit. BasicTS may derive checkpoint directories from configuration hashes, requiring explicit checkpoint selection after configuration edits. The archived license is in BasicTS_requirements/LICENSE, and THIRD_PARTY_NOTICES.md documents third-party material. The STAEformer-derived backbone retains its original license obligations; licenses for author-owned additions cover only those additions. All local accuracy values are single runs. Reproduction requires the omitted data, environment, and checkpoints or retraining.
+
+0405 S11 Operator Sensitivity and Conditional Row Conditioning
+
+0406 This section proves main-paper Proposition 1 and expands the operator-level interpretation in Eq. (21). Fix $Q,K$ and an attention-axis length $M>1$ , let the head width be $d$ , and use positive parameters $\alpha,\beta,\lambda$ . With centered keys, define
+
+0407 $\displaystyle S$ $\displaystyle=Q\widehat{K}^{\top}/\sqrt{d},$ (S7)
+
+0408 $\displaystyle D_{\tau}$ $\displaystyle=\operatorname{diag}(1/\tau_{i}),\qquad\mathcal{J}_{\tau}=D_{\tau}S/M.$
+
+0409 For one projected value channel $v\in\mathbb{R}^{M}$ , the residual is $r=\mathcal{J}_{\tau}v$ . The row-wise sensitivity is therefore the exact identity
+
+0410 $\displaystyle\left\|\frac{\partial r_{i}}{\partial v}\right\|_{2}^{2}$ $\displaystyle=[\mathcal{J}_{\tau}\mathcal{J}_{\tau}^{\top}]_{ii}$ (S8)
+
+0411 $\displaystyle=\frac{x_{i}}{M^{2}\tau_{i}^{2}}=\frac{2\widehat{\mathrm{KL}}_{i}}{M},\qquad x_{i}=\|s_{i}\|_{2}^{2}.$
+
+0412 Equation (S8) concerns projected value activations with fixed queries and keys, rather than the full $W_{Q},W_{K},W_{V}$ parameter Jacobian. The equality is algebraic; only the approximation of softmax KL uses the local Taylor expansion. The linear coefficients are signed, not probabilities.
+
+0413 The complete output contains the uniform context and the residual. Since centered scores satisfy $S\mathbf{1}_{M}=0$ , the two value derivatives are orthogonal, and hence
+
+0414 $\left\|\frac{\partial o_{i}}{\partial v}\right\|_{2}^{2}=\frac{1}{M}+\frac{x_{i}}{M^{2}\tau_{i}^{2}}.$ (S9)
+
+0415 This decomposition separates the global context sensitivity from the calibrated residual sensitivity.
+
+0416 S11.1 Conditional Gram-Matrix Bound
+
+0417 Let $I$ contain $n\geq 2$ linearly independent rows of $S$ . For $i,j\in I$ , define
+
+0418 $\displaystyle C_{ij}$ $\displaystyle=\frac{\langle s_{i},s_{j}\rangle}{\sqrt{x_{i}x_{j}}},$ (S10)
+
+0419 $\displaystyle J_{0}$ $\displaystyle=S_{I,:}/M,\qquad J_{\tau}=(D_{\tau}S)_{I,:}/M,$
+
+0420 $\displaystyle\Gamma_{0}$ $\displaystyle=J_{0}J_{0}^{\top},\qquad\Gamma_{\tau}=J_{\tau}J_{\tau}^{\top}.$
+
+0421 The matrices $\Gamma_{0}$ and $\Gamma_{\tau}$ are output-space Gram matrices for the residual value Jacobian. They are not a full-network Hessian or NTK. Let $z_{\min}$ and $z_{\max}$ denote the minimum and maximum of $z_{i}=x_{i}/(M\log M)$ over $I$ .
+
+0422 Proposition S1 (Conditional row-conditioning bound).
+
+0423 With the definitions above and with $C$ positive definite,
+
+0424 $\displaystyle\frac{\kappa(\Gamma_{\tau})}{\kappa(\Gamma_{0})}$ $\displaystyle\leq\kappa(C)\,\chi_{\tau},$ (S11)
+
+0425 $\displaystyle\chi_{\tau}$ $\displaystyle=\frac{\lambda+z_{\min}/(z_{\min}+\alpha)}{\lambda+z_{\max}/(z_{\max}+\alpha)}.$
+
+0426 In particular, $\kappa(C)\chi_{\tau}<1$ is a sufficient condition for strict improvement of this local value-space subsystem, not a necessary condition.
+
+0427 Proof.
+
+0428 Let $R_{0}=\operatorname{diag}(\sqrt{x_{i}})_{i\in I}$ and $R_{\tau}=\operatorname{diag}(\sqrt{x_{i}}/\tau_{i})_{i\in I}$ . Direct multiplication gives
+
+0429 $\Gamma_{0}=R_{0}CR_{0}/M^{2},\qquad\Gamma_{\tau}=R_{\tau}CR_{\tau}/M^{2}.$ (S12)
+
+0430 Here $\kappa$ denotes the spectral condition number. Independence of the normalized rows makes $C$ positive definite. For a positive diagonal $R$ and a nonzero $y$ , the Rayleigh quotient satisfies
+
+0431 $\lambda_{\min}(C)\|Ry\|_{2}^{2}\leq y^{\top}RCRy\leq\lambda_{\max}(C)\|Ry\|_{2}^{2}.$ (S13)
+
+0432 Dividing by $\|y\|_{2}^{2}$ and using the minimum and maximum diagonal entries of $R^{2}$ gives
+
+0433 $\displaystyle\lambda_{\max}(RCR)$ $\displaystyle\leq\lambda_{\max}(C)\max_{i}R_{ii}^{2},$ (S14)
+
+0434 $\displaystyle\lambda_{\min}(RCR)$ $\displaystyle\geq\lambda_{\min}(C)\min_{i}R_{ii}^{2}.$
+
+0435 Applying Eq. (S13) to $R_{\tau}$ yields
+
+0436 $\kappa(\Gamma_{\tau})\leq\kappa(C)\frac{\max_{i\in I}x_{i}/\tau_{i}^{2}}{\min_{i\in I}x_{i}/\tau_{i}^{2}}.$ (S15)
+
+0437 For $\Gamma_{0}$ , its diagonal entries are $x_{i}/M^{2}$ . Since $\lambda_{\max}$ is at least the largest diagonal entry and $\lambda_{\min}$ is at most the smallest one,
+
+0438 $\kappa(\Gamma_{0})\geq x_{\max}/x_{\min}.$ (S16)
+
+0439 The implemented temperature is
+
+0440 $\displaystyle\tau(z)$ $\displaystyle=\beta\sqrt{\lambda+\frac{z}{z+\alpha}},$ (S17)
+
+0441 $\displaystyle b(z)$ $\displaystyle=\frac{z}{\tau^{2}(z)}=\frac{z}{\beta^{2}(\lambda+z/(z+\alpha))}.$
+
+0442 Its derivative is
+
+0443 $b^{\prime}(z)=\frac{(1+\lambda)z^{2}+2\lambda\alpha z+\lambda\alpha^{2}}{\beta^{2}((1+\lambda)z+\lambda\alpha)^{2}}>0.$ (S18)
+
+0444 Thus the extrema of $x_{i}/\tau_{i}^{2}$ occur at the same rows as the extrema of $x_{i}$ , and
+
+0445 $\frac{\max_{i}x_{i}/\tau_{i}^{2}}{\min_{i}x_{i}/\tau_{i}^{2}}=\frac{x_{\max}}{x_{\min}}\chi_{\tau}.$ (S19)
+
+0446 Combining Eqs. (S15), (S16), and (S19) proves Eq. (S11).∎
+
+0447 S11.2 Local Quadratic Interpretation
+
+0448 For fixed $Q,K$ , a value-space proxy $J\in\{J_{0},J_{\tau}\}$ , and any target $y\in\mathbb{R}^{n}$ , consider
+
+0449 $\displaystyle\ell(v)$ $\displaystyle=\tfrac{1}{2}\|Jv-y\|_{2}^{2},$ (S20)
+
+0450 $\displaystyle e_{t}$ $\displaystyle=Jv_{t}-y,\qquad\Gamma=JJ^{\top}.$
+
+0451 Gradient descent on this proxy gives $v_{t+1}=v_{t}-\eta J^{\top}e_{t}$ and hence $e_{t+1}=(I-\eta\Gamma)e_{t}$ . Since $J$ has full row rank, $\Gamma$ is positive definite. The eigenvalues of $I-\eta\Gamma$ are $1-\eta\lambda_{j}(\Gamma)$ . Balancing the extreme absolute eigenvalues gives each proxy problem its own optimal positive constant step size
+
+0452 $\eta=\frac{2}{\lambda_{\max}(\Gamma)+\lambda_{\min}(\Gamma)},$ (S21)
+
+0453 The resulting spectral norm of $I-\eta\Gamma$ is $(\kappa(\Gamma)-1)/(\kappa(\Gamma)+1)$ . Iterating the residual recurrence gives
+
+0454 $\|e_{t}\|_{2}\leq\left(\frac{\kappa(\Gamma)-1}{\kappa(\Gamma)+1}\right)^{t}\|e_{0}\|_{2}.$ (S22)
+
+0455 The factor is target-independent and worst-case, at each proxy’s own optimal step size. It does not compare a common learning rate or guarantee improvement for each target or step. Actual values are activations, not independently optimized parameters, and this proxy does not prove forecasting-loss or optimizer convergence. With fixed $Q,K$ , $\tau$ is independent of $v$ , so detach leaves Eq. (S8) unchanged; learned query and key projections remain coupled.
+
+0456 A positive shared $\beta$ multiplies the residual Gram by a common factor and hence leaves its condition number unchanged. For the same $\alpha,\lambda,z_{\min},z_{\max}$ and $0<z_{\min}<z_{\max}$ , the linear map has
+
+0457 $\chi_{\mathrm{lin}}=\frac{\lambda+z_{\min}/\alpha}{\lambda+z_{\max}/\alpha}<\chi_{\tau}.$ (S23)
+
+0458 To verify the inequality, set $a=z_{\min}$ , $b=z_{\max}$ , and $f(z)=\lambda+z/(z+\alpha)$ . Then
+
+0459 $\displaystyle h(z)$ $\displaystyle=\frac{\lambda+z/\alpha}{f(z)},$ (S24)
+
+0460 $\displaystyle h^{\prime}(z)$ $\displaystyle=\frac{z((1+\lambda)z+2\lambda\alpha)}{\alpha((1+\lambda)z+\lambda\alpha)^{2}}>0.$
+
+0461 Thus $\chi_{\mathrm{lin}}/\chi_{\tau}=h(a)/h(b)<1$ . The inequality says that the linear map compresses this bound’s scale span more strongly; it does not establish that its actual condition number or forecasting accuracy is better. The rational map retains a positive temperature floor, a bounded transition, and a finite ceiling, giving a calibration and amplitude-preservation tradeoff. Its mapping choice is supported by the single-run ablations in Section S8.
+
+0462 The subset $I$ is selected only for the statement of the proposition; the code computes temperatures for all queries. The complete $S$ satisfies $\operatorname{rank}(S)\leq\min(d,M-1)$ , so its full row Gram can be singular. The score-energy diagnostic in Section S8 does not measure $C$ or verify the sufficient condition in Proposition S1.
+
+0463 The controls in Section S8.4 evaluate the ELinFormer temperature policy. Main-paper Table IV separately reports the NaLaFormer operator comparison; a corresponding PolaFormer evaluation remains a further direction. The sampled energy percentages are descriptive diagnostics rather than independent observations or significance tests.
+
+0464 S12 Local Entropy Interpretation and High-Energy Scores
+
+0465 S12.1 Normalized contrasts and the Taylor expansion
+
+0466 Let $t_{j}=s_{ij}/\tau_{i}$ for a fixed query, so $\sum_{j}t_{j}=0$ , and define $F(t)=\log(M^{-1}\sum_{j}e^{t_{j}})$ . Then
+
+0467 $\operatorname{KL}(\operatorname{softmax}(t)\|u)=t^{\top}\nabla F(t)-F(t).$ (S25)
+
+0468 At $t=0$ , $F(0)=0$ , $\nabla F(0)=u$ , and $\nabla^{2}F(0)=M^{-1}I-uu^{\top}$ . On the centered subspace, Taylor expansion therefore yields
+
+0469 $\operatorname{KL}(\operatorname{softmax}(t)\|u)=\frac{\|t\|_{2}^{2}}{2M}+O(\|t\|_{2}^{3}),$ (S26)
+
+0470 for fixed $M$ as $t\to 0$ . This is the local basis for the main-paper KL proxy. The relevant small quantity is the temperature-normalized contrast, rather than $z_{i}$ alone. In particular, $\tau_{i}\geq\beta\sqrt{\lambda}$ implies
+
+0471 $\|t\|_{\infty}\leq\frac{\sqrt{M\log M\,z_{i}}}{\beta\sqrt{\lambda}},$ (S27)
+
+0472 so $z_{i}\to 0$ gives the local limit at fixed $M,\beta,\lambda$ . Finite low- or moderate-energy ranges provide descriptive operating regions; checking the local approximation at a realized query requires its normalized contrasts.
+
+0473 S12.2 Entropy bound from a maximum probability
+
+0474 For any distribution $p$ on $M>1$ positions, let $q=\max_{j}p_{j}\geq 1/M$ . Grouping the largest entry and the remaining mass gives
+
+0475 $H(p)=h_{2}(q)+(1-q)H(\bar{p})\leq h_{2}(q)+(1-q)\log(M-1),$ (S28)
+
+0476 where $\bar{p}$ is the distribution of the remaining entries normalized by $1-q$ ; at $q=1$ the expression is interpreted by continuity. The function $g(q)=h_{2}(q)+(1-q)\log(M-1)$ has derivative
+
+0477 $g^{\prime}(q)=\log\frac{1-q}{q(M-1)}\leq 0\quad\text{for }q\in[1/M,1).$ (S29)
+
+0478 Thus $q\geq\rho\geq 1/M$ implies $H(p)\leq g(\rho)$ , proving main-paper Eq. (28).
+
+0479 S12.3 Energy and concentration measure different properties
+
+0480 For an illustrative centered vector $s=(-(M-1)a,a,\ldots,a)$ with $a>0$ , its energy grows as $M(M-1)a^{2}$ . Under the bounded temperature rule, as $a\to\infty$ its softmax distribution approaches $(0,1/(M-1),\ldots,1/(M-1))$ . For $M>2$ , the limiting entropy is $\log(M-1)$ . This algebraic example explains why high squared energy alone does not specify a nearly one-hot distribution; the exact softmax calculation resolves concentration for a realized score pattern.
+
+0481 For the signed linear coefficients, main-paper Eq. (29) remains exact for every energy. Its strict monotonicity follows from $b^{\prime}(z)>0$ , independently of Eq. (S26). This separates the global coefficient-deviation interpretation from the local entropy approximation. The provided scalar energy sample supports the occupancy diagnostic; computing exact realized softmax entropy additionally requires the corresponding score vectors.
+
+0482 References
+
+0483 [1] S. Wang, B. Z. Li, M. Khabsa, H. Fang, and H. Ma, “Linformer: Self-attention with linear complexity,” arXiv preprint arXiv:2006.04768, 2020.
+
+0484 [2] W. Meng, Y. Luo, L. Huo, Y. Li, Y. Wang, X. Li, and Z. Zhang, “Norm $\times$ Direction: Restoring the missing query norm in vision linear attention,” in Proceedings of the 43rd International Conference on Machine Learning, 2026. [Online]. Available: https://openreview.net/forum?id=9wnNpCD8E9
+
+0485 [3] W. Meng, Y. Luo, X. Li, D. Jiang, and Z. Zhang, “PolaFormer: Polarity-aware linear attention for vision transformers,” in Proceedings of the 13th International Conference on Learning Representations, 2025. [Online]. Available: https://openreview.net/forum?id=kN6MFmKUSK
+
+0486 Experimental support, please view the build logs for errors. Generated by L A T E xml .
+
+0487 Instructions for reporting errors
+
+0488 We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+0489 Click the "Report Issue" ( ) button, located in the page header.
+
+0490 Tip: You can select the relevant text first, to include it in your report.
+
+0491 Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+0492 Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+0493 We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

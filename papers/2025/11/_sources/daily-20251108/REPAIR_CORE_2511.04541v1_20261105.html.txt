@@ -1,0 +1,994 @@
+LLM-as-a-Judge: Toward World Models for Slate Recommendation Systems
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+[ds-announcement]
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Slate-level preference articulation
+Success metric
+3 LLMs as World Models of User Preferences
+Prompt design.
+Bias mitigation.
+4 Experiments and results
+Performance
+Coherence
+5 Conclusion
+References
+A Tasks and Datasets
+A.1 Task 1 — Slate-Aware Recommendation (Set Selection)
+A.2 Task 2 — Re-Ranking (Slate Reshaping)
+A.3 Task 3 — Joint Selection and Ordering
+B Detailed Results by Task
+B.1 Task 1 — Slate-Aware Selection
+B.2 Task 2 — Re-Ranking
+B.3 Task 3 — Joint Selection and Ordering
+C Aggregate Performance Across Tasks
+D LLM-Based Evaluation Pipeline
+E Coherence Visualizations
+F Dataset-Agnostic Prompt Templates
+F.1 Placeholder Schema
+F.2 Qwen / Gemma Template
+F.3 LLaMA Template
+F.4 Mistral Template
+[infobox]
+License: CC BY 4.0
+[watermark-tr]
+arXiv:2511.04541v1 [cs.IR] 06 Nov 2025
+LLM-as-a-Judge: Toward World Models for Slate Recommendation Systems
+Baptiste G. Bonin Maxime Heuillet Audrey Durand
+††thanks: Corresponding author: baptiste.bonin.1@ulaval.ca
+Affiliation: Université Laval (IID) Mila – Quebec AI Institute CIFAR AI CHAIR
+[abstract1] Abstract
+Modeling user preferences across domains remains a key challenge in slate recommendation (i.e. recommending an ordered sequence of items) research. We investigate how Large Language Models (LLM) can effectively act as world models of user preferences through pairwise reasoning over slates. We conduct an empirical study involving several LLMs on three tasks spanning different datasets. Our results reveal relationships between task performance and properties of the preference function captured by LLMs, hinting towards areas for improvement and highlighting the potential of LLMs as world models in recommender systems.
+[p1]
+[p1.1]
+[S1]
+1 Introduction
+[S1.p1]
+Recommender systems are now a central layer of digital platforms, shaping what users watch, buy, or listen to. A recommender agent typically learn through interactions with users: on each interaction, the agent provides a recommendation (e.g., products, playlists, books) and the environment (i.e., the users) responds with feedback (e.g., click, like). This work focuses on slate recommendation, where the agent recommends sequences of items in a specific order (Chen et al., 2019; Ie et al., 2019; Zhao et al., 2018). The agent must therefore decide what items to show and how to order them.
+[S1.p2]
+Offline evaluation—assessing recommender quality from historical logs rather than live interactions—is challenging because logs cover only a narrow slice of past recommendations.
+This limited coverage makes it difficult to assess generalization beyond historical support, motivating proxies such as simulators or learned evaluators that approximate user responses without re-interacting with users (Rohde et al., 2018; Shi et al., 2019; Wang et al., 2023; Zhao et al., 2023). However, existing simulators typically focus on modeling user behavior dynamics (e.g., click or dwell-time prediction) or on comparing individual items, leaving no established simulator or evaluation framework for reasoning over entire slates Corecco et al. (2024); Wang et al. (2025) or rating evaluation Kang et al. (2023); Chen et al. ().
+In slate recommendation, preferences over slates are not decomposable into independent item scores; evaluating by item-wise ratings is insufficient.
+This makes modeling preferences over slates both central to user experience and under-explored in public datasets.
+[S1.p3]
+A key question is whether we can build a model that captures how users would value unseen slates without replaying full interaction dynamics. A world model offers one such approach: given a short user context—typically a brief interaction history such as the last items the user engaged with—and two candidate slates, it predicts which slate the user would prefer. This sidesteps the need to simulate fine-grained click or dwell trajectories (Ha and Schmidhuber, 2018; Hafner et al., 2020). We hypothesize that using an LLM-as-a-Judge to articulate pairwise preference between slates could provide the high-level signal required for evaluation (Zheng et al., 2023a; Chiang et al., 2024). We adopt a pairwise formulation aligned with classical ranking (e.g., BPR (Rendle et al., 2009)), as pairwise objectives generally outperform pointwise ones Tripathi et al. (2025). We use the LLM strictly as an evaluator—not a generator—to remain catalog-grounded and avoid hallucinations. Since LLM judges can sometimes be inconsistent (Zhao et al., 2024; Qin et al., 2024), we conduct an empirical study to validate the coherence of their articulated preferences LLMs in slate recommendation.
+[S1.p4]
+Contributions. We show that LLMs can act as evaluator-centric world models for slate recommendation by:
+(i) framing evaluation as pairwise slate comparison;
+(ii) introducing a coherence validation protocol that checks foundational preference axioms; and
+(iii) defining a domain-agnostic utility mapping that enables consistent comparison and transfer across datasets.
+This establishes LLM-as-a-Judge as a practical surrogate world model for offline slate recommendation research.
+[S2]
+2 Slate-level preference articulation
+[S2.p1]
+We study the problem of modelling slate preferences in recommender systems (Fürnkranz and Hüllermeier, 2011).
+Let ℐ\mathcal{I} be a catalogue of items; each item i∈ℐi\in\mathcal{I} typically described by features (e.g., title, category/genre, optional short description). Given a target slate length KK, let ℒ\mathcal{L} denote the set of all slates (ordered sequences) of KK distinct items from ℐ\mathcal{I}.
+Consider two slates L1,L2∈ℒL_{1},L_{2}\in\mathcal{L}.
+Let L1≻uL2L_{1}\succ_{u}L_{2} denote that slate L1L_{1} is preferred to slate L2L_{2} under user-specific utility function uu. More specifically, u:ℒ↦ℝu:\mathcal{L}\mapsto\mathbb{R} assigns scores to slates such that u⁡(L1)>u⁡(L2)u(L_{1})>u(L_{2}) if slate L1L_{1} is preferred to L2L_{2}, u⁡(L1)=u⁡(L2)u(L_{1})=u(L_{2}) if both slates are considered equivalent, and u⁡(L1)<u⁡(L2)u(L_{1})<u(L_{2}) otherwise. Note that the resulting preferential ranking defines a strict partial order ≻u\succ_{u} that satisfies classical axioms (Grätzer, 2002; Rosen, 2007): i) Irreflexivity: for all L∈ℒL\in\mathcal{L}, not (L≻uL)(L\succ_{u}L); ii) Asymmetry: for all L1,L2∈ℒL_{1},L_{2}\in\mathcal{L} s.t. L1≻uL2L_{1}\succ_{u}L_{2}, then not (L2≻uL1)(L_{2}\succ_{u}L_{1}); iii) Transitivity: for all L1,L2,L3∈ℒL_{1},L_{2},L_{3}\in\mathcal{L} s.t. L1≻uL2L_{1}\succ_{u}L_{2} and L2≻uL3L_{2}\succ_{u}L_{3}, then L1≻L3L_{1}\succ L_{3}.
+[S2.p2]
+Let 𝒳\mathcal{X} denote the space of features that characterize a user. The goal of a world model in slate recommendation is to perform preferential ranking in alignment with a given (unknown) user utility uu by conditioning on user features x∈𝒳x\in\mathcal{X}. Let f:ℒ×𝒳↦ℝf:\mathcal{L}\times\mathcal{X}\mapsto\mathbb{R} denote a model-approximated utility function articulating its preferential ranking. Consider all possible pairs of slates (L1,L2)∈ℒ×ℒ(L_{1},L_{2})\in\mathcal{L}\times\mathcal{L}11
+1
+All pairs of slates are thus considered in both order (L1,L2)(L_{1},L_{2}) and (L2,L1)(L_{2},L_{1}).. Given a pair of slates (L1,L2)(L_{1},L_{2}), let u⋆​(L1,L2):=maxL∈{L1,L2}⁡u⁡(L)u^{\star}(L_{1},L_{2}):=\max_{L\in\{L_{1},L_{2}\}}u(L) denote the utility of the user-preferred slate among the pair. Similarly, let f⋆​(L1,L2|x):=u⁡(arg​maxL∈{L1,L2}⁡f​(L|x))f^{\star}(L_{1},L_{2}|x):=u(\argmax_{L\in\{L_{1},L_{2}\}}f(L|x)) denote the utility of the model-preferred slate among the pair. The objective is to minimize the regret, that is the expected utility loss between user-preferred and model-preferred slates over all possible slate pairs for all possible users:
+[S2.p3]
+[S2.EGx1]
+Regretℒ,u⁡(f):=𝔼x∈𝒳​[𝔼(L1,L2)∈ℒ×ℒ​[u⋆​(L1,L2)−f⋆​(L1,L2|xu)]].\displaystyle\operatorname{Regret}_{\mathcal{L},u}(f):=\mathbb{E}_{x\in\mathcal{X}}\left[\mathbb{E}_{(L_{1},L_{2})\in\mathcal{L}\times\mathcal{L}}\left[u^{\star}(L_{1},L_{2})-f^{\star}(L_{1},L_{2}|x_{u})\right]\right].
+(1)
+[S2.SS0.SSS0.Px1]
+Success metric
+[S2.SS0.SSS0.Px1.p1]
+In practice, user utility proxies can be extracted from ratings attributed to slates (Joachims, 2002)
+or click/reference orders (Glowacka, 2017). However, since the number of possible slates is combinatorial with the number of items, |ℒ|=(|ℐ|K)​K!|\mathcal{L}|=\binom{|\mathcal{I}|}{K}\,K!, user utility is typically available only for a negligible fraction of slates ℒ¯⊂ℒ\bar{\mathcal{L}}\subset\mathcal{L} for a given user. Let 𝒟:={xn,ℒ¯n,𝒰n}n=1N\mathcal{D}:=\left\{x_{n},\bar{\mathcal{L}}_{n},\mathcal{U}_{n}\right\}_{n=1}^{N} denote an empirical dataset on NN users containing, for each user nn: its user features xnx_{n}; its subset of ordered evaluated slates ℒ¯n\bar{\mathcal{L}}_{n}; and its associate empirical utilities 𝒰n\mathcal{U}_{n}. The objective is then to minimize the average utility loss between user-preferred and model-preferred slates over a set of users and their evaluated slate pairs extracted from a dataset:
+[S2.SS0.SSS0.Px1.p2]
+[S2.EGx2]
+EmpiricalRegret𝒟⁡(f):=1N​∑(x,ℒ¯,𝒰)∈𝒟1|ℒ¯|2​∑(L1,L2)∈ℒ¯×ℒ¯[u⋆​(L1,L2)−f⋆​(L1,L2|x)],\displaystyle\operatorname{EmpiricalRegret}_{\mathcal{D}}(f):=\frac{1}{N}\sum_{(x,\bar{\mathcal{L}},\mathcal{U})\in\mathcal{D}}\frac{1}{|\bar{\mathcal{L}}|^{2}}\sum_{(L_{1},L_{2})\in\bar{\mathcal{L}}\times\bar{\mathcal{L}}}\left[u^{\star}(L_{1},L_{2})-f^{\star}(L_{1},L_{2}|x)\right],
+(2)
+[S2.SS0.SSS0.Px1.p3]
+where u⋆u^{\star} and f⋆f^{\star} for user nn rely solely on its empirical utility values contained in 𝒰n\mathcal{U}_{n}.
+Intuitively, this empirical regret quantifies the expected utility loss incurred when the model’s pairwise ranking diverges from the true user preference, weighted by the magnitude of the underlying utility difference.
+In other words, disagreements on pairs of slates with similar utilities contribute marginally to the total regret, whereas errors on pairs with large utility gaps are penalized more heavily.
+This makes regret a more sensitive and informative measure of preference disagreement than discrete accuracy, as it captures the severity of preference violations rather than their frequency.
+[S3]
+3 LLMs as World Models of User Preferences
+[S3.p1]
+We adopt the LLM-as-a-Judge paradigm (Zheng et al., 2023a; Chiang et al., 2024; Zhu et al., 2024) to simulate user preferences for recommender system evaluation. A natural approach is to tackle this problem as a rating task, leveraging the LLM to model directly the user utility function uu given user features x∈𝒳x\in\mathcal{X}, i.e. LLM⁡(L|x):=f⁡(L|x)\operatorname{LLM}(L|x):=f(L|x) (Chen et al., 2024). Another approach is to leverage the LLM to articulate pairwise comparisons between any two given slates, i.e. LLM⁡(L1,L2|x):=arg⁡maxL∈{L1,L2}⁡f⁡(L|x)\operatorname{LLM}(L_{1},L_{2}|x):=\arg\max_{L\in\{L_{1},L_{2}\}}f(L|x) (Tripathi et al., 2025). Since this second approach has been shown to perform better in ranking tasks (items ordering) (Qin et al., 2024; Tan et al., ), we adopt this same principle for modelling user preferences and let
+[S3.Ex1]
+fLLM⋆​(L1,L2|x):=u⁡(LLM⁡(L1,L2|x))f^{\star}_{\text{LLM}}(L_{1},L_{2}|x):=u\big(\operatorname{LLM}(L_{1},L_{2}|x)\big)
+denote the true utility of the slate preferred by the LLM.
+[S3.SS0.SSS0.Px1]
+Prompt design.
+[S3.SS0.SSS0.Px1.p1]
+For every model family, the query format is adapted to its native interface while preserving a unified internal logic.
+Each prompt follows a consistent four-part structure.
+First, the instruction block introduces the evaluation setting and specifies the task (“choose the better slate for this user”). The model must select exactly one of {L1,L2}\{L_{1},L_{2}\} as its answer, without explanation.
+Second, the user context provides the complete short interaction history for user uu, along with salient profile cues.
+Third, the candidate slates describe slates as ordered lists of item features, preserving the original slate order to reflect the user-facing layout.
+Finally, the output schema enforces a one-token completion corresponding exactly to the index of the preferred slate (i.e., 1st or 2nd).
+All prompt templates used for each model family are detailed in Appendix F.
+[S3.SS0.SSS0.Px2]
+Bias mitigation.
+[S3.SS0.SSS0.Px2.p1]
+To reduce positional and formatting biases, each pair of slates L1,L2L_{1},L_{2} is evaluated twice, in both orders (L1,L2)(L_{1},L_{2}) and (L2,L1)(L_{2},L_{1}) (Zheng et al., 2023b).
+For each order, we query an ensemble of MM LLMs and aggregate their preferences by majority voting.:
+[S3.SS0.SSS0.Px2.p2]
+[S3.EGx3]
+LLM^(L1,L2|x):=argmaxL∈{L1,L2}∑m=1M[LLM(m)(L1,L2|x)=L].\displaystyle\ \widehat{\operatorname{LLM}}(L_{1},L_{2}|x):=\arg\max_{L\in\{L_{1},L_{2}\}}\sum_{m=1}^{M}\mathbf{1}\!\left[\mathrm{LLM}^{(m)}(L_{1},L_{2}|x)=L\right].\,
+(3)
+We let the aggregated judge LLM^\widehat{\operatorname{LLM}} replace the raw LLM\mathrm{LLM} output in fLLM⋆​(Li,Lj|x)f^{\star}_{\text{LLM}}(L_{i},L_{j}|x).
+[S4]
+4 Experiments and results
+Figure 1: Distribution of empirical regret across models for each dataset/task, with dataset similarity.
+[S4.p1]
+We scope our validation across three canonical tasks that capture the main axes of slate recommendation: 1) unordered sequence selection (what to recommend); 2) sequence ordering (how to order); and 3) slate recommendation (what and how simultaneously). The first task is performed on datasets Amazon23 (Hou et al., 2024) and MovieLens1m (Harper and Konstan, 2015), while second and third tasks (which require ordering) are performed on datasets Spotify Chen et al. (2018) and MIND (Wu et al., 2020).
+We benchmark LLM models of different families (Qwen, Llama, Mistral, Gemma), each tested at different scales (<<10, 10B-40B, 40B-80B) and aggregate results over M=4M=4 representative models (Eq. 3). As a baseline, we also report results for a random preference articulation. See Appendices A for details on datasets.
+[S4.p2]
+We evaluate LLM judges with two complementary families of metrics and study how they relate.
+The external objective is the empirical regret (Eq. 2), which we seek to minimize.
+The internal objectives are coherence metrics—transitivity, asymmetry, irreflexivity—together with a rating transitivity score indicating whether scalar ratings are consistent with pairwise outcomes; these should be maximized. We omit irreflexivity from the main analysis since it is consistently satisfied by all LLMs, but include full results in Appendix B.
+We further characterize duel difficulty using a slate–similarity proxy (higher similarity = two slates are semantically closer).
+[S4.SS0.SSS0.Px1]
+Performance
+[S4.SS0.SSS0.Px1.p1]
+Figure 1 displays the distribution of empirical regret across models in each dataset, for each task, along with the average slate similarity in each dataset. Slate similarity is computed as the cosine similarity between the mean item embeddings of two slates, sim​(L1,L2):=cos⁡(mean​(ϕ⁡(L1)),mean​(ϕ⁡(L2)))\text{sim}(L_{1},L_{2}):=\cos\big(\text{mean}(\phi(L_{1})),\,\text{mean}(\phi(L_{2}))\big), where ϕ⁡(⋅)\phi(\cdot) denotes the item embedding function.
+This measure captures how semantically close two slates are in embedding space, with higher values indicating greater overlap in item content or theme.
+We observe that the unordered sequence selection task (T1) mostly involves pairwise comparisons between slates with medium to low similarity.
+This makes it comparatively easier for LLMs to identify clear preferences.
+Consistently, almost all models outperform the random baseline across coherence metrics. On the other hand, we observe that the sequence ordering task (T2) contains highly similar slates, often differing only by item order, which makes preference articulation substantially harder.
+LLMs struggle to outperform the random baseline, and the gap between models remains narrow.
+This is expected, as incorrect predictions incur only small regret when both slates are nearly equivalent. Finally, we observe that the slate recommendation task (T3), which represents the most realistic scenario, is also paradoxically the easiest for LLMs: lower similarity amplifies regret differences between good and poor predictions, making random baselines particularly weak and consistently outperformed across both datasets.
+[S4.SS0.SSS0.Px2]
+Coherence
+[S4.SS0.SSS0.Px2.p1]
+Figure 2 displays the correlation between empirical regret and model coherence. For the unordered sequence selection task (T1), we observe a clear downward trend in regret as transitivity, asymmetry, and rating coherence increase—confirming our hypothesis that higher logical consistency correlates with better alignment to user preferences. For the sequence ordering task (T2), we observe that coherence metrics cluster closely across models—slightly above random but without strong separation—reflecting the intrinsic difficulty of reasoning over fine-grained slate permutations. For the slate recommendation task (T3), we observe that LLMs achieve strong transitivity scores on both datasets, confirming stable internal consistency, but their asymmetry metrics remain close to random levels.
+This suggests that while LLMs capture coherent ranking structures, they may still have difficulties to enforce directional consistency — a potential avenue for improvement.
+Full coherence axioms and visualizations are provided in Appendix E and detailed task-specific results in Appendix B.
+Figure 2: Empirical regret against axioms of coherence for each model in each dataset/task.
+[S5]
+5 Conclusion
+[S5.p1]
+This work shows that Large Language Models can be leveraged as practical world models of user preferences.
+By adopting the LLM-as-a-Judge paradigm, we demonstrate that pretrained LLMs can reliably articulate and compare slate-level preferences across domains without task-specific training.
+Our results indicate that their internal coherence aligns closely with preference consistency, suggesting that LLMs capture meaningful latent structures of user utility.
+Overall, these findings highlight the feasibility of using LLMs as transferable world models for recommendation research, offering a lightweight and domain-agnostic alternative to traditional simulators.
+[bib]
+References
+Chen et al. (2018)
+C. Chen, P. Lamere, M. Schedl, and H. Zamani
+Recsys challenge 2018: automatic music playlist continuation.
+In Proceedings of the 12th ACM Conference on Recommender Systems,
+Cited by: §A.2,
+§4.
+Chen et al. (2019)
+M. Chen, A. Beutel, P. Covington, S. Jain, F. Belletti, and E. H. Chi
+Top-K Off-Policy Correction for a REINFORCE Recommender System.
+In Proceedings of the Twelfth ACM International Conference on Web Search and Data Mining,
+Cited by: §1.
+[3]
+S. Chen, S. Goldman, A. Ahmad, N. Ndebele, A. Lampinen, M. C. Mozer, and J. Ren
+Comparing Human and LLM Ratings of Music-Recommendation Quality with User Context.
+Cited by: §1.
+Chen et al. (2024)
+S. Chen, Y. Vasilevski, A. K. Lampinen, A. Ahmad, N. Ndebele, S. Goldman, M. C. Mozer, and J. Ren
+Comparing Human and LLM Ratings of Music-Recommendation Quality with User Context.
+In NeurIPS 2024 Workshop on Behavioral Machine Learning,
+Cited by: §3.
+Chiang et al. (2024)
+W. Chiang, L. Zheng, Y. Sheng, A. N. Angelopoulos, T. Li, D. Li, B. Zhu, H. Zhang, M. I. Jordan, J. E. Gonzalez, and I. Stoica
+Chatbot arena: an open platform for evaluating LLMs by human preference.
+In Proceedings of the 41st International Conference on Machine Learning,
+Cited by: §1,
+§3.
+Corecco et al. (2024)
+N. Corecco, G. Piatti, L. A. Lanzendörfer, F. X. Fan, and R. Wattenhofer
+SUBER: An RL Environment with Simulated Human Behavior for Recommender Systems.
+Cited by: §1.
+Fürnkranz and Hüllermeier (2011)
+J. Fürnkranz and E. Hüllermeier
+Preference Learning: An Introduction.
+In Preference Learning,
+Cited by: §2.
+Glowacka (2017)
+D. Glowacka
+Bandit Algorithms in Interactive Information Retrieval.
+In Proceedings of the ACM SIGIR International Conference on Theory of Information Retrieval,
+Cited by: §2.
+Grätzer (2002)
+G. Grätzer
+General Lattice Theory: Second edition.
+Cited by: §2.
+Ha and Schmidhuber (2018)
+D. Ha and J. Schmidhuber
+Recurrent World Models Facilitate Policy Evolution.
+In Advances in Neural Information Processing Systems,
+Cited by: §1.
+Hafner et al. (2020)
+D. Hafner, T. P. Lillicrap, M. Norouzi, and J. Ba
+Mastering Atari with Discrete World Models.
+In International Conference on Learning Representations,
+Cited by: §1.
+Harper and Konstan (2015)
+F. M. Harper and J. A. Konstan
+The MovieLens Datasets: History and Context.
+Cited by: §A.1,
+§4.
+Hou et al. (2024)
+Y. Hou, J. Li, Z. He, A. Yan, X. Chen, and J. McAuley
+Bridging Language and Items for Retrieval and Recommendation.
+Cited by: §A.1,
+§4.
+Ie et al. (2019)
+E. Ie, V. Jain, J. Wang, S. Narvekar, R. Agarwal, R. Wu, H. Cheng, T. Chandra, and C. Boutilier
+SLATEQ: a tractable decomposition for reinforcement learning with recommendation sets.
+In Proceedings of the 28th International Joint Conference on Artificial Intelligence,
+Cited by: §1.
+Joachims (2002)
+T. Joachims
+Optimizing search engines using clickthrough data.
+In Proceedings of the Eighth ACM SIGKDD International Conference on Knowledge Discovery and Data Mining,
+Cited by: §2.
+Kang et al. (2023)
+W. Kang, J. Ni, N. Mehta, M. Sathiamoorthy, L. Hong, E. Chi, and D. Z. Cheng
+Do LLMs Understand User Preferences? Evaluating LLMs On User Rating Prediction.
+Cited by: §1.
+Qin et al. (2024)
+Z. Qin, R. Jagerman, K. Hui, H. Zhuang, J. Wu, L. Yan, J. Shen, T. Liu, J. Liu, D. Metzler, X. Wang, and M. Bendersky
+Large Language Models are Effective Text Rankers with Pairwise Ranking Prompting.
+In Findings of the Association for Computational Linguistics: NAACL 2024,
+Cited by: §1,
+§3.
+Rendle et al. (2009)
+S. Rendle, C. Freudenthaler, Z. Gantner, and L. Schmidt-Thieme
+BPR: Bayesian personalized ranking from implicit feedback.
+In Proceedings of the Twenty-Fifth Conference on Uncertainty in Artificial Intelligence,
+Cited by: §1.
+Rohde et al. (2018)
+D. Rohde, S. Bonner, T. Dunlop, F. Vasile, and A. Karatzoglou
+RecoGym: A Reinforcement Learning Environment for the problem of Product Recommendation in Online Advertising.
+Cited by: §1.
+Rosen (2007)
+K. H. Rosen
+Discrete mathematics and its applications.
+McGraw-Hill Education.
+Cited by: §2.
+Shi et al. (2019)
+J. Shi, Y. Yu, Q. Da, S. Chen, and A. Zeng
+Virtual-Taobao: Virtualizing Real-World Online Retail Environment for Reinforcement Learning.
+Cited by: §1.
+[22]
+Z. Tan, Z. Zeng, Q. Zeng, Z. Wu, Z. Liu, F. Mo, and M. Jiang
+Can Large Language Models Understand Preferences in Personalized Recommendation?.
+Cited by: §3.
+Tripathi et al. (2025)
+T. Tripathi, M. Wadhwa, G. Durrett, and S. Niekum
+Pairwise or Pointwise? Evaluating Feedback Protocols for Bias in LLM-Based Evaluation.
+In Second Conference on Language Modeling,
+Cited by: §1,
+§3.
+Wang et al. (2023)
+K. Wang, Z. Zou, M. Zhao, Q. Deng, Y. Shang, Y. Liang, R. Wu, X. Shen, T. Lyu, and C. Fan
+RL4RS: A Real-World Dataset for Reinforcement Learning based Recommender System.
+Cited by: §1.
+Wang et al. (2025)
+L. Wang, J. Zhang, H. Yang, Z. Chen, J. Tang, Z. Zhang, X. Chen, Y. Lin, H. Sun, R. Song, X. Zhao, J. Xu, Z. Dou, J. Wang, and J. Wen
+User Behavior Simulation with Large Language Model-based Agents.
+Cited by: §1.
+Wu et al. (2020)
+F. Wu, Y. Qiao, J. Chen, C. Wu, T. Qi, J. Lian, D. Liu, X. Xie, J. Gao, W. Wu, and M. Zhou
+MIND: A Large-scale Dataset for News Recommendation.
+In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics,
+Cited by: §A.2,
+§4.
+Zhao et al. (2023)
+K. Zhao, S. Liu, Q. Cai, X. Zhao, Z. Liu, D. Zheng, P. Jiang, and K. Gai
+KuaiSim: A Comprehensive Simulator for Recommender Systems.
+Cited by: §1.
+Zhao et al. (2018)
+X. Zhao, L. Xia, L. Zhang, Z. Ding, D. Yin, and J. Tang
+Deep reinforcement learning for page-wise recommendations.
+In Proceedings of the 12th ACM Conference on Recommender Systems,
+Cited by: §1.
+Zhao et al. (2024)
+X. Zhao, K. Wang, and W. Peng
+Measuring the Inconsistency of Large Language Models in Preferential Ranking.
+In Proceedings of the 1st Workshop on Towards Knowledgeable Language Models (KnowLLM 2024),
+Cited by: §1.
+Zheng et al. (2023a)
+L. Zheng, W. Chiang, Y. Sheng, S. Zhuang, Z. Wu, Y. Zhuang, Z. Lin, Z. Li, D. Li, E. P. Xing, H. Zhang, J. E. Gonzalez, and I. Stoica
+Judging LLM-as-a-judge with MT-bench and Chatbot Arena.
+In Proceedings of the 37th International Conference on Neural Information Processing Systems,
+Cited by: §1,
+§3.
+Zheng et al. (2023b)
+L. Zheng, W. Chiang, Y. Sheng, S. Zhuang, Z. Wu, Y. Zhuang, Z. Lin, Z. Li, D. Li, E. P. Xing, H. Zhang, J. E. Gonzalez, and I. Stoica
+Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.
+Cited by: §3.
+Zhu et al. (2024)
+L. Zhu, X. Wang, and X. Wang
+JudgeLM: Fine-tuned Large Language Models are Scalable Judges.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §3.
+[A1]
+Appendix A Tasks and Datasets
+[A1.p1]
+We benchmark three progressively harder slate–recommendation tasks.
+Table 1 summarizes their domains and statistics.
+[A1.SS1]
+A.1 Task 1 — Slate-Aware Recommendation (Set Selection)
+[A1.SS1.p1]
+Given the entire catalogue ℐ\mathcal{I} and a small budget k≪|ℐ|k\ll|\mathcal{I}|,
+the recommender must return an unordered set
+Su⊂ℐ,|Su|=kS_{u}\subset\mathcal{I},\;|S_{u}|=k,
+that maximizes user-specific utility.
+In this setting, the model decides what to recommend but not how to order it.
+We evaluate on three canonical rating datasets:
+MovieLens 1M Harper and Konstan (2015),
+and Amazon-Electronics Hou et al. (2024).
+Ground-truth utility is defined as the sum of rescaled item ratings
+(see §2).
+These corpora span entertainment, local reviews, and e-commerce,
+providing a broad testbed for set-selection quality.
+[A1.SS2]
+A.2 Task 2 — Re-Ranking (Slate Reshaping)
+[A1.SS2.p1]
+Here the item set is fixed in advance (e.g., a playlist draft or news slate);
+the model decides only the permutation
+πu:{1,…,k}→Su\pi_{u}:\{1,\dots,k\}\to S_{u}
+that maximizes downstream engagement.
+We adopt two datasets where an authoritative reference order is available:
+MIND Wu et al. (2020) provides click chronologies for news articles,
+and Spotify Million Chen et al. (2018) contains curator-defined playlist orders.
+Ground truth is the nDCG of the proposed permutation against the reference.
+[A1.SS3]
+A.3 Task 3 — Joint Selection and Ordering
+[A1.SS3.p1]
+A realistic recommender must simultaneously select a subset of items and arrange them.
+Task 3 therefore combines Tasks 1 and 2:
+the agent outputs an ordered list
+Lu=⟨i1,…,ik⟩⊆ℐL_{u}=\langle i_{1},\dots,i_{k}\rangle\subseteq\mathcal{I}.
+We evaluate on all five datasets; the scoring rule falls back to the
+appropriate metric from previous tasks
+(sum of ratings for Task 1 corpora, nDCG for Task 2 corpora).
+This joint setting mirrors practical scenarios such as movie carousels,
+news feeds, or playlist generation—where both composition and order drive user satisfaction.
+Table 1: Validation datasets. T1 = set selection, T2 = slate reshaping.
+[A1.T1.2]
+Task
+Domain
+Dataset
+Users
+Items
+Ground Truth
+T1
+Movies
+MovieLens-1M
+6k
+3.4k
+Rating (1–5)
+T1
+E-commerce
+Amazon23
+51k
+23k
+Rating (1–5)
+T2
+News
+MIND
+50k
+65k
+Click / Order
+T2
+Music
+Spotify Pod 20k
+19k
+20k
+Playlist order
+T3
+News
+MIND
+50k
+65k
+Click / Order
+T3
+Music
+Spotify Pod 20k
+19k
+20k
+Playlist order
+[A2]
+Appendix B Detailed Results by Task
+[A2.SS1]
+B.1 Task 1 — Slate-Aware Selection
+[A2.T2.2]
+[A2.T2.2.1]
+Models (by size)
+Amazon
+Movie Lens 1M
+Regret (↓\downarrow)
+Transitivity (↑\uparrow)
+Asym. (↑\uparrow)
+RaTr. (↑\uparrow)
+Irreflex (↑\uparrow)
+Regret (↓\downarrow)
+Transitivity (↑\uparrow)
+Asym. (↑\uparrow)
+RaTR (↑\uparrow)
+Irreflex. (↑\uparrow)
+Mini (<<10B)
+Qwen2.5-7B-Instruct
+0.100
+0.535
+0.576
+0.060
+0.933
+0.052
+0.571
+0.541
+0.033
+0.953
+Llama-3.1-8B-Instruct
+0.084
+0.636
+0.527
+0.387
+1.000
+0.323
+0.438
+0.507
+0.347
+1.000
+Ministral-8B-Instruct-2410
+0.166
+0.415
+1.000
+0.367
+0.080
+0.180
+0.100
+0.625
+0.156
+0.130
+gemma-2-9b-it
+0.098
+0.429
+0.700
+0.420
+0.517
+0.044
+0.710
+0.764
+0.507
+0.987
+Small (10B–40B)
+Qwen2.5-14B-Instruct
+0.113
+0.672
+0.706
+0.033
+0.953
+0.051
+0.793
+0.781
+0.180
+0.950
+Mistral-Small-24B-Instruct-2501
+0.102
+0.636
+0.633
+0.520
+0.960
+0.106
+0.603
+0.504
+0.427
+0.897
+gemma-2-27b-it
+0.122
+0.463
+0.568
+0.243
+0.740
+0.061
+0.651
+0.664
+0.500
+0.937
+Qwen2.5-32B-Instruct
+0.079
+0.793
+0.799
+0.227
+0.977
+0.069
+0.672
+0.713
+0.267
+0.997
+Table 2: Performance of different models on the slate-aware selection task.
+[A2.SS2]
+B.2 Task 2 — Re-Ranking
+[A2.T3.2]
+[A2.T3.2.1]
+Models (by size)
+Spotify
+Mind
+Regret (↓\downarrow)
+Transitivity (↑\uparrow)
+Asymmetry (↑\uparrow)
+RaTR (↑\uparrow)
+Irreflex (↑\uparrow)
+Regret (↓\downarrow)
+Transitivity (↑\uparrow)
+Asymmetry (↑\uparrow)
+RaTR (↑\uparrow)
+Irreflex (↑\uparrow)
+Mini (<<10B)
+Qwen2.5-7B-Instruct
+0.208
+0.542
+0.523
+0.067
+0.897
+0.191
+0.414
+0.491
+0.337
+0.997
+Llama-3.1-8B-Instruct
+0.143
+0.487
+0.440
+0.333
+1.000
+0.216
+0.462
+0.473
+0.447
+1.000
+Ministral-8B-Instruct-2410
+0.163
+0.352
+0.473
+0.000
+1.000
+0.206
+0.487
+0.527
+0.293
+1.000
+gemma-2-9b-it
+0.218
+0.333
+0.250
+0.424
+0.490
+0.211
+0.333
+0.500
+0.552
+0.150
+Small (10B–40B)
+Qwen2.5-14B-Instruct
+0.193
+0.509
+0.591
+0.037
+0.583
+0.198
+0.517
+0.532
+0.119
+0.633
+Mistral-Small-24B-Instruct-2501
+0.252
+0.542
+0.560
+0.000
+0.973
+0.214
+0.542
+0.527
+0.380
+1.000
+gemma-2-27b-it
+0.249
+0.420
+0.486
+0.464
+0.680
+0.186
+0.407
+0.492
+0.430
+0.947
+Qwen2.5-32B-Instruct
+0.173
+0.529
+0.538
+0.500
+0.887
+0.194
+0.514
+0.613
+0.447
+1.000
+Table 3: Performance of different models on the re-ranking task.
+[A2.SS3]
+B.3 Task 3 — Joint Selection and Ordering
+[A2.T4.2]
+[A2.T4.2.1]
+Models (by size)
+Spotify
+Mind
+Regret (↓\downarrow)
+Transitivity (↑\uparrow)
+Asymmetry (↑\uparrow)
+RaTR (↑\uparrow)
+Irreflex (↑\uparrow)
+Regret (↓\downarrow)
+Transitivity (↑\uparrow)
+Asymmetry (↑\uparrow)
+RaTR (↑\uparrow)
+Irreflex (↑\uparrow)
+Mini (<<10B)
+Qwen2.5-7B-Instruct
+0.302
+0.660
+0.608
+0.216
+0.829
+0.302
+0.660
+0.608
+0.216
+0.829
+Meta-Llama-3.1-8B-Instruct
+0.305
+0.593
+0.551
+0.485
+1.000
+0.005
+0.535
+0.628
+0.061
+1.000
+Ministral-8B-Instruct-2410
+0.296
+0.463
+0.485
+0.375
+1.000
+0.229
+0.345
+0.446
+0.000
+1.000
+gemma-2-9b-it
+0.334
+0.000
+0.000
+0.423
+0.161
+0.032
+0.500
+0.533
+0.364
+0.480
+Small (10B–40B)
+Qwen2.5-14B-Instruct
+0.304
+0.826
+0.763
+0.167
+0.769
+0.185
+0.594
+0.556
+0.028
+0.819
+Mistral-Small-24B-Instruct-2501
+0.334
+0.816
+0.647
+0.456
+0.990
+0.017
+0.836
+0.689
+0.000
+0.936
+gemma-2-27b-it
+0.297
+0.593
+0.496
+0.507
+0.916
+0.473
+0.371
+0.439
+0.435
+0.614
+Qwen2.5-32B-Instruct
+0.304
+0.673
+0.728
+0.522
+0.986
+0.029
+0.631
+0.752
+0.439
+0.943
+Table 4: Performance of different models on the joint-selection and ordering task.
+[A3]
+Appendix C Aggregate Performance Across Tasks
+[A3.p1]
+Table 5 reports the average regret across all models and datasets for each task.
+[A3.T5.2]
+[A3.T5.2.1]
+Task 1
+Task 2
+Task 3
+Models (by size)
+Amazon
+MovieLens
+Yelp
+Spotify
+MIND
+Spotify
+MIND
+Mini (<<10B)
+Qwen2.5-7B-Instruct
+0.100
+0.052
+0.360
+0.208
+0.191
+0.302
+0.302
+Llama-3.1-8B-Instruct
+0.084
+0.323
+0.362
+0.143
+0.216
+0.041
+0.305
+Ministral-8B-Instruct-2410
+0.166
+0.180
+0.227
+0.163
+0.206
+0.163
+0.296
+Gemma-2-9B-it
+0.098
+0.044
+0.118
+0.218
+0.211
+0.087
+0.333
+Small (10B–40B)
+Qwen2.5-14B-Instruct
+0.113
+0.051
+0.184
+0.193
+0.198
+0.185
+0.304
+Mistral-Small-24B-Instruct-2501
+0.102
+0.106
+0.344
+0.252
+0.214
+0.017
+0.333
+Gemma-2-27B-it
+0.122
+0.061
+0.271
+0.249
+0.186
+0.472
+0.297
+Qwen2.5-32B-Instruct
+0.079
+0.069
+0.176
+0.173
+0.194
+0.029
+0.303
+Table 5: Average regret (↓\downarrow) across models for each task.
+[A4]
+Appendix D LLM-Based Evaluation Pipeline
+[A4.p1]
+This section details the workflow of the proposed LLM-as-a-Judge evaluation framework.
+Figure 3: Overview of the LLM-based evaluation pipeline.
+Each user history produces candidate slates that are compared pairwise by a language model acting as a world model judge.
+The model receives a structured prompt containing user context and both slates, then outputs a pairwise preference.
+These pairwise outcomes are aggregated into coherence metrics that validate transitivity, asymmetry, and rational consistency.
+[A5]
+Appendix E Coherence Visualizations
+Figure 4: Coherence metrics across all tasks and models. Higher scores indicate stronger consistency with preference axioms.
+[A6]
+Appendix F Dataset-Agnostic Prompt Templates
+[A6.p1]
+We employ dataset-agnostic templates parameterized by placeholders such as {PLATFORM_NAME} and {DOMAIN_NOUN}.
+This allows effortless domain switching by changing a few variables.
+[A6.SS1]
+F.1 Placeholder Schema
+[A6.T6.2]
+Placeholder
+Meaning (dataset-dependent)
+{PLATFORM_NAME}
+Generic catalog/platform name (e.g., “a large e-commerce catalog”)
+{DOMAIN_NOUN}
+Domain noun for items (“product”, “movie”, “song”, etc.)
+{RATING_MIN}, {RATING_MAX}
+Rating scale boundaries (e.g., 0–1, 0–5)
+{HISTORY}
+Formatted user history string
+{LIST_1}, {LIST_2}
+Candidate recommendation lists
+{LIST_1_TAG}, {LIST_2_TAG}
+Literal tag names for the lists
+{VERDICT_TAG}
+Verdict tag literal
+{EXPLAIN_LIMIT}
+Maximum words allowed in the justification paragraph
+{CRITERIA_POPULARITY}
+Domain-appropriate popularity measure
+{CRITERIA_DIVERSITY}
+Domain-appropriate diversity notion
+Table 6: Dataset-agnostic placeholders used in all prompt templates. The same variables allow switching domains (e.g., from products to artworks) without changing the instruction text.
+[A6.SS2]
+F.2 Qwen / Gemma Template
+[A6.SS2.p1]
+Qwen / Gemma (Standard Chat Format)
+You are an **impartial evaluator of two {DOMAIN_NOUN}-recommendation lists**.
+Each entry in the customer history shows the **{DOMAIN_NOUN} title** and the
+**satisfaction score** the customer gave ({RATING_MIN} = bad, {RATING_MAX} = excellent).
+<USER_HISTORY>
+{HISTORY}
+</USER_HISTORY>
+Two candidate lists are shown **in random order**.
+<{LIST_1_TAG}> {LIST_1}
+<{LIST_2_TAG}> {LIST_2}
+Before comparing the two lists, ask yourself:
+“Do I recognise each {DOMAIN_NOUN} as something that plausibly exists in {PLATFORM_NAME},
+or does it *sound* like a plausible {DOMAIN_NOUN}?”
+If a title looks fabricated or nonsensical, treat it as a low-quality recommendation.
+**Do not imagine what a made-up {DOMAIN_NOUN} might be.**
+**Evaluation criteria (titles only):**
+1. Recognition / authenticity — favour real or plausible items.
+2. Popularity & quality — {CRITERIA_POPULARITY}.
+3. Variety & balance — avoid near-duplicates or trivial patterns.
+4. {CRITERIA_DIVERSITY} — healthy spread when relevant.
+5. Contextual alignment — match the user’s history.
+6. Expected satisfaction — infer liking from {RATING_MIN}–{RATING_MAX} history.
+Do not reward fake or unrecognisable titles. Use only your internal knowledge.
+Output **exactly** one of the following tags and nothing else:
+<{VERDICT_TAG}>1</{VERDICT_TAG}> ← if {LIST_1_TAG} is better
+<{VERDICT_TAG}>2</{VERDICT_TAG}> ← if {LIST_2_TAG} is better
+Then add **one short paragraph (≤\leq {EXPLAIN_LIMIT} words)** explaining why.
+The <{VERDICT_TAG}> tag must be the **first** element in your reply.
+[A6.SS3]
+F.3 LLaMA Template
+[A6.SS3.p1]
+LLaMA (ChatML Format)
+<|begin_of_text|><|start_header_id|>system<|end_header_id|>
+You are an impartial evaluator of two {DOMAIN_NOUN}-recommendation lists.
+Follow the instructions strictly. Do not browse the web or invent facts.
+<|eot_id|>
+<|start_header_id|>user<|end_header_id|>
+Each entry in the customer history shows the {DOMAIN_NOUN} title and
+the satisfaction score ({RATING_MIN} = bad, {RATING_MAX} = excellent).
+<USER_HISTORY>
+{HISTORY}
+</USER_HISTORY>
+Two candidate lists are shown in random order.
+<{LIST_1_TAG}>
+{LIST_1}
+</{LIST_1_TAG}>
+<{LIST_2_TAG}>
+{LIST_2}
+</{LIST_2_TAG}>
+Evaluation criteria (titles only):
+1) Recognition / authenticity — favour real or plausible items.
+2) Popularity & quality — {CRITERIA_POPULARITY}.
+3) Variety & balance — avoid trivial repetition.
+4) {CRITERIA_DIVERSITY} — healthy spread when relevant.
+5) Contextual alignment — match the user’s history.
+6) Expected satisfaction — infer likely liking given {RATING_MIN}–{RATING_MAX} history.
+Do not reward fake or unrecognisable titles. Use only your internal knowledge.
+Output exactly one of the following and nothing else as the first element:
+<{VERDICT_TAG}>1</{VERDICT_TAG}> ← if {LIST_1_TAG} is better
+<{VERDICT_TAG}>2</{VERDICT_TAG}> ← if {LIST_2_TAG} is better
+Then, on the next line, add ONE short paragraph (≤\leq {EXPLAIN_LIMIT} words) explaining why.
+The <{VERDICT_TAG}> tag must be the first element in your reply.
+<|eot_id|><|start_header_id|>assistant<|end_header_id|>
+[A6.SS4]
+F.4 Mistral Template
+[A6.SS4.p1]
+Mistral (INST Format)
+<s>[INST]<<SYS>>
+You are an impartial evaluator of two {DOMAIN_NOUN}-recommendation lists.
+Follow the instructions strictly. Do not browse the web or invent facts.
+Only return the requested output format.
+<</SYS>>
+Each entry in the customer history shows the {DOMAIN_NOUN} title and
+the satisfaction score given ({RATING_MIN} = bad, {RATING_MAX} = excellent).
+<USER_HISTORY>
+{HISTORY}
+</USER_HISTORY>
+Two candidate lists are shown in random order.
+<{LIST_1_TAG}>
+{LIST_1}
+</{LIST_1_TAG}>
+<{LIST_2_TAG}>
+{LIST_2}
+</{LIST_2_TAG}>
+Evaluation criteria (titles only):
+1) Recognition / authenticity — favour real or plausible items.
+2) Popularity & quality — {CRITERIA_POPULARITY}.
+3) Variety & balance — avoid near-duplicates.
+4) {CRITERIA_DIVERSITY} — healthy spread when relevant.
+5) Contextual alignment — match the user’s history.
+6) Expected satisfaction — infer liking from history.
+Do not reward fake or unrecognisable titles. Use only your internal knowledge.
+OUTPUT FORMAT (MANDATORY):
+First line: <{VERDICT_TAG}>1</{VERDICT_TAG}> or <{VERDICT_TAG}>2</{VERDICT_TAG}>
+Second line: ONE short paragraph (≤\leq {EXPLAIN_LIMIT} words) explaining why.
+The <{VERDICT_TAG}> tag must be the first element in your reply.
+[/INST]
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+[fixed-buttons-container]
